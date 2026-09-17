@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.ReaderMode
 import com.wnacgreader.app.data.repo.ReaderPage
@@ -78,16 +82,30 @@ fun ReaderScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
 
+    // 切后台 / 被系统杀掉之前再落一次盘。防抖窗口是 500ms，光靠 onCleared 不够稳。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.flushProgress()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     when {
-        state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = modifier)
-        state.pages.isEmpty() && state.loading -> LoadingBox(modifier)
-        state.pages.isEmpty() -> ErrorBox("没有取到任何页", onRetry = viewModel::load, modifier = modifier)
+        // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
+        // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
+        !state.ready && state.error == null -> LoadingBox(modifier)
+        state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() }, modifier = modifier)
+        state.pages.isEmpty() -> ErrorBox("没有取到任何页", onRetry = { viewModel.load() }, modifier = modifier)
         else -> ReaderContent(
             state = state,
             pageIndex = pageIndex,
             onPageChanged = viewModel::onPageChanged,
             onToggleMode = viewModel::toggleMode,
             onToggleHighSpeed = { viewModel.setHighSpeed(!state.highSpeed) },
+            // 重载是为了换一份新鲜签名，位置要保住
+            onReload = { viewModel.load(keepCurrentIndex = true) },
             onBack = onBack,
             modifier = modifier,
         )
@@ -159,9 +177,14 @@ private fun VerticalReader(
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
+    onReload: () -> Unit,
 ) {
-    // initialIndex 只在首次组合时生效 —— 正好是切模式重建列表时需要的语义
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    // initialIndex 只在首次组合时生效 —— 正好是切模式重建列表时需要的语义。
+    // ⚠️ 这里**必须**自己夹紧：LazyListState 不像 PagerState 那样会纠正越界初值，
+    // 传一个 > lastIndex 的索引会得到一片空白。
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
+    )
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }

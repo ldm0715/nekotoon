@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.shelf
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Tab
@@ -8,25 +9,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.db.ShelfRow
+import com.wnacgreader.app.data.repo.toBrief
+import com.wnacgreader.app.ui.common.AlbumGrid
 import com.wnacgreader.app.ui.common.EmptyBox
 
-private val SHELF_TABS = listOf("浏览记录", "缓存下载")
+private val SHELF_TABS = listOf("收藏", "浏览记录", "缓存下载")
 
 /**
- * 书架：浏览记录 + 缓存下载。
+ * 书架。
  *
- * ⚠️ **两个 tab 目前都是空的**：
- * - 浏览记录属于 Phase 4（收藏、历史、阅读进度）
- * - 缓存下载属于 Phase 6（WorkManager 队列 + SAF 目录选择）
+ * - **收藏**：手动标记的，点卡片进详情页（这是内容管理，不是续读）
+ * - **浏览记录**：读过的和看过的，点卡片**直接进阅读器**（这是「继续阅读」的主入口）
+ * - **缓存下载**：Phase 6
  *
- * 先把结构和入口定下来，内容后填。
+ * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
+ * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
  */
 @Composable
-fun ShelfScreen(modifier: Modifier = Modifier) {
+fun ShelfScreen(
+    viewModel: ShelfViewModel,
+    imgDomains: List<String>,
+    onOpenDetail: (Long) -> Unit,
+    onContinueReading: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {

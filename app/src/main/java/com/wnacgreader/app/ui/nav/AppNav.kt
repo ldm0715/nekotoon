@@ -39,6 +39,7 @@ import com.wnacgreader.app.ui.search.SearchViewModel
 import com.wnacgreader.app.ui.settings.SettingsScreen
 import com.wnacgreader.app.ui.settings.SettingsViewModel
 import com.wnacgreader.app.ui.shelf.ShelfScreen
+import com.wnacgreader.app.ui.shelf.ShelfViewModel
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -135,7 +136,13 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 }
 
                 composable(Routes.SHELF) {
-                    ShelfScreen()
+                    ShelfScreen(
+                        viewModel = viewModel(factory = ShelfViewModel.factory(container)),
+                        imgDomains = imgDomains,
+                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                        // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
+                        onContinueReading = { navController.navigate(Routes.reader(it)) },
+                    )
                 }
 
                 composable(Routes.SETTINGS) {
@@ -160,7 +167,7 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     DetailScreen(
                         viewModel = viewModel(
-                            factory = DetailViewModel.factory(container.detailRepo, aid),
+                            factory = DetailViewModel.factory(container, aid),
                         ),
                         imgDomains = imgDomains,
                         onRead = { navController.navigate(Routes.reader(it.id)) },
@@ -174,11 +181,7 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     ReaderScreen(
                         viewModel = viewModel(
-                            factory = ReaderViewModel.factory(
-                                container.readerRepo,
-                                container.settings,
-                                aid,
-                            ),
+                            factory = ReaderViewModel.factory(container, aid),
                         ),
                         onBack = { navController.popBackStack() },
                     )

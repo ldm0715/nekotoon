@@ -60,6 +60,8 @@ fun AlbumCard(
     imgDomains: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 卡片底部那行小字。默认显示类别；书架传「读到 12/67」这类进度文案。 */
+    subtitle: String? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -105,7 +107,7 @@ fun AlbumCard(
             // 只留类别（如「同人誌／漢化」）—— 页数这类噪声不放卡片上，
             // 详情页有完整信息
             Text(
-                text = album.category.ifBlank { "未分类" },
+                text = subtitle ?: album.category.ifBlank { "未分类" },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -132,6 +134,8 @@ fun AlbumGrid(
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
+    /** 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。 */
+    subtitleOf: (AlbumBrief) -> String? = { null },
 ) {
     val gridState = rememberLazyGridState()
 
@@ -163,6 +167,7 @@ fun AlbumGrid(
                 album = album,
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
+                subtitle = subtitleOf(album),
             )
         }
         if (footer != null) {

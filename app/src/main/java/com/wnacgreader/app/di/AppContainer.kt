@@ -8,13 +8,18 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.wnacgreader.app.data.api.WnacgService
+import com.wnacgreader.app.data.db.LibraryDatabase
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
+import com.wnacgreader.app.data.net.ImageDomainProbe
 import com.wnacgreader.app.data.net.LineManager
 import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.repo.BrowseRepo
 import com.wnacgreader.app.data.repo.DetailRepo
+import com.wnacgreader.app.data.repo.DownloadRepo
+import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderRepo
+import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,8 +40,15 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
  */
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    /** 应用级 Context。下载要拿它去 `WorkManager.getInstance(...)`，暴露出来避免到处强转。 */
+    val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * **不随 ViewModel 一起死**的作用域，给「VM 已经销毁但这次写入必须落盘」的场景用 ——
+     * 目前只有阅读器的最后一次进度保存（`viewModelScope` 在 `onCleared` 时已经被取消）。
+     */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val json: Json = Json {
         // 服务端字段会随版本增减，不能让一个陌生字段把整个响应打挂

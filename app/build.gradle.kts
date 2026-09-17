@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -55,6 +56,12 @@ kotlin {
     }
 }
 
+// Room 的 schema 导出 —— 别省：Phase 6 要给 downloads 加表、DB 升 v2，
+// 没有 v1 的 schema 就没法写可验证的 Migration。产物在 app/schemas/，要提交进 git。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -82,6 +89,11 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
 }

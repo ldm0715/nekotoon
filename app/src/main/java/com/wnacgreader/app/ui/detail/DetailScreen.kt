@@ -12,13 +12,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -45,7 +57,19 @@ fun DetailScreen(
     when {
         state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = modifier)
         state.detail == null -> LoadingBox(modifier)
-        else -> DetailContent(state.detail!!, imgDomains, onRead, modifier)
+        else -> DetailContent(
+            detail = state.detail!!,
+            imgDomains = imgDomains,
+            favorite = state.favorite,
+            resumePage = state.resumePage,
+            download = state.download,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onStartDownload = viewModel::startDownload,
+            onPauseDownload = viewModel::pauseDownload,
+            onCancelDownload = viewModel::cancelDownload,
+            onRead = onRead,
+            modifier = modifier,
+        )
     }
 }
 
@@ -54,9 +78,40 @@ fun DetailScreen(
 private fun DetailContent(
     detail: AlbumDetail,
     imgDomains: List<String>,
+    favorite: Boolean,
+    resumePage: Int?,
+    download: DownloadEntity?,
+    onToggleFavorite: () -> Unit,
+    onStartDownload: () -> Unit,
+    onPauseDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
     onRead: (AlbumDetail) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 大本子先问一句：495 页 ≈ 280MB，写进内部存储前该让用户知道
+    var confirmBig by remember { mutableStateOf(false) }
+
+    if (confirmBig) {
+        AlertDialog(
+            onDismissRequest = { confirmBig = false },
+            title = { Text("下载整本？") },
+            text = {
+                Text(
+                    "这本有 ${detail.pages} 页，按每页平均 0.5 MB 估算约 " +
+                        "${detail.pages / 2} MB，会存进应用私有目录。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBig = false
+                    onStartDownload()
+                }) { Text("下载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBig = false }) { Text("取消") }
+            },
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -91,7 +146,10 @@ private fun DetailContent(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(
                             maskedTitle(detail.title, detail.id, LocalWorkMode.current),
                             style = MaterialTheme.typography.titleMedium,
@@ -108,6 +166,23 @@ private fun DetailContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        // 收藏是**纯本地**的：匿名访问拿不到服务端的 fav_add/fav_del，
+                        // 所以别去读 detail.faved（恒为 0）
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                imageVector = if (favorite) {
+                                    Icons.Filled.Favorite
+                                } else {
+                                    Icons.Filled.FavoriteBorder
+                                },
+                                contentDescription = if (favorite) "取消收藏" else "收藏",
+                                tint = if (favorite) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -116,8 +191,24 @@ private fun DetailContent(
                     onClick = { onRead(detail) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("开始阅读（${detail.pages} 页）")
+                    Text(
+                        if (resumePage != null) {
+                            "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
+                        } else {
+                            "开始阅读（${detail.pages} 页）"
+                        },
+                    )
                 }
+
+                DownloadButton(
+                    detail = detail,
+                    download = download,
+                    onClick = {
+                        if (detail.pages > BIG_ALBUM_PAGES) confirmBig = true else onStartDownload()
+                    },
+                    onPause = onPauseDownload,
+                    onCancel = onCancelDownload,
+                )
             }
         }
 

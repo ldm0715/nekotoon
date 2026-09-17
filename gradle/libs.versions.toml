@@ -20,6 +20,16 @@ coroutines = "1.10.2"
 # 3.6.0+ 要求 compileSdk 37；3.5.0 的 minCompileSdk 是 36
 coil = "3.5.0"
 
+# KSP 现在用独立版本号，不再是 "2.3.21-1.0.x" 那种「Kotlin 版本 + KSP 版本」的形式。
+# 2.3.12 的 symbol-processing-api 依赖 kotlin-stdlib 2.3.20，与本项目 Kotlin 2.3.21 差一个 patch。
+# ⚠️ 若构建报 KSP 与 Kotlin 不兼容，退路是把上面的 kotlin 降到 2.3.20（一行，插件跟随同版本）。
+ksp = "2.3.12"
+# Room 2.7 起只支持 KSP2；room-runtime-android 2.8.5 的 minCompileSdk 是 34（本机 36 ✓）
+room = "2.8.5"
+# work-runtime 2.11.2 的 minCompileSdk 是 35、minAGP 8.6.0（本机 36 / 8.13.2 ✓）。
+# ⚠️ work-runtime-ktx 在 2.11 已经是空壳，CoroutineWorker 就在 work-runtime 里，不要加 ktx。
+work = "2.11.2"
+
 junit = "4.13.2"
 
 [libraries]
@@ -51,6 +61,12 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 
+# ⚠️ 不要加 room-ktx —— Room 2.7 起它已并入 room-runtime，2.8.5 的这个 artifact 是空壳
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+
+androidx-work-runtime = { group = "androidx.work", name = "work-runtime", version.ref = "work" }
+
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
@@ -58,3 +74,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
