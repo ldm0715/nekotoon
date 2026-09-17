@@ -42,3 +42,7 @@
 | 2026-09-17 | [phase-5-line-pinning-and-image-domains](phase-5-line-pinning-and-image-domains.md) | 线路可固定、图片域名独立管理、阅读器页图域名降级链；修掉被限速器污染的 RTT |
 | 2026-09-17 | [phase-6-downloads-offline](phase-6-downloads-offline.md) | WorkManager 整本下载 + 应用私有目录 + 断网阅读；短时效签名下的三条规则 |
 | 2026-09-17 | [stateflow-stale-snapshot-clobber](stateflow-stale-snapshot-clobber.md) | 「阅读器永远转圈」的根因：`_state.value = _state.value.copy(suspend...)` 的陈旧快照覆盖 |
+| 2026-09-17 | [design-tokens-and-work-safe-guard](design-tokens-and-work-safe-guard.md) | 色板/字号/间距/圆角四类 token；结束蓝绿两套强调色并存；封面收敛到 `AlbumCover` 并加防绕过测试 |
+| 2026-09-17 | [settings-ia-and-screen-polish](settings-ia-and-screen-polish.md) | 设置页改二级菜单；详情页重排 + 内容预览九宫格；首页/底栏收尾；更正「不存在衬线」的误判 |
+| 2026-09-17 | [refresh-strategy-pull-to-refresh](refresh-strategy-pull-to-refresh.md) | 四个列表页加下拉刷新；删掉「每次进设置页探测全部线路」；查证 `code=429` 不是 IP 封禁 |
+| 2026-09-17 | [line-selection-model](line-selection-model.md) | 线路模型改成「固定一条 + 手动测速」；删掉全部自动探测与失败换线，根除自锁 |

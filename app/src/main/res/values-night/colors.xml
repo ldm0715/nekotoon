@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 与 Compose 主题里的 GroupedBgDark 保持一致（深色模式页面纯黑） -->
+<!--
+  与 Compose 主题里的 GroupedBgDark 保持一致（近黑，**不是纯黑** ——
+  纯黑在 OLED 上大面积拖动有拖影，且会让卡片显得浮在黑上）。
+  ⚠️ 改这里必须同时改 Colors.kt 的 GroupedBgDark 和 MainActivity.WINDOW_BG_DARK。
+-->
 <resources>
-    <color name="window_background">#000000</color>
+    <color name="window_background">#101112</color>
 </resources>

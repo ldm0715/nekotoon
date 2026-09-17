@@ -18,6 +18,10 @@ fun Throwable.friendlyMessage(): String = when (this) {
     is ApiException -> when {
         isNotFound -> "作品不存在"
         code == 1 -> "参数错误"
+        // ⚠️ 服务端自己给的 msg 要带上。以前这里直接丢了它，只显示 code ——
+        // 但「为什么」往往就写在那句话里（比如限速的具体原因 / 要等多久）。
+        // 排障时看不到它，只能靠猜。
+        !serverMsg.isNullOrBlank() -> "接口返回错误（code=$code）：$serverMsg"
         else -> "接口返回错误（code=$code）"
     }
     is HttpException -> when (code()) {

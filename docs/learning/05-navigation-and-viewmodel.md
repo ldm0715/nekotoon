@@ -357,7 +357,91 @@ HomeTab.CATEGORY -> {
 
 ---
 
-## 八、状态放哪：一个决策表
+## 八、★★ 在多个页面之间**共享**一个 ViewModel
+
+`viewModel()` 默认的作用域是**当前目的地**（`NavBackStackEntry`）。
+所以下面这种写法会创建**两个互不相干的实例**：
+
+```kotlin
+// ✗ 设置主页
+composable("settings") {
+    SettingsScreen(viewModel(factory = SettingsViewModel.factory(container)))
+}
+
+// ✗ 设置的二级页 —— 这是另一个目的地，会**再建一个**
+composable("settings/{section}") {
+    SettingsDetailScreen(viewModel(factory = SettingsViewModel.factory(container)))
+}
+```
+
+### 什么时候这会变成 bug
+
+如果 VM 的 `init` 里只有「读一个 Flow」，建几个实例无所谓。
+但**只要 `init` 有副作用，重复创建就是重复副作用**。
+
+本项目撞上的就是这种：
+
+```kotlin
+class SettingsViewModel(...) : ViewModel() {
+    init {
+        viewModelScope.launch {
+            container.lineManager.refresh()   // ← 探测全部线路，8~10 个网络请求
+        }
+    }
+}
+```
+
+于是「进设置 → 点进配色 → 返回 → 点进显示级别」会打好几轮请求。
+（这个 `refresh()` 后来被整套删掉了，但**问题模式是通用的**：
+任何 `init` 里有网络/IO/注册的 VM 都怕被重复创建。）
+
+### 解法：把作用域提到父目的地
+
+```kotlin
+composable(
+    route = Routes.SETTINGS_SECTION,
+    arguments = listOf(navArgument(ARG_SECTION) { type = NavType.StringType }),
+) { entry ->
+    // 拿「设置」那一层的 backStackEntry —— 它在返回栈上，所以一定拿得到
+    val settingsEntry = remember(entry) {
+        navController.getBackStackEntry(Routes.SETTINGS)
+    }
+    SettingsDetailScreen(
+        viewModel = viewModel(settingsEntry, factory = SettingsViewModel.factory(container)),
+        ...
+    )
+}
+```
+
+`viewModel(owner, factory)` 的第一个参数就是**作用域**。
+传父级的 entry，拿到的就是父级已经建好的那一个实例。
+
+> ⚠️ `getBackStackEntry(route)` 在**目标不在返回栈上时会抛异常**。
+> 这里安全是因为二级页一定是在主页之上 push 出来的 —— 但如果你写的是
+> 平级跳转（A → B，A 被 pop 掉），就不能这么用。
+
+### 另一种做法：嵌套导航图
+
+官方更「正规」的写法是把这几个目的地包进一个子图，
+然后 `navController.getBackStackEntry(子图路由)`：
+
+```kotlin
+navigation(route = "settings_graph", startDestination = "settings") {
+    composable("settings") { ... }
+    composable("settings/{section}") { ... }
+}
+```
+
+子图里的所有目的地天然共享同一个作用域。本项目**没有**用它，原因是：
+
+- 底栏 tab 的路由是 `"settings"`，包进图之后要重新理顺 tab 的 `popUpTo` / `saveState` 行为
+- 而 `getBackStackEntry(父目的地)` 只改一个目的地，不动别处
+
+**结论：能用 `getBackStackEntry` 就先用它，它更小、改动面更窄。**
+
+---
+
+## 九、状态放哪：一个决策表
 
 | 状态 | 放哪 | 例子 |
 |---|---|---|
@@ -370,7 +454,7 @@ HomeTab.CATEGORY -> {
 
 ---
 
-## 九、本项目里的位置
+## 十、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|

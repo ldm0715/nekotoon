@@ -91,6 +91,7 @@ fun SearchScreen(
                 onAlbumClick = onAlbumClick,
                 onRetry = viewModel.pager::retry,
                 onLoadMore = viewModel.pager::loadMore,
+                onRefresh = viewModel.pager::pullRefresh,
                 emptyText = "没有搜到「$submitted」",
             )
         }

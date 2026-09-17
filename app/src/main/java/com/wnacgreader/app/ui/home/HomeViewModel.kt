@@ -17,6 +17,11 @@ import kotlinx.coroutines.launch
 data class HomeUiState(
     val sections: List<HomeSection> = emptyList(),
     val loading: Boolean = false,
+    /**
+     * 用户**下拉**触发的刷新。和 [loading] 分开 —— 下拉指示器只该在用户自己下拉时转圈，
+     * 首屏加载转的是页面中央的 LoadingBox。
+     */
+    val refreshing: Boolean = false,
     val error: String? = null,
     val loadedOnce: Boolean = false,
 )
@@ -44,6 +49,21 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
                         loadedOnce = true,
                         error = e.friendlyMessage(),
                     ) }
+                }
+        }
+    }
+
+    /** 用户下拉刷新。**不清空现有内容** —— 清空会让人看到整页闪一下变空白。 */
+    fun refresh() {
+        if (_state.value.refreshing) return
+        _state.update { it.copy(refreshing = true, error = null) }
+        viewModelScope.launch {
+            runCatching { repo.home() }
+                .onSuccess { data ->
+                    _state.value = HomeUiState(sections = data.sections, loadedOnce = true)
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
                 }
         }
     }

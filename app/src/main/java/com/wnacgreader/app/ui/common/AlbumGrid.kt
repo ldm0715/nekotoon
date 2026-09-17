@@ -24,35 +24,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumBrief
-import com.wnacgreader.app.ui.common.LocalWorkMode
-import com.wnacgreader.app.ui.common.imagesSuppressed
-import com.wnacgreader.app.ui.common.maskedTitle
-import com.wnacgreader.app.ui.common.workSafeImageModel
+import com.wnacgreader.app.ui.theme.Spacing
 
-/** 封面比例。列表页封面基本都是竖版。 */
-private const val COVER_ASPECT = 0.72f
+/**
+ * 封面比例。列表页封面基本都是竖版。
+ *
+ * 三处封面（网格卡片 / 详情页 / 书架缩略图）都用它，所以不再是 `private` ——
+ * 各写一个字面量迟早会漂。`ZoomablePage` 在拿不到图片尺寸时也回落到同一个值。
+ */
+internal const val COVER_ASPECT = 0.72f
 
 /**
  * 默认列数。
  *
- * 三列是实测下来最平衡的：本机屏宽约 395dp，扣掉 10dp 边距 ×2 和 10dp 间距 ×2，
- * 每张卡约 118dp，再去掉 6dp 内边距 ×2，封面约 106dp —— 竖版封面刚好能看清。
- * 四列会掉到 ~80dp，明显糊。
+ * 三列是实测下来最平衡的。以本机屏宽约 395dp 算：
+ * 扣掉页面边距 16dp ×2 和列间距 8dp ×2 → 每张卡 115.7dp。
+ * **封面是出血的**（铺满卡片整个宽度，不再留内边距），所以封面宽 = 115.7dp，
+ * 比收紧圆角之前的 106dp 还大一些。
+ * 四列会掉到约 85dp，明显糊。
+ *
+ * ⚠️ 首页「推荐」tab 的网格是手搭的（不能嵌 `LazyVerticalGrid`），
+ * 它直接引用这个常量，**不要再在那边写一遍 3** —— 两处各写一个字面量，
+ * 改一处漏一处，首页的作品卡就会比分类页大一圈或小一圈。
  */
-private const val DEFAULT_COLUMNS = 3
+internal const val DEFAULT_COLUMNS = 3
 
 /**
- * 相册卡片：白底圆角卡片 + 内嵌封面 + 文字，配合灰底页面形成分组层次。
+ * 相册卡片：卡片底 + **出血封面** + 文字区，配合页面底色形成分组层次。
  *
- * 占位色用 [MaterialTheme.colorScheme.outlineVariant] 而不是 surfaceVariant ——
- * 后者在这套主题里被让给了卡片色（浅色下是白），拿它当占位会看不见。
+ * 封面出血（而不是像以前那样四周留 6dp）有两个好处：出血后封面反而更大
+ * （115.7dp vs 106dp），文字区也跟封面左右对齐，卡片看起来是一块整体
+ * 而不是"一张带相框的图"。
+ *
+ * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
+ * 工作场合模式靠它们生效。
  */
 @Composable
 fun AlbumCard(
@@ -69,51 +78,35 @@ fun AlbumCard(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.padding(6.dp)) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(COVER_ASPECT)
-                    .clip(MaterialTheme.shapes.small),
-                color = MaterialTheme.colorScheme.outlineVariant,
+        Column {
+            AlbumCover(
+                coverUrl = coverUrl(album.cover, imgDomains),
+                albumId = album.id,
+                modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
+            )
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = Spacing.sm,
+                    vertical = Spacing.sm,
+                ),
             ) {
-                if (imagesSuppressed(LocalWorkMode.current)) {
-                    // 「不出图」档：显式标出被抑制，免得跟「加载失败」的灰块混淆
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "#${album.id}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    AsyncImage(
-                        // cover 的原始域名是 *.wnacg.download（NXDOMAIN），先换域名，
-                        // 再按工作场合模式决定原图 / 马赛克
-                        model = workSafeImageModel(coverUrl(album.cover, imgDomains)),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                Text(
+                    text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 只留类别（如「同人誌／漢化」）—— 页数这类噪声不放卡片上，
+                // 详情页有完整信息
+                Text(
+                    text = subtitle ?: album.category.ifBlank { "未分类" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
-            Text(
-                text = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
-            )
-            // 只留类别（如「同人誌／漢化」）—— 页数这类噪声不放卡片上，
-            // 详情页有完整信息
-            Text(
-                text = subtitle ?: album.category.ifBlank { "未分类" },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp, bottom = 2.dp),
-            )
         }
     }
 }
@@ -121,8 +114,9 @@ fun AlbumCard(
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
  *
- * 列数见 [DEFAULT_COLUMNS]。注意卡片有 6dp 内边距，封面宽 = 卡片宽 - 12dp，
- * 列数越多内边距占比越高。
+ * 列数见 [DEFAULT_COLUMNS]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
+ * 这两个值跟首页「推荐」tab 手搭的网格**必须一致**，否则首页的作品卡
+ * 会比分类页小一圈。
  */
 @Composable
 fun AlbumGrid(
@@ -155,9 +149,9 @@ fun AlbumGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         if (header != null) {
             item(span = { GridItemSpan(maxLineSpan) }) { header() }

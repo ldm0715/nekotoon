@@ -1,0 +1,47 @@
+package com.wnacgreader.app.ui.theme
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
+
+/**
+ * 圆角尺度。**收紧过一轮** —— 之前 `extraSmall` 和 `small` 都是 12dp、
+ * 卡片 20dp，chip / 按钮 / 输入框 / 卡片全挤在 12–20dp 这一小段里，
+ * 所有东西看起来都是同一个圆润度的胶囊，界面没有结构层次。
+ *
+ * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 24dp）。
+ */
+object AppShapes {
+    /** 标签 / Chip。小元素不需要圆角。 */
+    val Chip = RoundedCornerShape(6.dp)
+
+    /** 封面图。比卡片圆角小一点，免得出血后在卡片内显得"圆得不一样"。 */
+    val Cover = RoundedCornerShape(8.dp)
+
+    /** 按钮 / 输入框。 */
+    val Button = RoundedCornerShape(10.dp)
+
+    /** 卡片。原来是 20dp。 */
+    val Card = RoundedCornerShape(12.dp)
+
+    /** 底部弹层 / 对话框。 */
+    val Sheet = RoundedCornerShape(24.dp)
+}
+
+/**
+ * 映射到 Material3 的 `Shapes` 槽位，让**用默认形状的 M3 组件**自动跟上：
+ * `OutlinedTextField` 取 `extraSmall`，`Chip` 取 `small`，`Card` 取 `medium`，
+ * `AlertDialog` / `ModalBottomSheet` 取 `extraLarge`。
+ *
+ * ⚠️ **`Button` / `OutlinedButton` / `TextButton` 不在其列** ——
+ * 它们的形状来自 `ButtonDefaults.shape`（`ShapeDefaults.Full`，一个胶囊），
+ * 跟 `Shapes` 没关系。所以评审说的「描边胶囊按钮」改 `Shapes` 是改不掉的，
+ * 必须走 [com.wnacgreader.app.ui.common.PrimaryButton] 这类包装件。
+ */
+internal val M3Shapes = Shapes(
+    extraSmall = AppShapes.Button,
+    small = AppShapes.Chip,
+    medium = AppShapes.Card,
+    large = AppShapes.Button,
+    extraLarge = AppShapes.Sheet,
+)

@@ -51,9 +51,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        /** 与 `GroupedBg` / `GroupedBgDark` 保持一致 */
+        /**
+         * 与 `GroupedBg` / `GroupedBgDark` 保持一致。
+         *
+         * ⚠️ 改这里必须**同时**改 `res/values{,-night}/colors.xml` 的 `window_background`
+         * 和 `Colors.kt` 里的 `GroupedBg*` —— 三处任一处不同步，冷启动第一帧就会跳色。
+         */
         const val WINDOW_BG_LIGHT = 0xFFF2F2F7.toInt()
-        const val WINDOW_BG_DARK = 0xFF000000.toInt()
+        const val WINDOW_BG_DARK = 0xFF101112.toInt()
     }
 }
 

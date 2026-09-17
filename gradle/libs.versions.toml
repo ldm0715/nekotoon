@@ -48,8 +48,13 @@ compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 compose-material3 = { group = "androidx.compose.material3", name = "material3" }
-# material3 1.4 起不再传递依赖图标库，但底部导航必须给 icon，所以显式只要 core（不用 extended，省 ~10MB）
+# material3 1.4 起不再传递依赖图标库，但底部导航必须给 icon，所以显式加图标库。
 compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
+# ⚠️ extended 已被 Google **冻结在 1.7.8**（官方停止发布更新，并从最新的 Material 3 里移出，
+# 只能手动引用）。所以这里钉死版本，不走 BOM —— 万一哪天 BOM 不再管理它就变成构建失败。
+# 代价：debug / release 都 +约 10MB（release 的 isMinifyEnabled = false，R8 不会裁）。
+# 换来的：FilterList / Download / Bookmarks 这类 core 里没有的图标可用。
+compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended", version = "1.7.8" }
 
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }

@@ -287,13 +287,78 @@ val LocalWorkMode = compositionLocalOf { WorkMode.MOSAIC }
 
 ---
 
-## 八、本项目的主题文件
+## 八、★ 组件不一定听你的主题
+
+M3 的组件不是直接读 `MaterialTheme` 来决定长相的，而是读**设计 token**，
+再由 token 映射回你的主题。这个映射**不是全覆盖**：
+
+```
+你写的 MaterialTheme(shapes = ...)
+        ↓
+ShapesKt.fromToken(你的 Shapes, CornerMedium) → 你的 shapes.medium   ✓ 听你的
+ShapesKt.fromToken(你的 Shapes, CornerFull)   → CircleShape          ✗ 硬编码，不看主题
+```
+
+**后果**：改完 `Shapes` / `colorScheme`，有的组件跟着变，有的纹丝不动。
+更麻烦的是**同一个组件的不同状态可能读不同的 token**。
+
+### 实测踩到的五处
+
+| 组件 | 不听主题的部分 | 后果 |
+|---|---|---|
+| `Button` / `OutlinedButton` / `TextButton` | 形状是 `CornerFull` → 硬编码 `CircleShape` | 改 `Shapes` 对按钮完全无效，永远是胶囊 |
+| **同上，按下态** | 形状读 `Shapes.small` | 改了 `small` 之后，按钮**一按下去会从胶囊突变成圆角矩形** |
+| `SegmentedButton` | 形状是 `CornerFull` | 分段控件永远是胶囊 |
+| `Tab` | `unselectedContentColor` 的默认值**就是** `selectedContentColor` | 几个 tab 的标签全是一个颜色，看不出选中哪个 |
+| `NavigationBar` | `tonalElevation` 默认 3dp，会把 `surfaceTint`（= primary）叠上去 | 底栏被染上一层主色调 |
+
+`Tab` 那条尤其阴 —— 两个参数的默认值互相引用，光看函数签名看不出来。
+`Button` 那条也阴 —— 静止态和按下态读两个不同的 token，改圆角时只想到静止态就会漏。
+
+### 怎么查
+
+**别猜，也别只信文档 —— 反编译你现在实际装的那个版本**
+（方法见 [12 · 反编译看你用的库到底是什么样](12-testing-debugging.md)）：
+
+```bash
+unzip -o material3.aar classes.jar
+
+# 看某个组件读哪些 token
+javap -p -c -classpath classes.jar androidx.compose.material3.tokens.ButtonSmallTokens
+#   ContainerShapeRound   = ShapeKeyTokens.CornerFull
+#   PressedContainerShape = ShapeKeyTokens.CornerSmall   ← 按下态读 Shapes.small！
+
+# 看 token 映射到什么
+javap -p -c -classpath classes.jar androidx.compose.material3.ShapesKt | grep -A40 fromToken
+```
+
+`tokens/` 目录下每个组件都有一个 `XxxTokens` 类，字段名就是它的 token。
+这是**唯一可信的答案来源** —— 文档会过时，你装的这个版本不会。
+
+### 应对
+
+1. **形状/颜色和主题对不上的组件，包一层自己的组件**，把 `shape` / `colors` 显式传死，
+   别在页面里裸用。本项目 `ui/common/Buttons.kt` 存在的**唯一**理由就是这个。
+2. **改了 token 要连带检查它的所有消费者**，包括那些"看不到"的（比如按下态）。
+   本项目把 `Shapes.small` 从 12dp 改成 6dp 时，同批转换了 9 处 `Button`/`OutlinedButton` ——
+   不换的话，用户每次按按钮都会看到形状跳变。
+
+---
+
+## 九、本项目的主题文件
 
 ```
 ui/theme/
-├── Colors.kt    色值常量 —— 从 OpenMinis 移植，带出处与许可说明
-└── Theme.kt     LightColors / DarkColors / AppShapes / WnacgReaderTheme
+├── Colors.kt    色值常量
+├── Shape.kt     AppShapes（命名 token）+ 映射到 M3 的 Shapes 槽位
+├── Spacing.kt   间距阶梯
+├── Type.kt      排版（只改 letterSpacing + 标题字重）
+└── Theme.kt     接线：colorScheme / shapes / typography
 ```
+
+**分成五个文件而不是一个 `Tokens.kt`**：这四类的变化频率和审查方式不同 ——
+颜色要对着对比度核、圆角要对着 M3 槽位核（见上一节）、间距要对着网格算式核、
+字号要对着中文排版核。分开之后每次改动的 diff 天然按关注点分开。
 
 ### ⚠️ 许可提示
 
@@ -305,12 +370,16 @@ GPL-3.0 发布，要么自行取一套相近但不同的色值。
 
 ---
 
-## 九、本项目里的位置
+## 十、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
-| `ui/theme/Colors.kt` | 色值常量、分组卡片的配色思路 |
-| `ui/theme/Theme.kt` | ColorScheme 覆盖、`Shapes`、主题函数、为什么关掉动态取色 |
+| `ui/theme/Colors.kt` | 色值常量、分组卡片的配色思路、**颜色职责表** |
+| `ui/theme/Shape.kt` | 命名圆角 token、映射到 M3 槽位、`CornerFull` 的说明 |
+| `ui/theme/Spacing.kt` | 间距阶梯，以及为什么用普通 `object` 而不是 `CompositionLocal` |
+| `ui/theme/Type.kt` | 中文字距归零、为什么**不**钉 `fontFamily` |
+| `ui/theme/Theme.kt` | 接线 |
+| `ui/common/Buttons.kt` | 因为 `CornerFull` 而不得不用包装件的例子 |
 | `ui/common/WorkSafe.kt` | `CompositionLocal` 的完整例子 |
 | `MainActivity.kt` | 主题模式解析（跟随系统 / 暗色 / 亮色） |
 | `res/values{,-night}/themes.xml` | 窗口底色与 Compose 主题对齐 |

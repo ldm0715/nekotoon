@@ -1,19 +1,17 @@
 package com.wnacgreader.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 
 /**
- * iOS 系统分组卡片风格的主题。配色与形状取值见 [Colors.kt] 的说明与出处。
+ * 分组卡片风格的主题。配色见 [Colors.kt]，圆角见 [Shape.kt]，
+ * 间距见 [Spacing]，排版见 [Type.kt]。
  *
  * ⚠️ **刻意不支持 Material You 动态取色**。
- * 原设计是一套有明确取向的配色（降饱和蓝 + 中性分组底），
+ * 这是一套有明确取向的配色（单一降饱和蓝 + 中性分组底），
  * 动态取色会把它整个覆盖掉 —— 开了就等于没做这套主题。
  */
 private val LightColors = lightColorScheme(
@@ -30,7 +28,7 @@ private val LightColors = lightColorScheme(
     tertiaryContainer = AccentTertiaryContainer,
     onTertiaryContainer = AccentOnTertiaryContainer,
 
-    // 页面底色 = iOS systemGroupedBackground
+    // 页面底色
     background = GroupedBg,
     onBackground = OnSurfaceLight,
     surface = GroupedBg,
@@ -59,6 +57,11 @@ private val DarkColors = darkColorScheme(
     onSecondary = AccentOnSecondaryDark,
     secondaryContainer = AccentSecondaryContainerDark,
     onSecondaryContainer = AccentOnSecondaryContainerDark,
+    // ⚠️ 这四条以前是缺的 —— 缺了就会回落到 M3 默认的**紫色**
+    tertiary = AccentTertiaryDark,
+    onTertiary = AccentOnTertiaryDark,
+    tertiaryContainer = AccentTertiaryContainerDark,
+    onTertiaryContainer = AccentOnTertiaryContainerDark,
 
     background = GroupedBgDark,
     onBackground = OnSurfaceDark,
@@ -78,19 +81,6 @@ private val DarkColors = darkColorScheme(
     outlineVariant = NeutralOutlineDark,
 )
 
-/**
- * 大圆角是这套观感的一半。Material3 的用途约定：
- * DropdownMenu / TextField 用 `extraSmall`，Chip 用 `small`，
- * **Card / Snackbar 用 `medium`**，Dialog / BottomSheet 用 `extraLarge`。
- */
-private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
-
 @Composable
 fun WnacgReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -98,7 +88,8 @@ fun WnacgReaderTheme(
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        shapes = AppShapes,
+        shapes = M3Shapes,
+        typography = AppTypography,
         content = content,
     )
 }

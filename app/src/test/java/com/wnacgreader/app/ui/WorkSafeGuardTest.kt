@@ -1,0 +1,119 @@
+package com.wnacgreader.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 工作场合模式的**防绕过测试**。这是个源码扫描测试，不是行为测试 ——
+ * 项目没有 Compose UI 测试基建，而这里要守的是「有没有人新写了一个绕过点」，
+ * 那是个结构性属性，扫源码反而比跑 UI 更直接、更便宜。
+ *
+ * ## 为什么必须有这条
+ *
+ * 「马赛克 / 不出图」靠两条约定生效：
+ * 1. 图片必须走 [com.wnacgreader.app.ui.common.workSafeImageModel]
+ *    （`NO_IMAGES` 时返回 null，**不发请求**）
+ * 2. 作品标题必须走 [com.wnacgreader.app.ui.common.maskedTitle]
+ *
+ * 两者都是**约定**，编译器不会拦。只要有一个页面直接写
+ * `AsyncImage(model = coverUrl(...))`，或者直接 `Text(album.title)`，
+ * 那一页就整页漏掉 —— 而作者自己测的时候是正常模式，根本看不见。
+ *
+ * 所以这里把它变成可执行的：**新增展示封面的组件时必须走 `AlbumCover`，
+ * 新增展示标题的地方必须走 `maskedTitle`**，否则这个测试红。
+ */
+class WorkSafeGuardTest {
+
+    /**
+     * 允许直接出现 `AsyncImage` 的文件。
+     *
+     * - `AlbumCover.kt` —— 封面图的唯一入口，三分支都在里面
+     * - `ReaderPageImage.kt` —— **整页图**的唯一入口（阅读器的 `PageImage` 和
+     *   详情页预览九宫格都走它）。它不是封面（页图本来就没有标题），
+     *   但带域名降级链，和封面不是一回事
+     *
+     * 新增展示图片的组件时**不要往这里加名字** —— 先想清楚能不能复用上面两个。
+     * 这个白名单每次变长都应该是一次经过思考的例外。
+     */
+    private val asyncImageAllowed = setOf("AlbumCover.kt", "ReaderPageImage.kt")
+
+    /**
+     * 会被当成「作品标题」的接收者名。
+     *
+     * ⚠️ 这是个**启发式**，不是类型分析 —— 所以特意用了白名单而不是
+     * 「凡是 `.title` 都算」。`section.title`（首页分组的分类名，如「最新更新」）
+     * 是普通字符串，不需要脱敏；如果放开成 `.title` 就会误伤它。
+     *
+     * 新增实体类型时把变量名加进来即可。
+     */
+    private val albumTitleReceivers = listOf("album", "detail", "item", "entry", "work")
+
+    private val albumTitlePattern = Regex(
+        """\b(${albumTitleReceivers.joinToString("|")})\.title\b""",
+    )
+
+    // ---------- 基本前提 ----------
+
+    @Test
+    fun `单测的工作目录下能定位到源码根`() {
+        val src = sourceRoot()
+        // 显式断言而不是让它在空文件列表上"通过"——
+        // 路径假设一旦失效，这个测试就会变成安慰剂，静默地什么都不检查。
+        assertTrue("源码根不存在：${src.absolutePath}", src.isDirectory)
+        assertTrue("源码根下没有 kt 文件：${src.absolutePath}", sourceFiles().isNotEmpty())
+    }
+
+    // ---------- 规则一：图片 ----------
+
+    @Test
+    fun `AsyncImage 只允许出现在 AlbumCover 与 PageImage 里`() {
+        val offenders = sourceFiles()
+            .filter { it.name !in asyncImageAllowed }
+            .filter { it.readText().contains("AsyncImage(") }
+            .map { it.relativePath() }
+            .sorted()
+
+        assertEquals(
+            "这些文件直接用了 AsyncImage —— 绕过 workSafeImageModel 就没法保证" +
+                "「不出图」档不发请求。封面的正解是 AlbumCover。",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
+    // ---------- 规则二：标题 ----------
+
+    @Test
+    fun `直接渲染作品标题的地方必须同时调 maskedTitle`() {
+        val offenders = sourceFiles()
+            // 没在渲染的文件（ViewModel 里把标题写进数据库之类）不算
+            .filter { it.readText().contains("Text(") }
+            .filter { albumTitlePattern.containsMatchIn(it.readText()) }
+            .filter { !it.readText().contains("maskedTitle(") }
+            .map { it.relativePath() }
+            .sorted()
+
+        assertEquals(
+            "这些文件渲染了作品标题却没调 maskedTitle —— 标题本身就是最露骨的部分，" +
+                "只糊图不糊标题等于没做。",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
+    // ---------- 扫描基建 ----------
+
+    /**
+     * AGP 的 JVM 单测工作目录是**模块目录**（`app/`），不是仓库根。
+     * 所以这里是 `app/src/main/java`。
+     */
+    private fun sourceRoot(): File =
+        File(System.getProperty("user.dir"), "src/main/java")
+
+    private fun sourceFiles(): List<File> =
+        sourceRoot().walkTopDown().filter { it.extension == "kt" }.toList()
+
+    private fun File.relativePath(): String = relativeTo(sourceRoot()).path
+}

@@ -2,6 +2,10 @@ package com.wnacgreader.app.data.api
 
 import com.wnacgreader.app.data.api.dto.ApiEnvelope
 import com.wnacgreader.app.data.net.ImageHostMapper
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /**
@@ -36,3 +40,22 @@ fun <T> ApiEnvelope<T>.unwrap(): T {
 /** 把封面 / 页图 URL 换成可达域名。见 [ImageHostMapper]。 */
 fun coverUrl(raw: String, imgDomains: List<String>): String? =
     imgDomains.firstOrNull()?.let { ImageHostMapper.map(raw, it) }
+
+/**
+ * 只取信封里的 `code`，不做任何 DTO 映射。
+ *
+ * ⚠️ **这个接口恒返回 HTTP 200，成败只能看 body 的 `code`。**
+ * 只看 `response.isSuccessful` 会把限速 / 业务错误全当成成功 ——
+ * 线路探测就这么错过一次：被限速的响应因为「服务端直接拒掉、没走后面的逻辑」
+ * 反而比正常响应**更快**，于是被选成最快线路，所有线路都显示「很快」却什么都拉不到。
+ *
+ * 用 `parseToJsonElement` 而不是 decode 成具体 DTO —— 这里只关心 code，
+ * 不该被 DTO 的字段变化影响（`app_config` 的 payload 是嵌套字符串，解析本来就重）。
+ *
+ * @return 拿不到 code 时返回 `null`（调用方按「非限速」降级处理）。
+ */
+internal fun apiBodyCode(body: String): Int? = runCatching {
+    LENIENT_JSON.parseToJsonElement(body).jsonObject["code"]?.jsonPrimitive?.int
+}.getOrNull()
+
+private val LENIENT_JSON = Json { ignoreUnknownKeys = true }

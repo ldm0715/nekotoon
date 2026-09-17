@@ -53,6 +53,7 @@ fun RankingScreen(
             onAlbumClick = onAlbumClick,
             onRetry = viewModel.pager::retry,
             onLoadMore = viewModel.pager::loadMore,
+            onRefresh = viewModel.pager::pullRefresh,
             emptyText = "榜单暂时没有内容",
         )
     }

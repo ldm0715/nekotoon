@@ -3,35 +3,30 @@ package com.wnacgreader.app.ui.reader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.repo.ReaderPage
-import com.wnacgreader.app.ui.common.LocalImgDomains
-import com.wnacgreader.app.ui.common.workSafeImageModel
+import com.wnacgreader.app.ui.common.ReaderPageImage
 
 /**
- * 一页图，**带域名降级链**。
+ * 阅读器的一整页图，**带域名降级链**。
  *
  * 之前的实现是裸 `AsyncImage` —— 加载失败后什么都不做，用户看到一块永久黑屏，
- * 而且没有任何重试入口。这里按顺序换图片域名重试，全失败才报错。
+ * 而且没有任何重试入口。现在按顺序换图片域名重试，全失败才报错
+ * （降级链本身在 [ReaderPageImage] 里，和详情页的预览缩略图共用）。
  *
  * 全失败最常见的原因是 `verify` 签名过期（**实测按 6 小时 UTC 网格轮换**，
  * 单个 URL 有效期只有 0～6 小时），所以主要出口是「重新加载」（重拉 `act=pages`），
  * 而不是原地死重试。
  *
- * ⚠️ **本地文件不走降级链**：离线时换域名毫无意义。
+ * ⚠️ **「不出图」档由 [ZoomablePage] 在外层拦掉**，不会走到这里 ——
+ * 走到这里时模型会是 `null`，[ReaderPageImage] 什么都画不出来。
  */
 @Composable
 fun PageImage(
@@ -41,34 +36,19 @@ fun PageImage(
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val domains = LocalImgDomains.current
-
-    // ReaderContent 在 load() 期间会整个离开组合（门禁是 state.ready），
-    // 所以重新加载后这里天然是干净的，不需要额外的 generation 计数。
-    var attempt by remember(page.index, highSpeed) { mutableIntStateOf(0) }
-
-    val chain = remember(page.index, highSpeed, page.url, domains) {
-        // 本地文件优先，且只有它一个候选
-        page.localFile?.let { listOf<Any>(it) }
-            ?: (listOf(page.urlFor(highSpeed)) + page.alternates(highSpeed, domains))
-    }
-
-    if (attempt >= chain.size) {
-        PageLoadFailed(
-            pageNumber = page.displayNumber,
-            offline = page.localFile != null,
-            onRetry = { attempt = 0 },
-            onReload = onReload,
-            modifier = modifier,
-        )
-        return
-    }
-
-    AsyncImage(
-        model = workSafeImageModel(chain[attempt]),
-        contentDescription = null,
+    ReaderPageImage(
+        page = page,
+        highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
-        onError = { attempt += 1 },
+        onExhausted = { pageNumber, retry ->
+            PageLoadFailed(
+                pageNumber = pageNumber,
+                // 本地文件不走降级链，所以「有本地文件」等价于「离线」
+                offline = page.localFile != null,
+                onRetry = retry,
+                onReload = onReload,
+            )
+        },
         modifier = modifier.fillMaxSize(),
     )
 }
@@ -77,12 +57,13 @@ fun PageImage(
 private fun PageLoadFailed(
     pageNumber: Int,
     offline: Boolean,
+    /** 把降级链拨回第一个候选，原地再试一遍。 */
     onRetry: () -> Unit,
+    /** 重拉 `act=pages`。签名过期时这才是有效的动作。 */
     onReload: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

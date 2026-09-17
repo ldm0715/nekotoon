@@ -314,6 +314,48 @@ Column {
 > `LazyColumn` 里再放一个 `LazyColumn`（同方向）同样会出问题。
 > 不同方向可以（`LazyColumn` 里放 `LazyRow` 是常见做法）。
 
+### ★ 反过来：在 `LazyColumn` 的 item 里「占满一屏」
+
+有时候你需要**一屏高**的静态内容（加载中 / 空 / 错误提示），
+而它恰好在 `LazyColumn` 的一个 item 里：
+
+```kotlin
+// ✗ 崩。LazyColumn 给 item 的高度约束是无限的，`fillMaxSize` 撑到无穷大
+LazyColumn {
+    item { Box(Modifier.fillMaxSize()) { EmptyView() } }
+}
+
+// ✓ LazyItemScope 提供了一个专门干这个的
+LazyColumn {
+    item { Box(Modifier.fillParentMaxSize()) { EmptyView() } }
+}
+```
+
+> ⚠️ `fillParentMaxSize()` **不是普通 Modifier** —— 它是 `LazyItemScope` 的成员，
+> 只在 `item { }` 的接收者作用域里可见。所以**不能 `import` 它**，
+> 写了 `import androidx.compose.foundation.layout.fillParentMaxSize` 会报找不到。
+
+### ★ 「下拉刷新」要求内容是**可滚动**的
+
+`PullToRefreshBox` 是靠 **nested scroll** 收手势的：它挂一个父级
+`NestedScrollConnection`，接子级滚动时没消费掉的量。
+
+所以如果内容是**静态 `Box`**（没有滚动来源），**一个事件都不会派发上来，下拉完全没反应**。
+上面那个 `fillParentMaxSize` 的写法正好一举两得 —— `LazyColumn` 自带 `scrollable`：
+
+```kotlin
+@Composable
+fun PullableState(content: @Composable () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { Box(Modifier.fillParentMaxSize()) { content() } }
+    }
+}
+```
+
+> 💡 **这个坑值得记住**：加载失败的时候恰恰是用户最想下拉重试的时候。
+> 一开始只给「有内容」的分支包了下拉刷新，结果接口一挂、整页变成错误态，下拉直接失效 ——
+> 功能在最需要它的时候消失了。
+
 ---
 
 ## 六、滚动状态

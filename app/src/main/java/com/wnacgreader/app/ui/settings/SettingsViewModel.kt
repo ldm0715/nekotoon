@@ -32,10 +32,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, DohDns.DEFAULT_ENDPOINTS)
 
     init {
-        // 先用持久化的线路立刻可用，再在后台重新探测
+        // 只恢复持久化状态，**不探测**。
+        //
+        // ⚠️ 这里以前是无条件 `refresh()`，那是**探测全部线路**的请求（一次 8~10 个），
+        // 每次进设置页都打一遍。而且出口 IP 被限速时会变成
+        // 「重试 → 更被限速 → 再重试」的自锁，等多久都出不来。
+        //
+        // 现在全 App **没有任何自动探测点**：冷启动用持久化的那条线路，
+        // 想测速就点顶栏的 ↻（测完自动切到最快的那条）。
         viewModelScope.launch {
             container.lineManager.bootstrapIfNeeded()
-            container.lineManager.refresh()
         }
     }
 

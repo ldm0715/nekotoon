@@ -1,6 +1,7 @@
 package com.wnacgreader.app.data.net
 
 import android.util.Log
+import com.wnacgreader.app.data.api.apiBodyCode
 import com.wnacgreader.app.data.api.apiUrl
 import com.wnacgreader.app.data.api.dto.ApiEnvelope
 import com.wnacgreader.app.data.api.dto.AppConfigData
@@ -26,19 +27,29 @@ data class Line(val baseUrl: String, val rttMs: Long? = null) {
     val isReachable: Boolean get() = rttMs != null
 }
 
+/**
+ * 线路池的状态。
+ *
+ * ## 模型：**永远有一条固定的线路，永远不自动测速**
+ *
+ * - [currentBase] / [pinnedBase] 现在是**同一个东西**（保留两个字段只是因为
+ *   [currentBase] 在状态还没恢复出来时可以是 null，读的地方要能回落）
+ * - 首次安装直接定 [LineManager.DEFAULT_BASE]，**零请求**
+ * - 想换线路只有两条路：点某一行（[LineManager.select]），
+ *   或者点顶栏 ↻ 测速（[LineManager.refresh]，测完自动切最快的那条）
+ *
+ * 以前这里是「自动择优 + 失败自动切换」，那是个请求放大器：
+ * 每次进设置页探一轮、失败时一条请求放大成 N 条，出口 IP 被限速时
+ * 会变成「重试 → 更被限速」的自锁。现在全 App 没有任何自动探测点。
+ */
 data class LinesUiState(
     val lines: List<Line> = emptyList(),
+    /** 当前在用的线路。状态未就绪时为 `null`，读的地方回落到 [LineManager.DEFAULT_BASE]。 */
     val currentBase: String? = null,
-    /**
-     * 用户**手动固定**的线路；`null` = 自动择优。
-     *
-     * 和 [currentBase] 的区别：`currentBase` 是「这一刻实际在用的」，
-     * 会随失败切换漂移；`pinnedBase` 是**用户意图**，只有主动解除或探测到
-     * 它确实不可达时才会变。
-     */
+    /** 用户定下的那条。语义上和 [currentBase] 相同，见类注释。 */
     val pinnedBase: String? = null,
     val imgDomains: List<String> = emptyList(),
-    /** 用户手选的图片裸域名；`null` = 按延迟自动排序 */
+    /** 用户定下的图片裸域名。**永远非空** —— 首次安装就是 [LineManager.DEFAULT_IMG_DOMAINS] 的第一条。 */
     val pinnedImgDomain: String? = null,
     /** 图片域名 → TTFB，探测过才有值 */
     val imgRtt: Map<String, Long> = emptyMap(),
@@ -46,12 +57,8 @@ data class LinesUiState(
     val probingImg: Boolean = false,
     val lastError: String? = null,
 ) {
-    val isPinned: Boolean get() = pinnedBase != null
-
-    val isImgPinned: Boolean get() = pinnedImgDomain != null
-
     /**
-     * 实际该用的图片域名顺序：固定的排第一，其余按 TTFB 升序（没测过的排最后）。
+     * 实际该用的图片域名顺序：**选定的那个排第一**，其余按 TTFB 升序（没测过的排最后）。
      *
      * 这是 Phase 5 的杠杆点 —— 全 App 的封面都走 `ApiUrls.coverUrl(cover, imgDomains)`，
      * 而它只看 `first()`。把它喂给各个界面，用户的域名选择就自动生效，
@@ -67,25 +74,27 @@ data class LinesUiState(
 }
 
 /**
- * 线路池：种子 ∪ 服务端下发，去重、探测、择优、失败切换、持久化。
+ * 线路池：种子 ∪ 服务端下发，去重、探测、持久化。
  *
- * ## 冷启动顺序（`reader-api.md` §1.3）
+ * ## 模型：永远有一条固定的线路，永远不自动测速
  *
- * ```
- * 本地种子(4条，写死) → 探测 → 连上 → 调 app_config → 得到服务端列表
- *   → 合并去重 → 重新探测 → 持久化
- * ```
+ * - **首次安装**直接定 [DEFAULT_BASE]（种子第一条），**零请求**即可开始工作
+ * - **冷启动**用持久化的那条，同样零请求
+ * - **想换线路只有两条路**：[select]（点设置页里的某一行）或
+ *   [refresh]（点顶栏 ↻ 测速，测完自动切最快的那条）
  *
- * ⚠️ 两条都不能只用：只用种子会错过服务端轮换，只用服务端列表则首次启动时它是空的
- * （拿它本身就需要先连上一条线路）。
+ * 接口线路和图片线路是两套独立的设置，但**模型完全一样**：
+ * 平时固定用一条，想换就手动测一次。
  *
- * ## 固定 / 自动
+ * ## ⚠️ 为什么把「自动择优」整套删了
  *
- * 用户可以在设置里手动固定一条线路。固定之后 [refresh] **只更新各条的 RTT，
- * 不再抢走 [LinesUiState.currentBase]** —— 否则每次进设置页自动探测一次，
- * 手动选择就被静默覆盖了。只有探测发现固定的那条**不可达**时才自动解除。
+ * 旧实现里 `refresh()` 会在每次进设置页时被自动调用（`SettingsViewModel.init`），
+ * 一次要打 8~10 个请求。更糟的是它有个**自锁**：
+ * 「探测失败 → 重试 → 更被限速 → 再重试」，出口 IP 一旦被限速就再也出不来。
+ * 出口 IP 是共用的（校园网 / 公共 WiFi），触发门槛比想象中低。
  *
- * 运行时的一次 [IOException] 不算数：只做 60s 降权，不解除固定。
+ * 另外旧实现还会在失败时**依次重试所有线路**，把一次请求放大成 N 次 ——
+ * 在被限速的场景下这等于火上浇油。现在 [withLine] 失败就失败。
  *
  * ## 为什么只在这里裸用 OkHttp
  *
@@ -106,11 +115,7 @@ class LineManager(
     /** 固定的从域名优先的有序列表，供 `ImageHostMapper` 使用。 */
     val imgDomains: List<String> get() = _state.value.orderedImgDomains
 
-    /** 固定线路刚失败过的时刻。避免每次请求都先白等一遍超时。 */
-    @Volatile
-    private var pinnedUnhealthyAt: Long = 0L
-
-    /** 冷启动用：先把持久化的状态恢复出来，不发任何请求。 */
+    /** 冷启动用：先把持久化的状态恢复出来，**不发任何请求**。 */
     suspend fun bootstrapIfNeeded() {
         if (_state.value.lines.isNotEmpty()) return
         val persisted = runCatching { settings.knownLines.first() }.getOrNull().orEmpty()
@@ -119,19 +124,43 @@ class LineManager(
         val pinnedImg = runCatching { settings.pinnedImgDomain.first() }.getOrNull()
         val pinnedLine = persisted.firstOrNull { it.baseUrl == pinned }
 
+        // 首次安装时没有任何持久化状态，也要**立刻定下一条**来用。
+        // 以前这里是「不定，等探测决定」，于是每次冷启动都得先探一轮才有线路可用 ——
+        // 现在默认就是种子第一条，零请求即可开始工作。
+        val defaultBase = persisted.firstOrNull { it.rttMs != null }?.baseUrl
+            ?: persisted.firstOrNull()?.baseUrl
+            ?: SEED_LINES.first()
+        val selected = pinnedLine?.baseUrl ?: defaultBase
+
         _state.value = LinesUiState(
             lines = persisted.map { Line(it.baseUrl, it.rttMs) },
-            // ⚠️ 固定线路**优先于**「最快的」—— 哪怕它持久化的 rttMs 是 null。
-            // 真不可达时由 refresh() 解除固定，withLine 也会自动回落。
-            currentBase = pinnedLine?.baseUrl
-                ?: persisted.firstOrNull { it.rttMs != null }?.baseUrl,
-            pinnedBase = pinnedLine?.baseUrl,
+            currentBase = selected,
+            pinnedBase = selected,
             imgDomains = domains.ifEmpty { DEFAULT_IMG_DOMAINS },
-            pinnedImgDomain = pinnedImg,
+            pinnedImgDomain = pinnedImg ?: DEFAULT_IMG_DOMAINS.first(),
         )
+
+        // 把默认值落盘，之后就一直是「用户固定的那条」。
+        // 只在确实没有时才写，避免每次启动都写一遍 DataStore。
+        if (pinnedLine == null) runCatching { settings.setSelectedLine(selected) }
+        if (pinnedImg == null) runCatching { settings.setPinnedImgDomain(DEFAULT_IMG_DOMAINS.first()) }
     }
 
-    /** 探测全部线路、拉 `app_config`、合并服务端列表并持久化。 */
+    /**
+     * **手动**测速：探测全部线路、拉 `app_config`、合并服务端列表、**切到最快的那条**、持久化。
+     *
+     * ## 只由用户点 ↻ 触发，绝不自动调用
+     *
+     * 一次要打 8~10 个请求（探 N 条 + 拉 `app_config` + 对新发现的线路再探一轮）。
+     * 以前它在 `SettingsViewModel.init` 里被无条件调用，等于每次进设置页都来一轮 ——
+     * 出口 IP 被限速时还会「重试 → 更被限速」自锁。现在**没有任何自动调用点**。
+     *
+     * ## 测完就切最快的
+     *
+     * 既然这是用户主动要求的一次测速，结果就该直接生效 ——
+     * 测完把最快的那条固定下来（[LinesUiState.pinnedBase]），与旧行为一致。
+     * 平时不测速时，用的始终是用户上次定下的那条，不会自己漂。
+     */
     suspend fun refresh() {
         _state.update { it.copy(probing = true, lastError = null) }
         try {
@@ -141,10 +170,15 @@ class LineManager(
             val first = probeAll(known)
             val best = first.filter { it.line.isReachable }.minByOrNull { it.line.rttMs!! }
             if (best == null) {
+                // ⚠️ 「全被限速」和「线路全不可达」是两回事，不能报同一句话。
+                // 限速时线路本身是好的，让用户以为线路坏了会把人引到完全错误的方向
+                // （去换线路、去改设置，而真正该做的是换个网络或等一会儿）。
+                val allThrottled = first.isNotEmpty() && first.all { it.throttled }
                 _state.update { it.copy(
                     lines = first.map { it.line },
                     probing = false,
-                    lastError = "所有 ${first.size} 条线路均不可达",
+                    lastError = if (allThrottled) THROTTLED_MESSAGE
+                    else "所有 ${first.size} 条线路均不可达",
                 ) }
                 return
             }
@@ -161,31 +195,21 @@ class LineManager(
                 .sortedWith(compareBy({ !it.line.isReachable }, { it.line.rttMs ?: Long.MAX_VALUE }))
                 .map { it.line }
 
-            // ④ 择优。**固定线路可达就不动它** —— 这是与旧实现最关键的差别。
-            val pinned = _state.value.pinnedBase
-            val pinnedLine = merged.firstOrNull { it.baseUrl == pinned }
-            val pinDropped = pinned != null && pinnedLine?.isReachable != true
-            val current = when {
-                pinnedLine?.isReachable == true -> pinnedLine.baseUrl
-                else -> merged.firstOrNull { it.isReachable }?.baseUrl
-            } ?: merged.first().baseUrl
+            val fastest = merged.firstOrNull { it.isReachable }?.baseUrl ?: best.line.baseUrl
 
             _state.update { it.copy(
                 lines = merged,
-                currentBase = current,
-                pinnedBase = if (pinDropped) null else pinned,
+                currentBase = fastest,
+                pinnedBase = fastest,
                 imgDomains = payload?.domains?.img.orEmpty().ifEmpty { DEFAULT_IMG_DOMAINS },
                 probing = false,
-                lastError = if (pinDropped) "固定的线路探测不可达，已切回自动选择" else null,
+                lastError = null,
             ) }
-            pinnedUnhealthyAt = 0L
 
             settings.setKnownLines(merged.map { SettingsStore.LineRecord(it.baseUrl, it.rttMs) })
             settings.setImgDomains(_state.value.imgDomains)
-            // ⚠️ 不要在这里写 setSelectedLine(current) —— 那等于每次探测都做一次
-            // 「自动固定」，用户的手动选择永远会被下一轮探测覆盖。
-            // selected_line 现在只由 select()/reset() 写。
-            if (pinDropped) settings.clearSelectedLine()
+            // 测速结果直接生效：把最快的那条记成用户的选择
+            settings.setSelectedLine(fastest)
         } catch (e: Exception) {
             Log.e(TAG, "刷新线路失败", e)
             _state.update { it.copy(probing = false, lastError = e.message ?: "未知错误") }
@@ -204,9 +228,8 @@ class LineManager(
     }
 
     /**
-     * 手动固定一条线路。
-     *
-     * 固定的是**用户意图**，之后 [refresh] 不会再抢走它。
+     * 手动选定一条线路。这是换线路的**唯一**入口
+     * （除了设置页的 ↻ 测速会自动选最快的那条）。
      */
     suspend fun select(base: String) {
         val line = _state.value.lines.firstOrNull { it.baseUrl == base } ?: return
@@ -215,25 +238,27 @@ class LineManager(
             pinnedBase = line.baseUrl,
             lastError = null,
         ) }
-        pinnedUnhealthyAt = 0L
         settings.setSelectedLine(line.baseUrl)
     }
 
-    /** 解除固定，回到自动择优。 */
+    /** 恢复默认线路：种子列表第一条。 */
     suspend fun reset() {
-        val fastest = _state.value.lines
-            .filter { it.isReachable }
-            .minByOrNull { it.rttMs ?: Long.MAX_VALUE }
+        val fallback = DEFAULT_BASE
         _state.update { it.copy(
-            pinnedBase = null,
-            currentBase = fastest?.baseUrl ?: _state.value.currentBase,
+            currentBase = fallback,
+            pinnedBase = fallback,
             lastError = null,
         ) }
-        pinnedUnhealthyAt = 0L
-        settings.clearSelectedLine()
+        settings.setSelectedLine(fallback)
     }
 
-    /** 探测每个图片域名的 TTFB。样本不足时返回空表并留下提示。 */
+    /**
+     * **手动**给图片域名测速，测完**切到最快的那条**。
+     *
+     * 和 [refresh] 一样，只由用户点 ↻ 触发，没有任何自动调用点 ——
+     * 图片域名和接口线路是两套独立的设置，但模型完全一致：
+     * 平时固定用一条，想换就手动测一次。
+     */
     suspend fun probeImgDomains(): Map<String, Long> {
         _state.update { it.copy(probingImg = true) }
         val raw = imgProbe.sample()
@@ -245,7 +270,14 @@ class LineManager(
             return emptyMap()
         }
         val rtt = imgProbe.probeAll(raw, _state.value.imgDomains)
-        _state.update { it.copy(imgRtt = rtt, probingImg = false) }
+        // 测速结果直接生效：把最快的那个固定下来
+        val fastest = rtt.minByOrNull { it.value }?.key
+        _state.update { it.copy(
+            imgRtt = rtt,
+            probingImg = false,
+            pinnedImgDomain = fastest ?: it.pinnedImgDomain,
+        ) }
+        if (fastest != null) runCatching { settings.setPinnedImgDomain(fastest) }
         if (rtt.isEmpty()) {
             _state.update { it.copy(lastError = "所有图片域名都探测失败") }
         }
@@ -258,59 +290,37 @@ class LineManager(
         settings.setPinnedImgDomain(domain)
     }
 
-    /** 解除图片域名固定，回到按延迟自动排序。 */
+    /** 恢复默认的图片域名（`qy0.ru`）。 */
     suspend fun resetImgDomain() {
-        _state.update { it.copy(pinnedImgDomain = null) }
-        settings.setPinnedImgDomain(null)
+        val fallback = DEFAULT_IMG_DOMAINS.first()
+        _state.update { it.copy(pinnedImgDomain = fallback) }
+        settings.setPinnedImgDomain(fallback)
     }
 
     /**
-     * 用当前最优线路执行 [block]，**网络层失败时自动切下一条**。
+     * 用**当前固定的那条线路**执行 [block]。失败就失败，不换别的线路重试。
      *
-     * ⚠️ 只有 [IOException]（连不上 / 超时 / DNS 失败）才触发切换。
-     * [com.wnacgreader.app.data.api.ApiException] 是服务端给出的合法业务响应，换线路也没用；
-     * Retrofit 的 `HttpException` 表示 action 不存在（多半是参数名写错），同样不该换。
+     * ## 为什么不做失败降级
+     *
+     * 1. **线路是用户定下的**，自动换等于绕过他的选择 —— 而且他无从知道换过
+     * 2. 失败降级会把**一次请求放大成 N 次**。出口被限速时这是致命的：
+     *    请求越多越出不来
+     * 3. 结果是可预测的：连不上就报错，用户去设置页点一次 ↻ 就能重新定一条
+     *
+     * 换线路的唯一入口是设置页的「重新探测」。
      */
-    suspend fun <T> withLine(block: suspend (base: String) -> T): T {
-        var lastError: IOException? = null
-        for (base in orderedBases()) {
-            try {
-                val result = block(base)
-                if (_state.value.currentBase != base) {
-                    Log.i(TAG, "线路已切换到 $base")
-                    _state.update { it.copy(currentBase = base) }
-                }
-                return result
-            } catch (e: IOException) {
-                Log.w(TAG, "线路 $base 失败，切下一条：${e.message}")
-                // 固定线路失败也**不解除固定** —— 一次瞬时 IOException 不该悄悄
-                // 丢掉用户的选择，只做 60s 降权。解除固定在 refresh() 里做。
-                if (base == _state.value.pinnedBase) {
-                    pinnedUnhealthyAt = System.currentTimeMillis()
-                    _state.update { it.copy(
-                        lastError = "固定线路暂时不可达，正在临时使用其它线路",
-                    ) }
-                }
-                lastError = e
-            }
-        }
-        throw lastError ?: IOException("没有可用线路")
-    }
+    suspend fun <T> withLine(block: suspend (base: String) -> T): T = block(currentBase())
 
-    /** 固定的（若健康）优先，然后当前线路，其余按延迟升序，探测失败的排最后。 */
-    private fun orderedBases(): List<String> {
-        val s = _state.value
-        val healthyPin = s.pinnedBase
-            ?.takeIf { System.currentTimeMillis() - pinnedUnhealthyAt > PINNED_COOLDOWN_MS }
-        val sorted = s.lines
-            .sortedWith(compareBy({ !it.isReachable }, { it.rttMs ?: Long.MAX_VALUE }))
-            .map { it.baseUrl }
-        // 指定了固定线路且健康时，它必须是第一个 —— 否则会先白等当前线路的超时
-        val head = if (healthyPin != null) listOf(healthyPin, s.currentBase) else listOf(s.currentBase)
-        return (head.filterNotNull() + sorted + SEED_LINES).distinct()
-    }
+    /** 当前线路。状态还没恢复出来时回落到种子第一条，保证任何时候都有得用。 */
+    private fun currentBase(): String =
+        _state.value.currentBase ?: SEED_LINES.first()
 
-    private class ProbeResult(val line: Line, val payload: AppConfigPayload?)
+    private class ProbeResult(
+        val line: Line,
+        val payload: AppConfigPayload?,
+        /** 这条探测拿到的是**限速**响应，结果作废。见 [probe]。 */
+        val throttled: Boolean = false,
+    )
 
     private suspend fun probeAll(bases: List<String>): List<ProbeResult> = coroutineScope {
         bases.map { base -> async(Dispatchers.IO) { probe(base) } }.awaitAll()
@@ -326,10 +336,22 @@ class LineManager(
                     // 服务端现拼，解析和传输耗时会把网络 RTT 淹掉。
                     val took = (System.nanoTime() - start) / 1_000_000
                     if (!response.isSuccessful) {
-                        ProbeResult(Line(base), null)
-                    } else {
-                        ProbeResult(Line(base, took), parsePayload(response.body.string()))
+                        return@use ProbeResult(Line(base), null)
                     }
+                    val body = response.body.string()
+
+                    // ⚠️ **必须看 body 的 code，不能只看 HTTP 状态码。**
+                    // 这个接口恒返回 HTTP 200、错误写在 body 里（见 `unwrap()` 的说明）。
+                    // 被限速时 body 是 `code=429`，但那也是一个「成功」的 HTTP 响应 ——
+                    // 不判它的话，限速回复会被当成探测成功，而且**限速回复通常比正常响应还快**
+                    // （服务端直接拒掉、没走后面的逻辑），于是它会排到最前面被选成最快线路。
+                    // 结果就是：被限速的机器上，所有线路都显示「很快」，但什么都拉不到。
+                    if (apiBodyCode(body) == RATE_LIMITED_CODE) {
+                        Log.d(TAG, "探测 $base 被限速（code=$RATE_LIMITED_CODE），结果作废")
+                        return@use ProbeResult(Line(base), null, throttled = true)
+                    }
+
+                    ProbeResult(Line(base, took), parsePayload(body))
                 }
         } catch (e: IOException) {
             Log.d(TAG, "探测 $base 失败：${e.message}")
@@ -360,8 +382,17 @@ class LineManager(
     companion object {
         private const val TAG = "LineManager"
 
-        /** 固定线路连续失败后的降权时长。 */
-        private const val PINNED_COOLDOWN_MS = 60_000L
+        /** 接口自己的限速码。它写在 body 的 `code` 里，HTTP 状态码仍是 200。 */
+        private const val RATE_LIMITED_CODE = 429
+
+        /**
+         * 被限速时的提示。
+         *
+         * 特意说清「不是线路问题」—— 限速是**出口 IP** 的（校园网 / 公共 WiFi 的共用出口
+         * 很容易撞上），换线路一点用都没有，换网络或等一会儿才对。
+         */
+        private const val THROTTLED_MESSAGE =
+            "接口限速中（请求过于频繁）—— 不是线路问题，换个网络或稍后再试"
 
         /** 本地种子。首次启动时服务端列表还是空的，只能靠这几条先连上。 */
         val SEED_LINES = listOf(
@@ -370,6 +401,13 @@ class LineManager(
             "https://api.wnapi1.cfd",
             "https://api.wnapi2.cfd",
         )
+
+        /**
+         * 默认线路：种子第一条。
+         *
+         * 首次安装直接定这一条（**零请求**，不等测速），设置页的「恢复默认线路」也回到它。
+         */
+        val DEFAULT_BASE: String = SEED_LINES.first()
 
         /**
          * 首次启动时的图片域名兜底。

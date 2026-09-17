@@ -15,6 +15,14 @@ data class AlbumsPageState(
     val page: Int = 0,
     val hasMore: Boolean = true,
     val loading: Boolean = false,
+    /**
+     * 用户**下拉**触发的刷新。
+     *
+     * 和 [loading] 分开是必须的：下拉指示器只该在用户自己下拉时转圈。
+     * 首次进页面 / 换条件也会走加载，那时候转圈的是页面中央的 LoadingBox，
+     * 下拉指示器不该跟着转 —— 否则一进页面就顶着一个转圈的下拉头，很怪。
+     */
+    val refreshing: Boolean = false,
     val error: String? = null,
     /** 首次加载是否已经完成（成功或失败），用于区分「加载中」和「空」 */
     val loadedOnce: Boolean = false,
@@ -70,11 +78,39 @@ class AlbumsPager(
         else -> data.list.isNotEmpty()
     }
 
-    /** 换条件 / 首屏加载。 */
+    /** 换条件 / 首屏加载。会清空现有列表重来。 */
     fun refresh() {
         if (_state.value.loading) return
         _state.update { AlbumsPageState() }
         load(1)
+    }
+
+    /**
+     * 用户下拉刷新。
+     *
+     * 和 [refresh] 的差别是**不清空现有列表** —— 下拉的语义是「就地更新」，
+     * 清空会让人看到内容闪一下变空白。刷新成功后整页替换成第 1 页的结果
+     * （下拉本来就意味着「从头看」）。
+     */
+    fun pullRefresh() {
+        val s = _state.value
+        if (s.loading || s.refreshing) return
+        _state.update { it.copy(refreshing = true, error = null) }
+        scope.launch {
+            runCatching { loader(1) }
+                .onSuccess { data ->
+                    // 整个换掉：refreshing 顺便归位，页码回到 1
+                    _state.value = AlbumsPageState(
+                        albums = data.list,
+                        page = 1,
+                        hasMore = computeHasMore(data, 1),
+                        loadedOnce = true,
+                    )
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
+                }
+        }
     }
 
     fun loadMore() {

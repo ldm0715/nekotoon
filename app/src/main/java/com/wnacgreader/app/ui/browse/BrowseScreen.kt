@@ -1,31 +1,21 @@
 package com.wnacgreader.app.ui.browse
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.CategoryNode
 import com.wnacgreader.app.ui.common.AlbumListPane
+import com.wnacgreader.app.ui.common.BarButton
 import com.wnacgreader.app.ui.common.ErrorBox
 
 /**
@@ -66,6 +56,7 @@ fun BrowseScreen(
                 onAlbumClick = onAlbumClick,
                 onRetry = viewModel.pager::retry,
                 onLoadMore = viewModel.pager::loadMore,
+                onRefresh = viewModel.pager::pullRefresh,
             )
         }
     }
@@ -83,40 +74,20 @@ fun BrowseScreen(
     }
 }
 
-/** 当前筛选条件的可读名称，如 `同人誌 · 漢化`。 */
+/**
+ * 当前筛选条件的可读名称，如 `同人誌 · 漢化`。
+ *
+ * 图标用 [Icons.Filled.Category] 而不是原来的 `Icons.Filled.List` ——
+ * `List` 是个纯列表图形，跟「选分类」没关系，而且底部导航的「书架」也用了它。
+ */
 @Composable
 private fun CategorySelectorBar(label: String, onClick: () -> Unit) {
-    Surface(
+    BarButton(
+        label = label,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-        shape = MaterialTheme.shapes.extraSmall,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Filled.List,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
-            )
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = "选择分类",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
+        leadingIcon = Icons.Filled.Category,
+        trailingIcon = Icons.Filled.KeyboardArrowDown,
+    )
 }
 
 /** 把 cate id 翻成「父 · 子」这样的可读名称。 */

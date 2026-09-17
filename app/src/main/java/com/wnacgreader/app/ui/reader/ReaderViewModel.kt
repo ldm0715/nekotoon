@@ -63,7 +63,18 @@ class ReaderViewModel(
     /** 不随 VM 销毁的作用域，见 [flushProgress] */
     private val appScope: CoroutineScope,
     private val aid: Long,
+    /**
+     * 目标页下标（从 0 起）。从详情页预览缩略图点进来时带 ——
+     * 那时用户要看的就是这一页，不该被阅读进度拽回上次的位置。
+     *
+     * **只用一次**：见 [load] 里消费它的地方。之后「重新加载整本」应当停在
+     * 当前位置，而不是又跳回起始页。
+     */
+    startPage: Int? = null,
 ) : ViewModel() {
+
+    /** [startPage] 的一次性副本。初值用完之后置空。 */
+    private var pendingStartPage: Int? = startPage
 
     private val _state = MutableStateFlow(ReaderUiState())
     val state: StateFlow<ReaderUiState> = _state.asStateFlow()
@@ -149,6 +160,8 @@ class ReaderViewModel(
             val restored = when {
                 // 重载：用重载前的下标，夹到新列表范围内
                 keepCurrentIndex && carriedCount > 0 -> carriedIndex
+                // 从预览缩略图指定了目标页：优先级高于进度，且**只生效一次**
+                pendingStartPage != null -> pendingStartPage!!.also { pendingStartPage = null }
                 else -> runCatching { library.progressOf(aid) }.getOrNull()?.pageIndex ?: 0
             }
             // ⚠️ 必须在这里夹紧。VerticalReader 的 rememberLazyListState **不做越界纠正**，
@@ -216,18 +229,22 @@ class ReaderViewModel(
     }
 
     companion object {
-        fun factory(container: AppContainer, aid: Long): ViewModelProvider.Factory =
-            viewModelFactory {
-                initializer {
-                    ReaderViewModel(
-                        repo = container.readerRepo,
-                        library = container.libraryRepo,
-                        downloads = container.downloadRepo,
-                        settings = container.settings,
-                        appScope = container.appScope,
-                        aid = aid,
-                    )
-                }
+        fun factory(
+            container: AppContainer,
+            aid: Long,
+            startPage: Int? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                ReaderViewModel(
+                    repo = container.readerRepo,
+                    library = container.libraryRepo,
+                    downloads = container.downloadRepo,
+                    settings = container.settings,
+                    appScope = container.appScope,
+                    aid = aid,
+                    startPage = startPage,
+                )
             }
+        }
     }
 }

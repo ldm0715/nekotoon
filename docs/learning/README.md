@@ -20,16 +20,16 @@
 
 | # | 文档 | 一句话 |
 |---|---|---|
-| 03 | [布局与列表](03-layout-and-lists.md) | Modifier 链、常用布局、`LazyColumn`/`Grid`/`Pager`，以及嵌套滚动容器的崩溃陷阱 |
-| 04 | [主题与 Material 3](04-theme.md) | ColorScheme、Shapes、为什么覆盖 `surfaceVariant`；`CompositionLocal` |
-| 05 | [导航与 ViewModel](05-navigation-and-viewmodel.md) | 页面怎么跳、路由怎么定义、ViewModel 是什么、为什么需要 Factory |
+| 03 | [布局与列表](03-layout-and-lists.md) | Modifier 链、常用布局、`LazyColumn`/`Grid`/`Pager`，嵌套滚动容器的崩溃陷阱，以及「下拉刷新要求内容可滚动」 |
+| 04 | [主题与 Material 3](04-theme.md) | ColorScheme、Shapes、**为什么有些组件不听你的主题（M3 token 体系）**、`CompositionLocal` |
+| 05 | [导航与 ViewModel](05-navigation-and-viewmodel.md) | 页面怎么跳、路由怎么定义、ViewModel 是什么、为什么需要 Factory、**多个页面共享一个 VM** |
 
 ### 第三组：数据从哪来、怎么流到界面
 
 | # | 文档 | 一句话 |
 |---|---|---|
 | 06 | [协程与状态流](06-async-state.md) | `suspend`、`StateFlow`、`collectAsStateWithLifecycle`、为什么不能阻塞主线程 |
-| 07 | [网络](07-networking.md) | OkHttp / Retrofit / 拦截器 / 自定义 DNS，以及为什么不能用 HTTP 状态码判断业务错误 |
+| 07 | [网络](07-networking.md) | OkHttp / Retrofit / 拦截器 / 自定义 DNS，为什么不能用 HTTP 状态码判断业务错误，**什么时候该重试（一个会自锁的设计）** |
 | 08 | [图片加载](08-images.md) | Coil、请求尺寸为什么至关重要、内存/磁盘缓存 |
 
 ### 第四组：平台与交互细节
@@ -38,7 +38,7 @@
 |---|---|---|
 | 09 | [手势](09-gestures.md) | 指针事件、事件冒泡与 `consume()` —— 一个让阅读器整个滑不动的坑 |
 | 11 | [Android 平台](11-platform.md) | Activity、Manifest、edge-to-edge、系统栏图标 |
-| 12 | [测试与调试](12-testing-debugging.md) | JVM 单测、adb / logcat、**怎么定位「状态变了但界面不动」**、反编译看库的真实 API |
+| 12 | [测试与调试](12-testing-debugging.md) | JVM 单测、adb / logcat、**怎么证明「什么都没发生」**、**调试本身会触发服务端限速**、反编译看库的真实 API |
 
 ### 第五组：把数据留下来、把任务放到后台
 

@@ -3,20 +3,27 @@ package com.wnacgreader.app.ui.nav
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -37,7 +44,9 @@ import com.wnacgreader.app.ui.reader.ReaderScreen
 import com.wnacgreader.app.ui.reader.ReaderViewModel
 import com.wnacgreader.app.ui.search.SearchScreen
 import com.wnacgreader.app.ui.search.SearchViewModel
+import com.wnacgreader.app.ui.settings.SettingsDetailScreen
 import com.wnacgreader.app.ui.settings.SettingsScreen
+import com.wnacgreader.app.ui.settings.SettingsSection
 import com.wnacgreader.app.ui.settings.SettingsViewModel
 import com.wnacgreader.app.ui.shelf.ShelfScreen
 import com.wnacgreader.app.ui.shelf.ShelfViewModel
@@ -52,22 +61,63 @@ object Routes {
     /** 二级页 —— 带返回，不显示底栏 */
     const val SEARCH = "search"
     const val DETAIL = "detail/{aid}"
-    const val READER = "reader/{aid}"
+    const val READER = "reader/{aid}?page={page}"
+
+    /**
+     * 设置的二级页。`{section}` 是 [com.wnacgreader.app.ui.settings.SettingsSection.id]。
+     *
+     * 不用嵌套导航图：那样能天然共享 ViewModel，但要改底栏 tab 的路由结构。
+     * 这里改用 `getBackStackEntry(SETTINGS)` 复用同一层 ViewModel，见下面的调用点。
+     */
+    const val SETTINGS_SECTION = "settings/{section}"
 
     fun detail(aid: Long) = "detail/$aid"
-    fun reader(aid: Long) = "reader/$aid"
+
+    fun settingsSection(section: com.wnacgreader.app.ui.settings.SettingsSection) =
+        "settings/${section.id}"
+
+    /**
+     * [page] 是**目标页下标**（从 0 起），null 表示按保存的进度继续。
+     *
+     * 从详情页的预览缩略图点进来时带它 —— 那时用户的意图是「我要看这一页」，
+     * 不该被阅读进度拽回上次的位置。
+     */
+    fun reader(aid: Long, page: Int? = null) =
+        if (page == null) "reader/$aid" else "reader/$aid?page=$page"
 
     const val ARG_AID = "aid"
+    const val ARG_PAGE = "page"
+    const val ARG_SECTION = "section"
+
+    /** [ARG_PAGE] 的默认值，表示「没有指定起始页」。页下标从 0 起，所以负数可以当哨兵。 */
+    const val NO_START_PAGE = -1
 }
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector)
+/**
+ * 底部导航的一项。
+ *
+ * [icon] / [iconSelected] 成对：未选中用描边、选中用填充 —— 这是 Material 的标准做法，
+ * 比「换个颜色」更能一眼看出选了哪个，而且四个图标风格统一
+ * （之前「书架」用的是 `Icons.Filled.List`，一个纯列表图形，和 Home / Settings 不是一套）。
+ */
+private data class Tab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val iconSelected: ImageVector,
+)
 
-// 只用核心图标集（material-icons-core 随 material3 一起来），
-// 避免为几个图标拖进 10MB 的 material-icons-extended
+// 图标来自 material-icons-extended。core 只有 49 个图标，
+// 没有 CollectionsBookmark 这类书架语义的图形，见 libs.versions.toml 的说明。
 private val TABS = listOf(
-    Tab(Routes.HOME, "首页", Icons.Filled.Home),
-    Tab(Routes.SHELF, "书架", Icons.Filled.List),
-    Tab(Routes.SETTINGS, "设置", Icons.Filled.Settings),
+    Tab(Routes.HOME, "首页", Icons.Outlined.Home, Icons.Filled.Home),
+    Tab(
+        Routes.SHELF,
+        "书架",
+        Icons.Outlined.CollectionsBookmark,
+        Icons.Filled.CollectionsBookmark,
+    ),
+    Tab(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
 private val TAB_ROUTES = TABS.map { it.route }.toSet()
@@ -107,10 +157,17 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             modifier = modifier.fillMaxSize(),
             bottomBar = {
                 if (showBottomBar) {
-                    NavigationBar {
+                    // ⚠️ `tonalElevation` 必须归零：它默认是 3dp，会把 `surfaceTint`
+                    // （= primary，蓝）叠在底栏上形成一层淡蓝染色。
+                    // 这套主题是靠底色明度差分层的，不用色调叠加。
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 0.dp,
+                    ) {
                         TABS.forEach { tab ->
+                            val selected = currentRoute == tab.route
                             NavigationBarItem(
-                                selected = currentRoute == tab.route,
+                                selected = selected,
                                 onClick = {
                                     if (currentRoute != tab.route) {
                                         navController.navigate(tab.route) {
@@ -120,8 +177,23 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                                         }
                                     }
                                 },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.iconSelected else tab.icon,
+                                        contentDescription = tab.label,
+                                    )
+                                },
+                                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    // 选中态用**低饱和的近底色**，而不是默认的 secondaryContainer。
+                                    // 默认值是一整块明显的色块，在只有三个 tab 的底栏上太抢眼，
+                                    // 视觉重点应该留给图标和文字。
+                                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             )
                         }
                     }
@@ -155,6 +227,32 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         viewModel = viewModel(factory = SettingsViewModel.factory(container)),
+                        onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.SETTINGS_SECTION,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_SECTION) { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
+                        ?: return@composable
+                    // ★ 复用「设置」那一层的 ViewModel 实例，不要在这里新建。
+                    // SettingsViewModel.init 会探测全部线路（真实的网络开销），
+                    // 每个二级页各建一个实例的话，来回进出就会反复触发整轮探测。
+                    // 用 getBackStackEntry(SETTINGS) 拿到的就是主页已经建好的那一个。
+                    val settingsEntry = remember(entry) {
+                        navController.getBackStackEntry(Routes.SETTINGS)
+                    }
+                    SettingsDetailScreen(
+                        section = section,
+                        viewModel = viewModel(
+                            settingsEntry,
+                            factory = SettingsViewModel.factory(container),
+                        ),
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
@@ -177,18 +275,28 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                             factory = DetailViewModel.factory(container, aid),
                         ),
                         imgDomains = imgDomains,
-                        onRead = { navController.navigate(Routes.reader(it.id)) },
+                        onBack = { navController.popBackStack() },
+                        onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
                     )
                 }
 
                 composable(
                     route = Routes.READER,
-                    arguments = listOf(navArgument(Routes.ARG_AID) { type = NavType.LongType }),
+                    arguments = listOf(
+                        navArgument(Routes.ARG_AID) { type = NavType.LongType },
+                        navArgument(Routes.ARG_PAGE) {
+                            type = NavType.IntType
+                            defaultValue = Routes.NO_START_PAGE
+                        },
+                    ),
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
+                    val startPage = entry.arguments
+                        ?.getInt(Routes.ARG_PAGE)
+                        ?.takeIf { it != Routes.NO_START_PAGE }
                     ReaderScreen(
                         viewModel = viewModel(
-                            factory = ReaderViewModel.factory(container, aid),
+                            factory = ReaderViewModel.factory(container, aid, startPage),
                         ),
                         onBack = { navController.popBackStack() },
                     )

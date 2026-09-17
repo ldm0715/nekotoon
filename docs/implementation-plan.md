@@ -4,10 +4,15 @@
 > [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**） ·
 > [`learning/`](./learning/README.md)（**Android 开发知识笔记**，面向第一次写 Android 的人）
 >
-> **状态：Phase 0–6 全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 / 书架进度 /
-> 线路设置 UI / 下载离线）。`./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（45 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
+> 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
+> `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
+> 均通过（59 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
+> UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
+> 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
+> 刷新策略与线路模型见 [`changes/refresh-strategy-pull-to-refresh.md`](./changes/refresh-strategy-pull-to-refresh.md)
+> 与 [`changes/line-selection-model.md`](./changes/line-selection-model.md)。
 > 下方「前置条件」「技术点①②」与「工程结构」几节已被实测修正，见文内标注。
 >
 > ⚠️ 本文描述的是**当前状态**，改动后需要同步更新；单次改动的过程与理由
@@ -123,7 +128,11 @@
 > KMP 库要看 `-android` 变体（如 `foundation-android`、`coil-compose-android`）。
 
 **还有一条**：material3 1.4 起**不再传递依赖图标库**，但 `NavigationBarItem` 必须有 icon。
-只加 `material-icons-core`（BOM 管版本），**不要** `material-icons-extended`（多 ~10MB）。
+`material-icons-core` 由 BOM 管版本，但它**只有 49 个图标** ——
+`FilterList` / `Download` / `Bookmarks` / `Speed` 一个都没有。需要它们时加
+`material-icons-extended`（**显式钉 `1.7.8`**，该 artifact 已被 Google 冻结、
+移出 Material 3，不钉版本就会随 BOM 变动而构建失败）。代价：debug / release
+都多 ~10MB（release 的 `isMinifyEnabled = false`，R8 不裁）。
 
 ---
 
@@ -162,29 +171,39 @@ wnacgReader/
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
         │       └── ui/
-        │           ├── theme/             Colors · Theme —— OpenMinis 移植
+        │           ├── theme/             Colors · Shape · Spacing · Type · Theme
+        │           │                      —— 四类 token 分文件，见 design-tokens-and-work-safe-guard.md
         │           ├── nav/AppNav.kt      路由 + 底部导航
         │           ├── common/            AlbumGrid · AlbumListPane · AlbumsPager
         │           │                      StateViews · Errors
-        │           │                      WorkSafe ★ · WorkModeDialog ★
+        │           │                      AlbumCover ★（封面唯一入口，含占位三态）
+        │           │                      ReaderPageImage ★（页图唯一入口，域名降级链）
+        │           │                      AppTopBar · BarButton · Buttons · SettingsCard
+        │           │                      SectionHeader · SettingSection · SettingsNavRow
+        │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★
         │           ├── home/              HomeScreen（搜索栏 + 三 tab）
         │           │                      RecommendPane · HomeViewModel
         │           ├── browse/            BrowseScreen · CategoryPickerSheet ★
         │           ├── ranking/           RankingScreen · RankingViewModel
         │           ├── search/            SearchScreen · SearchViewModel
         │           ├── detail/            DetailScreen · DetailViewModel
-        │           ├── reader/            ReaderScreen · PageImage ★ · ZoomablePage ★
-        │           │                      ReaderViewModel
+        │           │                      PreviewGrid ★（内容预览九宫格）
+        │           ├── reader/            ReaderScreen · PageImage（薄包装）· ZoomablePage ★
+        │           │                      ReaderViewModel（支持指定起始页）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 缓存下载 三 tab）
         │           │                      ShelfViewModel · DownloadTab
-        │           └── settings/          SettingsScreen · SettingsViewModel
+        │           └── settings/          SettingsScreen（入口行列表）
+        │                                  SettingsDetailScreen（二级页分发 + 外观两项）
+        │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
+        │                                  SettingsSection（二级页枚举）· SettingsViewModel
         ├── schemas/                       Room 导出的 schema JSON（**进 git**）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiUrlsTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
             ├── data/repo/ReaderPageTest.kt
-            └── data/repo/DownloadRepoTest.kt
+            ├── data/repo/DownloadRepoTest.kt
+            └── ui/WorkSafeGuardTest.kt    ★ 源码扫描：防绕过工作场合模式
 ```
 
 > 与原计划的差异：`HomeRepo` 并入了 `BrowseRepo`；`ui/lines/` 重构成了 `ui/settings/`；
@@ -335,7 +354,7 @@ GET {base}/?ctl=api&act={action}
 
 ### Phase 1 — 网络层 ✅ 已完成
 
-- `DohDns`（系统 DNS 优先 + DoH 兜底）、`LineManager`（线路池 + RTT 探测 + 失败切换 + 持久化）
+- `DohDns`（系统 DNS 优先 + DoH 兜底）、`LineManager`（线路池 + 持久化）
 - `ImageHostMapper`
 - Retrofit + DTO + 统一错误处理（读 `code` 而非 HTTP 状态）
 - `AppContainer` 接线
@@ -386,12 +405,16 @@ GET {base}/?ctl=api&act={action}
 
 实际落地与计划的差异：
 
-- **「手动选择」是一个显式状态**（`LinesUiState.pinnedBase`），`refresh()` 不再抢走它；
-  只有探测发现固定线路不可达时才自动解除。原来的 `selected_line` 是个没人读的死键
 - 图片域名的排序收敛成 `LinesUiState.orderedImgDomains` 一个派生属性 ——
   全 App 的封面都走 `coverUrl(...) → first()`，所以只要 `AppNav` 传它，
   首页 / 搜索 / 详情 / 书架**一行都不用改**
 - 顺带修了一个既有 bug：探测 RTT 被 `ThrottleInterceptor` 污染（7 条线路抢 4 个 permit）
+
+> ⚠️ **「自动择优 + 失败切换」后来被整套删掉了。**
+> 它是个请求放大器（进设置页就探 8~10 个请求、失败时一次请求放大成 N 次），
+> 而且出口 IP 被限速时会「重试 → 更被限速」自锁。
+> 现在的模型是**固定一条 + 手动测速**，见
+> [`changes/line-selection-model.md`](./changes/line-selection-model.md)。
 
 ### Phase 6 — 下载与离线 ✅ 已完成
 
@@ -436,7 +459,7 @@ GET {base}/?ctl=api&act={action}
 
 - 污染网络下能否解析并连上 API 线路
 - 7 条线路的探测延迟是否合理
-- 断开一条线路时是否自动切换
+- ~~断开一条线路时是否自动切换~~（失败切换已删除，见下方标注）
 - `act=pages` 返回的图片 URL 替换后能否真的下载成功
 
 **Phase 3 专项**（阅读器）：

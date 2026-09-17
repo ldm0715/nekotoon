@@ -1,7 +1,6 @@
 package com.wnacgreader.app.ui.shelf
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,21 +22,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
+import com.wnacgreader.app.ui.common.AlbumCover
+import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
-import com.wnacgreader.app.ui.common.imagesSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
-import com.wnacgreader.app.ui.common.workSafeImageModel
+import com.wnacgreader.app.ui.theme.AppShapes
 
 /**
  * 书架「缓存下载」tab。
@@ -127,27 +124,17 @@ private fun DownloadRow(
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
+                AlbumCover(
+                    coverUrl = coverUrl(item.cover, imgDomains),
+                    albumId = item.aid,
+                    // 缩略图只有 56dp，占位图标要跟着缩，否则会顶满整格
+                    iconSize = 20.dp,
                     // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                     modifier = Modifier
                         .width(56.dp)
-                        .aspectRatio(0.72f)
-                        .clip(MaterialTheme.shapes.small),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                ) {
-                    if (imagesSuppressed(LocalWorkMode.current)) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("#${item.aid}", style = MaterialTheme.typography.labelSmall)
-                        }
-                    } else {
-                        AsyncImage(
-                            model = workSafeImageModel(coverUrl(item.cover, imgDomains)),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
+                        .aspectRatio(COVER_ASPECT)
+                        .clip(AppShapes.Cover),
+                )
 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(

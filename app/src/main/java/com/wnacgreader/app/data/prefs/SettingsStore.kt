@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.wnacgreader.app.data.net.DohDns
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -105,9 +106,24 @@ class SettingsStore(
     val lastCoverSample: Flow<String?> =
         context.dataStore.data.map { it[Keys.LAST_COVER_SAMPLE] }
 
+    /**
+     * DoH 端点。
+     *
+     * ⚠️ **没存过时必须回落到 [DohDns.DEFAULT_ENDPOINTS]**，不能返回空列表。
+     * 之前 `.orEmpty()` 直接给了空列表，于是设置页显示「0 个」、输入框是空的 ——
+     * 但运行时 `DohDns` 实际用的是三个默认端点（由 `AppContainer` 注入）。
+     * 界面和实际行为对不上，最坏会误导用户以为没配 DoH。
+     *
+     * `setDohEndpoints()` 会过滤空串并拒绝空列表，所以**空列表不是合法状态**，
+     * 「空 = 默认」是安全的。
+     */
     val dohEndpoints: Flow<List<String>> =
         context.dataStore.data.map { prefs ->
-            prefs[Keys.DOH_ENDPOINTS]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+            prefs[Keys.DOH_ENDPOINTS]
+                ?.split(',')
+                ?.filter { it.isNotBlank() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: DohDns.DEFAULT_ENDPOINTS
         }
 
     val readerMode: Flow<ReaderMode> =
