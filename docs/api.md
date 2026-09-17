@@ -1,0 +1,1230 @@
+# wnacg 私有 API 逆向文档
+
+> **本文档是完整逆向汇总**（含考古过程、错误更正、网站备用方案、APK 字符串分析）。
+>
+> 👉 **要动手实现阅读器，请直接看 [`reader-api.md`](./reader-api.md)** ——
+> 那是从中提取的、实现所需的精简接口文档。
+
+> 逆向对象：`office/wnacg.apk` — `com.wnacg.app` v1.2.2 (versionCode 122)
+> 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
+> 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；账号类接口的签名算法仍待还原（第一版不需要）
+>
+> **⚠️ 重要更正（2026-09-17）**：本文档早期版本断言「内容浏览不走私有 API、需抓取网站」。
+> **该结论错误**，已更正。私有 API **提供完整的内容接口**（`detail` / `pages` /
+> `albums` / `search` / `ranking` / `home` / …），见 [§2.10](#210-内容接口阅读器核心已实盘确证)。
+> 网站抓取已降级为备用方案，见 [§2.11](#211-网站接口--备用方案非首选)。
+>
+> **本次实盘验证共发出约 45 个低频请求**（无凭据、无签名、间隔 ≥2.5s）：
+> - 直连 `api.wnacgapp*.date` / `wnapi*.cfd`（DNS 未被污染，可直连）
+> - 经本地代理（`127.0.0.1:7890`）访问 `www.wnacg.com` 与图床
+>
+> `www.wnacg.com` 与 `*.wnacg.download` 在本机为 **DNS 污染状态**
+> （解析到 `222.201.54.123` 等虚假地址），需代理；`qy0.ru` 与全部 API 线路
+> 解析到真实 Cloudflare IP，可直连。
+
+标注约定：
+
+- ✅ **已确证** — 直接来自 APK 字符串／配置，或已实盘请求验证
+- ⚠️ **推测** — 基于命名惯例与相邻证据的合理推断，**未经运行时验证**
+- ❓ **未知** — 尚未还原
+
+---
+
+## 0. 概览
+
+### 0.1 应用架构
+
+这个 App **不是原生安卓应用**，而是 Expo / React Native 套壳：
+
+| 层 | 内容 |
+|---|---|
+| 原生壳 | Android + Expo SDK 57 / React Native |
+| 业务逻辑 | 全部在 `assets/index.android.bundle`（**Hermes 字节码 v98**） |
+| 原生 DEX | 只有 RN/Expo 运行时，无业务代码 |
+
+**因此：接口逻辑无法从 DEX 侧分析，只能从 Hermes bundle 逆向。**
+
+### 0.2 请求形态 ✅
+
+所有私有接口都是 PHP 风格的 query 路由：
+
+```
+{base}/?ctl=api&act=<action>
+```
+
+带 `id` 的接口把 id 直接拼在 act 后面：
+
+```
+{base}/?ctl=api&act=ticket_reply&id=<id>
+```
+
+### 0.3 公共查询参数
+
+从字符串表中直接提取到以下参数片段：
+
+| 参数 | 字符串证据 | 含义 |
+|---|---|---|
+| `ts` | `&ts=` | 时间戳 |
+| `nonce` | `&nonce=` | 随机数（防重放） |
+| `sign` | `&sign=` | 签名 |
+| `size` | `&size=` | 大小 |
+| `args[]` | `&args[]=` / `?args[]=` | 业务参数数组 |
+
+同时存在自定义请求头（✅ 字符串确证）：
+
+```
+X-Sign          签名
+X-Token         令牌
+X-Ts            时间戳
+X-Request-URL
+```
+
+**✅ 实测结论：并非所有接口都需要签名。**
+
+| 接口 | 无签名请求结果 |
+|---|---|
+| `act=app_config` | **HTTP 200，正常返回数据** —— 开放 |
+| `act=app_ads` | **HTTP 200，正常返回数据** —— 开放 |
+| `act=handshake` | HTTP 200，`{"code":1,"msg":"參數錯誤"}` —— 开放但需要参数 |
+| `act=me` | HTTP 200，`{"code":401,"msg":"未登入"}` —— 需要登录态 |
+
+> 即：**签名不是全局强制的**。`app_config` / `app_ads` / `handshake` 三个接口匿名可调。
+> 需要签名/登录态的是账号类接口。这对客户端很重要 —— 启动流程（拉配置、拉广告、握手）
+> 完全不需要预置密钥。
+
+### 0.4 响应信封与错误码 ✅ 已实盘确证
+
+**所有响应都是 HTTP 200**，错误信息放在 body 里 —— **客户端必须读 `code` 字段，不能只看 HTTP 状态码**。
+
+成功（`app_config` / `app_ads`）：
+
+```jsonc
+{ "code": 0, "data": { … } }
+```
+
+失败：
+
+```jsonc
+{ "code": 1,   "msg": "參數錯誤" }    // 参数错误 —— 实测于 handshake 缺参
+{ "code": 401, "msg": "未登入" }      // 未登录 —— 实测于 act=me
+```
+
+| code | msg | 含义 |
+|---|---|---|
+| `0` | — | 成功 |
+| `1` | `參數錯誤` | 参数错误 ✅ 实测 |
+| `401` | `未登入` | 未登录 ✅ 实测 |
+
+> 注意 msg 是**繁体中文**。其余错误码 ❓ 未知。
+> 根路径 `/` 返回 openresty 的 **HTTP 404 HTML**（非 JSON），说明 API 必须带 `?ctl=`。
+
+### 0.5 域名清单
+
+**API 线路**（7 条，全部实测可用，全部在 Cloudflare 后面）：
+
+```
+https://api.wnacgapp1.date      ← app.config
+https://api.wnacgapp2.date      ← 两组都有
+https://api.wnapi1.cfd          ← app.config
+https://api.wnapi2.cfd          ← app.config
+https://api.wnapi3.cfd          ← 服务端下发
+https://api.wnapi4.cfd          ← 服务端下发
+https://api.wnapi5.cfd          ← 服务端下发
+```
+
+**图片/资源线路**：
+
+```
+qy0.ru                 ← 服务端下发（裸域名）
+wnimg1.cfd ~ wnimg5.cfd ← 服务端下发（裸域名）
+t4.qy0.ru              ← JS bundle 中的静态字面量，路径前缀 /data/t/
+t4.wnacg.download      ← 实测于 app_ads 响应中的广告图 URL
+```
+
+**其他**：
+
+```
+www.wnacg.com          ← 官网（内容来源，见 §2.10）
+app.wnapp.date         ← APK 更新源（实测于 app_config 的 apk_url）
+api4.ipify.org / api6.ipify.org   ← 公网 IP 探测
+1.1.1.1                ← DoH + trace（见 §1.4）
+www.gstatic.com/generate_204      ← 连通性探测
+```
+
+> `www.wnacg.com` 在本机 **DNS 被污染**（解析到 `222.201.54.123` 等虚假地址），需代理。
+> 而全部 API 线路解析到真实 Cloudflare IP，**可直连** —— 这正是「线路不需要代理」的实现方式。
+
+---
+
+## 1. 线路系统
+
+> 这是 App 的「线路」功能。结论：**4 条静态线路 + 服务端下发的动态线路列表，按 RTT 测速选最快，失败自动切换，结果持久化。图片域名独立于 API 域名但共用同一套线路池机制。**
+
+### 1.1 静态线路（编译期写死）✅
+
+唯一出处：`assets/app.config` → `expo.extra`
+
+```jsonc
+{
+  "extra": {
+    "apiSeed":  "https://api.wnacgapp1.date",   // 主线路
+    "apiSeeds": [                                // 全部线路
+      "https://api.wnacgapp1.date",
+      "https://api.wnacgapp2.date",
+      "https://api.wnapi1.cfd",
+      "https://api.wnapi2.cfd"
+    ]
+  }
+}
+```
+
+**已逐文件扫描整个 APK 确认**：除 `app.config` 外，3 个 DEX、全部 native `.so`、全部 assets 均不含其他 wnacg API 域名。
+
+JS bundle 里只出现 `https://api.wnacgapp1.date` 一处兜底；`wnacgapp2` / `wnapi1` / `wnapi2` 在 bundle 中 **0 命中**。说明 4 条线路是运行时经 `expo-constants` 读取 `extra.apiSeeds` 注入的。
+
+> 4 条域名分属 `.date` 与 `.cfd` 两个非主流 TLD，均为免备案、低成本、不易被墙的选型 —— 与「不需要代理即可访问」一致。
+
+### 1.2 动态线路列表（运行时下发）✅ 已实盘确证
+
+**确证方式**：匿名 `GET https://api.wnacgapp1.date/?ctl=api&act=app_config` 返回 HTTP 200。
+
+响应中的 `data.payload` 是一个 **JSON 字符串**（注意：是字符串，需要二次 `JSON.parse`），其中 `domains` 字段就是线路列表：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "payload": "{\"version\":{…},\"ota_enabled\":0,\"domains\":{…},\"env\":\"prod\",\"ts\":1789619693}",
+    "sig": "fdb03cdb…8e10df3202"        // 128 hex = 64 字节签名，见 §3.5
+  }
+}
+```
+
+解开 `payload` 后的 `domains`（**2026-09-17 实测值**）：
+
+```jsonc
+"domains": {
+  "api": [                                  // API 线路，4 条
+    "https://api.wnacgapp2.date",
+    "https://api.wnapi3.cfd",
+    "https://api.wnapi4.cfd",
+    "https://api.wnapi5.cfd"
+  ],
+  "img": [                                  // 图片线路，6 条（无 scheme，裸域名）
+    "qy0.ru", "wnimg2.cfd", "wnimg1.cfd",
+    "wnimg3.cfd", "wnimg4.cfd", "wnimg5.cfd"
+  ],
+  "ota": [],                                // OTA 线路，当前为空
+  "env": "prod"
+}
+```
+
+**关键结论（实测得出）**：
+
+1. **服务端下发的 API 线路与 `app.config` 里的不是同一组**。`app.config` 是
+   `{app1.date, app2.date, wnapi1.cfd, wnapi2.cfd}`，服务端给的是
+   `{app2.date, wnapi3.cfd, wnapi4.cfd, wnapi5.cfd}` —— 两组**重叠但不等价**。
+2. **两组线路当前全部可用**。实测 7 条（并集）全部 HTTP 200，响应体大小一致（1572 字节），
+   全部位于 Cloudflare（`104.21.x` / `172.67.x`）。
+   → 正确策略是**服务端列表 ∪ 本地种子**，而不是二选一。
+3. `img` 列表是**裸域名**（`qy0.ru`），而 `api` 列表**带 `https://` 前缀** ——
+   拼接时注意格式差异。
+4. 响应 `ts: 1789619693` = 2026-09-17，说明 `app_config` 是实时下发的。
+
+完整的 7 条线路（`app.config` 4 条 + 服务端新增 3 条）：
+
+```
+https://api.wnacgapp1.date     ← app.config
+https://api.wnacgapp2.date     ← 两组都有
+https://api.wnapi1.cfd         ← app.config
+https://api.wnapi2.cfd         ← app.config
+https://api.wnapi3.cfd         ← 服务端下发
+https://api.wnapi4.cfd         ← 服务端下发
+https://api.wnapi5.cfd         ← 服务端下发
+```
+
+> ⚠️ 服务端列表会随版本轮换。历史先例：`lanyeeee/wnacg-downloader` 曾报过
+> 「网址从 03 改到 05」导致客户端失效。**必须以 `app_config` 的返回值为准。**
+
+### 1.2.1 `app_config` 不需签名 ✅
+
+本次请求**未带任何 `sign` / `ts` / `nonce`**，直接拿到 HTTP 200。说明 `app_config`
+是开放接口 —— 客户端启动时可以无条件拉取线路列表。
+
+### 1.3 选路算法 ✅（函数名确证）
+
+字符串表中直接提取到完整的选路函数族：
+
+| 函数/变量 | 推断作用 |
+|---|---|
+| `apiPoolSize` | 线路池大小 |
+| `apiTimeout` | 单线路超时 |
+| `getApiPool()` | 取线路池 |
+| `getApiIdx()` | 取当前选中线路的索引 |
+| `getApiBase()` | 取当前 base URL |
+| `pickApi()` | 从池中挑一条 |
+| `selectApi()` | 选中某条线路 |
+| `nextApi()` | 切到下一条 |
+| `isApi()` | 判定某 URL 是否属于当前 API |
+
+配套的持久化键：
+
+```
+api_rtt_v1        # 各线路的 RTT（往返延迟）测量结果
+api_root_pref_v1  # 用户偏好/当前选中的线路
+api_device_id_v1  # 设备 ID
+```
+
+**推断的选路流程**（⚠️ 算法细节未还原，但机制由命名强约束）：
+
+```
+1. 取线路池 = app_lines_v1(服务端下发) ∪ apiSeeds(app.config 兜底)
+2. 对每条线路测 RTT → 结果存 api_rtt_v1
+3. pickApi() 选 RTT 最低者；用户手动选择时走 selectApi() → api_root_pref_v1
+4. 请求失败 → nextApi() 切下一条重试
+5. 探测公网 IP 用 https://api4.ipify.org/ 与 https://api6.ipify.org/
+```
+
+### 1.4 图片线路 ✅ 已确证
+
+**图片有独立于 API 的线路池**，由 `app_config` 的 `domains.img` 下发（6 条，裸域名）：
+
+```
+qy0.ru  wnimg1.cfd  wnimg2.cfd  wnimg3.cfd  wnimg4.cfd  wnimg5.cfd
+```
+
+配套的持久化键：
+
+```
+img_root_pref_v1    # 图片域名偏好
+```
+
+**探测逻辑独立于 API 线路**（函数名确证）：
+
+```
+probeImg       探测图片线路
+probeImgLine   单条图片线路探测
+getImgPool     取图片线路池
+getImgBase     取当前图片 base
+getImgIdx      取当前图片线路索引
+getImgGen      图片 URL 生成器（推测用于 cache-busting）
+getImgConc     图片并发数
+```
+
+UI 上也是**独立分组**的，中文文案直接可证：
+
+```
+接口线路        ← API 线路
+图片线路        ← 图片线路
+```
+
+图片 URL 的实际形态（实测于 `app_ads` 响应）：
+
+```
+//t4.wnacg.download/data/t/3370/28/17666028909263.gif
+  └─ 域名 ────────┘└─ 路径 ──┘└─ aid ─┘└n┘└─ 时间戳 ─┘
+```
+
+> 路径 `/data/t/{aid}/{n}/{timestamp}.{ext}` 与 JS bundle 里的静态字面量
+> `https://t4.qy0.ru/data/t/` 吻合 —— `qy0.ru` 与 `wnimg*.cfd` 是同一套 CDN 的不同域名。
+
+#### 图片 CDN 实测 ✅ 不需要签名，但域名封锁状态不一
+
+2026-09-17 实测（无签名 / 无 Referer / 无凭据）：
+
+```
+t4.qy0.ru         + /data/t/3370/28/17666028909263.gif
+  → HTTP 200, Content-Type: image/gif, 84519 bytes, magic 47494638 ("GIF8")   ✅ 可用
+
+t4.wnacg.download + 同一路径
+  → DNS 解析失败（getaddrinfo failed）                                        ❌ 被污染
+```
+
+**两个结论：**
+
+1. **图片 CDN 完全开放** —— 不需要任何签名或 Referer 校验，直接 GET 即可。
+   阅读器取图不需要走任何鉴权流程。
+2. **同一套 CDN 的不同域名被封锁状态不同** —— `qy0.ru` 通，`wnacg.download` 不通。
+   这正是服务端下发 6 个图片域名的原因。
+   → **客户端必须做图片域名轮换 + 失败切换，不能只用一个域名。**
+
+### 1.5 线路检测机制 ✅ 已确证
+
+App 内有专门的线路检测页：路由 `/line-check`。UI 文案（繁体原样）：
+
+```
+线路检测
+接口线路 / 图片线路
+自动测试各线路的连通性、延迟与速率;…
+自动测试各线路的连通性与延迟;点击某…
+切换线路重试
+提示: 本次API可连但配置仍…
+将清除已保存的线路设置,重新从…        ← 会重新从服务端拉取
+```
+
+**检测函数族**（全部来自字符串表，确证）：
+
+| 函数 | 作用 |
+|---|---|
+| `probeConn` | 连通性探测 |
+| `probeGet` | 发起探测请求 |
+| `probeTrace` | 走 trace 端点探测 |
+| `probeImg` / `probeImgLine` | 图片线路探测 |
+| `speed` | 速率测量 |
+| `ping` | 延迟测量 |
+| `resetLines` | 重置线路（对应「清除已保存的线路设置」） |
+
+**探测用的外部端点**（字符串确证）：
+
+```
+https://1.1.1.1/dns-query?name=          ← DoH（DNS over HTTPS）
+https://1.1.1.1/cdn-cgi/trace            ← Cloudflare trace，取出口 IP/位置
+https://www.gstatic.com/generate_204     ← 标准连通性探测（204 无内容）
+https://api4.ipify.org/                  ← 公网 IP 探测
+https://api6.ipify.org/
+```
+
+> **重要发现：App 用 DoH（`1.1.1.1/dns-query`）解析域名**。
+> 这正是「线路不需要代理就能访问」的关键实现 —— 绕开本地 DNS 污染直接拿真实 IP。
+> 另有 `dohNote` / `dohA` 函数与 `manifest.json` 的存在，推测内置了 DoH 服务器列表与降级策略。
+>
+> **客户端应当照做**：用 DoH 解析 API/图片域名，而不是依赖系统 DNS。
+> 否则在污染网络下域名会解析到假 IP 而连接失败。
+
+### 1.6 客户端选路伪代码 ⚠️（算法细节未还原，机制已确证）
+
+```kotlin
+// 候选线路 = 服务端下发 ∪ 本地种子（实测两组不等价，必须合并）
+val apiLines: List<String> =
+    (remoteConfig.domains.api + Constants.extra.apiSeeds).distinct()
+
+// 1) 首次启动：并发探测，缓存 RTT —— 对应 api_rtt_v1
+val rtt: Map<String, Long> = apiLines.associateWith { probeRtt(it) }
+
+// 2) 选路：最快优先，失败切下一条 —— 对应 pickApi / nextApi
+suspend fun call(action: String, args: Map<String, String>): Response {
+    for (base in apiLines.sortedBy { rtt[it] ?: Long.MAX_VALUE }) {
+        runCatching {
+            return http.get("$base/?ctl=api&act=$action", args)
+        }.onFailure { /* nextApi() */ }
+    }
+    throw NoLineAvailable()
+}
+
+// 3) 图片同理，用 domains.img（注意是裸域名，需自行补 https://）
+val imgBase = "https://" + pickImgLine()   // 对应 getImgBase / getImgPool
+```
+
+> 建议**不要**试图复刻 `pickApi` 的确切权重（RTT / 速率 / 随机），
+> 只要做到「并发探测 + 最快优先 + 失败切换 + 持久化」即可，行为上等价。
+
+---
+
+## 2. 接口清单
+
+从字符串表中提取到 **21 条**完整 URL 模板。以下按功能分组。
+
+### 2.1 配置与广告
+
+#### `act=app_config` ✅ 已实盘确证
+
+```
+GET {base}/?ctl=api&act=app_config
+```
+
+**无需签名 / 登录。** 返回应用配置 + 线路列表 + 版本信息。
+
+响应结构（`payload` 是 **JSON 字符串**，需二次解析）：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "payload": "<JSON 字符串>",
+    "sig": "fdb03cdb…8e10df3202"      // 64 字节签名，见 §3.5
+  }
+}
+```
+
+`payload` 解析后的完整结构（2026-09-17 实测）：
+
+```jsonc
+{
+  "version": {
+    "name": "1.2.2",
+    "code": 122,
+    "apk_url": "https://app.wnapp.date/android/1.2.0/122/wnacg.apk",
+    "force": 0,                        // 是否强制更新
+    "log": "122版本更新\n【新功能】…"   // 更新日志（繁体中文）
+  },
+  "ota_enabled": 0,
+  "domains": {
+    "api": [ "https://api.wnacgapp2.date", "https://api.wnapi3.cfd",
+             "https://api.wnapi4.cfd", "https://api.wnapi5.cfd" ],
+    "img": [ "qy0.ru", "wnimg2.cfd", "wnimg1.cfd",
+             "wnimg3.cfd", "wnimg4.cfd", "wnimg5.cfd" ],
+    "ota": []
+  },
+  "env": "prod",
+  "ts": 1789619693
+}
+```
+
+> **这是客户端启动时必须调的第一个接口** —— 线路列表、图片线路、版本更新全在这里。
+> 详细分析见 [§1.2](#12-动态线路列表运行时下发--已实盘确证)。
+
+#### `act=app_ads` ✅ 已实盘确证
+
+```
+GET {base}/?ctl=api&act=app_ads
+```
+
+**无需签名 / 登录。** 返回广告位配置。
+
+响应结构（实测片段）：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "slots": {
+      "detail_action": [                          // 广告位名称
+        {
+          "type": 1,                              // 1 = 图片（推测）
+          "src": "//t4.wnacg.download/data/t/3370/28/17666028909263.gif",
+          "title": "",
+          "link": "https://ent.gbekw.shop/?n=1202hyx",   // 点击跳转（第三方广告联盟）
+          "open": 1                               // 是否启用（推测）
+        }
+      ]
+    }
+  }
+}
+```
+
+观察：
+
+- 广告图 URL 是**协议相对**的（`//t4.wnacg.download/...`），路径形如 `/data/t/{aid}/{n}/{timestamp}.{ext}`
+- 落地点是第三方域名 `ent.gbekw.shop`（广告联盟），非 wnacg 自有
+- 广告位按名称组织（`slots.<位置名>[]`），实测到的位置名只有 `detail_action` ❓ 其余位置名未知
+- 持久化键 `app_ads_cache_v1` 对应此响应的缓存
+
+> **对本项目（无广告客户端）的意义**：广告完全由服务端下发，**只要客户端不调用这个接口、不渲染 `slots`，就没有任何广告**。不需要任何"去广告"逻辑，也不存在本地内置的广告 SDK。
+
+### 2.2 握手与账号
+
+| Action | 模板 | 说明 |
+|---|---|---|
+| `handshake` | `/?ctl=api&act=handshake` | 密钥协商，所有加密请求的前置 |
+| `me` | `/?ctl=api&act=me` | 当前用户信息 |
+| `logout` | `/?ctl=api&act=logout` | 登出 |
+
+### 2.3 收藏夹分类
+
+| Action | 模板 |
+|---|---|
+| `favclass_add` | `/?ctl=api&act=favclass_add` |
+| `favclass_del` | `/?ctl=api&act=favclass_del` |
+| `favclass_edit` | `/?ctl=api&act=favclass_edit` |
+
+### 2.4 收藏与关注
+
+| Action | 模板 |
+|---|---|
+| `fav_add` | `/?ctl=api&act=fav_add` |
+| `fav_del` | `/?ctl=api&act=fav_del` |
+| `follow_add` | `/?ctl=api&act=follow_add` |
+| `follow_del` | `/?ctl=api&act=follow_del` |
+
+### 2.5 浏览历史
+
+| Action | 模板 |
+|---|---|
+| `history_del` | `/?ctl=api&act=history_del` |
+| `history_clear` | `/?ctl=api&act=history_clear` |
+
+### 2.6 评论（独立控制器）
+
+| Action | 模板 |
+|---|---|
+| `post` | `/?ctl=comment&act=post` |
+| `vote` | `/?ctl=comment&act=vote` |
+
+> 注意是 `ctl=comment`，不是 `ctl=api`。
+
+### 2.7 工单
+
+| Action | 模板 |
+|---|---|
+| `ticket_create` | `/?ctl=api&act=ticket_create` |
+| `ticket_reply` | `/?ctl=api&act=ticket_reply&id=<id>` |
+| `ticket_close` | `/?ctl=api&act=ticket_close&id=<id>` |
+
+### 2.8 私信
+
+| Action | 模板 |
+|---|---|
+| `sixin_send` | `/?ctl=api&act=sixin_send` |
+
+> 「sixin」= 私信。
+
+### 2.9 通用模板
+
+```
+/?ctl=api&act=      # 基础模板，action 由运行时拼接
+```
+
+### 2.10 内容接口（阅读器核心）✅ 已实盘确证
+
+> **⚠️ 本节曾写错，2026-09-17 已更正。**
+> 原结论是「内容浏览不走私有 API」，**错误**。错因：app 把 URL 拼成
+> `base + "/?ctl=api&act=" + action`，**部分 action 名是独立字符串**，不在
+> `act=` 模板里。当时只搜索了含 `act=` 的完整模板，漏掉了这类。
+> 后用「拿一个确定不存在的 action 做对照」的方法探测，才发现了真实接口。
+
+**对照实验（关键方法）：**
+
+```
+act=zzz_not_a_real_action   → HTTP 404 (openresty)            ← 未知 action
+act=album_list              → HTTP 404 (openresty)            ← 不存在
+act=detail                  → HTTP 200 {"code":404,"msg":"作品不存在"}   ← 存在
+act=search                  → HTTP 200 {"code":0,"data":{...}}           ← 存在
+```
+
+**结论：内容浏览完全走私有 API，不需要抓取网站。**
+
+#### 2.10.1 全部已确证 action
+
+| Action | 存在 | 说明 |
+|---|---|---|
+| `detail` | ✅ | 相册详情（参数 `aid`） |
+| `pages` | ✅ | **页图列表（参数 `aid`）★ 阅读器核心** |
+| `albums` | ✅ | 相册列表（参数 `cate` / `page`） |
+| `search` | ✅ | 搜索（参数 **`kw`** / `page`） |
+| `suggest` | ✅ | 搜索词补全（参数 **`kw`**） |
+| `ranking` | ✅ | 排行榜（参数 `type` / `page`） |
+| `category_tree` | ✅ | 分类树 |
+| `home` | ✅ | 首页各版块 |
+| `comments` | ✅ | 评论（参数 `aid` / `page`） |
+| `user_albums` | ✅ | 某用户的投稿（需参数） |
+| `dl_check` | ✅ | 下载许可检查（需登录） |
+| `favorites` `history` `block_get` | ✅ | 需登录 |
+| `albums_paged` `ranking_paged` `tag` `tag_paged` `category` `banner` | ❌ | 404，不存在 |
+
+> **注意参数名是 `kw` 不是 `q`**。用 `q=` 会返回 openresty 404。
+> 但 `search` 的响应体里有个误导性的 `"q":""` 字段 —— 别被它带偏。
+
+#### 2.10.2 `act=detail&aid={aid}` — 相册详情
+
+实测 `aid=385414`，474 字节：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "id": 385414,
+    "title": "[みかか (榎本ひでひら)] 囲みぶっかけ！ にっこりナース マリアン [中国翻訳] [機翻]",
+    "cover": "//t4.wnacg.download/data/t/3854/14/1789580958058801.webp",
+    "cate_id": 1,
+    "category": "同人誌／漢化",
+    "pages": 67,
+    "comments": 0,
+    "time": "2026-09-17",
+    "desc": "",
+    "tags": [],
+    "author": "飞鸟",
+    "author_avatar": "userpic/b0794f25422e2034d981c0b05f6956a1.jpg",
+    "author_tougao": 159575,
+    "uid": 3,
+    "faved": 0,          // 当前用户是否已收藏
+    "following": 0       // 是否已关注作者
+  }
+}
+```
+
+#### 2.10.3 `act=pages&aid={aid}` ★ 页图列表
+
+实测 `aid=385414`，**18,277 字节**，67 张：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "pages": [
+      {
+        "url": "//img5.wnacg.download/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-AmFDcb8El8ttePIRPOGzFjc",
+        "lq":  "//webp.wnacg.download/data/3854/14/0001.webp.w1280.webp?verify=1789603200-qQ5zHDDS_mYrPaMwVIbR_4FmvDnnfAw0oQT6-WQiBww",
+        "w": 1600,
+        "h": 1200
+      }
+      // …共 67 条
+    ]
+  }
+}
+```
+
+**这个接口比抓网页强得多：**
+
+| 字段 | 说明 | 抓网页能拿到吗 |
+|---|---|---|
+| `url` | 原图，含 verify 签名 | ✅ 能（HTML 里也有） |
+| **`lq`** | **低画质版**（`.w1280.webp`），对应 app 的「高速模式」 | ❌ **拿不到** |
+| **`w` / `h`** | **图片宽高** —— 可预分配布局、避免跳动 | ❌ **拿不到** |
+
+#### 2.10.4 图片域名替换 ★ 重要
+
+`pages` 返回的域名是 `*.wnacg.download`（`img5.` / `webp.`），
+**而该域名在部分网络下被 DNS 污染**（本机实测 `t4.wnacg.download` 解析失败）。
+
+对照实验：
+
+```
+img5.qy0.ru/data/3854/14/0001.webp?verify=…          → HTTP 200, image/webp ✅
+t4.wnacg.download/data/t/3370/28/…gif                → DNS 解析失败 ❌
+```
+
+而**同一张图的 verify 签名在两个域名下通用**。
+
+**所以 app 的这套机制到此完全解释清楚了：**
+
+```
+getImgPool()  ← app_config 的 domains.img（qy0.ru / wnimg1~5.cfd，裸域名）
+getImgBase()  ← 当前选中的图片域名
+getImgIdx()   ← 索引
+img_root_pref_v1 ← 用户偏好（持久化）
+正则 ^(https?:)?\/\/((?:t|img)\d+)\.[^/]+(\/.*)?$  ← 提取并替换 host
+```
+
+**客户端必须做的**：拿到 `pages[].url` / `lq` 后，**把 host 段替换成
+`app_config.domains.img` 里可用的域名**，而不是直接用 API 返回的域名。
+
+#### 2.10.5 其余内容接口
+
+**`act=albums&cate={cid}&page={n}`** — 相册列表。实测响应含分页字段：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "list": [ { "id", "title", "cover", "cate_id",
+                "category", "pages", "comments", "time" } ],
+    "total": 298840,     // 总数
+    "pages": 24904,      // 总页数
+    "page": 900          // 当前页
+  }
+}
+```
+
+`cate=0` 表示全部分类。
+
+**`act=search&kw={关键词}&page={n}`** — 搜索。响应结构与 `albums` 类似。
+实测 `kw=nurse` 返回正常结果。
+
+**`act=suggest&kw={词}`** — 搜索词补全：
+
+```jsonc
+{ "code": 0, "data": { "list": ["nursery","nurse cosplay","nurse ai", …], "kw": "nurse" } }
+```
+
+**`act=ranking&type={week}&page={n}`** — 排行榜。比 `albums` 多两个字段：
+
+```jsonc
+{ "id", "title", "cover", "cate_id", "category", "pages", "comments",
+  "favs": 2734,      // 收藏数 ★
+  "rank": 1,         // 排名 ★
+  "time" }
+```
+
+`type` 取值（来自网站侧 URL）：`week` / `day` / `month` / `year`（⚠️ API 侧仅实测 `week`）。
+
+**`act=category_tree`** — 分类树：
+
+```jsonc
+{ "code": 0, "data": { "tree": [
+  { "id": 0,  "name": "全部分類", "subs": [] },
+  { "id": 5,  "name": "同人誌",   "subs": [ {"id":12,"name":"日語"}, {"id":16,"name":"English"}, … ] }
+]}}
+```
+
+**`act=home`** — 首页版块：
+
+```jsonc
+{ "code": 0, "data": { "sections": [
+  { "title": "最新更新", "parent": "全部分類", "cate_id": 0, "items": [ … ] }
+]}}
+```
+
+**`act=comments&aid={aid}&page={n}`**：
+
+```jsonc
+{ "code": 0, "data": { "list": [], "count": 0, "page": 1, "has_more": 0 } }
+```
+
+**`act=dl_check`**（未登录）：
+
+```jsonc
+{ "code": 0, "data": { "allowed": false, "msg": "請先登入後再下載" } }
+```
+
+#### 2.10.6 阅读器的完整调用链
+
+```
+① act=app_config                    → 线路列表 + 图片域名池（无需签名）
+② act=home / albums / search / ranking / category_tree   → 找漫画
+③ act=detail&aid={aid}              → 相册元数据
+④ act=pages&aid={aid}               → 67 张页图（url + lq + w/h）
+   ↓ 把 host 换成 domains.img 里可用的域名
+⑤ 并行下载（原图或 lq，取决于清晰度设置）
+```
+
+**全程不需要签名，也不需要抓网页。**
+
+### 2.11 网站接口（⚠️ 备用方案，非首选）
+
+> **2026-09-17 更正**：本节原为「阅读器核心」，现已降级。
+> 因为 [§2.10](#210-内容接口阅读器核心已实盘确证) 已确证**私有 API 提供全部内容接口**。
+>
+> **首选私有 API**，理由：结构化 JSON、字段更全（含 `lq` 低画质版与 `w`/`h` 尺寸）、
+> 不受网站改版影响、不需要 HTML 解析。
+>
+> 本节保留的价值：
+> - API 若某天出现内容缺口时的兜底
+> - `aid` / `verify` / CDN 域名的**静态结构参考**（两套体系完全一致）
+> - 网页调试时对照用
+>
+> 以下内容均为 2026-09-17 的实测记录，仍然准确。
+
+网站是**服务端渲染的 PHP 站**（`<meta name="generator" content="MeiuPic 2.2.0">`），
+HTML 完整、无需执行 JS 即可解析。
+
+**`robots.txt` 检查**：`User-agent: *` → `Allow: /`，通用 UA 全站允许（仅屏蔽 Googlebot）。
+
+#### 2.11.1 完整阅读流程只有 2 个请求
+
+```
+① GET /photos-index-aid-{aid}.html      → 相册元数据（标题/页数/标签/封面）
+② GET /photos-item-aid-{aid}.html       → 全部页图 URL（含 verify 签名）
+     ↓
+   并行下载 page_url[] 里的每一张图
+```
+
+**不需要自己计算任何签名** —— 签名 token 由 ① ② 的响应直接给出。
+
+#### 2.11.2 URL 一览
+
+| 路径 | 用途 |
+|---|---|
+| `/photos-index-aid-{aid}.html` | **相册详情**（元数据 + 缩略图分页） |
+| `/photos-index-page-{n}-aid-{aid}.html` | 详情页的第 n 页缩略图（每页 12 张） |
+| `/photos-item-aid-{aid}.html` | **全部页图 URL**（阅读器数据源）★ |
+| `/photos-slide-aid-{aid}.html` | 滑动阅读器页面（HTML 外壳，内部加载上一条） |
+| `/photos-view-id-{pid}.html` | 单张图查看页（含该张的全图 URL） |
+| `/albums-index-cate-{cid}.html` | 分类列表 |
+| `/albums-index-cate-{cid}-page-{n}.html` | 分类列表分页 ⚠️ 推测 |
+| `/albums-favorite_ranking.html` | 收藏排行榜 |
+| `/albums.html` | 全部分类入口 |
+| `/feed-index-aid-{aid}.html` | 该相册 RSS |
+| `/feed.html` | 全站 RSS |
+| `/users-login.html` / `/users-reg.html` | 登录 / 注册 |
+
+`{aid}` = 相册 ID，`{pid}` = 单张图的图片 ID，`{cid}` = 分类 ID。
+
+#### 2.11.3 `GET /photos-index-aid-{aid}.html` 详情页
+
+实测样本：`aid=385414`，HTTP 200，28,913 字节。
+
+**可提取字段：**
+
+| 字段 | 提取方式 | 实测值 |
+|---|---|---|
+| 标题 | `<div id="bodywrap" class="userwrap"><h2>…</h2>` | `[みかか (榎本ひでひら)] 囲みぶっかけ！…` |
+| 页数 | `頁數：{n}P` | `67P` |
+| 分享编号 | `編號：wnacg{aid}` | `wnacg385414` |
+| 上传时间 | `上傳於{date}` | `2026-09-17` |
+| 分类路径 | 面包屑里的 `/albums-index-cate-{cid}.html` 链 | `同人誌 > 漢化` |
+| 封面/缩略图 | `<img src="//{imgDomain}/data/t/{aid}/{n}/{ts}.webp">` | 见下 |
+| 阅读器入口 | `<a id="reader-btn" href="/photos-slide-aid-{aid}.html">` | — |
+
+> `編號：wnacg{aid}` 正是 APK 中正则 `^wnacg(\d{1,9})$` 的来源 —— 用于分享码解析。
+
+**缩略图 URL 格式**（`t` = thumbnail）：
+
+```
+//t4.qy0.ru/data/t/{aid}/{n}/{timestamp}.webp
+    └─┬──┘└──┬──┘└aid┘└n┘└──── 时间戳 ────┘
+   t{N} 子域名  固定路径段
+```
+
+注意是**协议相对 URL**（`//` 开头），客户端需自行补 `https:`。
+
+#### 2.11.4 `GET /photos-item-aid-{aid}.html` ★ 页图列表
+
+实测样本：`aid=385414`，HTTP 200，7,513 字节。**这是阅读器的关键接口** ——
+一次拿到全部页图。
+
+响应是一段 JS（不是 JSON，需要正则提取 `mReader.initData({...})` 的参数）：
+
+```javascript
+$(document).ready(function(){
+    mReader.initData({
+      "page_url": [
+        "http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-AmFDcb8El8ttePIRPOGzFjc",
+        "http://img5.qy0.ru/data/3854/14/0002.webp?verify=1789603200-EYUG-lfZoJXGJ867d6eD3cCwYV00c-ZlfnhMmWRJi44",
+        // …共 67 条，页号 0001→0067 连续
+      ],
+      "chapter_type": 0,
+      "chaptertype": 0,
+      "chapter_true_type": 1,
+      "chapter_num": 1,          // 章节数
+      "updatetime": 0,
+      "sum_pages": 0,
+      "sns_tag": 1,
+      "uid": 0,
+      "username": "",
+      "translatorid": "0",
+      "translator": "",          // 汉化组
+      "link": "",
+      "message": "",
+      "download": "",
+      "hidden": 0,
+      "direction": 0,            // 阅读方向
+      "filesize": 0,
+      "high_file_size": 0,
+      "picnum": 0,
+      "hit": 0,
+      "next_chap_id": 0,         // 下一章（多章节作品）
+      "comment_count": 0
+    });
+});
+```
+
+> **解析提示**：JSON 里最后一个数组元素后有**多余逗号**（`"…",]`），
+> 标准 JSON 解析器会报错。Python 直接用 `json.loads` 会失败
+> （实测 `Expecting value: line 1 column 7116`）—— 需先做容错处理。
+>
+> 实测样本中除 `page_url` 外的字段大多为 0/空串，推测在多章节作品或登录态下才有值。
+> `chapter_num` / `chapter_true_type` / `next_chap_id` 对应 App 里的
+> 「超长漫画自动分章」功能。
+
+#### 2.11.5 图片 URL 与 verify 签名 ★★
+
+**全尺寸图 URL 格式**：
+
+```
+http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-AmFDcb8El8ttePIRPOGzFjc
+       └──┬───┘└─ 路径 ─┘└页号┘└─┬─┘└──────────┬──────────┘
+       img{N}         无 t/ 段   时间戳      43 位 base64url 签名
+```
+
+与缩略图的区别：
+
+| | 缩略图 | 全尺寸图 |
+|---|---|---|
+| 子域名 | `t{N}.qy0.ru` | `img{N}.qy0.ru` |
+| 路径 | `/data/t/{aid}/{n}/…` | `/data/{aid}/{n}/…`（**无 `t/`**） |
+| 文件名 | `{时间戳}.webp` | `{页号:04d}.webp` |
+| 需要 verify？ | **否** ✅ | **是** ⚠️ |
+
+**verify 是否强制 —— 已实测：**
+
+```
+带 verify    → HTTP 200, image/webp, 246,900 bytes, magic 52494646 ("RIFF")  ✅
+不带 verify  → HTTP 403  ❌
+```
+
+**结论：全尺寸图签名是强制的，缩略图不需要。**
+
+**但客户端不需要实现签名算法**，原因：
+
+1. `verify` 由 `/photos-item-aid-{aid}.html` **直接下发**，客户端照抄即可
+2. 时间戳部分 `1789603200` 恰好是**当天 UTC 零点**（`20713 × 86400`），
+   说明签名密钥**按天轮换**
+3. 同一相册内所有页共享同一时间戳，但**每页签名不同**（含页号）
+
+> **这大大降低了实现难度**：不需要还原 HMAC/Ed25519 算法，也不需要内置密钥，
+> 只要把服务端给的 URL 原样使用即可。
+>
+> ⚠️ 但要注意：签名可能**绑定时效**（按天）。客户端**不应长期缓存图片 URL**，
+> 每次进入阅读器都应重新拉 `/photos-item-aid-`。图片文件本身可以缓存。
+
+#### 2.11.6 内容接口实测汇总
+
+| # | 请求 | 结果 |
+|---|---|---|
+| 1 | `GET /robots.txt` | 200，`User-agent: *` → `Allow: /` |
+| 2 | `GET /` | 200，67,391 字节，服务端渲染 HTML |
+| 3 | `GET /photos-index-aid-385414.html` | 200，28,913 字节 |
+| 4 | `GET /photos-view-id-33107645.html` | 200，23,619 字节 |
+| 5 | `GET /photos-slide-aid-385414.html` | 200，8,473 字节（JS 外壳） |
+| 6 | `GET /photos-item-aid-385414.html` | 200，7,513 字节，**67 条图片 URL** |
+| 7 | `GET img5.qy0.ru/…0001.webp?verify=…` | 200，246,900 字节 webp ✅ |
+| 8 | `GET img5.qy0.ru/…0001.webp`（无 verify） | **403** ❌ |
+
+---
+
+## 3. 鉴权与加密
+
+### 3.1 NaCl 已完整打包 ✅
+
+字符串表含完整的 tweetnacl / libsodium 常量与函数，可确证其加密原语：
+
+| 族 | 函数 | 用途 |
+|---|---|---|
+| 非对称 | `crypto_box`, `crypto_box_keypair`, `crypto_box_beforenm`, `crypto_box_afternm`, `crypto_box_open` | X25519 密钥协商 + 认证加密 |
+| 对称 | `crypto_secretbox`, `crypto_secretbox_open` | XSalsa20-Poly1305 对称加密 |
+| 标量乘 | `crypto_scalarmult`, `crypto_scalarmult_base` | 密钥交换核心 |
+| 签名 | `crypto_sign`, `crypto_sign_keypair`, `crypto_sign_open` | Ed25519 |
+| 杂凑 | `crypto_hash`, `crypto_onetimeauth` | SHA-512 / Poly1305 |
+| 随机 | `randomBytes`, `randombytes` | nonce 生成 |
+| 编码 | `binaryToBase64` | 传输编码 |
+
+常量表齐全（`crypto_box_PUBLICKEYBYTES` 等全套），说明用的是完整实现而非裁剪版。
+
+### 3.2 `handshake` 流程 ⚠️ 未还原
+
+`crypto_box_beforenm` / `crypto_box_afternm` 的组合是 NaCl 的典型**预计算共享密钥**模式：
+
+```
+beforenm(peer_public_key, my_secret_key) -> shared_key   # 只算一次
+afternm(nonce, message, shared_key)      -> ciphertext   # 后续复用
+```
+
+**推测流程**：
+
+```
+1. 客户端本地生成密钥对 crypto_box_keypair()（持久化在 auth_cred_v1？）
+2. POST /?ctl=api&act=handshake  携带客户端公钥
+3. 服务端返回自己的公钥
+4. 双方各自 crypto_box_beforenm() 得到相同的共享密钥
+5. 后续请求用 crypto_secretbox()/afternm() 加密，配 nonce + sign
+```
+
+❓ **未还原**：请求/响应的具体字段名、密钥是否持久化、共享密钥的有效期。
+
+### 3.3 `sign` 算法 ❓ 未知
+
+已知 `&sign=` 是 query 参数，与 `&ts=`、`&nonce=`、`&size=`、`&args[]=` 并列。但**签名的输入拼接顺序、用的 key、哈希算法均未还原**。
+
+⚠️ **存在无法离线还原的风险**：若 `sign` 依赖 `handshake` 协商出的**动态共享密钥**，则必须动态抓包才能还原。这也是下面验证方案优先做动态抓包的原因。
+
+### 3.4 相关持久化键 ✅
+
+```
+auth_cred_v1        # 登录凭证
+wnacg_cred_x9       # 凭证加密键（字符串表确证）
+api_device_id_v1    # 设备 ID（可能参与签名）
+```
+
+字符串表中还存在一个 32 位十六进制串，形态像密钥/盐：
+
+```
+wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60
+```
+
+❓ 具体用途未知，可能是 `wnacg_cred_x9` 的加密密钥或签名盐。
+
+### 3.5 响应签名 ✅ 已实盘确证
+
+`app_config` 的响应带 `sig` 字段：
+
+```jsonc
+{ "code": 0, "data": { "payload": "<JSON 字符串>", "sig": "fdb03cdb…8e10df3202" } }
+```
+
+- `sig` 是 **128 个十六进制字符 = 64 字节**
+- 64 字节正是 **Ed25519 签名**的长度
+- 与 bundle 里打包的 `crypto_sign` / `crypto_sign_open` / `crypto_sign_PUBLICKEYBYTES` 吻合
+
+**推测**：服务端用 Ed25519 私钥对 `payload` 签名，客户端用内置公钥验签 ——
+防止线路列表被中间人篡改（因为客户端会连这些域名）。
+
+⚠️ **未验证**：签名覆盖的确切字节范围（是 `payload` 原文？还是某个规范化后的形式？）、
+以及客户端是否**强制**验签（还是仅在失败时告警）。
+
+> 对客户端的意义：如果确实强制验签，客户端**必须内置同一把公钥**才能正确校验线路列表。
+> 但从实用角度，客户端即使不验签，只要用 HTTPS 拉取，安全性差异不大。
+
+---
+
+## 4. 全部持久化存储键
+
+从字符串表提取到的完整 AsyncStorage 键清单（`*_v1` 命名规范）：
+
+### 线路与网络
+
+```
+app_lines_v1        # 服务端下发的线路列表
+api_root_pref_v1    # API 线路偏好
+img_root_pref_v1    # 图片域名偏好
+api_rtt_v1          # 各线路 RTT 测速结果
+api_device_id_v1    # 设备 ID
+net_conc_v1         # 网络并发数
+```
+
+### 账号与内容
+
+```
+auth_cred_v1        # 登录凭证
+local_fav_v1        # 本地收藏
+local_history_v1    # 本地历史
+read_progress_v1    # 阅读进度
+reader_chap_v1      # 阅读器当前章节
+```
+
+### 设置
+
+```
+app_ads_cache_v1    # 广告缓存（本项目不使用）
+app_lang_v1         # 语言
+theme_mode_v1       # 主题
+reader_set_v1       # 阅读器设置
+low_quality_v1      # 低画质模式
+volume_nav_v1       # 音量键翻页
+dl_settings_v1      # 下载设置
+dl_conc_v1          # 下载并发
+dl_loc_v1           # 下载位置
+cate_view_v1        # 分类页视图模式
+rank_view_v1        # 排行页视图模式
+search_view_v1      # 搜索页视图模式
+shelf_view_v1       # 书架页视图模式
+upload_view_v1      # 上传页视图模式
+```
+
+### App 路由（expo-router）
+
+```
+/login  /forgot  /password  /edit-profile  /settings
+/search  /shelf  /favclass  /tickets  /tickets/[id]
+/messages  /comments/[id]  /user/[id]  /block
+/manga/[id]  /reader/[id]  /download/[id]
+/reader-settings  /download-settings  /line-check
+```
+
+`/line-check` 是线路检测页。
+
+---
+
+## 5. 待验证清单（下一步）
+
+### 5.1 已关闭的条目 ✅
+
+| 原问题 | 结论 |
+|---|---|
+| `app_config` 的线路列表字段名 | `domains.api` / `domains.img` / `domains.ota`，见 §1.2 |
+| **内容浏览走 API 还是网页** | **走私有 API** —— 之前写反了，见 §2.10 |
+| 内容接口清单 | `detail` / `pages` / `albums` / `search` / `suggest` / `ranking` / `category_tree` / `home` / `comments`，见 §2.10.1 |
+| 搜索的参数名 | **`kw`**（不是 `q`），见 §2.10.5 |
+| 页图列表接口 | `act=pages&aid=`，返回 `url` + `lq` + `w`/`h`，见 §2.10.3 |
+| 缩略图 URL 拼接规则 | `//t{N}./data/t/{aid}/{n}/{ts}.webp`，见 §1.4 |
+| 图片域名为何可配置 | API 返回 `*.wnacg.download`（部分网络被污染），客户端需换成 `domains.img` 里的域名，见 §2.10.4 |
+| 是否所有接口都需要签名 | **不是**，内容接口匿名可调，见 §0.3 |
+| 响应信封 | HTTP 恒 200，错误在 body 的 `code`，见 §0.4 |
+| 线路是否可直连 | **是**，7 条全部解析到真实 Cloudflare IP，见 §0.5 |
+| 全图签名是否强制 | **强制**（无 verify → 403），但**无需自行计算**，由 API 下发 |
+| 阅读器是否需要复刻签名算法 | **不需要** —— token 直接照抄 API 响应 |
+
+### 5.2 仍待确认 ⚠️
+
+### 5.2.1 已核实（2026-09-17 补测）✅
+
+| 项 | 结论 |
+|---|---|
+| `ranking` 的 `type` | `day` / `week` / `month` / `year` / `all` **全部有效**；未知值**静默回退**不报错 |
+| `albums` 排序 | **不支持** —— 8 个参数名（`sort` / `s` / `order` / `sortby`）全部无效，固定最新优先 |
+| 多章节作品 | **API 无章节概念** —— 495 页样本也是平铺返回；`chapters` / `series` / `volume` 全 404 |
+| `verify` 绑定维度 | **仅时效** —— 换 UA、换出口 IP（直连）均 200，字节数一致 |
+| 页号位数 | **不固定**（`0001.webp` vs `001.webp`）—— 不要用正则从 URL 提页号 |
+| `pages.seamless` | 实测 67 / 269 / 495 页样本**均为 0**，含义仍未知，可忽略 |
+
+### 5.2.2 仍未确认 ⚠️
+
+| # | 项 | 优先级 | 方法 |
+|---|---|---|---|
+| 1 | `user_albums` 的参数格式 | 低 | 试参 |
+| 2 | `sign` / `handshake` 算法（账号类接口） | 低（第一版不需要） | 反汇编 / 抓包 |
+| 3 | API 速率限制 | 中 | 观察，**勿压测** |
+| 4 | `pages.seamless > 0` 的样本 | 低 | 继续找 |
+
+### 5.3 下一步
+
+**第一版（阅读器）已具备全部必要信息**，不需要逆向任何签名算法，
+也不需要 HTML 解析（网站接口 §2.11 降为备用）。
+
+剩余只有几个小参数待补（上表 1~3），各自 1~2 个请求即可。
+
+**静态补充方案**：写一个 HBC v98 反汇编器（header 布局与函数头布局已完全解析清楚，见附录 A），可直接读字节码里的字符串引用，把 `fetch*` / `r*` 函数与 action 名的拼接逻辑对上 —— 这样不必再靠探测猜参数。
+
+---
+
+## 附录 A：逆向方法与复现
+
+### A.1 为什么不能用现成工具
+
+| 工具 | 结果 |
+|---|---|
+| `hbctool` 0.1.5 | 只支持 HBC 59 / 62 / 74 / 76 —— **不支持 v98** |
+| `hermes-dec` 0.1.7 | 版本偏老，未验证 v98 |
+| `jadx` / androguard | 无用 —— 业务逻辑不在 DEX 里 |
+
+### A.2 自研字符串表解析器
+
+`tools/hbc_dump.py` 可脱离 Hermes 工具链直接解析 HBC v98 的字符串表。
+
+**文件布局**（全部经数值自校验）：
+
+| 段 | 偏移 | 说明 |
+|---|---|---|
+| header | `0 .. 128` | `fileLength` 与实际文件大小逐字节吻合 |
+| function headers | `128 .. 267176` | **12 字节/条** × 22254（v98 无 `flags` 字节，不同于 ≤76 的 16 字节） |
+| string kinds | `267176 .. 267188` | 3 × uint32 |
+| identifier hashes | `267188 .. 380304` | 28279 × uint32 |
+| string table | `380304 .. 534804` | 38625 × uint32 |
+| overflow table | `534804 .. 537460` | 332 × (uint32 offset, uint32 length) |
+| string storage | `537460 .. 1296938` | 759478 字节 |
+
+**`SmallStringTableEntry` 位域**（与 hbctool `structure.json` 中 HBC ≤76 的定义一致）：
+
+```
+isUTF16 : 1 bit   @ bit 0     ← 注意在 bit0，不在 bit31
+offset  : 23 bits @ bit 1
+length  : 8 bits  @ bit 24
+```
+
+`length == 255` 表示溢出串，此时 `offset` 是**溢出表索引**而非字节偏移。
+
+**校验结果**（`python tools/hbc_dump.py <bundle> <out.json>`）：
+
+```
+version=98 functions=22254 identifiers=28279 strings=38625
+tiling: OK (overflow=332 empty=1 literal=38292 coverage=759477/759478)
+```
+
+- 溢出标记 332 == header 的 `overflowStringCount` ✅
+- 332 + 1 + 38292 == 38625 == header 的 `stringCount` ✅
+- 存储区覆盖 759477/759478 字节（差 1 字节为尾部对齐填充）✅
+
+> 注：Hermes 允许字符串复用**前一个字符串的后缀**（如 `'type'` 指向 `'$$typeof'` 内部），因此存储区存在重叠区间，这是 Hermes 的存储优化，不是解析错误。
+
+### A.3 方法学警告：不要直接 grep 二进制
+
+Hermes 把所有字符串**无分隔符**拼接在同一个 blob 里，直接 grep 会把相邻字符串粘在一起，产生**假 URL**。
+
+实例：
+
+```
+grep 结果： https://api4.ipify.org/?ctl=api&act=history_delta
+真实情况： 'https://api4.ipify.org/'  +  '/?ctl=api&act=history_del'  两个独立字符串
+```
+
+同类错误导致 action 名也错过一批：
+
+| grep 得到的（错） | 真实值 |
+|---|---|
+| `app_ads_cache_v1` | `app_ads` |
+| `app_configure` | `app_config` |
+| `fav_deletions` | `fav_del` |
+| `history_delta` | `history_del` |
+| `favclass_delSelected` | `favclass_del` |
+| `follow_addAnimatedValuesListen` | `follow_add` |
+
+**必须用解析出的字符串边界，不能靠 grep。**

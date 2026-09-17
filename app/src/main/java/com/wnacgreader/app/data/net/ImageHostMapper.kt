@@ -1,0 +1,79 @@
+package com.wnacgreader.app.data.net
+
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+/**
+ * 把 API 返回的图片 URL 换成可达的域名。
+ *
+ * ## 规则：换**基域**，保留 **subdomain**
+ *
+ * ```
+ * //img5.wnacg.download/data/3849/90/001.webp?verify=…
+ *   └sub┘└──── base ────┘
+ * → https://img5.qy0.ru/data/3849/90/001.webp?verify=…      ✅ 200 / 572788B
+ * ```
+ *
+ * ⚠️ 实测要点（2026-09-17）：
+ * 1. `*.wnacg.download` 在干净解析器下是 **NXDOMAIN** —— 不是被污染成假 IP，是**根本不存在**。
+ *    所以「靠 DoH 绕过」对图片域名无效，**必须换域名**。
+ * 2. `app_config.domains.img` 里是**裸域名**（`qy0.ru` / `wnimg1.cfd`），
+ *    **不能直接当 host 用** —— 裸 `wnimg1.cfd` 解析失败。
+ *    必须拼成 `{原subdomain}.{裸域名}`，实测 `img1.wnimg1.cfd` ✅ 与 `img5.qy0.ru` 返回同样字节数。
+ * 3. verify 签名**跨域名通用**，换 host 后 path/query 原样保留即可。
+ *
+ * ⚠️ **绝不从 URL 里正则抠页号。** 页号位数不固定
+ * （`aid=385414` 是 `0001.webp`，`aid=384990` 是 `001.webp`），页号一律用数组下标。
+ */
+object ImageHostMapper {
+
+    /** API 下发图片 URL 的原始基域。 */
+    const val ORIGIN_BASE = "wnacg.download"
+
+    /**
+     * 按 [imgDomain] 替换 host。若原 URL 不在 [ORIGIN_BASE] 下则原样返回。
+     *
+     * @param raw API 原样返回的 URL，通常是协议相对形式（`//` 开头）
+     * @param imgDomain `app_config.domains.img` 里的**裸域名**，如 `qy0.ru`
+     */
+    fun map(raw: String, imgDomain: String): String {
+        val url = toAbsoluteUrl(raw) ?: return raw
+        val sub = subdomainOf(url.host) ?: return raw
+        val bare = imgDomain.removePrefix("https://").removePrefix("http://").trimEnd('/')
+        val host = if (sub.isEmpty()) bare else "$sub.$bare"
+        return url.newBuilder().scheme("https").host(host).build().toString()
+    }
+
+    /**
+     * 换着 `domains.img` 里的每个域名各生成一个 URL，供调用方在加载失败时依次重试。
+     *
+     * 注意：这只是**域名降级**，不等于「图片不存在」—— 全部失败才该报错。
+     */
+    fun candidates(raw: String, imgDomains: List<String>): List<String> =
+        imgDomains.map { map(raw, it) }.distinct()
+
+    /**
+     * 取出 subdomain；返回 `null` 表示这条 URL 不归本类管（host 不在 [ORIGIN_BASE] 下）。
+     *
+     * ```
+     * img5.wnacg.download → "img5"
+     * wnacg.download      → ""      （裸域，无 subdomain）
+     * img5.qy0.ru         → null    （已经换过了，别再动）
+     * ```
+     */
+    private fun subdomainOf(host: String): String? = when {
+        host == ORIGIN_BASE -> ""
+        host.endsWith(".$ORIGIN_BASE") -> host.removeSuffix(".$ORIGIN_BASE")
+        else -> null
+    }
+
+    /** 把协议相对 URL（`//host/path`）补成绝对 URL。解析不了返回 `null`。 */
+    private fun toAbsoluteUrl(raw: String): HttpUrl? {
+        val absolute = when {
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            else -> return null
+        }
+        return runCatching { absolute.toHttpUrl() }.getOrNull()
+    }
+}

@@ -1,0 +1,80 @@
+package com.wnacgreader.app.data.api
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ApiUrlsTest {
+
+    private val base = "https://api.wnacgapp1.date"
+
+    @Test
+    fun `基本形状`() {
+        assertEquals(
+            "https://api.wnacgapp1.date/?ctl=api&act=home",
+            apiUrl(base, "home"),
+        )
+    }
+
+    @Test
+    fun `搜索参数名必须是 kw 而不是 q`() {
+        val url = apiUrl(base, "search", mapOf("kw" to "nurse", "page" to "2"))
+
+        assertTrue("必须带 kw", url.contains("kw=nurse"))
+        assertTrue("必须带 page", url.contains("page=2"))
+        // ⚠️ 用 q= 会返回 openresty 404；响应体里那个 "q":"" 是误导字段
+        assertFalse("不能用 q", url.contains("q=nurse"))
+    }
+
+    @Test
+    fun `中文关键词会被 URL 编码`() {
+        val url = apiUrl(base, "search", mapOf("kw" to "漢化"))
+
+        assertFalse("不能把原始中文塞进 URL", url.contains("漢化"))
+        assertTrue(url.contains("kw="))
+    }
+
+    @Test
+    fun `null 参数被忽略`() {
+        val url = apiUrl(base, "albums", mapOf("cate" to "5", "page" to null))
+
+        assertTrue(url.contains("cate=5"))
+        assertFalse(url.contains("page"))
+    }
+
+    @Test
+    fun `base 带结尾斜杠不会产生双斜杠`() {
+        assertEquals(
+            apiUrl(base, "home"),
+            apiUrl("$base/", "home"),
+        )
+    }
+
+    @Test
+    fun `服务端下发的 base 带 https 前缀可直接使用`() {
+        // app_config 的 domains.api 是带协议的；domains.img 才是裸域名
+        val url = apiUrl("https://api.wnapi3.cfd", "detail", mapOf("aid" to "385414"))
+
+        assertTrue(url.startsWith("https://api.wnapi3.cfd/?"))
+        assertTrue(url.contains("aid=385414"))
+    }
+
+    @Test
+    fun `unwrap 在 code 非 0 时抛 ApiException`() {
+        val envelope = com.wnacgreader.app.data.api.dto.ApiEnvelope<Int>(code = 404, msg = "作品不存在")
+
+        val error = runCatching { envelope.unwrap() }.exceptionOrNull()
+
+        assertTrue(error is ApiException)
+        assertEquals(404, (error as ApiException).code)
+        assertTrue(error.isNotFound)
+    }
+
+    @Test
+    fun `unwrap 在 code 为 0 时返回 data`() {
+        val envelope = com.wnacgreader.app.data.api.dto.ApiEnvelope(code = 0, data = "ok")
+
+        assertEquals("ok", envelope.unwrap())
+    }
+}

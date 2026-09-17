@@ -1,0 +1,71 @@
+package com.wnacgreader.app
+
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.prefs.ThemeMode
+import com.wnacgreader.app.ui.nav.AppNavHost
+import com.wnacgreader.app.ui.theme.WnacgReaderTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val container = (application as App).container
+
+        setContent {
+            val themeMode by container.settings.themeMode
+                .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+
+            val dark = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            // 应用内配色覆盖会盖掉系统设置，所以系统栏图标和窗口底色都得手动翻 ——
+            // 否则「应用内选深色 + 系统是浅色」会变成深色界面配深色状态栏图标，看不见。
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = systemBarStyle(dark),
+                    navigationBarStyle = systemBarStyle(dark),
+                )
+                // 窗口底色跟上，避免 Activity 重建时闪一帧浅色
+                window.setBackgroundDrawable(
+                    ColorDrawable(if (dark) WINDOW_BG_DARK else WINDOW_BG_LIGHT),
+                )
+            }
+
+            WnacgReaderTheme(darkTheme = dark) {
+                AppNavHost(container)
+            }
+        }
+    }
+
+    private companion object {
+        /** 与 `GroupedBg` / `GroupedBgDark` 保持一致 */
+        const val WINDOW_BG_LIGHT = 0xFFF2F2F7.toInt()
+        const val WINDOW_BG_DARK = 0xFF000000.toInt()
+    }
+}
+
+/**
+ * 深色底 → 浅色图标；浅色底 → 深色图标。
+ *
+ * `SystemBarStyle.light` 本来会按系统深浅自动挑 scrim，这里两个参数都传透明，
+ * 就是为了**强制**不跟随系统、只听我们的 [dark]。
+ */
+private fun systemBarStyle(dark: Boolean): SystemBarStyle =
+    if (dark) {
+        SystemBarStyle.dark(Color.TRANSPARENT)
+    } else {
+        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    }

@@ -1,0 +1,25 @@
+# 逆向工作目录（不要提交）
+office/work/
+office/*.apk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Android / Gradle 构建产物
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+*.apk
+*.aab
+*.iml

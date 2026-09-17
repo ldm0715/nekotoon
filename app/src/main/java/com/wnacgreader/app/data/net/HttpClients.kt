@@ -1,0 +1,108 @@
+package com.wnacgreader.app.data.net
+
+import android.util.Log
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.logging.HttpLoggingInterceptor
+import java.util.concurrent.TimeUnit
+
+/**
+ * 上游在 Cloudflare 后面，**速率限制未验证**（`reader-api.md` §10 有意不做压测）。
+ * 所以按保守值实现，宁可慢一点也别触发风控。
+ */
+object HttpClients {
+
+    /** `reader-api.md` §10：全局并发 ≤ 4，同一域名请求间隔 ≥ 200ms。 */
+    private const val API_MIN_INTERVAL_MILLIS = 200L
+    private const val API_MAX_CONCURRENT = 4
+
+    /** §10：图片下载并发 ≤ 5。图片量大，不做同域名间隔限制。 */
+    private const val IMAGE_MAX_CONCURRENT = 4
+
+    /**
+     * 引导客户端：**不挂 DohDns，用系统 DNS**。
+     *
+     * DoH 端点自身必须靠它解析，否则解析 DoH 又需要 DoH —— 死循环。
+     */
+    fun bootstrap(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    /** API 客户端：走 [dns]，带全局限速。 */
+    fun api(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
+        base(dns, connectSeconds = 10, readSeconds = 20)
+            .addInterceptor(ThrottleInterceptor(API_MIN_INTERVAL_MILLIS, API_MAX_CONCURRENT))
+            .apply { if (debugLogging) addInterceptor(logger()) }
+            .build()
+
+    /**
+     * 图片客户端：同样走 [dns]（图片域名与 API 域名共用一套解析策略），
+     * 但**不做同域名间隔限制**（一次要拉几十上百张），只限并发。
+     *
+     * [debugLogging] 打开后每张图的请求/响应都会进 logcat（tag `Http`）——
+     * 这是「怎么确认图片真的加载了」最直接的证据，
+     * 尤其在马赛克模式下肉眼分不清「糊」和「没加载」的时候。
+     */
+    fun image(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
+        base(dns, connectSeconds = 15, readSeconds = 60)
+            .addInterceptor(ThrottleInterceptor(0L, IMAGE_MAX_CONCURRENT))
+            .apply { if (debugLogging) addInterceptor(logger()) }
+            .build()
+
+    private fun base(dns: okhttp3.Dns, connectSeconds: Long, readSeconds: Long) =
+        OkHttpClient.Builder()
+            .dns(dns)
+            .connectTimeout(connectSeconds, TimeUnit.SECONDS)
+            .readTimeout(readSeconds, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+
+    private fun logger() = HttpLoggingInterceptor { Log.d("Http", it) }
+        .apply { level = HttpLoggingInterceptor.Level.BASIC }
+}
+
+/**
+ * 限并发 + 同域名最小间隔。
+ *
+ * 用信号量在请求进行中占位，所以 `Thread.sleep` 是安全的 —— OkHttp 的拦截器本来就在
+ * 各自的 IO 线程上跑。
+ */
+private class ThrottleInterceptor(
+    private val minIntervalMillis: Long,
+    maxConcurrent: Int,
+) : Interceptor {
+
+    private val permits = Semaphore(maxConcurrent)
+    private val lastRequestAt = ConcurrentHashMap<String, Long>()
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        permits.acquire()
+        try {
+            if (minIntervalMillis > 0) throttle(chain.request().url.host)
+            return chain.proceed(chain.request())
+        } finally {
+            permits.release()
+        }
+    }
+
+    private fun throttle(host: String) {
+        synchronized(lastRequestAt) {
+            val now = System.currentTimeMillis()
+            val wait = minIntervalMillis - (now - (lastRequestAt[host] ?: 0L))
+            if (wait > 0) {
+                try {
+                    Thread.sleep(wait)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("限速等待被中断", e)
+                }
+            }
+            lastRequestAt[host] = System.currentTimeMillis()
+        }
+    }
+}

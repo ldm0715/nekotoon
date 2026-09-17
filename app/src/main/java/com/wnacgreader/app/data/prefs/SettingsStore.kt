@@ -1,0 +1,152 @@
+package com.wnacgreader.app.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+/** 阅读模式。两种模式共享同一个页索引，切换时位置保持。 */
+enum class ReaderMode { VERTICAL, HORIZONTAL }
+
+/**
+ * 配色模式。
+ *
+ * ⚠️ [LIGHT] / [DARK] 是**应用内覆盖**，会盖掉系统设置。
+ * 所以状态栏图标的明暗也要跟着手动翻，否则会出现「深色界面配深色图标」
+ * 看不见的情况 —— 见 `MainActivity` 里的 `enableEdgeToEdge`。
+ */
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
+
+/**
+ * 工作场合模式 —— 防止在工位等公共场合暴露 18+ 内容。
+ *
+ * ⚠️ [MOSAIC] 只糊**渲染结果**，原图**仍然会被下载并写进 Coil 的磁盘缓存**。
+ * 如果顾虑是「这台设备上不该留下这类内容」，必须用 [NO_IMAGES]。
+ */
+enum class WorkMode {
+    /** 正常显示 */
+    OFF,
+
+    /** 图片解码到极小尺寸再放大 —— 信息被真正销毁，不可逆；标题脱敏 */
+    MOSAIC,
+
+    /** 完全不发图片请求，只显示页码占位；标题脱敏。最安全 */
+    NO_IMAGES,
+}
+
+/**
+ * 用 DataStore 而不是 Room 存设置 —— 这里全是标量，
+ * Room 会拖进 KSP 注解处理，等 Phase 4 真正需要书架时再引入。
+ */
+class SettingsStore(
+    private val context: Context,
+    private val json: Json,
+) {
+
+    private object Keys {
+        val SELECTED_LINE = stringPreferencesKey("selected_line")
+        val KNOWN_LINES = stringPreferencesKey("known_lines")
+        val IMG_DOMAINS = stringPreferencesKey("img_domains")
+        val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
+        val READER_MODE = stringPreferencesKey("reader_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val HIGH_SPEED = booleanPreferencesKey("high_speed")
+        val WORK_MODE = stringPreferencesKey("work_mode")
+        val WORK_MODE_ASKED = booleanPreferencesKey("work_mode_asked")
+    }
+
+    /** 探测过的线路（含 RTT），按快慢排序。 */
+    @Serializable
+    data class LineRecord(val baseUrl: String, val rttMs: Long? = null)
+
+    val selectedLine: Flow<String?> =
+        context.dataStore.data.map { it[Keys.SELECTED_LINE] }
+
+    val knownLines: Flow<List<LineRecord>> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.KNOWN_LINES]?.let { raw ->
+                runCatching { json.decodeFromString<List<LineRecord>>(raw) }.getOrNull()
+            }.orEmpty()
+        }
+
+    val imgDomains: Flow<List<String>> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.IMG_DOMAINS]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        }
+
+    val dohEndpoints: Flow<List<String>> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.DOH_ENDPOINTS]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        }
+
+    val readerMode: Flow<ReaderMode> =
+        context.dataStore.data.map { prefs ->
+            runCatching { ReaderMode.valueOf(prefs[Keys.READER_MODE].orEmpty()) }
+                .getOrDefault(ReaderMode.VERTICAL)
+        }
+
+    /** 配色模式，默认跟随系统。 */
+    val themeMode: Flow<ThemeMode> =
+        context.dataStore.data.map { prefs ->
+            runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE].orEmpty()) }
+                .getOrDefault(ThemeMode.SYSTEM)
+        }
+
+    suspend fun setThemeMode(mode: ThemeMode) = edit { it[Keys.THEME_MODE] = mode.name }
+
+    /** 高速模式：用 `lq` 低画质图替代原图，省流量、加载快。 */
+    val highSpeed: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.HIGH_SPEED] ?: false }
+
+    /**
+     * 当前工作场合模式。
+     *
+     * ⚠️ 读不到时**默认 [WorkMode.MOSAIC]** —— 宁可在私人场合糊一点，
+     * 也不要在工位上先亮出一屏原图。
+     */
+    val workMode: Flow<WorkMode> =
+        context.dataStore.data.map { prefs ->
+            runCatching { WorkMode.valueOf(prefs[Keys.WORK_MODE].orEmpty()) }
+                .getOrDefault(WorkMode.MOSAIC)
+        }
+
+    /** 首次启动的「是否在工作场合」是否已经问过。 */
+    val workModeAsked: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.WORK_MODE_ASKED] ?: false }
+
+    suspend fun setWorkMode(mode: WorkMode) = edit {
+        it[Keys.WORK_MODE] = mode.name
+        it[Keys.WORK_MODE_ASKED] = true
+    }
+
+    suspend fun setSelectedLine(baseUrl: String) = edit { it[Keys.SELECTED_LINE] = baseUrl }
+
+    suspend fun setKnownLines(lines: List<LineRecord>) = edit {
+        it[Keys.KNOWN_LINES] = json.encodeToString(lines)
+    }
+
+    suspend fun setImgDomains(domains: List<String>) = edit {
+        it[Keys.IMG_DOMAINS] = domains.joinToString(",")
+    }
+
+    suspend fun setDohEndpoints(endpoints: List<String>) = edit {
+        it[Keys.DOH_ENDPOINTS] = endpoints.joinToString(",")
+    }
+
+    suspend fun setReaderMode(mode: ReaderMode) = edit { it[Keys.READER_MODE] = mode.name }
+
+    suspend fun setHighSpeed(enabled: Boolean) = edit { it[Keys.HIGH_SPEED] = enabled }
+
+    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.dataStore.edit(block)
+    }
+}

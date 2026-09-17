@@ -1,0 +1,426 @@
+# 03 · 布局与列表
+
+> Compose 里没有 XML 布局，界面结构就是**布局函数的嵌套**。
+
+## 一、三个基础布局
+
+### `Column` —— 竖着排
+
+```kotlin
+Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("第一行")
+    Text("第二行")
+    Text("第三行")
+}
+```
+
+### `Row` —— 横着排
+
+```kotlin
+Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("左")
+    Text("中")
+    Text("右")
+}
+```
+
+### `Box` —— 叠放（后画的盖住先画的）
+
+```kotlin
+Box {
+    Text("底层")
+    Text("压在上面", modifier = Modifier.align(Alignment.BottomEnd))
+}
+```
+
+### `Arrangement` 和 `Alignment` 的区别
+
+新手容易混：
+
+| | 作用在 | 例子 |
+|---|---|---|
+| `Arrangement` | **子项之间**怎么分布（主轴） | `spacedBy(8.dp)` 等距排列 |
+| `Alignment` | **整体**在容器里的位置（交叉轴） | `Alignment.CenterHorizontally` |
+
+```kotlin
+Column(
+    verticalArrangement = Arrangement.spacedBy(8.dp),  // 主轴（竖）：子项间距
+    horizontalAlignment = Alignment.CenterHorizontally // 交叉轴（横）：整体居中
+) { ... }
+```
+
+`Row` 里反过来：`horizontalArrangement` 是主轴，`verticalAlignment` 是交叉轴。
+
+---
+
+## 二、`Modifier.weight()` —— 按比例分配剩余空间 ★
+
+`weight` 只能在 `Row` / `Column` 内部用，意思是**按权重瓜分剩余空间**。
+
+### 用途一：平分
+
+```kotlin
+Row {
+    AlbumCard(album1, modifier = Modifier.weight(1f))   // 各占 1/3
+    AlbumCard(album2, modifier = Modifier.weight(1f))
+    AlbumCard(album3, modifier = Modifier.weight(1f))
+}
+```
+
+这是本项目 `RecommendPane` 里做 3 列网格的方式：
+
+```kotlin
+// 本项目 ui/home/RecommendPane.kt
+repeat(COLUMNS) { column ->
+    val album = section.items.getOrNull(row * COLUMNS + column)
+    if (album != null) {
+        AlbumCard(..., modifier = Modifier.weight(1f))
+    } else {
+        // 数量不足时补占位，保持列宽一致，免得最后一行被拉变形
+        Spacer(Modifier.weight(1f))
+    }
+}
+```
+
+> ⚠️ 那个 `Spacer` 不是可有可无的。假设一行 3 个位置只有 2 张卡，
+> 不补占位的话两张卡会各占 1/2 宽度，被拉宽得跟上一行对不齐。
+
+### 用途二：把某个子项撑满剩余空间
+
+```kotlin
+Row {
+    Text("左边固定宽度")
+    Spacer(Modifier.weight(1f))     // 撑开，把右边的推到最右
+    Text("贴右边")
+}
+```
+
+或等价地：
+
+```kotlin
+Row {
+    Text("标题", modifier = Modifier.weight(1f))   // 标题占满，后面的自然贴右
+    TextButton(onClick = {}) { Text("更多") }
+}
+```
+
+---
+
+## 三、尺寸控制
+
+### 常用修饰符
+
+```kotlin
+Modifier.fillMaxWidth()      // 宽度占满可用空间
+Modifier.fillMaxSize()       // 宽高都占满
+Modifier.fillMaxHeight(0.5f) // 高度占一半
+Modifier.width(118.dp)       // 固定宽度
+Modifier.size(18.dp)         // 宽高都固定
+Modifier.heightIn(max = 460.dp)   // 限制最大高度
+Modifier.aspectRatio(0.72f)  // 宽高比 = 宽/高，0.72 是竖版封面
+```
+
+### `aspectRatio` 怎么算
+
+`aspectRatio = 宽 / 高`：
+
+- `0.72f` → 宽度是高度的 0.72 倍 → **竖版**（书本封面）
+- `1f` → 正方形
+- `1.5f` → 横版
+
+本项目用它给图片占位，避免加载完布局跳动：
+
+```kotlin
+// 本项目 ui/common/AlbumGrid.kt
+Surface(
+    modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),  // 0.72f
+) {
+    AsyncImage(...)
+}
+```
+
+### `BoxWithConstraints` —— 需要知道实际尺寸时
+
+一般布局里拿不到「我现在有多宽」。`BoxWithConstraints` 可以在内容里读到：
+
+```kotlin
+// 本项目 ui/reader/ZoomablePage.kt
+BoxWithConstraints(modifier = modifier.aspectRatio(aspect)) {
+    val density = LocalDensity.current
+    val containerWidth = with(density) { maxWidth.toPx() }   // 转成像素
+    val containerHeight = with(density) { maxHeight.toPx() }
+    ...
+}
+```
+
+注意 `maxWidth` / `maxHeight` 是 `Dp` 类型，要和像素打交道时得用 `LocalDensity` 换算。
+
+---
+
+## 四、滚动容器 ★
+
+### 两个基础滚动容器
+
+```kotlin
+Column(Modifier.verticalScroll(rememberScrollState())) {
+    // 内容比屏幕高时，可以整体上下滚
+}
+```
+
+**`Modifier.verticalScroll` 的语义是**：先按 Column/Row 的规则把**所有子项**都布局出来
+（不管可不可见），然后整体加一个滚动能力。
+
+### Lazy 系列 —— 只构建可见项
+
+```kotlin
+LazyColumn {
+    items(albums, key = { it.id }) { album ->
+        AlbumCard(album)
+    }
+}
+```
+
+| | `Column` + `verticalScroll` | `LazyColumn` |
+|---|---|---|
+| 构建多少子项 | **全部** | **只构建可见的** |
+| 适合 | 十几项以内的固定内容 | 长列表、无限列表 |
+| 子项数量已知 | — | `items(list)` / `item {}` |
+| 能不能无限 | 不能 | 能 |
+
+**本项目阅读器必须用 `LazyColumn`** —— 有一本 495 页的样本，
+用 `Column` 会把 495 张图全部构建出来，直接 OOM。
+
+Lazy 家族的成员：
+
+- `LazyColumn` —— 竖向列表
+- `LazyRow` —— 横向列表
+- `LazyVerticalGrid` —— 网格
+- `HorizontalPager` —— 分页滑动（阅读器的左右翻页）
+
+### `key` 和 `contentType` 为什么重要
+
+```kotlin
+items(
+    items = pages,
+    key = { it.index },          // 每一项的唯一标识
+    contentType = { "page" },    // 这一类的项可以复用同一个结构
+) { page -> ... }
+```
+
+- **`key`**：告诉 Compose「这一项是谁」。列表增删时它能准确知道哪个是新来的、
+  哪个是移动过的，从而复用已有的状态而不是全部重建。
+  **不写 key 的话，插一条会导致后面所有项的状态错位。**
+- **`contentType`**：同类型的项可以复用 View 结构。项目里如果列表是混合的
+  （比如有标题有内容），标上它能让复用更准确。
+
+### `HorizontalPager`
+
+```kotlin
+val pagerState = rememberPagerState(
+    initialPage = 0,
+    pageCount = { pages.size },     // 注意是 lambda，页数可以动态变
+)
+
+HorizontalPager(
+    state = pagerState,
+    beyondViewportPageCount = 1,    // 左右各提前组合 1 页
+) { index ->
+    val page = pages[index]
+    ZoomablePage(page)
+}
+
+// 当前页
+pagerState.currentPage
+```
+
+---
+
+## 五、★ 嵌套滚动容器的崩溃陷阱
+
+**这是本项目踩了两次的坑，一定要记住。**
+
+### 现象
+
+```kotlin
+Column {
+    Text("标题")
+    LazyColumn {          // ⚠️ 崩
+        items(...) { ... }
+    }
+}
+```
+
+运行时报错（大意）：
+
+```
+Vertically scrollable component was measured with an infinity maximum height constraints
+```
+
+### 为什么会崩
+
+- `Column` 布局子项时，会给子项一个**高度约束**告诉它「最多能有多高」
+- `Column` 自己不知道能有多高时（比如它自己在一个可滚动容器里），
+  它会告诉子项：**「你随便多高都行」**（无限大约束）
+- 但 `LazyColumn` 需要知道自己的高度才能决定「显示几项、什么时候触发加载更多」
+- **无限高 → 它算不出来 → 直接抛异常**
+
+### 三种解法
+
+**解法 1：给 LazyColumn 一个确定的高度（用 `weight`）**
+
+```kotlin
+Column(Modifier.fillMaxSize()) {
+    Text("标题")
+    LazyColumn(Modifier.weight(1f)) {   // ← 占满剩余空间，高度就确定了
+        items(...) { ... }
+    }
+}
+```
+
+**解法 2：整页换成一个 `LazyColumn`，把标题也变成一项**
+
+```kotlin
+LazyColumn {
+    item { Text("标题") }               // 标题作为列表的一项
+    items(albums) { AlbumCard(it) }
+    item { LoadMoreRow() }
+}
+```
+
+**解法 3：项数很少时，干脆别用 Lazy——手搭**
+
+本项目首页的每组只有 6 个，就用的是这种：
+
+```kotlin
+// 本项目 ui/home/RecommendPane.kt
+Column {
+    repeat(ROWS) { row ->
+        Row {
+            repeat(COLUMNS) { ... }
+        }
+    }
+}
+```
+
+**怎么选**：
+
+| 情况 | 选 |
+|---|---|
+| 项数少（< 20）且固定 | 解法 3，手搭 `Column`/`Row` |
+| 内容混排、整页可滚 | 解法 2，整页一个 `LazyColumn` |
+| 上面有固定内容、下面是长列表 | 解法 1，`weight(1f)` |
+
+> 另一条相关的规则：**两个同方向的滚动容器不要嵌套**。
+> `LazyColumn` 里再放一个 `LazyColumn`（同方向）同样会出问题。
+> 不同方向可以（`LazyColumn` 里放 `LazyRow` 是常见做法）。
+
+---
+
+## 六、滚动状态
+
+```kotlin
+val listState = rememberLazyListState()
+
+LazyColumn(state = listState) { ... }
+
+// 读当前状态
+listState.firstVisibleItemIndex     // 第一个可见项的序号
+listState.layoutInfo.visibleItemsInfo   // 可见项的信息
+
+// 滚动到某处
+LaunchedEffect(Unit) { listState.scrollToItem(10) }
+```
+
+`rememberLazyListState(initialFirstVisibleItemIndex = 42)` 可以指定初始位置 ——
+本项目阅读器模式切换时靠它保持位置。
+
+> ⚠️ `initialFirstVisibleItemIndex` **只在首次组合时生效**。本项目两种阅读模式在
+> `when` 的不同分支里，切换模式时会被销毁重建，所以「首次」正好等于「刚切过来」。
+
+---
+
+## 七、列表底部的「加载更多」
+
+本项目把「滚到接近底部时触发加载」做成了网格组件的通用能力：
+
+```kotlin
+// 本项目 ui/common/AlbumGrid.kt
+if (onLoadMore != null) {
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                ?: return@derivedStateOf false
+            // 距离底部还有 columns*2 项时就开始加载，用户感觉不到等待
+            last >= gridState.layoutInfo.totalItemsCount - columns * 2
+        }
+    }
+    LaunchedEffect(gridState) {
+        snapshotFlow { shouldLoadMore }.collect { if (it) onLoadMore() }
+    }
+}
+```
+
+两个知识点：
+
+- **`derivedStateOf`**：`layoutInfo` 每滚一像素都变，直接用会导致每帧重组。
+  `derivedStateOf` 只在这一格布尔值真的翻转时才通知。
+- **`snapshotFlow`**：把一个 state 变成 `Flow`，这样能用 `collect` 监听变化。
+  这里用它是因为「值从 false 变 true 的瞬间」才算一次触发。
+
+⚠️ **调用方必须保证 `onLoadMore` 幂等**（重复调用安全）。
+本项目的 `AlbumsPager.loadMore()` 里就有 `if (loading || !hasMore) return` 的守卫。
+
+---
+
+## 八、常见布局组合速查
+
+```kotlin
+// 卡片
+Surface(shape = shapes.medium, color = colorScheme.surfaceContainerLow) {
+    Column(Modifier.padding(14.dp)) { ... }
+}
+
+// 图标 + 文字的横排
+Row(verticalAlignment = Alignment.CenterVertically) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+    Text("文字", Modifier.padding(start = 8.dp))
+}
+
+// 一行里「左边自适应 + 右边固定」
+Row {
+    Text("左边", Modifier.weight(1f))
+    TextButton(onClick = {}) { Text("更多") }
+}
+
+// 标签流式换行（标签长度不一，自动折行）
+FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    tags.forEach { FilterChip(selected = false, onClick = {}, label = { Text(it) }) }
+}
+```
+
+⚠️ `FlowRow` 目前还是实验性 API，需要加注解：
+
+```kotlin
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MyComponent() { ... }
+```
+
+---
+
+## 九、本项目里的位置
+
+| 文件 | 看什么 |
+|---|---|
+| `ui/home/RecommendPane.kt` | 手搭 2×3 网格、`weight` 平分、`Spacer` 补位 |
+| `ui/common/AlbumGrid.kt` | `LazyVerticalGrid`、`derivedStateOf` + `snapshotFlow` 加载更多 |
+| `ui/common/StateViews.kt` | 最基础的布局组合 |
+| `ui/browse/CategoryPickerSheet.kt` | 两栏并排、**显式给定高度**避免无限约束 |
+| `ui/settings/SettingsScreen.kt` | 整页一个 `LazyColumn`（解法 2） |
+| `ui/reader/ReaderScreen.kt` | `LazyColumn` / `HorizontalPager`、滚动状态 |
+| `ui/reader/ZoomablePage.kt` | `BoxWithConstraints` + `aspectRatio` |
+
+## 延伸
+
+- [Compose 布局基础](https://developer.android.com/develop/ui/compose/layouts/basics)
+- [列表与网格](https://developer.android.com/develop/ui/compose/lists)

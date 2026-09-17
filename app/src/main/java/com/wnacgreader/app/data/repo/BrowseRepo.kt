@@ -1,0 +1,83 @@
+package com.wnacgreader.app.data.repo
+
+import com.wnacgreader.app.data.api.WnacgService
+import com.wnacgreader.app.data.api.apiUrl
+import com.wnacgreader.app.data.api.dto.AlbumDetail
+import com.wnacgreader.app.data.api.dto.AlbumListData
+import com.wnacgreader.app.data.api.dto.CategoryTreeData
+import com.wnacgreader.app.data.api.dto.HomeData
+import com.wnacgreader.app.data.api.dto.RankingType
+import com.wnacgreader.app.data.api.dto.SuggestData
+import com.wnacgreader.app.data.api.unwrap
+import com.wnacgreader.app.data.net.LineManager
+
+/**
+ * 浏览相关的全部接口。
+ *
+ * 每个方法都经 [LineManager.withLine] 执行，网络层失败会自动换线路重试。
+ */
+class BrowseRepo(
+    private val service: WnacgService,
+    private val lines: LineManager,
+) {
+
+    suspend fun home(): HomeData = lines.withLine { base ->
+        service.home(apiUrl(base, "home")).unwrap()
+    }
+
+    /** 分类可能增减，**动态取树**而不是写死 ID 表。 */
+    suspend fun categoryTree(): CategoryTreeData = lines.withLine { base ->
+        service.categoryTree(apiUrl(base, "category_tree")).unwrap()
+    }
+
+    /**
+     * 分类下的相册列表。
+     *
+     * ⚠️ `albums` **不支持排序** —— 固定按最新优先（id 倒序）。
+     * 不要做「按图片数排序」这类功能，API 没有对应能力。
+     */
+    suspend fun albums(cateId: Int, page: Int): AlbumListData = lines.withLine { base ->
+        service.albums(
+            apiUrl(base, "albums", mapOf("cate" to cateId.toString(), "page" to page.toString())),
+        ).unwrap()
+    }
+
+    /**
+     * 搜索。
+     *
+     * ⚠️ 参数名是 **`kw`**，不是 `q` —— 用 `q=` 会返回 openresty 的 HTTP 404。
+     * 响应体里那个 `"q":""` 是**误导字段**，不是查询词。
+     */
+    suspend fun search(keyword: String, page: Int): AlbumListData = lines.withLine { base ->
+        service.search(
+            apiUrl(base, "search", mapOf("kw" to keyword, "page" to page.toString())),
+        ).unwrap()
+    }
+
+    /** 搜索联想，同样是 `kw`。 */
+    suspend fun suggest(keyword: String): SuggestData = lines.withLine { base ->
+        service.suggest(apiUrl(base, "suggest", mapOf("kw" to keyword))).unwrap()
+    }
+
+    /**
+     * 排行榜。
+     *
+     * ⚠️ [type] 传错值服务端会**静默回退**到默认榜，不报错 —— 别指望通过报错发现问题。
+     */
+    suspend fun ranking(type: RankingType, page: Int): AlbumListData = lines.withLine { base ->
+        service.ranking(
+            apiUrl(base, "ranking", mapOf("type" to type.value, "page" to page.toString())),
+        ).unwrap()
+    }
+}
+
+/** 详情。 */
+class DetailRepo(
+    private val service: WnacgService,
+    private val lines: LineManager,
+) {
+    /** 相册不存在时服务端返回 `code=404`，[unwrap] 会抛 `ApiException` 且 `isNotFound` 为 true。 */
+    suspend fun detail(aid: Long): AlbumDetail = lines.withLine { base ->
+        service.detail(apiUrl(base, "detail", mapOf("aid" to aid.toString()))).unwrap()
+    }
+}

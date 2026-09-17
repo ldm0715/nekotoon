@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  窗口背景要跟 Compose 主题对上 —— 否则冷启动 / Activity 重建时的第一帧
+  会是系统默认色，转场时能看到一次明显跳色。深色版在 values-night。
+  纯 Compose，不依赖 appcompat。
+-->
+<resources>
+    <style name="Theme.WnacgReader" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+    </style>
+</resources>

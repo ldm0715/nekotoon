@@ -1,0 +1,113 @@
+package com.wnacgreader.app.di
+
+import android.content.Context
+import android.util.Log
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.wnacgreader.app.data.api.WnacgService
+import com.wnacgreader.app.data.net.DohDns
+import com.wnacgreader.app.data.net.HttpClients
+import com.wnacgreader.app.data.net.LineManager
+import com.wnacgreader.app.data.prefs.SettingsStore
+import com.wnacgreader.app.data.repo.BrowseRepo
+import com.wnacgreader.app.data.repo.DetailRepo
+import com.wnacgreader.app.data.repo.ReaderRepo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okio.Path.Companion.toPath
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+/**
+ * 手写依赖容器（**不用 Hilt**）。
+ *
+ * 理由见实现计划：Hilt 需要 KSP 注解处理，会显著增加首次 CLI 构建的失败面；
+ * 本项目界面数量有限，一个容器足够。后续需要时再迁移，成本低。
+ */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val json: Json = Json {
+        // 服务端字段会随版本增减，不能让一个陌生字段把整个响应打挂
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        explicitNulls = false
+    }
+
+    val settings = SettingsStore(appContext, json)
+
+    /**
+     * 引导客户端用**系统 DNS**，[dohDns] 挂在它下游。
+     * 反过来的话，解析 DoH 端点自身又要走 DoH —— 死循环。
+     */
+    private val bootstrapClient: OkHttpClient = HttpClients.bootstrap()
+
+    val dohDns = DohDns(bootstrapClient)
+
+    val apiClient: OkHttpClient = HttpClients.api(dohDns, debugLogging = true)
+
+    val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
+
+    private val retrofit: Retrofit = Retrofit.Builder()
+        // 真实 URL 全部由 @Url 提供，这里只是个占位 —— 线路切换才能只换 URL 不换实例
+        .baseUrl("https://localhost/")
+        .client(apiClient)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+
+    val service: WnacgService = retrofit.create(WnacgService::class.java)
+
+    val lineManager = LineManager(apiClient, json, settings)
+
+    val browseRepo = BrowseRepo(service, lineManager)
+    val detailRepo = DetailRepo(service, lineManager)
+    val readerRepo = ReaderRepo(service, lineManager)
+
+    /**
+     * Coil 走**同一个** [imageClient]，复用 DoH 与限速逻辑。
+     *
+     * 缓存上限是**故意设的**：阅读器要跑 495 页的长图，默认内存缓存会 OOM。
+     */
+    val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageClient })) }
+        .memoryCache {
+            MemoryCache.Builder()
+                .maxSizePercent(appContext, MEMORY_CACHE_FRACTION)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(appContext.cacheDir.resolve("image_cache").absolutePath.toPath())
+                .maxSizeBytes(DISK_CACHE_BYTES)
+                .build()
+        }
+        .crossfade(true)
+        .build()
+
+    init {
+        // 把用户在设置里改过的 DoH 端点灌回去；没改过就保持默认
+        scope.launch {
+            runCatching { settings.dohEndpoints.first() }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { dohDns.updateEndpoints(it) }
+        }
+    }
+
+    private companion object {
+        const val MEMORY_CACHE_FRACTION = 0.25
+        const val DISK_CACHE_BYTES = 256L * 1024 * 1024
+        const val TAG = "AppContainer"
+    }
+}

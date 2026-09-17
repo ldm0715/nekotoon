@@ -1,0 +1,708 @@
+# wnacg 阅读器接口文档
+
+> **面向实现**。只包含一个无广告阅读器所需的接口，不涉及账号系统、不涉及网页抓取。
+>
+> 逆向来源与完整考古见 [`api.md`](./api.md)。
+> 所有接口均于 **2026-09-17 实盘验证**。
+>
+> **核心结论：全部走私有 API，不需要 HTML 解析，不需要任何签名。**
+
+---
+
+## 1. 总览
+
+### 1.1 架构
+
+```
+① GET  {base}/?ctl=api&act=app_config     → 线路列表 + 图片域名池
+② GET  {base}/?ctl=api&act=home           → 首页内容
+③ GET  {base}/?ctl=api&act=detail&aid=    → 相册元数据
+④ GET  {base}/?ctl=api&act=pages&aid=     → 页图列表（含签名 token）
+⑤ 并行下载图片（域名需替换，见 §5）
+```
+
+**不需要签名 / 不需要登录 / 不需要解析 HTML。**
+
+### 1.2 请求约定
+
+| 项 | 值 |
+|---|---|
+| 方法 | 全部 `GET` |
+| 路径 | `/?ctl=api&act={action}` |
+| 认证 | **无**（阅读器所有接口均匿名可调） |
+| 编码 | UTF-8；query 参数需 URL 编码 |
+| 响应 | JSON |
+
+### 1.3 线路（base）
+
+7 条可用线路，全部在 Cloudflare 后，**可直连（不需要代理）**：
+
+```
+https://api.wnacgapp1.date
+https://api.wnacgapp2.date
+https://api.wnapi1.cfd
+https://api.wnapi2.cfd
+https://api.wnapi3.cfd      ← 仅服务端下发
+https://api.wnapi4.cfd      ← 仅服务端下发
+https://api.wnapi5.cfd      ← 仅服务端下发
+```
+
+**用法**：
+
+1. 启动时从 `app_config` 取服务端下发的线路列表
+2. 与本地的 4 条种子**合并**（两组重叠但不等价，实测全部可用）
+3. 并发探测延迟，选最快的
+4. 请求失败切下一条
+
+> ⚠️ 不要只用本地写死的域名 —— 服务端下发的列表会轮换。
+> 也不要只用服务端列表 —— 首次启动时它是空的（拿它本身就需要先连上一条线路）。
+
+**建议的冷启动顺序**：
+
+```
+本地种子(4条，写死) → 探测 → 连上 → 调 app_config → 得到服务端列表
+  → 合并去重 → 重新探测 → 持久化
+```
+
+### 1.4 域名可达性（实测）
+
+| 域名 | 状态 |
+|---|---|
+| `api.wnacg*.date` / `api.wnapi*.cfd` | ✅ 直连可用 |
+| `qy0.ru` | ✅ 直连可用 |
+| `*.wnacg.download` | ❌ **DNS 污染**，不可用 |
+| `www.wnacg.com` | ❌ DNS 污染（阅读器用不到，仅备查） |
+
+> **客户端应内置 DoH 解析**（如 `https://1.1.1.1/dns-query`）绕开本地 DNS 污染。
+> 这是「线路不需要代理」能成立的前提。
+
+---
+
+## 2. 启动接口
+
+### 2.1 `act=app_config` — 应用配置
+
+```
+GET {base}/?ctl=api&act=app_config
+```
+
+无参数。响应：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "payload": "<JSON 字符串，需二次解析>",
+    "sig": "fdb03cdb…8e10df3202"       // 64 字节签名，可忽略（见 §8）
+  }
+}
+```
+
+`payload` 解析后：
+
+```jsonc
+{
+  "version": {
+    "name": "1.2.2",
+    "code": 122,
+    "apk_url": "https://app.wnapp.date/android/1.2.0/122/wnacg.apk",
+    "force": 0,                        // 是否强制更新
+    "log": "122版本更新\n…"             // 更新日志
+  },
+  "ota_enabled": 0,
+  "domains": {
+    "api": [ "https://api.wnacgapp2.date", "https://api.wnapi3.cfd",
+             "https://api.wnapi4.cfd", "https://api.wnapi5.cfd" ],
+    "img": [ "qy0.ru", "wnimg2.cfd", "wnimg1.cfd",
+             "wnimg3.cfd", "wnimg4.cfd", "wnimg5.cfd" ],
+    "ota": []
+  },
+  "env": "prod",
+  "ts": 1789619693
+}
+```
+
+**注意**：
+
+- `domains.api` **带** `https://` 前缀
+- `domains.img` 是**裸域名**，拼接时需自行补 `https://`
+- `domains.img` 用于替换图片 URL 的 host，见 §5
+
+---
+
+## 3. 浏览接口
+
+> 共同点：返回的 `list[]` 元素结构一致，见 §3.6
+
+### 3.1 `act=home` — 首页
+
+```
+GET {base}/?ctl=api&act=home
+```
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "sections": [
+      {
+        "title": "最新更新",
+        "parent": "全部分類",
+        "cate_id": 0,
+        "items": [ { /* 相册条目，见 §3.6 */ } ]
+      }
+    ]
+  }
+}
+```
+
+### 3.2 `act=category_tree` — 分类树
+
+```
+GET {base}/?ctl=api&act=category_tree
+```
+
+```jsonc
+{ "code": 0, "data": { "tree": [
+  { "id": 0,  "name": "全部分類", "subs": [] },
+  { "id": 5,  "name": "同人誌",   "subs": [
+      { "id": 12, "name": "日語" }, { "id": 16, "name": "English" },
+      { "id": 1,  "name": "漢化" }, { "id": 2,  "name": "CG畫集" } ] },
+  …
+]}}
+```
+
+**完整分类 ID 表**（实测）：
+
+| 顶级 | 子分类 |
+|---|---|
+| `0` 全部分類 | — |
+| `5` 同人誌 | `12` 日語 · `16` English · `1` 漢化 · `2` CG畫集 |
+| `6` 單行本 | `13` 日語 · `17` English · `9` 漢化 |
+| `7` 雜誌&短篇 | `14` 日語 · `18` English · `10` 漢化 |
+| `3` 寫真&Cosplay | — |
+| `19` 韓漫 | `21` 生肉 · `20` 漢化 |
+| `22` 3D&漫畫 | `23` 漢化 · `24` 其他 |
+| `37` AI圖集 | — |
+
+> 建议**动态取树**而不是写死 —— 分类可能增减。
+
+### 3.3 `act=albums` — 相册列表
+
+```
+GET {base}/?ctl=api&act=albums&cate={cid}&page={n}
+```
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cate` | int | 否 | 分类 ID，`0` 或省略 = 全部 |
+| `page` | int | 否 | 页码，从 `1` 开始 |
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "list": [ { /* §3.6 */ } ],
+    "total": 298840,     // 条目总数
+    "pages": 24904,      // 总页数
+    "page": 1            // 当前页
+  }
+}
+```
+
+⚠️ **不支持排序**（✅ 已核实）。固定按最新优先（id 倒序）。
+测试了 8 个参数名（`sort=` / `s=` / `order=` / `sortby=`）全部无效，详见 [§9.2](#92-albums-的排序--已核实--不支持)。
+网站侧的排序是前端行为，API 没有对应能力。
+
+### 3.4 `act=search` — 搜索
+
+```
+GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
+```
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `kw` | 是 | 关键词（URL 编码） |
+| `page` | 否 | 页码 |
+
+> ⚠️⚠️ **参数名是 `kw`，不是 `q`。**
+> 用 `q=` 会返回 openresty 的 HTTP 404。
+> 但响应体里有个**误导性字段** `"q":""` —— 别被它带偏。
+
+```jsonc
+{ "code": 0, "data": { "list": [ /* §3.6 */ ], "count": 0, "page": 1, "q": "" } }
+```
+
+### 3.5 `act=suggest` — 搜索词补全
+
+```
+GET {base}/?ctl=api&act=suggest&kw={词}
+```
+
+同样是 `kw`。
+
+```jsonc
+{ "code": 0, "data": {
+  "list": ["nursery", "nurse cosplay", "nurse ai", "nurses", …],
+  "kw": "nurse"
+}}
+```
+
+`list` 是字符串数组，适合做搜索框联想。
+
+### 3.6 相册条目结构（`list[]` 元素）
+
+```jsonc
+{
+  "id": 385414,
+  "title": "[みかか (榎本ひでひら)] 囲みぶっかけ！…",
+  "cover": "//t4.wnacg.download/data/t/3854/14/1789580958058801.webp",
+  "cate_id": 1,
+  "category": "同人誌／漢化",
+  "pages": 67,
+  "comments": 0,
+  "time": "2026-09-17"
+}
+```
+
+**`rank` 接口的元素多两个字段**：
+
+```jsonc
+{ …, "favs": 2734, "rank": 1 }
+```
+
+> ⚠️ `cover` 的域名是 `*.wnacg.download`（**不可达**），需要替换 host，见 §5。
+
+### 3.7 `act=ranking` — 排行榜
+
+```
+GET {base}/?ctl=api&act=ranking&type=week&page={n}
+```
+
+| 参数 | 说明 |
+|---|---|
+| `type` | `day` / `week` / `month` / `year` / `all` —— **全部有效**（✅ 已核实）。传错值会**静默回退**到默认榜 |
+| `page` | 页码 |
+
+每页 20 条，结构比 `list[]` 多 `favs` 和 `rank` 两个字段，见 [§3.6](#36-相册条目结构list-元素)。
+
+---
+
+## 4. 阅读接口
+
+### 4.1 `act=detail&aid={aid}` — 相册详情
+
+```
+GET {base}/?ctl=api&act=detail&aid=385414
+```
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "id": 385414,
+    "title": "[みかか (榎本ひでひら)] 囲みぶっかけ！ にっこりナース マリアン [中国翻訳] [機翻]",
+    "cover": "//t4.wnacg.download/data/t/3854/14/1789580958058801.webp",
+    "cate_id": 1,
+    "category": "同人誌／漢化",
+    "pages": 67,
+    "comments": 0,
+    "time": "2026-09-17",
+    "desc": "",
+    "tags": [],
+    "author": "飞鸟",
+    "author_avatar": "userpic/b0794f25422e2034d981c0b05f6956a1.jpg",
+    "author_tougao": 159575,      // 作者投稿数
+    "uid": 3,
+    "faved": 0,                   // 当前用户是否已收藏（匿名恒 0）
+    "following": 0                // 是否已关注作者（匿名恒 0）
+  }
+}
+```
+
+**错误**：相册不存在时返回
+
+```jsonc
+{ "code": 404, "msg": "作品不存在" }
+```
+
+> 不同相册的 `tags` 可能为空数组，也可能有值（实测 `aid=384990` 返回
+> `["巨乳","ken-1","Cior","辣妹","中出","口交","整合"]`）。`desc` 同理。
+> `author_avatar` 也可能是空串。
+
+### 4.2 `act=pages&aid={aid}` ★ 页图列表
+
+```
+GET {base}/?ctl=api&act=pages&aid=385414
+```
+
+**这是阅读器的核心接口**，一次返回全部页图。
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "pages": [
+      {
+        "url": "//img5.wnacg.download/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-AmFDcb8El8ttePIRPOGzFjc",
+        "lq":  "//webp.wnacg.download/data/3854/14/0001.webp.w1280.webp?verify=1789603200-qQ5zHDDS_mYrPaMwVIbR_4FmvDnnfAw0oQT6-WQiBww",
+        "w": 1600,
+        "h": 1200
+      }
+      // …共 67 条
+    ],
+    "count": 67,
+    "seamless": 0        // ❓ 含义未知，实测为 0
+  }
+}
+```
+
+**字段说明**：
+
+| 字段 | 说明 |
+|---|---|
+| `url` | 原图 URL，**已含 verify 签名** |
+| `lq` | **低画质版**（`*.w1280.webp`），用于「高速模式」；省流量、加载快 |
+| `w` / `h` | 图片原始宽高，**建议用它在加载前占位**，避免滚动跳动 |
+
+**错误**：
+
+```jsonc
+{ "code": 404, "msg": "作品不存在" }
+```
+
+> ⚠️ **页号位数不固定** —— 不要用正则从 URL 里提取页号。
+>
+> ```
+> aid=385414 → /data/3854/14/0001.webp    ← 4 位
+> aid=384990 → /data/3849/90/001.webp     ← 3 位
+> ```
+>
+> 需要页号时用**数组下标**（`index + 1`），URL 用 API 原样返回的值。
+
+> **多章节作品 ✅ 已核实：API 无章节概念。**
+> 用 495 页的真实样本（`aid=384990`）验证 —— 495 页也是**一次性平铺返回**，
+> 无任何分组；`detail` 也无章节字段；`chapters` / `series` / `volume` 等 action 全部 404。
+>
+> **实现建议**：按单章节做。页数很大时可自行做**客户端虚拟分章**（纯 UI 行为）。
+> 详见 [§9.3](#93-多章节作品--已核实--api-无章节概念)。
+
+### 4.3 `act=comments&aid={aid}&page={n}` — 评论（可选）
+
+```
+GET {base}/?ctl=api&act=comments&aid=385414&page=1
+```
+
+```jsonc
+{ "code": 0, "data": { "list": [], "count": 0, "page": 1, "has_more": 0 } }
+```
+
+`has_more` 用于判断是否还有下一页。
+
+---
+
+## 5. 图片加载 ★ 关键
+
+### 5.1 问题
+
+`pages` 返回的图片域名是 `img5.wnacg.download` / `webp.wnacg.download` ——
+**该域名在多数网络下被 DNS 污染，不可用**。
+
+### 5.2 解决：替换 host
+
+同一张图的 **verify 签名在不同域名下通用**。实测：
+
+```
+//img5.wnacg.download/data/3854/14/0001.webp?verify=…   → DNS 失败 ❌
+https://img5.qy0.ru/data/3854/14/0001.webp?verify=…     → HTTP 200, image/webp ✅
+```
+
+**做法**：把 `pages[].url` / `lq` 的 host 段替换成 `app_config.domains.img` 里的域名。
+
+```
+原始:  //img5.wnacg.download/data/3854/14/0001.webp?verify=xxx
+       └──── 替换这一段 ────┘
+保留:                    /data/3854/14/0001.webp?verify=xxx
+       └────────── 路径 + 签名，原样保留 ──────────┘
+
+结果:  https://img5.qy0.ru/data/3854/14/0001.webp?verify=xxx
+                    └─ 从 domains.img 里选一个可用的 ─┘
+```
+
+> 注意 `domains.img` 是**裸域名**，需要补 `https://`。
+
+### 5.3 verify 签名
+
+```
+verify=1789603200-uFsujBVZBMtWaBte_oC-AmFDcb8El8ttePIRPOGzFjc
+       └───┬────┘└──────────┬──────────┘
+        时间戳          64 位十六进制 = 32 字节签名
+```
+
+| 事实 | 说明 |
+|---|---|
+| 是否需要自己算 | **不需要** —— API 直接下发，照抄 |
+| 是否强制 | **强制**。去掉 `?verify=…` 返回 **HTTP 403** |
+| 时效 | 时间戳是**当天 UTC 零点**，推测按天轮换 |
+| 绑定 IP？ | **否** ✅ 实测直连（不同出口 IP）同样 200 |
+| 绑定 UA？ | **否** ✅ 实测换 UA 同样 200，字节数完全一致 |
+
+> 结论：`verify` 是**纯时效签名**。UA 可随意设置，可经代理也可直连，
+> 同一天内 URL 可复用。详见 [§9.5](#95-verify-签名绑定--已核实--仅时效)。
+
+⚠️ **不要长期缓存图片 URL**。每次进入阅读器都应重新拉 `act=pages`。
+图片文件本身可以缓存。
+
+### 5.4 加载策略建议
+
+```
+1. 用 w/h 预分配占位（避免布局跳动）
+2. 按设置选择 url（原图）或 lq（高速模式）
+3. 并发下载，限制并发数（如 3~5）
+4. 失败重试；域名失败时切换到 domains.img 里的下一个域名
+5. 预加载当前页的前后各 1~2 页
+```
+
+---
+
+## 6. 数据模型（Kotlin）
+
+```kotlin
+@Serializable
+data class ApiEnvelope<T>(
+    val code: Int,
+    val msg: String? = null,
+    val data: T? = null,
+)
+
+@Serializable
+data class AppConfigPayload(
+    val version: VersionInfo? = null,
+    val ota_enabled: Int = 0,
+    val domains: Domains,
+    val env: String = "prod",
+    val ts: Long = 0,
+)
+
+@Serializable
+data class Domains(
+    val api: List<String> = emptyList(),
+    val img: List<String> = emptyList(),   // 裸域名，需补 https://
+    val ota: List<String> = emptyList(),
+)
+
+@Serializable
+data class AlbumBrief(
+    val id: Long,
+    val title: String,
+    val cover: String,          // host 需替换
+    val cate_id: Int,
+    val category: String,
+    val pages: Int,
+    val comments: Int = 0,
+    val time: String,
+    val favs: Int? = null,      // 仅 ranking
+    val rank: Int? = null,      // 仅 ranking
+)
+
+@Serializable
+data class AlbumDetail(
+    val id: Long,
+    val title: String,
+    val cover: String,
+    val cate_id: Int,
+    val category: String,
+    val pages: Int,
+    val comments: Int = 0,
+    val time: String,
+    val desc: String = "",
+    val tags: List<String> = emptyList(),
+    val author: String = "",
+    val author_avatar: String = "",
+    val author_tougao: Int = 0,
+    val uid: Long = 0,
+    val faved: Int = 0,
+    val following: Int = 0,
+)
+
+@Serializable
+data class PageImage(
+    val url: String,   // 原图（含 verify）
+    val lq: String,    // 低画质（含 verify）
+    val w: Int,
+    val h: Int,
+)
+
+@Serializable
+data class PagesData(
+    val pages: List<PageImage>,
+    val count: Int,
+    val seamless: Int = 0,
+)
+
+@Serializable
+data class Paged<T>(
+    val list: List<T>,
+    val total: Int? = null,
+    val pages: Int? = null,
+    val page: Int = 1,
+    val count: Int? = null,
+    val has_more: Int? = null,
+)
+```
+
+---
+
+## 7. 错误处理
+
+**所有响应都是 HTTP 200**，错误信息在 body 的 `code` 字段里。
+**不要只看 HTTP 状态码。**
+
+| code | msg | 含义 |
+|---|---|---|
+| `0` | — | 成功 |
+| `1` | `參數錯誤` | 参数错误 |
+| `401` | `未登入` / `請先登入` | 需要登录（阅读器接口不会出现） |
+| `404` | `作品不存在` | 相册 ID 不存在 |
+
+**HTTP 层的错误**：
+
+| 现象 | 含义 |
+|---|---|
+| HTTP 404 + openresty HTML | **action 不存在** —— 通常是参数名写错（如用 `q` 而非 `kw`） |
+| HTTP 000 / 超时 | 域名被墙或线路故障 → 切换到下一条线路 |
+
+---
+
+## 8. 明确不需要做的事
+
+| 项 | 说明 |
+|---|---|
+| **签名计算** | 阅读器全部接口匿名可调，无 `sign` / `handshake` 需求 |
+| **HTML 解析** | 完全不解析网页。全部数据来自 JSON API |
+| **Ad 接口** | **不要调用 `act=app_ads`**。广告完全由服务端下发，不调就没有 |
+| **响应验签** | `app_config` 的 `sig` 可忽略（HTTPS 已足够） |
+| **账号系统** | 第一版不需要 `handshake` / `sign` / `login` |
+
+---
+
+## 9. 核实结果
+
+> 2026-09-17 逐条实测。**以下是结论，不是待办。**
+
+### 9.1 `ranking` 的 `type` ✅ 已核实
+
+| 值 | 结果 |
+|---|---|
+| `day` | ✅ 有效（榜单内容与 week 不同） |
+| `week` | ✅ 有效 |
+| `month` | ✅ 有效 |
+| `year` | ✅ 有效 |
+| `all` | ✅ 有效 |
+| 省略 / 未知值（如 `bogus`） | ⚠️ **静默回退**到默认榜，不报错 |
+
+实测每榜返回 20 条。`all`（或省略）的榜单里榜首 `favs` 可达 1 万+。
+
+> **注意**：`type` 传错**不会报错**，会静默返回默认榜 —— 客户端别指望通过报错发现问题。
+
+### 9.2 `albums` 的排序 ✅ 已核实 —— **不支持**
+
+**结论：API 的 `albums` 不支持排序**，固定按最新优先（id 倒序）。
+
+测试了 8 个参数名，返回顺序**完全一致**：
+
+```
+sort=p_desc / sort=ut_desc / sort=ct_asc
+s=p_desc / s=ut_desc / s=create_time_DESC
+order=p_desc / sortby=p_desc        → 全部无效
+```
+
+> 网站侧的排序（`ct_asc` / `ut_desc` / `p_desc`）是**前端行为**，API 没有对应能力。
+> **客户端无法实现「按图片数排序」这类功能** —— 如果产品需要，只能自行拉多页后本地排序。
+
+### 9.3 章节概念 ✅ 已核实 —— **网站根本没有**
+
+> 结论直接来自站点认知 + 双向验证：**wnacg 没有章节模型**，一个作品 = 一个平铺的图片列表。
+
+**验证一：API 侧**
+
+用一个 **495 页**的真实样本（`aid=384990`，`[Cior (Ken-1)] 夏日 1-12`）：
+
+```jsonc
+// GET act=pages&aid=384990
+{ "pages": [ /* …495 条平铺… */ ], "count": 495, "seamless": 0 }
+```
+
+- 495 页也是一次性平铺返回，**没有任何分组**
+- `detail` 响应里没有章节字段
+- 无任何章节相关 action（`chapters` / `series` / `volume` / `chapter_list` 全部 404）
+
+**验证二：网站侧那几个 `chapter_*` 字段是恒定值**
+
+网页的 `/photos-item-aid-{aid}.html` 里确实有 `chapter_num` / `next_chap_id` 等字段，
+但**两个样本返回完全相同的值**：
+
+| 样本 | `chapter_num` | `chapter_true_type` | `next_chap_id` |
+|---|---|---|---|
+| `aid=384990`（495 页合集） | `1` | `1` | `0` |
+| `aid=385414`（67 页单篇） | `1` | `1` | `0` |
+
+→ **这些字段从不变化，是遗留字段**，不构成章节模型。
+
+**佐证**：官方 App 里有「超長漫畫自動分章」文案 ——
+**正因为服务端没有章节，客户端才需要自己分**。如果服务端有章节，客户端根本不用生成。
+
+> **实现建议**：
+> - 按**单章节**实现，`act=pages` 返回什么就顺序显示什么
+> - 页数很大时（如 > 200）可自行做**客户端虚拟分章**，纯 UI 行为，不涉及任何接口
+
+### 9.4 `pages.seamless` ⚠️ 仍未知
+
+实测三个样本（67 / 269 / 495 页）**均为 `0`**，找不到 `>0` 的样本。
+
+推测是「长条图无缝拼接」之类的标记。**实测为 0 时不影响任何逻辑**，
+客户端可以先忽略该字段。
+
+### 9.5 verify 签名绑定 ✅ 已核实 —— **仅时效**
+
+同一张图、同一个 verify token，三种方式请求：
+
+| 条件 | 结果 |
+|---|---|
+| 经代理 + curl UA | ✅ 200，572,788 字节 |
+| 经代理 + 不同的 UA | ✅ 200，**字节数完全一致** |
+| **直连（不同出口 IP）** | ✅ 200，**字节数完全一致** |
+
+**结论：`verify` 不绑定 IP、不绑定 UA**，是纯时效签名（时间戳 = 当天 UTC 零点，按天轮换）。
+
+> 对客户端的意义：
+> - UA 可以随便设
+> - 可以经代理访问，也可以直连
+> - 同一天内 URL 可以复用
+
+### 9.6 页号位数 ✅ 已核实 —— **不固定**
+
+**这会导致解析 bug，务必注意。**
+
+```
+aid=385414 → /data/3854/14/0001.webp    ← 4 位
+aid=384990 → /data/3849/90/001.webp     ← 3 位
+```
+
+**不要用正则从 URL 里提取页号**（如 `/(\d{4})\.webp` 会失配）。
+直接用 API 返回的完整 URL 即可；需要页号时用数组下标（`index + 1`）。
+
+### 9.7 API 速率限制 ⚠️ 未测（有意不测）
+
+不做压力测试。**保守实现**（见 §10）。
+
+---
+
+## 10. 限速建议
+
+上游在 Cloudflare 后面，**没有验证过速率限制**。建议保守实现：
+
+- 全局并发 ≤ 4
+- 同一域名请求间隔 ≥ 200ms
+- 图片下载并发 ≤ 3~5
+- 遇到 429/403 指数退避，不要重试风暴

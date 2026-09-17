@@ -1,0 +1,387 @@
+# 05 · 导航与 ViewModel
+
+> 页面之间怎么跳，以及「界面要的数据谁来管」。
+
+## 一、为什么需要导航库
+
+一个应用有多个页面。你需要：
+
+- 管理**当前在哪个页面**
+- 管理**返回栈**（按返回键回到上一个页面）
+- 页面之间**传参数**
+- 转屏/进程回收后**恢复**到原来的位置
+
+`Navigation Compose` 就是干这个的。
+
+### 核心概念
+
+```
+NavController   导航控制器 —— 你通过它来「跳转」「返回」
+NavHost         容器 —— 声明「每个路由对应哪个界面」
+route           路由 —— 一个字符串标识，如 "home"、"detail/{aid}"
+```
+
+---
+
+## 二、最小例子
+
+```kotlin
+// 1. 定义路由名（用常量，避免字符串写错）
+object Routes {
+    const val HOME = "home"
+    const val DETAIL = "detail/{aid}"       // {aid} 是占位符
+
+    fun detail(aid: Long) = "detail/$aid"   // 构造实际路径
+    const val ARG_AID = "aid"
+}
+
+@Composable
+fun AppNavHost() {
+    // 2. 拿到控制器
+    val navController = rememberNavController()
+
+    // 3. 声明每个路由对应哪个界面
+    NavHost(navController = navController, startDestination = Routes.HOME) {
+
+        composable(Routes.HOME) {
+            HomeScreen(
+                onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
+            )
+        }
+
+        composable(
+            route = Routes.DETAIL,
+            arguments = listOf(navArgument(Routes.ARG_AID) { type = NavType.LongType }),
+        ) { entry ->
+            // 4. 从参数里取值
+            val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
+            DetailScreen(aid = aid)
+        }
+    }
+}
+```
+
+### 跳转与返回
+
+```kotlin
+navController.navigate(Routes.detail(123))   // 跳过去（压入返回栈）
+navController.popBackStack()                 // 返回上一页
+```
+
+> ⚠️ **页面不应该持有 `NavController`。** 本项目里界面只接收回调
+> （`onAlbumClick`、`onBack`），跳转逻辑全部集中在 `AppNav.kt`。
+> 这样界面可以独立预览和测试。
+
+---
+
+## 三、传参数
+
+### 简单类型
+
+```kotlin
+const val DETAIL = "detail/{aid}"
+
+composable(
+    route = Routes.DETAIL,
+    arguments = listOf(navArgument("aid") { type = NavType.LongType }),
+) { entry ->
+    val aid = entry.arguments?.getLong("aid") ?: return@composable
+    ...
+}
+```
+
+`NavType` 支持 `IntType` / `LongType` / `StringType` / `BoolType` / `FloatType` 等。
+
+### ⚠️ 复杂对象不要直接塞路由
+
+路由本质是**字符串**。传一个对象需要序列化 + URL 编码，很容易出错。
+
+**推荐做法：只传 id，页面自己去取数据。**
+
+```kotlin
+// ✅ 只传 aid，详情页自己调接口拿完整数据
+navController.navigate(Routes.detail(album.id))
+
+// ❌ 想传整个 AlbumDetail —— 需要序列化、编码、长度限制
+```
+
+本项目就是这么做的。好处是：如果 App 被系统杀掉后重建，
+只要 id 还在就能重新加载数据。
+
+---
+
+## 四、底部导航
+
+```kotlin
+private val TABS = listOf(
+    Tab(Routes.HOME, "首页", Icons.Filled.Home),
+    Tab(Routes.SHELF, "书架", Icons.Filled.List),
+    Tab(Routes.SETTINGS, "设置", Icons.Filled.Settings),
+)
+
+Scaffold(
+    bottomBar = {
+        NavigationBar {
+            TABS.forEach { tab ->
+                NavigationBarItem(
+                    selected = currentRoute == tab.route,
+                    onClick = {
+                        if (currentRoute != tab.route) {
+                            navController.navigate(tab.route) {
+                                popUpTo(Routes.HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                    label = { Text(tab.label) },
+                )
+            }
+        }
+    },
+) { inner -> NavHost(...) }
+```
+
+### 那三个选项是什么意思 ★
+
+这是底部导航的**标准写法**，少一个就会出现奇怪的行为：
+
+| 选项 | 作用 |
+|---|---|
+| `popUpTo(Routes.HOME) { saveState = true }` | 跳转前把返回栈清到首页，并且**保存**离开页面的状态 |
+| `launchSingleTop = true` | 如果目标页已经在栈顶，**不新建**一个 |
+| `restoreState = true` | 回到某个 tab 时**恢复**它上次的状态（滚动位置、选中的 tab 等） |
+
+少了 `saveState`/`restoreState`，切 tab 再切回来会**丢失所有状态**（滚动位置回到顶部、
+搜索框清空）。少了 `launchSingleTop`，连点同一个 tab 会往栈里压很多层。
+
+### 二级页不显示底部导航
+
+```kotlin
+val showBottomBar = currentRoute in TAB_ROUTES   // 只有三个 tab 显示
+
+Scaffold(
+    bottomBar = { if (showBottomBar) NavigationBar { ... } },
+)
+```
+
+本项目里搜索、详情、阅读器都是二级页，全屏显示且自带返回。
+
+---
+
+## 五、ViewModel —— 界面数据的持有者
+
+### 它解决什么问题
+
+**问题 1：转屏时数据会丢**
+
+```kotlin
+@Composable
+fun Bad() {
+    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    LaunchedEffect(Unit) { albums = api.load() }   // 转屏 → 重新请求
+}
+```
+
+`remember` 在 Activity 重建时不保留。转个屏就重新发一次网络请求，体验很差。
+
+**问题 2：数据加载逻辑混在界面代码里**
+
+请求、错误处理、分页、重试……全写在 `@Composable` 里会非常难读，也没法单测。
+
+### ViewModel 是什么
+
+**一个能跨配置变更（转屏）存活的对象**，用来持有界面状态和业务逻辑。
+
+```kotlin
+class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
+
+    private val _state = MutableStateFlow(HomeUiState())
+    val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    fun load() {
+        viewModelScope.launch {                    // ← 见下
+            runCatching { repo.home() }
+                .onSuccess { _state.value = HomeUiState(sections = it.sections) }
+                .onFailure { _state.value = HomeUiState(error = it.friendlyMessage()) }
+        }
+    }
+}
+```
+
+界面侧：
+
+```kotlin
+@Composable
+fun HomeScreen(viewModel: HomeViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    Text(state.sections.size.toString())
+}
+```
+
+### 生命周期对照 ★
+
+| 对象 | 什么时候销毁 |
+|---|---|
+| `remember` 的变量 | 可组合离开组合时 |
+| **ViewModel** | **宿主（页面/Activity）真正结束时** |
+| Activity | 转屏会销毁重建 |
+
+所以转屏时：Activity 重建了，**但 ViewModel 还在**，数据不丢。
+
+### `viewModelScope`
+
+ViewModel 自带一个协程作用域。**它会在 ViewModel 销毁时自动取消所有协程。**
+
+```kotlin
+viewModelScope.launch {
+    // ViewModel 销毁时，这里的协程自动取消
+    // 不用手动管理生命周期
+}
+```
+
+**这是必须用它的原因**：如果你用 `GlobalScope` 或 `rememberCoroutineScope()`，
+页面关掉后请求还在跑，回来时往一个已经不存在的界面上写数据 —— 可能崩溃。
+
+---
+
+## 六、怎么拿到 ViewModel
+
+### 无参数：一行搞定
+
+```kotlin
+val viewModel: HomeViewModel = viewModel()
+```
+
+`viewModel()` 是 Compose 提供的函数，它会：
+
+1. 找到当前页面对应的「ViewModel 存储」
+2. 有就返回，没有就创建一个
+3. 同一个页面里多次调用返回**同一个实例**
+
+### 有参数：需要 Factory ★
+
+ViewModel 的构造函数里如果有参数（比如仓库、aid），系统不知道怎么创建它，
+必须给一个 **Factory**：
+
+```kotlin
+class DetailViewModel(
+    private val repo: DetailRepo,
+    private val aid: Long,
+) : ViewModel() {
+
+    companion object {
+        fun factory(repo: DetailRepo, aid: Long): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { DetailViewModel(repo, aid) }
+            }
+    }
+}
+```
+
+用的时候：
+
+```kotlin
+val viewModel: DetailViewModel = viewModel(
+    factory = DetailViewModel.factory(container.detailRepo, aid),
+)
+```
+
+把这个 `factory` 写成伴生对象里的静态方法，是这个项目里的惯例 ——
+**创建逻辑跟着 ViewModel 走**，调用方不用关心里面需要什么。
+
+### ⚠️ Factory 不要每次重组都传新的
+
+```kotlin
+// ✅ factory 是每次调用都新建，但 viewModel() 内部只在"没有实例"时才用它
+viewModel(factory = DetailViewModel.factory(repo, aid))
+```
+
+`viewModel()` 的语义是「同一个 key 只创建一次」，所以传新 factory 不会重建 VM。
+但**如果 `aid` 变了**（比如导航到了另一个详情页），你需要让 key 也变，
+否则会拿到上一个页面的 ViewModel。
+
+> 本项目里每个详情页是独立的导航目标，导航库会为它们分配不同的
+> `NavBackStackEntry`，所以 `viewModel()` 天然拿到不同的实例。
+
+---
+
+## 七、懒创建 —— 一个有用的副作用
+
+```kotlin
+when (tab) {
+    HomeTab.RECOMMEND -> RecommendPane(viewModel(factory = ...))
+    HomeTab.CATEGORY  -> BrowseScreen(viewModel(factory = ...))
+    HomeTab.RANKING   -> RankingScreen(viewModel(factory = ...))
+}
+```
+
+`viewModel()` 在**第一次执行到那一行时**才创建 VM。
+所以在 `when` 分支里写，就意味着「用户切到那个 tab 才会创建它、才发请求」。
+
+而且它会随页面（`NavBackStackEntry`）存活，**切回来不会重新创建、不会重新请求**。
+
+### ⚠️ 由此带来的限制
+
+因为 VM 是懒创建的，**外面拿不到它的实例**。本项目就遇到了：
+
+> 首页「更多」按钮要切到分类 tab 并选中某个分类 —— 但分类 tab 的 VM 那时还不存在。
+
+解法是**用一个待处理值传递**：
+
+```kotlin
+// 本项目 ui/home/HomeScreen.kt
+var pendingCateId by remember { mutableStateOf<Int?>(null) }
+
+// 点「更多」时
+onMore = { section ->
+    pendingCateId = section.cate_id
+    tabIndex = HomeTab.CATEGORY.ordinal
+}
+
+// 分类 tab 首次组合时消费掉
+HomeTab.CATEGORY -> {
+    val browseViewModel: BrowseViewModel = viewModel(factory = ...)
+    LaunchedEffect(pendingCateId) {
+        pendingCateId?.let {
+            browseViewModel.selectCate(it)
+            pendingCateId = null
+        }
+    }
+    BrowseScreen(viewModel = browseViewModel)
+}
+```
+
+这是「懒加载」和「外部想操作它」之间的经典冲突，用 pending 值是比较通用的解法。
+
+---
+
+## 八、状态放哪：一个决策表
+
+| 状态 | 放哪 | 例子 |
+|---|---|---|
+| 纯 UI 临时状态 | `remember` / `rememberSaveable` | 弹层开着吗、当前选中的 tab |
+| 需要跨转屏 / 有业务逻辑 | **ViewModel** | 列表数据、加载状态、错误信息 |
+| 全局配置（跨页面存活） | 仓库层 + DataStore | 主题模式、工作场合模式 |
+| 主题相关 | `CompositionLocal` | 颜色、工作场合模式 |
+
+**判断标准**：这个状态**转屏后该不该保留**？该 → ViewModel 或持久化。
+
+---
+
+## 九、本项目里的位置
+
+| 文件 | 看什么 |
+|---|---|
+| `ui/nav/AppNav.kt` | 路由定义、底部导航、三个 `navigate` 选项 |
+| `ui/detail/DetailViewModel.kt` | Factory 的标准写法 |
+| `ui/common/AlbumsPager.kt` | 故意**不是** ViewModel 的复用组件（被各 VM 持有） |
+| `ui/home/HomeScreen.kt` | 懒创建 VM + pending 值的处理 |
+| `ui/search/SearchScreen.kt` | 二级页的返回（`onBack` 回调） |
+
+## 延伸
+
+- [Navigation Compose](https://developer.android.com/develop/ui/compose/navigation)
+- [ViewModel 概览](https://developer.android.com/topic/libraries/architecture/viewmodel)
+- [界面状态管理](https://developer.android.com/topic/architecture/ui-layer)

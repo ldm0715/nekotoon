@@ -1,0 +1,406 @@
+# wnacgReader 实现计划
+
+> 配套文档：[`reader-api.md`](./reader-api.md)（接口） · [`api.md`](./api.md)（逆向汇总） ·
+> [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**） ·
+> [`learning/`](./learning/README.md)（**Android 开发知识笔记**，面向第一次写 Android 的人）
+>
+> **状态：Phase 0–3 已落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器），
+> `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest` 均通过，已在真机跑通。
+> Phase 4–6（书架进度 / 线路设置 UI / 下载离线）未开工。
+> 下方「前置条件」「技术点①②」与「工程结构」几节已被实测修正，见文内标注。
+>
+> ⚠️ 本文描述的是**当前状态**，改动后需要同步更新；单次改动的过程与理由
+> 写在 `docs/changes/` 下对应的文档里，不要往本文里堆。
+
+---
+
+## Context
+
+**目标**：用 Kotlin + Jetpack Compose 写一个开源、无广告的 wnacg 客户端。
+
+**为什么现在可以做**：接口逆向已完成，产出两份文档（见上）。
+
+**已确认的关键前提**（全部实测，非推测）：
+
+| 事实 | 影响 |
+|---|---|
+| 阅读器所需内容 **100% 由私有 API 覆盖** | 不需要 HTML 解析、不需要签名、不需要登录 |
+| API 返回图片域名 `*.wnacg.download` **被 DNS 污染** | 必须换成 `app_config.domains.img` 里的域名 |
+| `api.wnacg*.date` / `wnapi*.cfd` / `qy0.ru` **可直连**，`www.wnacg.com` 需代理 | 必须内置 DoH 才能稳定可用 |
+| API 恒返回 HTTP 200，错误在 body 的 `code` | 错误处理不能依赖 HTTP 状态码 |
+| `verify` 签名仅时效（不绑 IP/UA），按天轮换 | URL 不可长期缓存，每次进阅读器重拉 `pages` |
+| 网站**没有章节概念** | 按单章节实现；长漫如需分章由客户端虚拟分章 |
+
+**已定决策**：
+
+- 技术栈 **Kotlin 原生**（评估过 RN / Flutter，三者都需要 JDK + Android SDK，换栈不省环境）
+- 阅读器**上下滚动与左右翻页两种都做，可切换**
+- 第一版做四项：**核心浏览阅读 + 本地书架与进度 + 线路切换测速 UI + 下载与离线**
+
+---
+
+## ⚠️ 前置条件：环境由作者手动安装
+
+**不代装任何构建环境。** JDK、Android SDK、Android Studio 全部由作者手动完成。
+
+> **实际安装情况（2026-09-17 实测）** —— 与本节的原始设想有出入，以实际为准：
+>
+> | 项 | 原计划 | 实际 |
+> |---|---|---|
+> | JDK | JDK 21 | ✅ `E:\JDK21` |
+> | SDK 根目录 | `F:\Android\Sdk` | **`F:\Android_SDK`** |
+> | Platform | `platforms;android-35` | 只有 `android-36.1`；**另装了 `android-36`** |
+> | build-tools | `35.0.0` | **`36.0.0`** |
+> | cmdline-tools | 未提 | **未安装**（没有 `sdkmanager`） |
+> | Gradle | 未提 | **未安装**，项目用 wrapper 指向腾讯镜像 |
+> | `GRADLE_USER_HOME` | `F:\Android\gradle` | **`F:\Android_cache\gradle`** |
+>
+> ⚠️ **AGP 8.x 不认 `android-36.1` 这个目录名**，它只找 `platforms/android-36`，
+> 找不到就直接构建失败，且**不会自动下载** platform（没有 cmdline-tools 时）。
+> 所以额外装了 `android-36`：从 `https://dl.google.com/android/repository/platform-36_r02.zip`
+> 解压到 `F:\Android_SDK\platforms\` 即可。
+>
+> ⚠️ Gradle 发行版从**官方源下载不稳定**（实测下到一半 EOF），
+> `gradle-wrapper.properties` 里改用腾讯镜像：
+> `https://mirrors.cloud.tencent.com/gradle/gradle-8.14.3-bin.zip`
+>
+> ⚠️ Google Maven (`dl.google.com`) 在本机网络下**时通时断**，
+> `settings.gradle.kts` 里把阿里云镜像放在了 `google()` / `mavenCentral()` **之前**。
+
+---
+
+## 技术选型
+
+| 用途 | 选择 | 理由 |
+|---|---|---|
+| UI | **Compose + Material 3** | 目标栈 |
+| 语言 | Kotlin 2.x | — |
+| 网络 | **OkHttp + Retrofit + kotlinx.serialization** | OkHttp 可插自定义 `Dns`，是本项目刚需（见 §DoH） |
+| 图片 | **Coil 3** | Compose 原生支持，可传自定义 OkHttpClient（复用 DoH 与线路逻辑） |
+| 本地存储 | **Room** | 书架、进度、历史、下载记录 |
+| 设置 | **DataStore (Preferences)** | 线路偏好、阅读器设置 |
+| 导航 | **Navigation Compose** | — |
+| 下载 | **WorkManager** | 后台 / 断点续传 |
+| 依赖注入 | **手写 ServiceLocator**（不用 Hilt） | 见下 |
+
+**为什么不用 Hilt**：Hilt 需要 KSP 注解处理，会显著增加首次构建的失败面。
+本项目是全新配置的 CLI 环境、无 IDE，**第一次构建的稳定性优先**。
+项目只有约 8 个界面，一个 `AppContainer` 足矣；后续需要时再迁移到 Hilt，成本低。
+
+**版本策略**：用 Gradle Version Catalog（`gradle/libs.versions.toml`）集中管理。
+
+### 版本矩阵 —— 已实测锁定（2026-09-17）
+
+| 组件 | 版本 | 为什么是这个 |
+|---|---|---|
+| Gradle | 8.14.3 | wrapper 指向腾讯镜像（官方源在本机不稳） |
+| AGP | **8.13.2** | 8.x 末版；其默认 build-tools 正是本机已装的 `36.0.0` |
+| Kotlin | **2.3.21** | 不用 2.4.x —— KSP 目前只到 `2.3.x`，给 Phase 4 的 Room 留空间 |
+| Compose BOM | **2026.06.01** | 见下 |
+| compileSdk / targetSdk | **36** | |
+| buildToolsVersion | `"36.0.0"` | 显式指定，免得 AGP 去下没装的 35.0.0 |
+| minSdk | 26 | |
+| Coil | **3.5.0** | 见下 |
+| OkHttp | **5.4.0** | 见下 |
+
+⚠️ **三个「不能升到最新」的坑**（都是 AAR metadata 里的 `minCompileSdk` / `minAgpVersion` 卡的）：
+
+| 库 | 最新版要求 | 本项目能用的最高 |
+|---|---|---|
+| `androidx.compose.foundation` | 1.12.0 要求 **compileSdk 37 + AGP 9.1** | BOM `2026.06.01`（foundation 1.11.4） |
+| `io.coil-kt.coil3` | 3.6.0+ 要求 compileSdk 37 | 3.5.0 |
+| `com.squareup.okhttp3` | 5.5.0 要求 compileSdk 37 | 5.4.0 |
+
+> 想升级这三者，必须整体迁到 **AGP 9.x + compileSdk 37**（`platforms;android-37.0`）。
+> 届时 Kotlin / KSP 也要一起动。
+>
+> 排查方法：直接读 AAR 里的 `META-INF/com/android/build/gradle/aar-metadata.properties`，
+> 里面有 `minCompileSdk` 和 `minAgpVersion`，比反复试构建快得多。
+> KMP 库要看 `-android` 变体（如 `foundation-android`、`coil-compose-android`）。
+
+**还有一条**：material3 1.4 起**不再传递依赖图标库**，但 `NavigationBarItem` 必须有 icon。
+只加 `material-icons-core`（BOM 管版本），**不要** `material-icons-extended`（多 ~10MB）。
+
+---
+
+## 工程结构
+
+单模块（多模块会增加构建复杂度，本项目不需要）。
+
+**实际结构**（★ = 有非显而易见的设计取舍，改动前请先读文件头的注释）：
+
+```
+wnacgReader/
+├── settings.gradle.kts          阿里云镜像在 google()/mavenCentral() 之前
+├── build.gradle.kts
+├── gradle.properties
+├── gradle/libs.versions.toml    ★ 版本矩阵，含三个「不能升到最新」的上限
+├── gradlew(.bat) / gradle/wrapper/   distributionUrl 指向腾讯镜像
+└── app/
+    ├── build.gradle.kts
+    └── src/
+        ├── main/
+        │   ├── AndroidManifest.xml        刻意没写 android:icon（用系统默认）
+        │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
+        │   └── java/com/wnacgreader/app/
+        │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
+        │       ├── MainActivity.kt        ★ 主题模式解析 + 状态栏图标手动翻
+        │       ├── di/AppContainer.kt     手写依赖容器（不用 Hilt）
+        │       ├── data/
+        │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
+        │       │   ├── net/               DohDns ★ · LineManager ★
+        │       │   │                      ImageHostMapper ★ · HttpClients（限速）
+        │       │   ├── prefs/             SettingsStore（DataStore）
+        │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
+        │       └── ui/
+        │           ├── theme/             Colors · Theme —— OpenMinis 移植
+        │           ├── nav/AppNav.kt      路由 + 底部导航
+        │           ├── common/            AlbumGrid · AlbumListPane · AlbumsPager
+        │           │                      StateViews · Errors
+        │           │                      WorkSafe ★ · WorkModeDialog ★
+        │           ├── home/              HomeScreen（搜索栏 + 三 tab）
+        │           │                      RecommendPane · HomeViewModel
+        │           ├── browse/            BrowseScreen · CategoryPickerSheet ★
+        │           ├── ranking/           RankingScreen · RankingViewModel
+        │           ├── search/            SearchScreen · SearchViewModel
+        │           ├── detail/            DetailScreen · DetailViewModel
+        │           ├── reader/            ReaderScreen · ZoomablePage ★ · ReaderViewModel
+        │           ├── shelf/             ShelfScreen（空占位，待 Phase 4/6）
+        │           └── settings/          SettingsScreen · SettingsViewModel
+        └── test/java/com/wnacgreader/app/
+            ├── data/api/ApiUrlsTest.kt
+            └── data/net/ImageHostMapperTest.kt
+```
+
+**尚未创建**（属于后续阶段）：`data/db/`（Room，Phase 4）、
+`ui/downloads/`（Phase 6）。
+
+> 与原计划的差异：`HomeRepo` 并入了 `BrowseRepo`；`ui/lines/` 重构成了 `ui/settings/`；
+> `ui/browse/` 现在只有分类相关；搜索是首页跳转过去的二级页，不是底部导航项。
+
+---
+
+## 两个必须做对的技术点 ★
+
+这两点是与普通「调个 REST API」应用的根本区别。**写错会表现为随机的、难以定位的失败。**
+
+### ① 域名解析 —— DoH 是**兜底**，不是主路径 ★ 已修正
+
+> **原判断「必须内置 DoH 才能稳定可用」被实测推翻。**
+>
+> 2026-09-17 在本机网络实测：
+>
+> | 端点 | 结果 |
+> |---|---|
+> | `1.1.1.1` / `8.8.8.8` / `dns.google` | ❌ **全部超时** |
+> | `dns.alidns.com` / `doh.pub` / `doh.360.cn` | ✅ 可达 |
+> | 系统 DNS 解析 `api.wnacg*.date` / `qy0.ru` | ✅ 正常 |
+> | 干净解析器（alidns DoH）解析 `img5.wnacg.download` | ❌ **NXDOMAIN（rcode=3）** |
+>
+> 关键在最后一条：`*.wnacg.download` **不是被污染成假 IP，而是在 DNS 里根本不存在** ——
+> DoH 也拿不到任何东西。而真正要用的域名（API 线路、`qy0.ru`）系统 DNS 就能解析。
+>
+> 所以 DoH 的定位是**异常网络的兜底**，而「图片能加载」靠的是 §② 的域名替换，不是 DoH。
+
+实现仍是 `okhttp3.Dns`，但**顺序反过来**：
+
+```kotlin
+class DohDns(
+    private val client: OkHttpClient,        // 必须是**不挂本 Dns 的**独立 client
+    initialEndpoints: List<String> = DEFAULT_ENDPOINTS,
+    private val bootstrap: Dns = Dns.SYSTEM,
+    private val ttlMillis: Long = 5 * 60_000,
+) : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        // ① 系统 DNS 优先 —— 快，且本机网络下够用
+        runCatching { bootstrap.lookup(hostname) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }?.let { return cache(hostname, it) }
+        // ② 逐个 DoH 端点兜底，全失败才抛 UnknownHostException
+        ...
+    }
+}
+```
+
+要点：
+
+- **DoH 端点本身要先用系统 DNS 解析**（bootstrap），否则死循环
+- 解析结果**带 TTL 缓存**，不要每次请求都打 DoH
+- 端点**可配置**（存 DataStore，运行时能换），默认国内端点在前、`1.1.1.1` 垫底
+- 同时挂到 API 的 OkHttpClient **和** Coil 的 ImageLoader 上
+- 用 RFC 8484 的 **DNS wire format**（`application/dns-message`），别依赖某家的 JSON 方言
+
+**验证**：`DohDns` 在系统 DNS 正常时不应发起任何 DoH 请求；把系统 DNS 弄坏后能落到 DoH 端点。
+
+### ② 图片域名替换 = 换**基域**，保留 **subdomain** ★ 已修正
+
+`act=pages` 返回 `//img5.wnacg.download/data/...`，**该域名不可达** ——
+且实测是 **NXDOMAIN**，不是被污染，DoH 也救不了（见 §①）。
+同一张图的 `verify` 签名**跨域名通用**（实测），所以只需替换 host：
+
+```
+原始:  //img5.wnacg.download/data/3849/90/001.webp?verify=xxx
+         └sub┘└──── base ────┘
+保留:                      /data/3849/90/001.webp?verify=xxx
+结果:  https://img5.qy0.ru/data/3849/90/001.webp?verify=xxx
+              └─ 保留原 subdomain ─┘└─ 换成 domains.img 里的 ─┘
+```
+
+要点：
+
+- `domains.img` 是**裸域名**（`qy0.ru` / `wnimg1.cfd`），需补 `https://`；
+  `domains.api` 带前缀 —— 格式不同
+- ⚠️⚠️ **裸域名不能直接当 host 用** —— 实测裸 `wnimg1.cfd` **解析失败**。
+  必须拼成 `{原subdomain}.{裸域名}`：`img1.wnimg1.cfd` ✅ 与 `img5.qy0.ru` 返回**完全相同的字节数**
+- 原 URL 是**协议相对**（`//` 开头），也要处理
+- 替换后失败时**换下一个图片域名重试**（`candidates()` 一次性生成全部候选）
+- ⚠️ **不要用正则从路径里抠页号** —— 页号位数不固定（`0001.webp` vs `001.webp`），
+  页号一律用数组下标
+
+---
+
+## 接口层
+
+严格对齐 [`reader-api.md`](./reader-api.md)。全部 `GET`，无签名、无登录。
+
+```
+GET {base}/?ctl=api&act={action}
+```
+
+| 界面 | action | 参数 |
+|---|---|---|
+| 启动 | `app_config` | — |
+| 首页 | `home` | — |
+| 分类 | `category_tree` | — |
+| 列表 | `albums` | `cate`, `page` |
+| 搜索 | `search` | **`kw`**, `page` |
+| 联想 | `suggest` | **`kw`** |
+| 排行 | `ranking` | `type`(day/week/month/year/all), `page` |
+| 详情 | `detail` | `aid` |
+| **阅读** | `pages` | `aid` |
+| 评论 | `comments` | `aid`, `page` |
+
+**容易踩的坑**（都要在 DTO 与文档注释里标注）：
+
+1. 搜索参数是 **`kw` 不是 `q`** —— 用 `q=` 返回 openresty 404，
+   但响应体里有个**误导性**的 `"q":""` 字段
+2. 响应**恒为 HTTP 200**，错误在 body 的 `code`：
+   `0` 成功 / `1` 参数错误 / `404` 作品不存在
+3. `app_config` 的 `data.payload` 是 **JSON 字符串**，需要二次解析
+4. `albums` **不支持排序**，不要做「按图片数排序」这类功能
+5. `ranking` 的 `type` 传错**静默回退**到默认榜，不报错
+
+---
+
+## 分阶段实施
+
+每阶段结束都是**可编译、可装真机**的完整状态。不要攒着一次构建。
+
+### Phase 0 — 工程骨架 ✅ 已完成
+
+- Gradle 配置、Version Catalog、`AndroidManifest.xml`
+- 空 `MainActivity` + 一个 Hello Compose 界面
+- `minSdk 26` / `targetSdk 36` / `compileSdk 36`（**原计划是 35，实际只能 36**，见前置条件）
+- 包名 `com.wnacgreader.app`
+
+**产出**：`./gradlew assembleDebug` 出一个能装的 APK。**已验证。**
+
+### Phase 1 — 网络层 ✅ 已完成
+
+- `DohDns`（系统 DNS 优先 + DoH 兜底）、`LineManager`（线路池 + RTT 探测 + 失败切换 + 持久化）
+- `ImageHostMapper`
+- Retrofit + DTO + 统一错误处理（读 `code` 而非 HTTP 状态）
+- `AppContainer` 接线
+
+**产出**：一个调试界面，能拉到 `app_config` 并显示线路列表与探测延迟。**界面已好，待真机验。**
+
+### Phase 2 — 浏览与详情 ✅ 已完成（待真机验）
+
+- 首页 / 分类 / 列表 / 搜索 / 排行榜 / 详情
+- 分页加载、加载态与错误态
+- Coil 接入（走 DoH + 图片域名替换）
+
+### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（待真机验）
+
+- 两种模式：**上下滚动**（`LazyColumn`）与**左右翻页**（`HorizontalPager`），顶部栏可切换
+- 两种模式**共享同一个页索引**，切换时位置保持
+- 双指缩放、双击缩放、放大后拖动；放大时锁住外层滚动
+- 点击区域控制（左 / 中 / 右）—— 左右翻页模式下有效
+- 预加载当前页前后各 2 页
+- 原图 / `lq` 低画质切换（高速模式）
+- 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
+
+### Phase 4 — 本地书架与进度 ⬜ 未开工
+
+- Room：收藏、阅读历史、每本的阅读位置
+- 书架界面、继续阅读入口
+
+**产出**：关掉应用再打开，能回到上次位置。
+
+### Phase 5 — 线路切换与测速 UI
+
+- 线路列表、手动测速、手动选择、显示当前线路
+- 图片线路独立管理
+
+**产出**：用户能自己切线路并看到延迟。
+
+### Phase 6 — 下载与离线
+
+- WorkManager 下载队列、并发控制、断点续传
+- SAF 目录选择（`ACTION_OPEN_DOCUMENT_TREE`）
+- 离线阅读入口
+
+⚠️ SAF 与存储权限是本项目最麻烦的部分，**单独排到最后**。
+
+**产出**：能下载一整本并离线阅读。
+
+---
+
+## 验证方式
+
+**每阶段**：
+
+```bash
+./gradlew assembleDebug
+./gradlew testDebugUnitTest          # 纯逻辑单测（图片域名替换、URL 拼装）
+"F:/Android_SDK/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk
+"F:/Android_SDK/platform-tools/adb.exe" logcat -s wnacgReader:V
+```
+
+> `adb` 不在 PATH，用绝对路径。
+
+**JVM 单测能覆盖的**（已落地，`app/src/test/`）：
+图片域名替换的全部边界、`kw` 参数不被写成 `q`、信封 `code != 0` 抛 `ApiException`。
+这些是**不需要设备**就能验证的部分，优先写。
+
+**必须真机验的**：DoH 解析、线路探测与切换、Coil 实际下载、阅读器内存。
+
+**Phase 1 专项**（网络层是根基，单独验）：
+
+- 污染网络下能否解析并连上 API 线路
+- 7 条线路的探测延迟是否合理
+- 断开一条线路时是否自动切换
+- `act=pages` 返回的图片 URL 替换后能否真的下载成功
+
+**Phase 3 专项**（阅读器）：
+
+- 67 页与 495 页样本各跑一遍
+- 495 页要验证**长列表不 OOM**（最容易出问题的地方）
+- 两种阅读模式切换后位置是否保持
+
+**回归基准样本**（写进测试）：
+
+| aid | 特点 |
+|---|---|
+| `385414` | 67 页，页号 4 位，`tags` 为空 |
+| `384990` | **495 页**，页号 3 位，`tags` 有值 —— 同时覆盖长列表与页号位数两个边界 |
+
+---
+
+## 明确不做的事
+
+- ❌ **不安装任何构建环境** —— JDK / Android SDK / Android Studio 全部由作者手动安装
+- ❌ 不实现账号系统（登录、收藏同步、评论发布）—— 需要逆向签名，第一版不做
+- ❌ **不抓取网页** —— 全部走 API
+- ❌ 不调用 `act=app_ads` —— 无广告
+- ❌ 不做 iOS / 跨平台
+- ❌ 不做「按图片数排序」（API 不支持）
