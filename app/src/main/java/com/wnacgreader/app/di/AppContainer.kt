@@ -80,11 +80,36 @@ class AppContainer(context: Context) {
 
     val service: WnacgService = retrofit.create(WnacgService::class.java)
 
-    val lineManager = LineManager(apiClient, json, settings)
+    // ⚠️ 类型必须显式标注：lambda 里引用了下面的 browseRepo，而 browseRepo 又要 lineManager，
+    // 让编译器去推断就成了循环。
+    val lineManager: LineManager = LineManager(
+        client = probeClient,
+        json = json,
+        settings = settings,
+        // 这个 lambda 只在用户点「测速」时才执行，那时容器早就构造完了 —— 不是循环依赖
+        imgProbe = ImageDomainProbe(probeClient, settings) { browseRepo.firstCoverSample() },
+    )
 
     val browseRepo = BrowseRepo(service, lineManager)
     val detailRepo = DetailRepo(service, lineManager)
     val readerRepo = ReaderRepo(service, lineManager)
+
+    /** 书架数据库。升版本要写 `Migration`，**不要 `fallbackToDestructiveMigration()`**。 */
+    private val database: LibraryDatabase = Room
+        .databaseBuilder(appContext, LibraryDatabase::class.java, LibraryDatabase.NAME)
+        .addMigrations(LibraryDatabase.MIGRATION_1_2)
+        .build()
+
+    val libraryRepo = LibraryRepo(database.libraryDao())
+
+    val downloadRepo = DownloadRepo(
+        dao = database.downloadDao(),
+        // 用下载专用 client：**不能复用 imageClient**，它的 4 个 permit 会被
+        // 后台下载长期占满，阅读器每翻一页都要排在 60s 超时的下载后面。
+        client = downloadClient,
+        json = json,
+        filesDir = appContext.filesDir,
+    )
 
     /**
      * Coil 走**同一个** [imageClient]，复用 DoH 与限速逻辑。

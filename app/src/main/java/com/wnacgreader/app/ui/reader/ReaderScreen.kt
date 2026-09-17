@@ -119,6 +119,7 @@ private fun ReaderContent(
     onPageChanged: (Int) -> Unit,
     onToggleMode: () -> Unit,
     onToggleHighSpeed: () -> Unit,
+    onReload: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -140,6 +141,7 @@ private fun ReaderContent(
                 onPageChanged = onPageChanged,
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onZoomChanged = { zoomed = it },
+                onReload = onReload,
             )
 
             ReaderMode.HORIZONTAL -> HorizontalReader(
@@ -150,6 +152,7 @@ private fun ReaderContent(
                 onPageChanged = onPageChanged,
                 onToggleChrome = { chromeVisible = !chromeVisible },
                 onZoomChanged = { zoomed = it },
+                onReload = onReload,
             )
         }
 
@@ -205,13 +208,14 @@ private fun VerticalReader(
             val zoom = remember { ZoomState() }
             ZoomablePage(
                 page = page,
-                imageUrl = page.urlFor(highSpeed),
+                highSpeed = highSpeed,
                 zoom = zoom,
                 // 上下滚动模式下翻页靠滚动，左右两侧点击不翻页
                 onClickLeft = {},
                 onClickRight = {},
                 onClickCenter = onToggleChrome,
                 onZoomChanged = onZoomChanged,
+                onReload = onReload,
             )
         }
     }
@@ -226,6 +230,7 @@ private fun HorizontalReader(
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
+    onReload: () -> Unit,
 ) {
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
@@ -251,13 +256,14 @@ private fun HorizontalReader(
         val zoom = remember { ZoomState() }
         ZoomablePage(
             page = page,
-            imageUrl = page.urlFor(highSpeed),
+            highSpeed = highSpeed,
             zoom = zoom,
             fillHeight = true,
             onClickLeft = { pagerState.step(scope, -1, pages.lastIndex) },
             onClickRight = { pagerState.step(scope, +1, pages.lastIndex) },
             onClickCenter = onToggleChrome,
             onZoomChanged = onZoomChanged,
+            onReload = onReload,
         )
     }
 }

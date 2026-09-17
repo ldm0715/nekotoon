@@ -27,6 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.di.AppContainer
+import com.wnacgreader.app.ui.common.LocalImgDomains
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.WorkModeDialog
 import com.wnacgreader.app.ui.detail.DetailScreen
@@ -75,7 +76,9 @@ private val TAB_ROUTES = TABS.map { it.route }.toSet()
 fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
     val navController = rememberNavController()
     val lineState by container.lineManager.state.collectAsStateWithLifecycle()
-    val imgDomains = lineState.imgDomains
+    // 有序：用户固定的图片域名排第一，其余按实测 TTFB 升序（见 LinesUiState.orderedImgDomains）。
+    // 全 App 的封面都走 coverUrl(...) → first()，所以传这个就能让用户的选择自动生效。
+    val imgDomains = lineState.orderedImgDomains
 
     // 工作场合模式：默认 MOSAIC（安全那一侧），DataStore 读到后再纠正
     val workMode by container.settings.workMode
@@ -95,7 +98,11 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
         )
     }
 
-    CompositionLocalProvider(LocalWorkMode provides workMode) {
+    CompositionLocalProvider(
+        LocalWorkMode provides workMode,
+        // 阅读器的域名降级链要用它，穿透四层传参纯属噪声
+        LocalImgDomains provides imgDomains,
+    ) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             bottomBar = {

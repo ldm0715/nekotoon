@@ -16,6 +16,16 @@ import com.wnacgreader.app.data.prefs.WorkMode
 val LocalWorkMode = compositionLocalOf { WorkMode.MOSAIC }
 
 /**
+ * 当前可用的图片域名（**有序**，用户固定的排第一）。由 `AppNavHost` 提供。
+ *
+ * 提供给阅读器的**域名降级链**用：一页图加载失败时按这个顺序换域名重试，
+ * 而不是盯着一个域名死等。用 CompositionLocal 是因为它要穿透
+ * ReaderScreen → VerticalReader/HorizontalReader → ZoomablePage → PageImage 四层，
+ * 逐层传参纯属噪声。
+ */
+val LocalImgDomains = compositionLocalOf { emptyList<String>() }
+
+/**
  * 图片马赛克模式下解码到的像素上限。
  *
  * 24px 长边放大到几百 dp 显示，**信息是真的被销毁了**，不是高斯模糊那种
@@ -26,23 +36,26 @@ private const val MOSAIC_PIXELS = 24
 /**
  * 按当前工作模式构造 Coil 的 model。
  *
- * - [WorkMode.OFF] → 直接把 URL 交给 Coil，按显示尺寸解码
+ * - [WorkMode.OFF] → 直接把 model 交给 Coil，按显示尺寸解码
  * - [WorkMode.MOSAIC] → 强制解码到 [MOSAIC_PIXELS]，再由 Compose 放大，形成马赛克
  * - [WorkMode.NO_IMAGES] → 返回 `null`，**不发起任何请求**
+ *
+ * [data] 是 `Any?` 而不是 `String?`：离线阅读时喂进来的是本地 `File`。
+ * 现有的 `String` 调用点不受影响。
  *
  * ⚠️ 注意 [WorkMode.MOSAIC] **不阻止下载** —— 原图字节仍会走网络并写进
  * Coil 的磁盘缓存，只是不按原样渲染。要完全不落地只能用 [WorkMode.NO_IMAGES]。
  */
 @Composable
-fun workSafeImageModel(url: String?): Any? {
-    if (url == null) return null
+fun workSafeImageModel(data: Any?): Any? {
+    if (data == null) return null
     val mode = LocalWorkMode.current
     if (mode == WorkMode.NO_IMAGES) return null
-    if (mode == WorkMode.OFF) return url
+    if (mode == WorkMode.OFF) return data
 
     val context = LocalPlatformContext.current
     return ImageRequest.Builder(context)
-        .data(url)
+        .data(data)
         // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
         .size(MOSAIC_PIXELS, MOSAIC_PIXELS)
         .scale(Scale.FIT)

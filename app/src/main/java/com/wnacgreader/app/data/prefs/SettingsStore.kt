@@ -56,6 +56,8 @@ class SettingsStore(
         val SELECTED_LINE = stringPreferencesKey("selected_line")
         val KNOWN_LINES = stringPreferencesKey("known_lines")
         val IMG_DOMAINS = stringPreferencesKey("img_domains")
+        val PINNED_IMG_DOMAIN = stringPreferencesKey("pinned_img_domain")
+        val LAST_COVER_SAMPLE = stringPreferencesKey("last_cover_sample")
         val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
         val READER_MODE = stringPreferencesKey("reader_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -68,6 +70,12 @@ class SettingsStore(
     @Serializable
     data class LineRecord(val baseUrl: String, val rttMs: Long? = null)
 
+    /**
+     * 用户**手动固定**的线路；`null` = 自动择优。
+     *
+     * ⚠️ 与 [knownLines] 里记的 RTT 不同，这是**用户意图**，不该被自动探测覆盖 ——
+     * `LineManager.refresh()` 只在固定线路确实不可达时才清掉它。
+     */
     val selectedLine: Flow<String?> =
         context.dataStore.data.map { it[Keys.SELECTED_LINE] }
 
@@ -82,6 +90,20 @@ class SettingsStore(
         context.dataStore.data.map { prefs ->
             prefs[Keys.IMG_DOMAINS]?.split(',')?.filter { it.isNotBlank() }.orEmpty()
         }
+
+    /** 用户手动固定的图片裸域名；`null` = 按延迟自动排序。 */
+    val pinnedImgDomain: Flow<String?> =
+        context.dataStore.data.map { it[Keys.PINNED_IMG_DOMAIN] }
+
+    /**
+     * 最近一次见到的**原始**封面 URL（`//img*.wnacg.download/...`，不含 verify）。
+     *
+     * 用途只有一个：给图片域名测速提供样本 —— `domains.img` 是裸域名，
+     * 必须拼 `{sub}.{裸域名}` 才是可用 host，而 subdomain 只能从真实图片 URL 得知。
+     * ⚠️ 它**不是**用来加载图片的（那是 NXDOMAIN），别拿去喂 Coil。
+     */
+    val lastCoverSample: Flow<String?> =
+        context.dataStore.data.map { it[Keys.LAST_COVER_SAMPLE] }
 
     val dohEndpoints: Flow<List<String>> =
         context.dataStore.data.map { prefs ->
@@ -129,6 +151,15 @@ class SettingsStore(
     }
 
     suspend fun setSelectedLine(baseUrl: String) = edit { it[Keys.SELECTED_LINE] = baseUrl }
+
+    /** 解除固定，回到自动择优。 */
+    suspend fun clearSelectedLine() = edit { it.remove(Keys.SELECTED_LINE) }
+
+    suspend fun setPinnedImgDomain(domain: String?) = edit {
+        if (domain.isNullOrBlank()) it.remove(Keys.PINNED_IMG_DOMAIN) else it[Keys.PINNED_IMG_DOMAIN] = domain
+    }
+
+    suspend fun setLastCoverSample(raw: String) = edit { it[Keys.LAST_COVER_SAMPLE] = raw }
 
     suspend fun setKnownLines(lines: List<LineRecord>) = edit {
         it[Keys.KNOWN_LINES] = json.encodeToString(lines)

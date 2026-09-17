@@ -4,6 +4,7 @@ import android.util.Log
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
+import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -32,6 +33,20 @@ object HttpClients {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
+
+    /**
+     * 探测客户端 —— 只用于线路测速，**刻意与 [api] 不同**：
+     *
+     * 1. **不挂 [ThrottleInterceptor]**。挂上之后 7 条线路并发探测只有 4 个 permit，
+     *    后 3 条会把**排队时间**算进 RTT：「最快的线路」于是有了随机性。
+     * 2. **不复用连接**（连接池容量 0）。否则第二次探测同一 host 省掉 TLS 握手，
+     *    RTT 明显偏低且横向不可比。
+     * 3. 超时收到 5s —— 探测要的是快速失败，等 10s 没有意义。
+     */
+    fun probe(dns: okhttp3.Dns): OkHttpClient =
+        base(dns, connectSeconds = 5, readSeconds = 5)
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .build()
 
     /** API 客户端：走 [dns]，带全局限速。 */
     fun api(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =

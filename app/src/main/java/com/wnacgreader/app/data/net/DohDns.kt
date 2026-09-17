@@ -50,6 +50,17 @@ class DohDns(
 
     private val cache = ConcurrentHashMap<String, Entry>()
 
+    /**
+     * 清空解析缓存。
+     *
+     * 已解析的条目本来就会按 TTL 过期，所以这不是修 bug —— 是给「换了端点」和
+     * 「手动重试解析」这类**显式动作**用的：环境变了就该立刻重新解析，
+     * 而不是最多再等 5 分钟。
+     */
+    fun clearCache() {
+        cache.clear()
+    }
+
     override fun lookup(hostname: String): List<InetAddress> {
         val now = System.currentTimeMillis()
         cache[hostname]?.let { if (it.expiresAt > now) return it.addresses else cache.remove(hostname) }

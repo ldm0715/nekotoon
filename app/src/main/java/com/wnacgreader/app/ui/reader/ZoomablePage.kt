@@ -26,13 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.imagesSuppressed
-import com.wnacgreader.app.ui.common.workSafeImageModel
 import kotlin.math.max
 
 private const val MAX_SCALE = 4f
@@ -66,12 +63,14 @@ class ZoomState {
 @Composable
 fun ZoomablePage(
     page: ReaderPage,
-    imageUrl: String?,
+    highSpeed: Boolean,
     zoom: ZoomState,
     onClickLeft: () -> Unit,
     onClickRight: () -> Unit,
     onClickCenter: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
+    /** 重拉 `act=pages`。一页的所有图片域名都失败时由用户触发。 */
+    onReload: () -> Unit,
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
 ) {
@@ -131,11 +130,11 @@ fun ZoomablePage(
                     )
                 }
             } else {
-                AsyncImage(
-                    model = workSafeImageModel(imageUrl),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                // 域名降级链在这里面：失败就换下一个图片域名，全失败给重试入口
+                PageImage(
+                    page = page,
+                    highSpeed = highSpeed,
+                    onReload = onReload,
                 )
             }
         }

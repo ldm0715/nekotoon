@@ -13,10 +13,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,10 +33,11 @@ import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
 
 /**
- * 设置页：配色 / 显示级别 / 线路。
+ * 设置页：配色 / 显示级别 / 线路 / 图片线路 / DoH。
  *
  * 整页用一个 `LazyColumn` —— 之前是 `Column` 里塞 `LazyColumn`，
  * 后者会拿到无限高约束直接崩，只能靠 `weight` 兜住；铺平就没这问题了。
+ * **新增区块同样必须是 `item {}` / `items()`，不要在里面嵌滚动容器。**
  */
 @Composable
 fun SettingsScreen(
@@ -41,6 +47,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
     val lines by viewModel.lines.collectAsStateWithLifecycle()
+    val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -94,29 +101,106 @@ fun SettingsScreen(
 
         item("lines-header") {
             Section(
-                title = "线路",
-                hint = "当前：${lines.currentBase ?: "未选定"}\n" +
-                    "图片域名：${lines.imgDomains.joinToString(" · ").ifEmpty { "无" }}" +
-                    (lines.lastError?.let { "\n$it" } ?: ""),
+                title = "接口线路",
+                hint = buildString {
+                    append(if (lines.isPinned) "已固定：" else "自动择优：")
+                    append(lines.currentBase ?: "未选定")
+                    append("\n点某一条可以固定；固定后自动探测不会再改动它。")
+                    lines.lastError?.let { append("\n$it") }
+                },
             ) {
-                OutlinedButton(
-                    onClick = viewModel::refreshLines,
-                    enabled = !lines.probing,
-                ) {
-                    if (lines.probing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(end = 8.dp),
-                            strokeWidth = 2.dp,
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = viewModel::refreshLines,
+                        enabled = !lines.probing,
+                    ) {
+                        if (lines.probing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.padding(end = 8.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        Text(if (lines.probing) "探测中…" else "重新探测")
                     }
-                    Text(if (lines.probing) "探测中…" else "重新探测")
+                    OutlinedButton(
+                        onClick = viewModel::resetLines,
+                        enabled = lines.isPinned,
+                    ) {
+                        Text("回到自动")
+                    }
                 }
             }
         }
 
-        items(lines.lines, key = { it.baseUrl }) { line ->
-            LineRow(line, isCurrent = line.baseUrl == lines.currentBase)
+        items(lines.lines, key = { "api-${it.baseUrl}" }) { line ->
+            LineRow(
+                line = line,
+                isCurrent = line.baseUrl == lines.currentBase,
+                isPinned = line.baseUrl == lines.pinnedBase,
+                probing = lines.probing,
+                onClick = {
+                    // 点已固定的那条 = 解除固定
+                    if (line.baseUrl == lines.pinnedBase) {
+                        viewModel.resetLines()
+                    } else {
+                        viewModel.selectLine(line.baseUrl)
+                    }
+                },
+                onProbe = { viewModel.probeOne(line.baseUrl) },
+            )
         }
+
+        item("img-header") {
+            Section(
+                title = "图片线路",
+                hint = buildString {
+                    append("图片域名与接口线路是分开管的。")
+                    append("\n首选项：")
+                    append(lines.orderedImgDomains.firstOrNull() ?: "无")
+                    if (lines.isImgPinned) append("（手动固定）") else append("（自动）")
+                    append("\n图片域名是裸域名，实际请求会拼上原图的 subdomain。")
+                },
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = viewModel::probeImgDomains,
+                        enabled = !lines.probingImg,
+                    ) {
+                        if (lines.probingImg) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.padding(end = 8.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        Text(if (lines.probingImg) "测速中…" else "测速")
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::resetImgDomain,
+                        enabled = lines.isImgPinned,
+                    ) {
+                        Text("自动排序")
+                    }
+                }
+            }
+        }
+
+        items(lines.imgDomains, key = { "img-$it" }) { domain ->
+            ImgDomainRow(
+                domain = domain,
+                rttMs = lines.imgRtt[domain],
+                isPreferred = lines.orderedImgDomains.firstOrNull() == domain,
+                isPinned = lines.pinnedImgDomain == domain,
+                onClick = {
+                    if (lines.pinnedImgDomain == domain) {
+                        viewModel.resetImgDomain()
+                    } else {
+                        viewModel.selectImgDomain(domain)
+                    }
+                },
+            )
+        }
+
+        item("doh") { DohSection(dohEndpoints, viewModel) }
     }
 }
 
@@ -140,8 +224,17 @@ private fun Section(
 }
 
 @Composable
-private fun LineRow(line: Line, isCurrent: Boolean) {
+private fun LineRow(
+    line: Line,
+    isCurrent: Boolean,
+    isPinned: Boolean,
+    probing: Boolean,
+    onClick: () -> Unit,
+    onProbe: () -> Unit,
+) {
     Surface(
+        // Surface 自带 onClick 重载，不用再套一层 clickable
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = if (isCurrent) {
@@ -152,16 +245,25 @@ private fun LineRow(line: Line, isCurrent: Boolean) {
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = line.baseUrl,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = line.baseUrl,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        isPinned -> "已固定 · 点按解除"
+                        isCurrent -> "自动择优中的当前线路"
+                        else -> "点按固定到此线路"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 text = line.rttMs?.let { "$it ms" } ?: "不可达",
                 style = MaterialTheme.typography.labelLarge,
@@ -171,6 +273,85 @@ private fun LineRow(line: Line, isCurrent: Boolean) {
                     MaterialTheme.colorScheme.error
                 },
             )
+            TextButton(onClick = onProbe, enabled = !probing) { Text("测速") }
+        }
+    }
+}
+
+@Composable
+private fun ImgDomainRow(
+    domain: String,
+    rttMs: Long?,
+    isPreferred: Boolean,
+    isPinned: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = if (isPreferred) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = domain,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = when {
+                    rttMs != null -> "$rttMs ms"
+                    isPreferred -> "使用中"
+                    else -> "未测速"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (isPinned) {
+                Text(
+                    text = " 已固定",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DohSection(
+    endpoints: List<String>,
+    viewModel: SettingsViewModel,
+) {
+    // 用 endpoints 做 key：外部改了（比如恢复默认）就重建输入框内容
+    var text by remember(endpoints) { mutableStateOf(endpoints.joinToString(",")) }
+
+    Section(
+        title = "DoH 端点",
+        hint = "只有系统 DNS 解析失败时才会用到。逗号分隔，从上到下尝试。\n" +
+            "注意：wnacg.download 这类域名在 DNS 里根本不存在（NXDOMAIN），" +
+            "DoH 也救不了 —— 图片能显示靠的是换域名，不是这里。",
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { viewModel.setDohEndpoints(text.split(',').map(String::trim)) },
+            ) {
+                Text("保存")
+            }
+            OutlinedButton(onClick = viewModel::resetDohEndpoints) { Text("恢复默认") }
         }
     }
 }

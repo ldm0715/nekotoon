@@ -25,6 +25,19 @@ class BrowseRepo(
         service.home(apiUrl(base, "home")).unwrap()
     }
 
+    /**
+     * 取一个**原始封面 URL** 当图片域名测速的样本。
+     *
+     * 封面 URL 不带 `verify`，可以持久化；页图 URL 不行（签名按 6 小时轮换）。
+     * 返回的是 `//t4.wnacg.download/...` 这种原样值 —— **不要拿去喂 Coil**，
+     * 它是 NXDOMAIN，只用来提取 subdomain。
+     */
+    suspend fun firstCoverSample(): String? = home()
+        .sections.asSequence()
+        .flatMap { it.items.asSequence() }
+        .map { it.cover }
+        .firstOrNull { it.isNotBlank() }
+
     /** 分类可能增减，**动态取树**而不是写死 ID 表。 */
     suspend fun categoryTree(): CategoryTreeData = lines.withLine { base ->
         service.categoryTree(apiUrl(base, "category_tree")).unwrap()
