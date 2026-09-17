@@ -48,3 +48,4 @@
 | 2026-09-17 | [line-selection-model](line-selection-model.md) | 线路模型改成「固定一条 + 手动测速」；删掉全部自动探测与失败换线，根除自锁 |
 | 2026-09-18 | [rate-limit-alignment](rate-limit-alignment.md) | 按官方 APK 提取的参数对齐限流：稳定缓存 key（根除 6 小时全量失效）、页级退避、下载前查缓存、图片并发 4→3 |
 | 2026-09-18 | [manual-image-domain-only](manual-image-domain-only.md) | 删掉「失败自动换图片域名」的降级链；域名只由设置页决定，RTT 不再参与选择 |
+| 2026-09-18 | [category-picker-refresh](category-picker-refresh.md) | 分类页换条件被 `if (loading) return` 静默丢掉（四个列表页共用）；点一级分类不再改筛选条件 |

@@ -2,7 +2,9 @@ package com.wnacgreader.app.ui.common
 
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumListData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,18 @@ data class AlbumsPageState(
  *
  * 故意**不是 ViewModel** —— 它被各个页面的 ViewModel 持有并复用其 `viewModelScope`。
  * [loader] 内部直接读当前条件（分类 id / 关键词），所以换条件后下一次加载自然是新条件。
+ *
+ * ## ⚠️ 换条件用「版本号作废旧请求」，不能用「有请求在飞就 return」
+ *
+ * 曾经 [refresh] 和内部的 `load` 都是 `if (loading) return`。那会把用户**换条件**的动作
+ * **静默丢掉**：点分类 → 恰好上一次请求还在飞 → 直接 return，id 变了但列表不重拉，
+ * 界面停在旧条件的结果上。
+ *
+ * 症状是「点了分类但列表永远不变」。请求被限速、首屏迟迟不返回时尤其明显 ——
+ * `loading` 长时间为 true，于是怎么点都无效。
+ *
+ * 现在改成：[refresh] 让 [generation] 自增并**取消**首页面请求，
+ * 旧请求即使返回也会因为版本号对不上而被丢弃。
  */
 class AlbumsPager(
     private val scope: CoroutineScope,
@@ -42,29 +56,11 @@ class AlbumsPager(
     private val _state = MutableStateFlow(AlbumsPageState())
     val state: StateFlow<AlbumsPageState> = _state.asStateFlow()
 
-    private fun load(page: Int) {
-        if (_state.value.loading) return
-        _state.update { it.copy(loading = true, error = null) }
-        scope.launch {
-            runCatching { loader(page) }
-                .onSuccess { data ->
-                    _state.update { prev ->
-                        prev.copy(
-                            albums = if (page == 1) data.list else prev.albums + data.list,
-                            page = page,
-                            hasMore = computeHasMore(data, page),
-                            loading = false,
-                            loadedOnce = true,
-                        )
-                    }
-                }
-                .onFailure { e ->
-                    _state.update {
-                        it.copy(loading = false, loadedOnce = true, error = e.friendlyMessage())
-                    }
-                }
-        }
-    }
+    /** 条件版本号。换条件就 +1，旧请求的结果一律作废。 */
+    private var generation = 0
+
+    /** 首页面的请求任务，换条件时取消掉，省掉一次没意义的请求。 */
+    private var firstPageJob: Job? = null
 
     /**
      * 不同 action 给的「还有没有下一页」线索不一样：
@@ -78,11 +74,40 @@ class AlbumsPager(
         else -> data.list.isNotEmpty()
     }
 
-    /** 换条件 / 首屏加载。会清空现有列表重来。 */
+    /** 加载一页。[gen] 是发起时的条件版本，返回时对不上就整段丢弃。 */
+    private fun load(page: Int, gen: Int) {
+        val job = scope.launch {
+            try {
+                val data = loader(page)
+                if (gen != generation) return@launch
+                _state.update { prev ->
+                    prev.copy(
+                        albums = if (page == 1) data.list else prev.albums + data.list,
+                        page = page,
+                        hasMore = computeHasMore(data, page),
+                        loading = false,
+                        loadedOnce = true,
+                    )
+                }
+            } catch (e: CancellationException) {
+                // 被换条件取消了 —— 不是失败，不要写状态（写进去会把新条件的结果顶掉）
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                _state.update {
+                    it.copy(loading = false, loadedOnce = true, error = e.friendlyMessage())
+                }
+            }
+        }
+        if (page == 1) firstPageJob = job
+    }
+
+    /** 换条件 / 首屏加载。会清空现有列表重来，并作废上一次请求。 */
     fun refresh() {
-        if (_state.value.loading) return
-        _state.update { AlbumsPageState() }
-        load(1)
+        firstPageJob?.cancel()
+        generation++
+        _state.value = AlbumsPageState(loading = true)
+        load(1, generation)
     }
 
     /**
@@ -95,32 +120,40 @@ class AlbumsPager(
     fun pullRefresh() {
         val s = _state.value
         if (s.loading || s.refreshing) return
+        firstPageJob?.cancel()
+        generation++
+        val gen = generation
         _state.update { it.copy(refreshing = true, error = null) }
-        scope.launch {
-            runCatching { loader(1) }
-                .onSuccess { data ->
-                    // 整个换掉：refreshing 顺便归位，页码回到 1
-                    _state.value = AlbumsPageState(
-                        albums = data.list,
-                        page = 1,
-                        hasMore = computeHasMore(data, 1),
-                        loadedOnce = true,
-                    )
-                }
-                .onFailure { e ->
-                    _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
-                }
+        firstPageJob = scope.launch {
+            try {
+                val data = loader(1)
+                if (gen != generation) return@launch
+                // 整个换掉：refreshing 顺便归位，页码回到 1
+                _state.value = AlbumsPageState(
+                    albums = data.list,
+                    page = 1,
+                    hasMore = computeHasMore(data, 1),
+                    loadedOnce = true,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gen != generation) return@launch
+                _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
+            }
         }
     }
 
     fun loadMore() {
         val s = _state.value
         if (s.loading || !s.hasMore || !s.loadedOnce) return
-        load(s.page + 1)
+        // 只在 [loading] 上挡：翻页请求不该互相作废，也不该取消首屏
+        _state.update { it.copy(loading = true, error = null) }
+        load(s.page + 1, generation)
     }
 
     fun retry() {
         val s = _state.value
-        if (s.albums.isEmpty()) refresh() else load(s.page + 1)
+        if (s.albums.isEmpty()) refresh() else loadMore()
     }
 }

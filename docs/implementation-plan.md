@@ -7,7 +7,7 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（74 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（73 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；

@@ -491,6 +491,39 @@ if (onLoadMore != null) {
 ⚠️ **调用方必须保证 `onLoadMore` 幂等**（重复调用安全）。
 本项目的 `AlbumsPager.loadMore()` 里就有 `if (loading || !hasMore) return` 的守卫。
 
+### ⚠️ 但同一个守卫用在「换条件」上就是 bug
+
+`loadMore` 是**追加**同条件下的下一页，重复调用没意义 —— 早退是对的。
+
+`refresh` 是**用户换了条件**（切分类、换关键词、换榜单）。这时候早退
+**等于把用户的操作丢掉**：条件变量已经改了，列表却不重拉，界面停在旧结果上。
+
+本项目就踩过：`AlbumsPager` 两个方法原来都是 `if (_state.value.loading) return`，
+于是「点分类 → 恰好上一次请求还在飞 → 直接 return」。请求被限速、首屏迟迟不返回时
+最容易撞上（`loading` 长时间为 `true`，怎么点都没反应），表现是
+「点了分类但列表永远不变」。
+
+**换条件的正确做法是让旧请求作废**，不是拒绝新请求：
+
+```kotlin
+fun refresh() {
+    firstPageJob?.cancel()      // 旧请求取消掉，省一次没意义的网络往返
+    generation++                // 版本号自增
+    _state.value = AlbumsPageState(loading = true)
+    load(1, generation)         // 加载时记下版本，返回时对不上就整段丢弃
+}
+```
+
+两个容易漏的点：
+
+- `CancellationException` 要单独 catch 后**重抛**。`runCatching` 会把取消也当成失败，
+  于是被取消的旧请求会写一次 `error`，把新条件的结果顶掉。
+- 取消 + 版本号**两道都要**。取消是省流量，版本号才是正确性保证
+  （请求可能已经返回、正排在调度队列里等着写状态）。
+
+见 [`changes/category-picker-refresh.md`](../changes/category-picker-refresh.md) —— 那个 `AlbumsPager`
+是首页 / 分类 / 搜索 / 排行**四个页面共用**的，所以这条早退影响的远不止分类页。
+
 ---
 
 ## 八、常见布局组合速查

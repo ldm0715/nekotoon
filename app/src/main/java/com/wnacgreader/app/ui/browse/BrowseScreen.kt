@@ -66,9 +66,9 @@ fun BrowseScreen(
             tree = tree.tree,
             selectedCateId = selectedCateId,
             onDismiss = { sheetOpen = false },
-            onSelect = { cateId, closeSheet ->
+            onSelect = { cateId ->
                 viewModel.selectCate(cateId)
-                if (closeSheet) sheetOpen = false
+                sheetOpen = false
             },
         )
     }

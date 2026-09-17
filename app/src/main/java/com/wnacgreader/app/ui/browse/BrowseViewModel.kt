@@ -23,13 +23,20 @@ data class CategoryTreeUiState(
 
 class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
 
-    private val _tree = MutableStateFlow(CategoryTreeUiState(loading = true))
+    private val _tree = MutableStateFlow(CategoryTreeUiState())
     val tree: StateFlow<CategoryTreeUiState> = _tree.asStateFlow()
 
-    /** 当前选中的顶级分类，`null` 表示还没选（用「全部分類」）。 */
-    private val _selectedTop = MutableStateFlow<CategoryNode?>(null)
-    val selectedTop: StateFlow<CategoryNode?> = _selectedTop.asStateFlow()
-
+    /**
+     * 当前的分类条件。
+     *
+     * **初值 `0` 就是「全部分類」** —— 服务端把 `{id: 0, name: "全部分類"}` 放在
+     * `category_tree` 的树顶（见 `docs/api.md`），`cate=0` 也是首页那些版块用的
+     * `cate_id`。所以不需要任何「加载完树再自动选一个」的动作。
+     *
+     * ⚠️ 以前这里加载完树会 `selectTop(tree.first())` —— 既多余（结果就是 0，
+     * 和初值一样），又脆弱（依赖树的第一项恰好是「全部分類」）。
+     * 同时那个 `selectedTop` 状态从来没有任何 UI 读，一并删了。
+     */
     private val _selectedCateId = MutableStateFlow(0)
     val selectedCateId: StateFlow<Int> = _selectedCateId.asStateFlow()
 
@@ -40,14 +47,13 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
     }
 
     fun loadTree() {
-        if (_tree.value.loading && _tree.value.tree.isNotEmpty()) return
+        if (_tree.value.loading) return
         _tree.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             runCatching { repo.categoryTree() }
                 .onSuccess { data ->
                     // 分类可能增减，所以动态取树而不是写死 ID 表
                     _tree.value = CategoryTreeUiState(tree = data.tree)
-                    if (data.tree.isNotEmpty() && _selectedTop.value == null) selectTop(data.tree.first())
                     pager.refresh()
                 }
                 .onFailure { e ->
@@ -56,13 +62,15 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
         }
     }
 
-    fun selectTop(node: CategoryNode) {
-        _selectedTop.value = node
-        // 顶级分类自身也能作为条件（如「寫真&Cosplay」没有子分类）
-        selectCate(node.id)
-    }
-
+    /**
+     * 换分类条件。
+     *
+     * 只有「二级子分类」和「本身就是最终条件的一级分类（如全部分類）」会走到这里 ——
+     * 点开一个带子类的一级分类只是浏览它的子项，不换条件。
+     * 见 [CategoryPickerSheet] 的说明。
+     */
     fun selectCate(cateId: Int) {
+        if (_selectedCateId.value == cateId) return
         _selectedCateId.value = cateId
         pager.refresh()
     }

@@ -53,7 +53,16 @@ import com.wnacgreader.app.data.api.dto.CategoryNode
  * 层级靠**横向位置**表达：左栏是父，点它右栏就换上它的子项。
  * 不是缩进树（子项在父项下面），也不是折叠面板（一行一张卡）。
  *
- * 点左栏 = 选中该顶级分类并展开它的子项（**不关闭**，好让你接着挑语言）；
+ * ## 点左栏只「浏览」，不改条件
+ *
+ * 点左栏 = 右栏换上它的子项，**筛选条件不动**，弹层也不关（好让你接着挑语言）。
+ * 顶级分类是个**分组**，不是可选项 —— 用户真正想要的是「同人誌 · 漢化」这种
+ * 带语言的二级条件。点它顺手改条件会让列表白刷一次、还看不出为什么。
+ *
+ * **例外**：左栏里没有子项可展开的那些（服务端在树顶放的「全部分類」就是，
+ * `id=0`；以及少数本身不带子项的一级分类）**它自己就是最终条件**，点了就选中并关闭 ——
+ * 否则用户没有任何办法回到「全部分類」。
+ *
  * 点右栏 = 选中该子分类并关闭。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +71,7 @@ fun CategoryPickerSheet(
     tree: List<CategoryNode>,
     selectedCateId: Int,
     onDismiss: () -> Unit,
-    onSelect: (cateId: Int, closeSheet: Boolean) -> Unit,
+    onSelect: (cateId: Int) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -79,7 +88,7 @@ fun CategoryPickerSheet(
 private fun CategoryColumns(
     tree: List<CategoryNode>,
     selectedCateId: Int,
-    onSelect: (cateId: Int, closeSheet: Boolean) -> Unit,
+    onSelect: (cateId: Int) -> Unit,
 ) {
     // 左栏当前「正被浏览」的那一个 —— 它的子项显示在右栏。
     // 初始落在包含当前选中项的那一组上，没有就取第一组。
@@ -113,13 +122,12 @@ private fun CategoryColumns(
                         hasChildren = node.subs.isNotEmpty(),
                         onClick = {
                             activeTopId = node.id
-                            if (node.subs.isEmpty()) {
-                                // 没有子分类可展开，点它就是最终选择
-                                onSelect(node.id, true)
-                            } else {
-                                // 有子分类：选中它 + 让右栏换上子项，弹层留着
-                                onSelect(node.id, false)
-                            }
+                            // ⚠️ 只有「没有子项可展开」的才当场生效。
+                            // 有子项的顶级分类只是个分组 —— 点它只换右栏，**不改筛选条件**，
+                            // 否则用户每次挑语言都会让列表白刷一次。
+                            // 没有子项的（「全部分類」id=0、少数一级分类）本身就是最终条件，
+                            // 不选它的话用户就没法回到「全部分類」了。
+                            if (node.subs.isEmpty()) onSelect(node.id)
                         },
                     )
                 }
@@ -145,7 +153,7 @@ private fun CategoryColumns(
                             active = false,
                             selected = sub.id == selectedCateId,
                             hasChildren = false,
-                            onClick = { onSelect(sub.id, true) },
+                            onClick = { onSelect(sub.id) },
                         )
                     }
                 }
