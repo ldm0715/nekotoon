@@ -5,6 +5,14 @@ Parses the string table out of an Expo/React Native `index.android.bundle`
 without needing a Hermes toolchain. Works on HBC version 98 (Expo SDK 57 /
 RN 0.81 era); other versions will need the header field widths re-checked.
 
+    For disassembly or decompilation use hermes-dec 0.1.7+ instead:
+        hbc-disassembler bundle.hbc out.hasm
+        hbc-decompiler   bundle.hbc out.js
+    0.1.3 added HBC 97-99 disassembly, 0.1.5 added v98 decompilation. This
+    script is kept only as a dependency-free way to dump the string table.
+    (An earlier note here claimed no tool supported v98; that was wrong and
+    cost a lot of avoidable work.)
+
 File layout (offsets are decimal, verified against office/wnacg.apk):
 
     header              0 .. 128          (32 bytes each of the first 15 uint32 fields)
@@ -81,7 +89,13 @@ class HbcStrings:
                 yield i, is_utf16, ""
                 continue
 
-            raw = self.storage[off:off + length]
+            # `length` is a count of code units for UTF-16 and of bytes for
+            # UTF-8, so a UTF-16 entry spans twice its length in the storage.
+            # Slicing `length` bytes instead silently truncates every
+            # non-ASCII string to half -- and `verify()` slices it correctly,
+            # so `tiling: OK` does not catch it.
+            nbytes = length * 2 if is_utf16 else length
+            raw = self.storage[off:off + nbytes]
             if is_utf16:
                 yield i, True, raw.decode("utf-16-le", "replace")
             else:

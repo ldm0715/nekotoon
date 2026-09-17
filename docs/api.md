@@ -1205,6 +1205,29 @@ tiling: OK (overflow=332 empty=1 literal=38292 coverage=759477/759478)
 
 > 注：Hermes 允许字符串复用**前一个字符串的后缀**（如 `'type'` 指向 `'$$typeof'` 内部），因此存储区存在重叠区间，这是 Hermes 的存储优化，不是解析错误。
 
+#### ⚠️ 两个已修正的问题（2026-09-17）
+
+**1. `strings()` 曾把 UTF-16 串腰斩。** 早期版本对 UTF-16 串按 `length` **字节**切片，
+但 `length` 是**码元个数**，实际应读 `length * 2` 字节。后果是 `strings.json` 里
+所有中文串只剩前一半（如 `登录后发表评论` → `登录后�`）。
+
+之所以长期没被发现：`verify()` 里切片是对的，所以自校验始终报 `tiling: OK`。
+**已修复**并重新导出；复核结论是本文中凡引用 bundle 中文串的地方
+（如 `将清除已保存的线路设置,重新从…`）语义均未受影响，只是当年引用的是截断版。
+
+**2. 「没有工具支持 HBC v98」是错的。** `hermes-dec` 自 **0.1.3** 起支持 97–99 反汇编、
+**0.1.5** 起支持 v98 反编译、**0.1.7** 修 ≥97 解码。实测能完整解析本 bundle
+（22254 个函数头 + debug info + 函数名全部还原）：
+
+```bash
+S=.../Python312/Scripts
+"$S/hbc-disassembler.exe" index.android.bundle out.hasm   # 反汇编，带内联常量
+"$S/hbc-decompiler.exe"   index.android.bundle out.js     # 反编译，带 // Original name:
+```
+
+`tools/hbc_dump.py` 因此**降级为无依赖的快速字符串表导出**，不再用于反汇编。
+本次据此提取的限流设计见 [`rate-limit.md`](./rate-limit.md)。
+
 ### A.3 方法学警告：不要直接 grep 二进制
 
 Hermes 把所有字符串**无分隔符**拼接在同一个 blob 里，直接 grep 会把相邻字符串粘在一起，产生**假 URL**。
