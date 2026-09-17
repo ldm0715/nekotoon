@@ -130,7 +130,7 @@ fun ZoomablePage(
                     )
                 }
             } else {
-                // 域名降级链在这里面：失败就换下一个图片域名，全失败给重试入口
+                // 失败重试 + 等待提示都在里面；**不换图片域名**（域名由设置页决定）
                 PageImage(
                     page = page,
                     highSpeed = highSpeed,

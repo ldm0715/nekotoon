@@ -96,10 +96,11 @@ class DownloadWorker(
             }
 
             val result = downloads.fetchPage(
-                rawUrl = pages[index].rawUrl,
+                // 用**全局图片域名**换好的 URL。域名只由设置页决定，
+                // 这里以及 [com.wnacgreader.app.data.repo.DownloadRepo] 都不换域名。
+                url = pages[index].url,
                 aid = aid,
                 index = index,
-                imgDomains = container.lineManager.imgDomains,
             )
 
             when (result) {
@@ -113,7 +114,7 @@ class DownloadWorker(
                 }
 
                 PageResult.Forbidden -> {
-                    // 403 = verify 过期，换域名没用，只能重拉页列表
+                    // 403 = verify 过期，原地重试没用，只能重拉页列表
                     if (++signatureRefreshes > MAX_SIGNATURE_REFRESH) {
                         downloads.markFailed(aid, "签名连续失效，稍后再试")
                         return Result.failure()

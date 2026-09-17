@@ -35,10 +35,10 @@ sealed interface PageResult {
     /** 成功，返回写入的字节数 */
     data class Ok(val bytes: Long) : PageResult
 
-    /** 403。**说明 `verify` 签名过期了**，重拉 `act=pages` 才有用，换域名没用。 */
+    /** 403。**说明 `verify` 签名过期了**，重拉 `act=pages` 才有用，原地重试没用。 */
     data object Forbidden : PageResult
 
-    /** 换域名 / 稍后重试可能成功：404、5xx、超时、连接失败 */
+    /** 稍后重试可能成功：404、5xx、超时、连接失败 */
     data class Retryable(val message: String) : PageResult
 
     /** 重试没意义：比如 200 但返回的是一张 HTML 错误页 */
@@ -150,9 +150,7 @@ class DownloadRepo(
             val dim = meta.dims.getOrNull(index)
             ReaderPage(
                 index = index,
-                // 本地可用，这两个字段用不到，但留空串要保证「不能拿它去换域名」
-                rawUrl = "",
-                rawLowQualityUrl = null,
+                // 本地可用，这两个字段用不到，留空串 —— 离线时根本不发远程请求
                 url = "",
                 lowQualityUrl = null,
                 width = dim?.getOrNull(0) ?: 0,
@@ -179,44 +177,48 @@ class DownloadRepo(
     // ---- 网络取页 ----
 
     /**
-     * 换着图片域名重试下载单页。
+     * 下载单页。
      *
-     * ⚠️ 403 **不换域名** —— 那是 `verify` 签名过期，换哪个域名都一样，
+     * ## 不换图片域名
+     *
+     * 2026-09-18 删掉了「失败就换下一个图片域名」的候选链。**全 App 只有一个
+     * 全局图片域名**（设置页选的那个），调用方传进来的 [url] 已经是定死的那一个。
+     * 选哪个域名是用户的决定 —— 和之前删掉「自动换线路」是同一条原则。
+     *
+     * ## 失败按官方公式退避重试同一条 URL
+     *
+     * `min(30000, 2000 × 2^min(attempt-1,4))`，即 2/4/8/16/30s，
+     * 来自官方 `doPage` 的逐页 `{attempt, until}`。
+     *
+     * 以前这里是**无间隔的 `for` 循环**换域名，而 `ThrottleInterceptor` 的同域间隔是
+     * **按 host 记**的、每个候选都是不同 host —— 等于 6 个域名背靠背打出去，
+     * 一个失败页就是一次 6 连发。
+     *
+     * ⚠️ 403 **不重试** —— 那是 `verify` 签名过期，重试多少次都一样，
      * 只能重拉 `act=pages`。区分这两件事是重试策略的核心。
-     *
-     * ## 候选之间按官方公式退避
-     *
-     * 第 0 个候选是首次尝试，第 i 个候选等同于**第 i 次重试**，等
-     * [RetryBackoff.delayMillis] 那么久再发。官方 `doPage` 就是这么做的
-     * （逐页 `{attempt, until}`，2/4/8/16/30s）。
-     *
-     * 这不是可有可无的礼貌：以前这里是**无间隔的 `for` 循环**，
-     * 而 `ThrottleInterceptor` 的同域间隔是**按 host 记**的、每个候选都是不同 host，
-     * 等于 6 个域名背靠背打出去 —— 一个失败页就是一次 6 连发。
      */
     suspend fun fetchPage(
-        rawUrl: String,
+        url: String,
         aid: Long,
         index: Int,
-        imgDomains: List<String>,
     ): PageResult = withContext(Dispatchers.IO) {
-        val candidates = ImageHostMapper.candidates(rawUrl, imgDomains)
-        if (candidates.isEmpty()) return@withContext PageResult.Fatal("没有可用的图片域名")
-
         var lastRetryable: PageResult.Retryable? = null
-        for ((attempt, candidate) in candidates.withIndex()) {
+        for (attempt in 0 until MAX_PAGE_ATTEMPTS) {
             if (attempt > 0) delay(RetryBackoff.delayMillis(attempt))
-            when (val result = tryDownload(candidate, aid, index)) {
+            when (val result = tryDownload(url, aid, index)) {
                 is PageResult.Ok -> return@withContext result
                 PageResult.Forbidden -> return@withContext PageResult.Forbidden
                 is PageResult.Fatal -> return@withContext result
                 is PageResult.Retryable -> {
                     lastRetryable = result
-                    Log.d(TAG, "第 $index 页域名失败，${RetryBackoff.delayMillis(attempt + 1)}ms 后换下一个：${result.message}")
+                    Log.d(
+                        TAG,
+                        "第 $index 页第 ${attempt + 1} 次失败，${RetryBackoff.delayMillis(attempt + 1)}ms 后重试：${result.message}",
+                    )
                 }
             }
         }
-        lastRetryable ?: PageResult.Retryable("所有图片域名都失败")
+        lastRetryable ?: PageResult.Retryable("第 $index 页重试次数用尽")
     }
 
     private fun tryDownload(url: String, aid: Long, index: Int): PageResult {
@@ -362,5 +364,16 @@ class DownloadRepo(
         private const val META_NAME = "meta.json"
         private const val PAGE_PREFIX = "page_"
         private const val PAGE_SUFFIX = ".img"
+
+        /**
+         * 单页最多试几次（含首次）。
+         *
+         * 官方**没有上限**，退到 30 秒之后就一直重试。这里留一个上限，
+         * 是为了让整本下载能及时把状态落到「失败」，交给用户决定 ——
+         * 签名过期时原地重试永远不会成功。
+         *
+         * 取 4 与阅读器侧一致（见 `ReaderPageImage.MAX_ATTEMPTS` 的推导）。
+         */
+        private const val MAX_PAGE_ATTEMPTS = 4
     }
 }

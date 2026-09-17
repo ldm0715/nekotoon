@@ -15,11 +15,14 @@ import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ReaderPageImage
 
 /**
- * 阅读器的一整页图，**带域名降级链**。
+ * 阅读器的一整页图，**带同一条 URL 的失败重试**。
  *
  * 之前的实现是裸 `AsyncImage` —— 加载失败后什么都不做，用户看到一块永久黑屏，
- * 而且没有任何重试入口。现在按顺序换图片域名重试，全失败才报错
- * （降级链本身在 [ReaderPageImage] 里，和详情页的预览缩略图共用）。
+ * 而且没有任何重试入口。现在会按官方 `doPage` 的退避（2/4/8/16/30s）原地重试几次，
+ * 到顶才报错（重试逻辑本身在 [ReaderPageImage] 里，和详情页的预览缩略图共用）。
+ *
+ * ⚠️ **不换图片域名。** 域名是全局的那一个（设置页选），由 `ReaderRepo.pages()`
+ * 一次性定死。加载失败只是失败 —— 要换域名请去设置页，程序不替你换。
  *
  * 全失败最常见的原因是 `verify` 签名过期（**实测按 6 小时 UTC 网格轮换**，
  * 单个 URL 有效期只有 0～6 小时），所以主要出口是「重新加载」（重拉 `act=pages`），
@@ -40,13 +43,13 @@ fun PageImage(
         page = page,
         highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
-        // 开等待提示：加了逐页退避之后，6 个候选域名全失败最长要 60 秒才轮到
-        // 下面的 onExhausted，中途不给反馈用户只能盯着空白页。见 ReaderPageImage 的说明。
+        // 开等待提示：加了逐页退避之后，重试到顶最长要 14 秒才轮到下面的 onExhausted，
+        // 中途不给反馈用户只能盯着空白页。见 ReaderPageImage 的说明。
         waitHint = true,
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(
                 pageNumber = pageNumber,
-                // 本地文件不走降级链，所以「有本地文件」等价于「离线」
+                // 本地文件不重试，所以「有本地文件」等价于「离线」
                 offline = page.localFile != null,
                 onRetry = retry,
                 onReload = onReload,
@@ -60,7 +63,7 @@ fun PageImage(
 private fun PageLoadFailed(
     pageNumber: Int,
     offline: Boolean,
-    /** 把降级链拨回第一个候选，原地再试一遍。 */
+    /** 把重试计数清零，原地再试一遍。 */
     onRetry: () -> Unit,
     /** 重拉 `act=pages`。签名过期时这才是有效的动作。 */
     onReload: () -> Unit,
@@ -74,14 +77,14 @@ private fun PageLoadFailed(
             text = if (offline) {
                 "第 $pageNumber 页的本地文件读不出来了"
             } else {
-                "第 $pageNumber 页加载失败\n（各图片域名都试过了）"
+                "第 $pageNumber 页加载失败"
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
         )
         TextButton(onClick = onRetry) { Text("重试") }
-        // 离线模式下换域名 / 重拉页列表都没有意义，只留重试
+        // 离线模式不重试：本地文件不在就是不在，重拉页列表也没意义
         if (!offline) {
             TextButton(onClick = onReload) { Text("重新加载整本") }
         }

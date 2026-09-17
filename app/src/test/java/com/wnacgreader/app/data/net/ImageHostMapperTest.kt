@@ -118,24 +118,4 @@ class ImageHostMapperTest {
             ImageHostMapper.map("https://img5.wnacg.download/data/a.webp", "qy0.ru"),
         )
     }
-
-    // ---- 候选列表：用于加载失败时逐个域名重试 ----
-
-    @Test
-    fun `candidates 每个图片域名各生成一个且不重复`() {
-        val raw = "//img5.wnacg.download/data/3849/90/001.webp"
-        val domains = listOf("qy0.ru", "wnimg1.cfd", "wnimg2.cfd")
-
-        val urls = ImageHostMapper.candidates(raw, domains)
-
-        assertEquals(
-            listOf(
-                "https://img5.qy0.ru/data/3849/90/001.webp",
-                "https://img5.wnimg1.cfd/data/3849/90/001.webp",
-                "https://img5.wnimg2.cfd/data/3849/90/001.webp",
-            ),
-            urls,
-        )
-        assertEquals(urls.size, urls.distinct().size)
-    }
 }

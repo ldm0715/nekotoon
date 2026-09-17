@@ -193,7 +193,7 @@ https://img1.wnimg1.cfd/data/3849/90/001.webp?verify=1789624800-Wg1ylDk8…
 Coil **默认拿整个 URL 当缓存 key**，所以这两个会被当成不同的图，各存一份。
 后果比「多占一点磁盘」严重得多：
 
-- **换域名**（线路降级、用户手动切图片线路）→ 缓存全部 miss
+- **用户换图片域名**（设置页切换）→ 缓存全部 miss
 - **`verify` 轮换**（6 小时 UTC 网格，一天 4 次）→ 缓存全部作废
 
 也就是说，用完整 URL 当 key 等于**周期性地把整个图片磁盘缓存清空一次**，
@@ -276,7 +276,7 @@ HorizontalPager(
 API 返回的图片 URL 不能直接用，本项目有一层转换：
 
 ```kotlin
-// 1. 换域名（原始域名 DNS 里不存在）
+// 1. 换成**全局图片域名**（原始域名 DNS 里不存在）—— 只在拉页图列表时做一次
 val mapped = ImageHostMapper.map(rawUrl, imgDomain)
 
 // 2. 根据模式选原图或低画质版
@@ -375,7 +375,8 @@ data class ReaderPage(
 
 ⚠️ 注意配套的两件事：
 
-1. **离线时不要走「域名降级链」** —— 本地文件加载失败，换域名重试毫无意义
+1. **本地文件不要重试** —— 文件不在就是不在，重试毫无意义。`ReaderPageImage`
+   对 `localFile != null` 的页只给一次机会。
 2. `workSafeImageModel` 的参数要从 `String?` 放宽到 `Any?`，才能同时接受 URL 和 `File`
    （现有传 `String` 的调用点源码兼容）
 
@@ -387,12 +388,13 @@ data class ReaderPage(
 |---|---|
 | `di/AppContainer.kt` | ImageLoader 配置：缓存大小、复用 OkHttpClient |
 | `App.kt` | 注册成全局单例 |
-| `ui/common/WorkSafe.kt` | 马赛克 / 不出图的实现；`LocalImgDomains` |
+| `ui/common/WorkSafe.kt` | 马赛克 / 不出图的实现；`diskCacheKey` |
 | `ui/common/AlbumGrid.kt` | `AsyncImage` 的典型用法 |
-| `ui/reader/PageImage.kt` | 域名降级链、全失败时的重试入口、本地文件不走降级 |
+| `ui/reader/PageImage.kt` | 重试到顶后的重试入口、等待提示开关 |
+| `ui/common/ReaderPageImage.kt` | 失败退避重试 + 等待提示；**不换图片域名** |
 | `ui/reader/ReaderScreen.kt` | LazyColumn / Pager 里的图片、`beyondViewportPageCount` |
 | `ui/reader/ZoomablePage.kt` | 按 `w`/`h` 预分配占位 |
-| `data/net/ImageHostMapper.kt` | 图片域名替换 |
+| `data/net/ImageHostMapper.kt` | 图片域名替换（用全局域名换一次） |
 | `data/net/HttpClients.kt` | 图片 client 的并发限制与日志拦截器 |
 
 ## 延伸

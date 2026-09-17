@@ -16,11 +16,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
  *
  * ⚠️ 实测要点（2026-09-17）：
  * 1. `*.wnacg.download` 在干净解析器下是 **NXDOMAIN** —— 不是被污染成假 IP，是**根本不存在**。
- *    所以「靠 DoH 绕过」对图片域名无效，**必须换域名**。
+ *    所以「靠 DoH 绕过」对图片域名无效，**必须换成 `domains.img` 里的域名**。
  * 2. `app_config.domains.img` 里是**裸域名**（`qy0.ru` / `wnimg1.cfd`），
  *    **不能直接当 host 用** —— 裸 `wnimg1.cfd` 解析失败。
  *    必须拼成 `{原subdomain}.{裸域名}`，实测 `img1.wnimg1.cfd` ✅ 与 `img5.qy0.ru` 返回同样字节数。
  * 3. verify 签名**跨域名通用**，换 host 后 path/query 原样保留即可。
+ *
+ * ## 换哪个域名由用户决定，这里只负责「拼一次」
+ *
+ * 全 App 只有**一个**全局图片域名（设置页选的那个）。调用方在拿到页图列表时
+ * 调**一次** [map] 把 URL 定死，之后不再改。
+ *
+ * **不要在下游做「失败了换下一个域名重试」** —— 这条链 2026-09-18 已删除：
+ * 选哪个域名是用户的决定，程序自作主张会让用户固定的域名形同虚设。
  *
  * ⚠️ **绝不从 URL 里正则抠页号。** 页号位数不固定
  * （`aid=385414` 是 `0001.webp`，`aid=384990` 是 `001.webp`），页号一律用数组下标。
@@ -44,13 +52,6 @@ object ImageHostMapper {
         return url.newBuilder().scheme("https").host(host).build().toString()
     }
 
-    /**
-     * 换着 `domains.img` 里的每个域名各生成一个 URL，供调用方在加载失败时依次重试。
-     *
-     * 注意：这只是**域名降级**，不等于「图片不存在」—— 全部失败才该报错。
-     */
-    fun candidates(raw: String, imgDomains: List<String>): List<String> =
-        imgDomains.map { map(raw, it) }.distinct()
 
     /**
      * 图片的**稳定标识** —— 官方 `imgCacheKey` 的等价实现（`office/work/wnacg.js` L599765）。

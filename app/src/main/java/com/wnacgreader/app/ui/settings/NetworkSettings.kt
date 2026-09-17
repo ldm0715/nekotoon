@@ -247,5 +247,5 @@ private val DOH_HELP = """
 只有系统 DNS 解析失败时才会用到。
 
 ⚠️ 注意：wnacg.download 这类域名在 DNS 里根本不存在（NXDOMAIN），
-DoH 也救不了 —— 图片能显示靠的是**换域名**，不是这里。
+DoH 也救不了 —— 图片能显示靠的是**把域名换成上面选的这个**，不是这里。
 """.trimIndent()

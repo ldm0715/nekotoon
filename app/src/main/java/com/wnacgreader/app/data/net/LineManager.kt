@@ -58,19 +58,19 @@ data class LinesUiState(
     val lastError: String? = null,
 ) {
     /**
-     * 实际该用的图片域名顺序：**选定的那个排第一**，其余按 TTFB 升序（没测过的排最后）。
+     * 实际该用的图片域名：**用户在设置页选的那个排第一**，其余保持下发/内置顺序。
      *
-     * 这是 Phase 5 的杠杆点 —— 全 App 的封面都走 `ApiUrls.coverUrl(cover, imgDomains)`，
-     * 而它只看 `first()`。把它喂给各个界面，用户的域名选择就自动生效，
-     * 首页 / 搜索 / 详情 / 书架一行都不用改。
+     * ⚠️ **不按测速结果排序。** 2026-09-18 删掉了这里的 RTT 排序：
+     * 全 App 只用一个全局图片域名，用哪个**只由用户的选择决定**，
+     * 程序不许根据实测数据自己挑。`imgRtt` 仍然采集并在设置页展示给用户看，
+     * 但**不参与选择**。
+     *
+     * 顺序仍然保留（而不是只留一个），是因为 [imgDomains] 是内置列表，
+     * 用户没选过时得有个稳定的默认 —— 那是 [DEFAULT_IMG_DOMAINS] 的第一条，
+     * 是个写死的值，不是跑出来的值。
      */
     val orderedImgDomains: List<String>
-        get() = imgDomains.sortedWith(
-            compareBy(
-                { it != pinnedImgDomain },
-                { imgRtt[it] ?: Long.MAX_VALUE },
-            ),
-        )
+        get() = imgDomains.sortedBy { it != pinnedImgDomain }
 }
 
 /**

@@ -22,8 +22,8 @@ import okhttp3.Request
  * 样本来自「最近一次见到的原始封面 URL」（持久化，零请求），
  * 没有就现拉一次 `act=home`。封面 URL **不带 verify**，可以放心存。
  *
- * ⚠️ **`map()` 的输入必须是原始 URL。** 拿一个已经换过域名的 URL 去生成候选，
- * `subdomainOf` 会返回 null 让它原样返回 —— 六个域名测出同一个 URL，结果全等。
+ * ⚠️ **`map()` 的输入必须是原始 URL。** 拿一个已经换过域名的 URL 再换一次，
+ * `subdomainOf` 会返回 null 让它原样返回 —— 六个域名会测出同一个 URL，结果全等。
  *
  * @param client 用 `HttpClients.probe` —— 无限速、不复用连接、5s 超时。
  * @param fetchSample 持久化样本缺失时的兜底获取方式。

@@ -4,11 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * [LinesUiState.orderedImgDomains] 是整个图片域名功能的杠杆点：
- * 全 App 的封面都走 `ApiUrls.coverUrl(cover, imgDomains)`，而它只看 `first()`。
+ * [LinesUiState.orderedImgDomains] 的规则：**只认用户的选择**。
  *
- * 列表一旦排错，用户手选的域名就不会生效 —— 而且不会有任何报错，只会「静默不生效」，
- * 所以这里把顺序锁死。
+ * 全 App 只用一个全局图片域名（`ReaderRepo.pages()` 与 `ApiUrls.coverUrl()` 都取
+ * 这个列表的 `first()`），所以列表顺序 = 用哪个域名。
+ *
+ * ## ⚠️ RTT 不参与排序（2026-09-18 改）
+ *
+ * 旧实现是「固定的排第一，其余按实测 TTFB 升序」。那等于**用户在设置页没固定时，
+ * 程序会按测速数据自己挑一个** —— 与「线路和图片域名都只由用户决定」冲突，已删除。
+ *
+ * `imgRtt` 仍然采集（设置页要展示给用户看），但**只是显示**，不影响任何一个字节的去向。
+ * 下面 `RTT 不影响顺序` 那几条就是钉这个的，别让排序逻辑偷偷回来。
  */
 class OrderedImgDomainsTest {
 
@@ -24,7 +31,7 @@ class OrderedImgDomainsTest {
     )
 
     @Test
-    fun `没固定也没测速时保持服务端下发的顺序`() {
+    fun `没固定时保持内置顺序`() {
         assertEquals(domains, state().orderedImgDomains)
     }
 
@@ -36,20 +43,21 @@ class OrderedImgDomainsTest {
         )
     }
 
+    // ---- 以下三条是「RTT 不许影响选择」的防回归 ----
+
     @Test
-    fun `没固定时按实测 TTFB 升序`() {
+    fun `RTT 不影响顺序 —— 快的不会跑到前面去`() {
         assertEquals(
-            listOf("wnimg1.cfd", "wnimg2.cfd", "qy0.ru"),
+            domains,
             state(rtt = mapOf("qy0.ru" to 900L, "wnimg1.cfd" to 120L, "wnimg2.cfd" to 400L))
                 .orderedImgDomains,
         )
     }
 
     @Test
-    fun `没测过的域名排在测过的后面`() {
-        // qy0.ru 没测过 → 垫底，即使它是服务端下发的第一个
+    fun `RTT 不影响顺序 —— 没测过的也不会被挤到后面`() {
         assertEquals(
-            listOf("wnimg2.cfd", "wnimg1.cfd", "qy0.ru"),
+            domains,
             state(rtt = mapOf("wnimg1.cfd" to 400L, "wnimg2.cfd" to 120L)).orderedImgDomains,
         )
     }

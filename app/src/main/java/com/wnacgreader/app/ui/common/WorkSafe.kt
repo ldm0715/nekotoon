@@ -17,16 +17,6 @@ import com.wnacgreader.app.data.prefs.WorkMode
 val LocalWorkMode = compositionLocalOf { WorkMode.MOSAIC }
 
 /**
- * 当前可用的图片域名（**有序**，用户固定的排第一）。由 `AppNavHost` 提供。
- *
- * 提供给阅读器的**域名降级链**用：一页图加载失败时按这个顺序换域名重试，
- * 而不是盯着一个域名死等。用 CompositionLocal 是因为它要穿透
- * ReaderScreen → VerticalReader/HorizontalReader → ZoomablePage → PageImage 四层，
- * 逐层传参纯属噪声。
- */
-val LocalImgDomains = compositionLocalOf { emptyList<String>() }
-
-/**
  * 图片马赛克模式下解码到的像素上限。
  *
  * 24px 长边放大到几百 dp 显示，**信息是真的被销毁了**，不是高斯模糊那种

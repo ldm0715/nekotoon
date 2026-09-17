@@ -65,7 +65,7 @@ class DownloadRepoTest {
             cover = "//t4.wnacg.download/x.webp",
             pageCount = count,
             pages = (0 until count).map {
-                ReaderPage(it, "//img5.wnacg.download/$it.webp", null, "https://x/$it", null, 1600, 1200)
+                ReaderPage(it, "https://x/$it", null, 1600, 1200)
             },
         )
     }
@@ -177,7 +177,7 @@ class DownloadRepoTest {
         val pages = repo.overlayLocal(
             7L,
             (0 until 4).map {
-                ReaderPage(it, "//img5.wnacg.download/$it.webp", null, "https://x/$it", null, 100, 200)
+                ReaderPage(it, "https://x/$it", null, 100, 200)
             },
         )
 

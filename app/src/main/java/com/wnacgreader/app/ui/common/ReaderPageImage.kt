@@ -23,16 +23,27 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 页图本体 + **域名降级链** + **等待提示**。只管画图，失败到什么程度由调用方决定。
+ * 页图本体 + **同一条 URL 的失败重试** + **等待提示**。只管画图，失败到什么程度由调用方决定。
  *
  * 抽出来是因为页图现在有两个展示位：阅读器的整页图（大、要报错和重试入口）
- * 和详情页的内容预览九宫格（小、失败就画个页码）。两者的取数逻辑
- * ——换域名逐个重试、从 [ReaderPage.rawUrl] 派生候选——完全一样。
+ * 和详情页的内容预览九宫格（小、失败就画个页码）。
+ *
+ * ## ⚠️ 这里**不换图片域名**
+ *
+ * 2026-09-18 删掉了「失败就换下一个图片域名重试」的降级链。**全 App 只有一个
+ * 全局图片域名**（设置页选的那个），由 `ReaderRepo.pages()` 在拉页图列表时
+ * 一次性定死。选哪个域名是用户的决定，程序自作主张只会让用户固定的域名形同虚设 ——
+ * 和之前删掉「自动换线路」是同一条原则。
+ *
+ * 失败时的做法回到官方那一条：**同一条 URL 按 [RetryBackoff] 重试**
+ * （官方 `doPage` 的逐页 `{attempt, until}`，2/4/8/16/30s）。签名过期时原地重试
+ * 永远不会成功，所以有次数上限，到顶就交给 [onExhausted]，由调用方给出
+ * 「重试 / 重新加载整本」出口。
  *
  * ## ⚠️ 调用方必须自己处理「不出图」档
  *
  * [workSafeImageModel] 在 `NO_IMAGES` 下返回 `null`，`AsyncImage` 拿到 null
- * 什么都不画 —— 不会触发 `onError`，所以降级链不会前进，也就**永远不会**
+ * 什么都不画 —— 不会触发 `onError`，所以重试不会推进，也就**永远不会**
  * 调到 [onExhausted]。结果是一个空白格子，不会泄露任何东西（失败是安全的），
  * 但也不好看。
  *
@@ -44,16 +55,11 @@ import kotlinx.coroutines.launch
  * 官方阅读器在页面迟迟不出来时按**已等待秒数**给反馈：不到 8 秒显示
  * 「圖片較大請稍候」，等满 8 秒换成「已等待 {s} 秒,較大圖片需要更久」。
  *
- * 这个提示在本项目里**不是可选的装饰**：加上逐页退避之后，6 个候选域名全失败
- * 最长要 `2+4+8+16+30 = 60` 秒才轮到 [onExhausted]，没有提示的话这 60 秒
- * 用户只能盯着一块空白页。
- *
  * @param highSpeed 优先用低画质版（`lq`）。阅读器的高画质设置直接传它；
  *   详情页的预览缩略图只有一百多 dp，也传 `true` —— 实测 `lq` 版约 136KB，
  *   原图约 572KB，八张预览能省下三兆多流量。
- * @param onExhausted 所有域名都失败后画什么。两个参数：页号（从 1 起），
- *   以及**把降级链拨回第一个候选**的重试动作 —— 调用方通常要提供「重试」按钮，
- *   而这个状态在函数内部，只能这样传出去。
+ * @param onExhausted 重试到顶之后画什么。两个参数：页号（从 1 起），
+ *   以及**把重试计数清零**的动作 ——「重试」按钮就是这个。
  * @param waitHint 是否显示等待提示。**阅读器开，九宫格缩略图关** ——
  *   一百多 dp 的小格子里塞不下，而且那里失败就画页码，本来就不需要进度。
  */
@@ -66,8 +72,6 @@ fun ReaderPageImage(
     contentScale: ContentScale = ContentScale.Fit,
     waitHint: Boolean = false,
 ) {
-    val domains = LocalImgDomains.current
-
     // 换了页或换了画质就从头试。调用方重新拉页列表时通常会整块离开组合，
     // 所以这里不需要额外的 generation 计数。
     var attempt by remember(page.index, highSpeed) { mutableIntStateOf(0) }
@@ -91,33 +95,36 @@ fun ReaderPageImage(
         }
     }
 
-    val chain = remember(page.index, highSpeed, page.url, domains) {
-        // 本地文件优先，且只有它一个候选 —— 离线时换域名毫无意义
-        page.localFile?.let { listOf<Any>(it) }
-            ?: (listOf(page.urlFor(highSpeed)) + page.alternates(highSpeed, domains))
-    }
+    // 本地文件只有一次机会：文件不在就是不在，重试没有意义
+    val maxAttempts = if (page.localFile != null) 1 else MAX_ATTEMPTS
 
-    if (attempt >= chain.size) {
+    if (attempt >= maxAttempts) {
         onExhausted(page.displayNumber) { attempt = 0 }
         return
     }
 
     Box(modifier = modifier) {
         AsyncImage(
-            model = workSafeImageModel(chain[attempt]),
+            model = workSafeImageModel(page.dataFor(highSpeed)),
             contentDescription = null,
             contentScale = contentScale,
             onSuccess = { loaded = true },
-            // 换下一个候选域名之前先退避 —— 官方 `doPage` 的逐页 `{attempt, until}`，
-            // 2/4/8/16/30s。以前这里是立即 `attempt += 1`，6 个候选域名背靠背打完，
-            // 一个失败页就是一次 6 连发。
             onError = {
                 if (!backingOff) {
-                    backingOff = true
-                    scope.launch {
-                        delay(RetryBackoff.delayMillis(attempt + 1))
-                        attempt += 1
-                        backingOff = false
+                    val next = attempt + 1
+                    if (next >= maxAttempts) {
+                        // 没有下一次了，不用白白退避
+                        attempt = next
+                    } else {
+                        backingOff = true
+                        scope.launch {
+                            // 官方 `doPage` 的逐页 `{attempt, until}`：换下一次尝试之前
+                            // 先等 2/4/8/16/30s。以前这里是立即换下一个域名，
+                            // 6 个候选域名背靠背打完 —— 一个失败页就是一次 6 连发。
+                            delay(RetryBackoff.delayMillis(next))
+                            attempt = next
+                            backingOff = false
+                        }
                     }
                 }
             },
@@ -135,6 +142,21 @@ fun ReaderPageImage(
         }
     }
 }
+
+/**
+ * 同一条 URL 最多试几次。
+ *
+ * 官方**没有上限** —— 退到 30 秒之后就一直是 30 秒，直到成功或被取消。
+ * 本项目留一个上限，是为了让「加载失败 / 重新加载整本」那个出口可达：
+ * `verify` 签名过期（实测 6 小时 UTC 网格轮换）时原地重试**永远不会成功**，
+ * 必须让用户能重拉 `act=pages`。
+ *
+ * **取 4 是从官方时刻表反推的**，不是随手定的：官方的等待序列是 2/4/8/16/30，
+ * 前三次退避累计 `2+4+8 = 14` 秒，跨过 [WAIT_HINT_SLOW_SECONDS] 的 8 秒分界，
+ * 「已等待 {s} 秒」那段文案才真的会出现。取 3 的话累计只有 6 秒，
+ * 官方那套两段式提示等于白做。
+ */
+private const val MAX_ATTEMPTS = 4
 
 /**
  * 官方 Fn #14085 的 8 秒分界。

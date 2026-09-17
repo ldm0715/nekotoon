@@ -177,7 +177,7 @@ wnacgReader/
         │           ├── common/            AlbumGrid · AlbumListPane · AlbumsPager
         │           │                      StateViews · Errors
         │           │                      AlbumCover ★（封面唯一入口，含占位三态）
-        │           │                      ReaderPageImage ★（页图唯一入口，域名降级链）
+        │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
         │           │                      AppTopBar · BarButton · Buttons · SettingsCard
         │           │                      SectionHeader · SettingSection · SettingsNavRow
         │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★
@@ -284,7 +284,9 @@ class DohDns(
 - ⚠️⚠️ **裸域名不能直接当 host 用** —— 实测裸 `wnimg1.cfd` **解析失败**。
   必须拼成 `{原subdomain}.{裸域名}`：`img1.wnimg1.cfd` ✅ 与 `img5.qy0.ru` 返回**完全相同的字节数**
 - 原 URL 是**协议相对**（`//` 开头），也要处理
-- 替换后失败时**换下一个图片域名重试**（`candidates()` 一次性生成全部候选）
+- 替换用的是**全局的那一个**图片域名（设置页选的），只在拉页图列表时换**一次**。
+  ⚠️ **不做「失败就换下一个域名」的候选链** —— 2026-09-18 已删，
+  选哪个域名是用户的决定，见 [`changes/manual-image-domain-only.md`](./changes/manual-image-domain-only.md)
 - ⚠️ **不要用正则从路径里抠页号** —— 页号位数不固定（`0001.webp` vs `001.webp`），
   页号一律用数组下标
 
@@ -369,7 +371,7 @@ GET {base}/?ctl=api&act={action}
 
 ### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（已真机验）
 
-> Phase 5/6 之后补充：页图加载改为经 `PageImage`，**带图片域名降级链**
+> Phase 5/6 之后补充：页图加载改为经 `PageImage`，**失败按官方退避原地重试 + 等待提示**
 > （原来的裸 `AsyncImage` 失败后是永久黑屏且没有重试入口）；
 > 有本地下载时优先用本地文件，顶部显示「离线」。
 
