@@ -284,19 +284,86 @@ AsyncImage(model = workSafeImageModel(page.urlFor(highSpeed)), ...)
 **排查手段**：给图片用的 OkHttpClient 挂上日志拦截器。
 本项目一开始**漏挂了**，导致没法确认图片请求是否发出。
 
+```bash
+adb logcat -s Http:V     # 会打出每个图片请求的 URL 与响应码
+```
+
+### ★★ logcat 里一条请求都没有？先看这两个误区
+
+**误区一：工作场合模式是「不出图」。**
+
+```kotlin
+fun workSafeImageModel(data: Any?): Any? {
+    if (data == null) return null
+    if (mode == WorkMode.NO_IMAGES) return null    // ← Coil 收到 null，压根不发请求
+    ...
+}
+```
+
+这个档位下 logcat **本来就是空的**，看起来像「加载失败」，其实是「没请求」。
+排查前先确认显示级别是「正常」或「马赛克」（马赛克仍然会发请求）。
+
+**误区二：用 `curl` 判断图片能不能下 —— 会误判。**
+
+调试下载功能时踩过：用 `curl`（PC 和手机上的 `/system/bin/curl` 都试过）请求图片 URL，
+**拿到的是 Cloudflare 的 403 拦截页**，而同一时刻 API 域名返回 200 ——
+一度让人以为「域名替换失效了」。
+
+实际上 **403 是 Cloudflare 拦脚本流量**（UA / TLS 指纹特征），跟 App 的请求路径无关。
+换成 OkHttp 请求就一路 200，整本 67 页都下下来了。
+
+> **结论：验证「图片能不能加载」要用真实路径（`logcat -s Http:V`），不要用 `curl` 代理判断。**
+> CDN / WAF 对命令行工具和真实 App 的待遇经常不一样。
+
 ---
 
-## 九、本项目里的位置
+## 九、`model` 不一定是 URL
+
+`AsyncImage(model = ...)` 的 `model` 参数类型是 `Any?`，Coil 会按类型找对应的
+`Fetcher`。常见能直接传的：
+
+| 类型 | 说明 |
+|---|---|
+| `String` | URL |
+| `Uri` / `File` | 本地文件 |
+| `Drawable` / `Bitmap` | 已经在内存里的 |
+| `ImageRequest` | 需要指定尺寸、占位、变换时 |
+| `Int` | 资源 ID（`R.drawable.xxx`） |
+
+本项目**离线阅读**用的就是这条：下载好的页图是本地 `File`，直接喂给 Coil 即可，
+不需要任何网络。
+
+```kotlin
+data class ReaderPage(
+    val url: String,
+    val localFile: File? = null,
+) {
+    /** 本地优先 —— 离线时一个请求都不发 */
+    fun dataFor(highSpeed: Boolean): Any = localFile ?: urlFor(highSpeed)
+}
+```
+
+⚠️ 注意配套的两件事：
+
+1. **离线时不要走「域名降级链」** —— 本地文件加载失败，换域名重试毫无意义
+2. `workSafeImageModel` 的参数要从 `String?` 放宽到 `Any?`，才能同时接受 URL 和 `File`
+   （现有传 `String` 的调用点源码兼容）
+
+---
+
+## 十、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
 | `di/AppContainer.kt` | ImageLoader 配置：缓存大小、复用 OkHttpClient |
 | `App.kt` | 注册成全局单例 |
-| `ui/common/WorkSafe.kt` | 马赛克的实现（解码到极小尺寸） |
+| `ui/common/WorkSafe.kt` | 马赛克 / 不出图的实现；`LocalImgDomains` |
 | `ui/common/AlbumGrid.kt` | `AsyncImage` 的典型用法 |
+| `ui/reader/PageImage.kt` | 域名降级链、全失败时的重试入口、本地文件不走降级 |
 | `ui/reader/ReaderScreen.kt` | LazyColumn / Pager 里的图片、`beyondViewportPageCount` |
 | `ui/reader/ZoomablePage.kt` | 按 `w`/`h` 预分配占位 |
 | `data/net/ImageHostMapper.kt` | 图片域名替换 |
+| `data/net/HttpClients.kt` | 图片 client 的并发限制与日志拦截器 |
 
 ## 延伸
 

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -140,11 +141,11 @@ class LineManager(
             val first = probeAll(known)
             val best = first.filter { it.line.isReachable }.minByOrNull { it.line.rttMs!! }
             if (best == null) {
-                _state.value = _state.value.copy(
+                _state.update { it.copy(
                     lines = first.map { it.line },
                     probing = false,
                     lastError = "所有 ${first.size} 条线路均不可达",
-                )
+                ) }
                 return
             }
 

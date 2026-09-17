@@ -4,9 +4,10 @@
 > [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**） ·
 > [`learning/`](./learning/README.md)（**Android 开发知识笔记**，面向第一次写 Android 的人）
 >
-> **状态：Phase 0–3 已落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器），
-> `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest` 均通过，已在真机跑通。
-> Phase 4–6（书架进度 / 线路设置 UI / 下载离线）未开工。
+> **状态：Phase 0–6 全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 / 书架进度 /
+> 线路设置 UI / 下载离线）。`./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
+> 均通过（45 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > 下方「前置条件」「技术点①②」与「工程结构」几节已被实测修正，见文内标注。
 >
 > ⚠️ 本文描述的是**当前状态**，改动后需要同步更新；单次改动的过程与理由
@@ -28,7 +29,7 @@
 | API 返回图片域名 `*.wnacg.download` **被 DNS 污染** | 必须换成 `app_config.domains.img` 里的域名 |
 | `api.wnacg*.date` / `wnapi*.cfd` / `qy0.ru` **可直连**，`www.wnacg.com` 需代理 | 必须内置 DoH 才能稳定可用 |
 | API 恒返回 HTTP 200，错误在 body 的 `code` | 错误处理不能依赖 HTTP 状态码 |
-| `verify` 签名仅时效（不绑 IP/UA），按天轮换 | URL 不可长期缓存，每次进阅读器重拉 `pages` |
+| `verify` 签名仅时效（不绑 IP/UA），但**只有 0～6 小时有效期**（6 小时 UTC 网格） | URL **绝不可缓存**；下载必须「启动重拉 + 中途 403 重拉续跑」 |
 | 网站**没有章节概念** | 按单章节实现；长漫如需分章由客户端虚拟分章 |
 
 **已定决策**：
@@ -96,6 +97,9 @@
 | Gradle | 8.14.3 | wrapper 指向腾讯镜像（官方源在本机不稳） |
 | AGP | **8.13.2** | 8.x 末版；其默认 build-tools 正是本机已装的 `36.0.0` |
 | Kotlin | **2.3.21** | 不用 2.4.x —— KSP 目前只到 `2.3.x`，给 Phase 4 的 Room 留空间 |
+| KSP | **2.3.12** | Phase 4 引入。**KSP 已改用独立版本号**，不再有 `2.3.21-1.0.x` 那种形式；2.3.12 基于 `kotlin-stdlib 2.3.20`，与 Kotlin 2.3.21 实测兼容 |
+| Room | **2.8.5** | `room-runtime-android` 的 minCompileSdk 是 34 ✅。**2.7 起只支持 KSP2，且不要加 `room-ktx`**（已并入 runtime，2.8.5 的 ktx artifact 是空壳） |
+| WorkManager | **2.11.2** | minCompileSdk 35、minAGP 8.6.0 ✅。**不要加 `work-runtime-ktx`**，`CoroutineWorker` 就在 `work-runtime` 里 |
 | Compose BOM | **2026.06.01** | 见下 |
 | compileSdk / targetSdk | **36** | |
 | buildToolsVersion | `"36.0.0"` | 显式指定，免得 AGP 去下没装的 35.0.0 |
@@ -149,9 +153,14 @@ wnacgReader/
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
         │       │   ├── net/               DohDns ★ · LineManager ★
-        │       │   │                      ImageHostMapper ★ · HttpClients（限速）
+        │       │   │                      ImageHostMapper ★ · ImageDomainProbe
+        │       │   │                      HttpClients（api / image / download / probe 四个 client）
+        │       │   ├── db/                LibraryDatabase · LibraryDao · DownloadDao
+        │       │   │                      LibraryEntities · DownloadEntities
+        │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
         │       │   ├── prefs/             SettingsStore（DataStore）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
+        │       │                          LibraryRepo · DownloadRepo
         │       └── ui/
         │           ├── theme/             Colors · Theme —— OpenMinis 移植
         │           ├── nav/AppNav.kt      路由 + 底部导航
@@ -164,25 +173,29 @@ wnacgReader/
         │           ├── ranking/           RankingScreen · RankingViewModel
         │           ├── search/            SearchScreen · SearchViewModel
         │           ├── detail/            DetailScreen · DetailViewModel
-        │           ├── reader/            ReaderScreen · ZoomablePage ★ · ReaderViewModel
-        │           ├── shelf/             ShelfScreen（空占位，待 Phase 4/6）
+        │           ├── reader/            ReaderScreen · PageImage ★ · ZoomablePage ★
+        │           │                      ReaderViewModel
+        │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 缓存下载 三 tab）
+        │           │                      ShelfViewModel · DownloadTab
         │           └── settings/          SettingsScreen · SettingsViewModel
+        ├── schemas/                       Room 导出的 schema JSON（**进 git**）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiUrlsTest.kt
-            └── data/net/ImageHostMapperTest.kt
+            ├── data/net/ImageHostMapperTest.kt
+            ├── data/net/OrderedImgDomainsTest.kt
+            ├── data/repo/ReaderPageTest.kt
+            └── data/repo/DownloadRepoTest.kt
 ```
 
-**尚未创建**（属于后续阶段）：`data/db/`（Room，Phase 4）、
-`ui/downloads/`（Phase 6）。
-
 > 与原计划的差异：`HomeRepo` 并入了 `BrowseRepo`；`ui/lines/` 重构成了 `ui/settings/`；
-> `ui/browse/` 现在只有分类相关；搜索是首页跳转过去的二级页，不是底部导航项。
+> `ui/browse/` 现在只有分类相关；搜索是首页跳转过去的二级页，不是底部导航项；
+> **`ui/downloads/` 没有单独建包 —— 下载列表并进了 `ui/shelf/` 的第三个 tab**。
 
 ---
 
-## 两个必须做对的技术点 ★
+## 三个必须做对的技术点 ★
 
-这两点是与普通「调个 REST API」应用的根本区别。**写错会表现为随机的、难以定位的失败。**
+这三条是与普通「调个 REST API」应用的根本区别。**写错会表现为随机的、难以定位的失败。**
 
 ### ① 域名解析 —— DoH 是**兜底**，不是主路径 ★ 已修正
 
@@ -256,6 +269,22 @@ class DohDns(
 - ⚠️ **不要用正则从路径里抠页号** —— 页号位数不固定（`0001.webp` vs `001.webp`），
   页号一律用数组下标
 
+### ③ 短时效签名下的下载设计 ★ Phase 6 新增
+
+`verify` 的有效期只有 **0～6 小时**（见 `reader-api.md` §5.3），所以「把 URL 存下来慢慢下」
+是不成立的。`DownloadWorker` 的三条规则：
+
+1. **每次启动都重拉 `act=pages`** —— Worker 可能在任何时候被 WorkManager 唤醒，
+   上一次的 URL 大概率已经过期。
+2. **403 不等于网络错误** —— 它是**签名过期**的信号，换图片域名重试完全没用，
+   唯一有效的动作是重拉页列表（最多 2 次，再失败就判定为别的问题，别空转）。
+   这条要和 `IOException` / 5xx 严格区分开。
+3. **续传以「页」为粒度，不依赖 HTTP Range** —— 页文件已存在且非空就跳过。
+   Range 支持上游未确认，所以方案不建立在它之上。
+
+⚠️ 页数变化（作品被重新上传）会让「下标 ↔ 页」的映射整体错位，**必须直接失败而不是接着下**：
+已下好的那些文件不再对应正确的页。
+
 ---
 
 ## 接口层
@@ -313,13 +342,17 @@ GET {base}/?ctl=api&act={action}
 
 **产出**：一个调试界面，能拉到 `app_config` 并显示线路列表与探测延迟。**界面已好，待真机验。**
 
-### Phase 2 — 浏览与详情 ✅ 已完成（待真机验）
+### Phase 2 — 浏览与详情 ✅ 已完成（已真机验）
 
 - 首页 / 分类 / 列表 / 搜索 / 排行榜 / 详情
 - 分页加载、加载态与错误态
 - Coil 接入（走 DoH + 图片域名替换）
 
-### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（待真机验）
+### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（已真机验）
+
+> Phase 5/6 之后补充：页图加载改为经 `PageImage`，**带图片域名降级链**
+> （原来的裸 `AsyncImage` 失败后是永久黑屏且没有重试入口）；
+> 有本地下载时优先用本地文件，顶部显示「离线」。
 
 - 两种模式：**上下滚动**（`LazyColumn`）与**左右翻页**（`HorizontalPager`），顶部栏可切换
 - 两种模式**共享同一个页索引**，切换时位置保持
@@ -329,29 +362,54 @@ GET {base}/?ctl=api&act={action}
 - 原图 / `lq` 低画质切换（高速模式）
 - 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
 
-### Phase 4 — 本地书架与进度 ⬜ 未开工
+### Phase 4 — 本地书架与进度 ✅ 已完成
 
 - Room：收藏、阅读历史、每本的阅读位置
 - 书架界面、继续阅读入口
 
-**产出**：关掉应用再打开，能回到上次位置。
+**产出**：关掉应用再打开，能回到上次位置。**已真机验。**
 
-### Phase 5 — 线路切换与测速 UI
+实际落地与计划的差异：
+
+- 书架是**三个 tab**（收藏 / 浏览记录 / 缓存下载），收藏独立成一个 tab
+- 「浏览记录」按 `COALESCE(progress.updatedAt, history.viewedAt)` 排序 ——
+  读过的排前面，直接就是「继续阅读」入口，不需要再单开一条查询
+- 浏览记录 tab 点卡片**直接进阅读器**，收藏 tab 点卡片进详情页
+- 进度保存用 `MutableSharedFlow` + `debounce(500ms)`，`onCleared` 时再刷一次盘
+
+### Phase 5 — 线路切换与测速 UI ✅ 已完成
 
 - 线路列表、手动测速、手动选择、显示当前线路
 - 图片线路独立管理
 
-**产出**：用户能自己切线路并看到延迟。
+**产出**：用户能自己切线路并看到延迟。**已真机验。**
 
-### Phase 6 — 下载与离线
+实际落地与计划的差异：
 
-- WorkManager 下载队列、并发控制、断点续传
-- SAF 目录选择（`ACTION_OPEN_DOCUMENT_TREE`）
+- **「手动选择」是一个显式状态**（`LinesUiState.pinnedBase`），`refresh()` 不再抢走它；
+  只有探测发现固定线路不可达时才自动解除。原来的 `selected_line` 是个没人读的死键
+- 图片域名的排序收敛成 `LinesUiState.orderedImgDomains` 一个派生属性 ——
+  全 App 的封面都走 `coverUrl(...) → first()`，所以只要 `AppNav` 传它，
+  首页 / 搜索 / 详情 / 书架**一行都不用改**
+- 顺带修了一个既有 bug：探测 RTT 被 `ThrottleInterceptor` 污染（7 条线路抢 4 个 permit）
+
+### Phase 6 — 下载与离线 ✅ 已完成
+
+- WorkManager 下载队列、并发控制、页粒度续传
+- **下载到应用私有目录** `filesDir/downloads/{aid}/`，零权限
 - 离线阅读入口
 
-⚠️ SAF 与存储权限是本项目最麻烦的部分，**单独排到最后**。
+**产出**：能下载一整本并离线阅读。**已真机验**（67 页样本 → 10.7MB → 断网可读）。
 
-**产出**：能下载一整本并离线阅读。
+⚠️ **与原计划的两处偏离**：
+
+1. **不做 SAF**（原计划是 `ACTION_OPEN_DOCUMENT_TREE`）。SAF 要处理 persistable URI 授权、
+   `DocumentFile` 逐文件写入慢、用户可能选到不可写或已卸载的目录 —— 失败面很大，
+   而它换来的只是「文件在文件管理器里可见」。第一版直接落应用私有目录，**零权限、零 SAF 坑**；
+   日后要「导出到…」再单独加。
+2. **续传是「页」粒度，不是「字节」粒度**。HTTP Range 支持上游未确认，
+   所以不建立在它之上。目录约定（`page_00000.part` → rename 成 `.img`）已经留好，
+   真确认支持 Range 再加也不动 DB。
 
 ---
 

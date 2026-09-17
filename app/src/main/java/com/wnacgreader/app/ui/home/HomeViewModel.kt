@@ -11,6 +11,7 @@ import com.wnacgreader.app.ui.common.friendlyMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
@@ -31,18 +32,18 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
 
     fun load() {
         if (_state.value.loading) return
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             runCatching { repo.home() }
                 .onSuccess { data ->
                     _state.value = HomeUiState(sections = data.sections, loadedOnce = true)
                 }
                 .onFailure { e ->
-                    _state.value = _state.value.copy(
+                    _state.update { it.copy(
                         loading = false,
                         loadedOnce = true,
                         error = e.friendlyMessage(),
-                    )
+                    ) }
                 }
         }
     }

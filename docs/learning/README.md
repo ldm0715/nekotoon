@@ -37,9 +37,16 @@
 | # | 文档 | 一句话 |
 |---|---|---|
 | 09 | [手势](09-gestures.md) | 指针事件、事件冒泡与 `consume()` —— 一个让阅读器整个滑不动的坑 |
-| 10 | [本地存储](10-storage.md) | DataStore Preferences，以及它和 Room 的分工 |
 | 11 | [Android 平台](11-platform.md) | Activity、Manifest、edge-to-edge、系统栏图标 |
-| 12 | [测试与调试](12-testing-debugging.md) | JVM 单测、adb 常用命令、logcat，以及真机验证的重要性 |
+| 12 | [测试与调试](12-testing-debugging.md) | JVM 单测、adb / logcat、**怎么定位「状态变了但界面不动」**、反编译看库的真实 API |
+
+### 第五组：把数据留下来、把任务放到后台
+
+| # | 文档 | 一句话 |
+|---|---|---|
+| 10 | [本地存储](10-storage.md) | DataStore Preferences、大文件放哪、备份排除 |
+| 13 | [Room 数据库](13-room.md) | Entity / DAO / Migration、KSP 注解处理、SQLite 版本坑 |
+| 14 | [后台任务与 WorkManager](14-background-work.md) | 可保证完成的后台任务、WorkerFactory 注入、断点续传的粒度 |
 
 ## 约定
 

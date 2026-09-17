@@ -183,18 +183,51 @@ class ReaderViewModel(
     }
 
     fun setHighSpeed(enabled: Boolean) {
-        _state.value = _state.value.copy(highSpeed = enabled)
+        _state.update { it.copy(highSpeed = enabled) }
         viewModelScope.launch { settings.setHighSpeed(enabled) }
     }
 
     fun onPageChanged(index: Int) {
-        if (index in _state.value.pages.indices) _pageIndex.value = index
+        // 挡住 pager 复位期与越界值
+        if (index !in _state.value.pages.indices) return
+        _pageIndex.value = index
+        progressSink.tryEmit(index)
     }
 
     fun goTo(index: Int) = onPageChanged(index)
 
+    /**
+     * 立刻落盘，跳过防抖。
+     *
+     * ⚠️ **必须走 [appScope] 而不是 `viewModelScope`** —— `onCleared()` 里
+     * `viewModelScope` 已经被取消了，用它发起的写入会直接被丢掉，
+     * 「翻页后几百毫秒内退出阅读器」的进度就没了。
+     */
+    fun flushProgress() {
+        val index = _pageIndex.value
+        val count = _state.value.pages.size
+        if (count == 0) return
+        appScope.launch { runCatching { library.saveProgress(aid, index, count) } }
+    }
+
+    override fun onCleared() {
+        flushProgress()
+        super.onCleared()
+    }
+
     companion object {
-        fun factory(repo: ReaderRepo, settings: SettingsStore, aid: Long): ViewModelProvider.Factory =
-            viewModelFactory { initializer { ReaderViewModel(repo, settings, aid) } }
+        fun factory(container: AppContainer, aid: Long): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    ReaderViewModel(
+                        repo = container.readerRepo,
+                        library = container.libraryRepo,
+                        downloads = container.downloadRepo,
+                        settings = container.settings,
+                        appScope = container.appScope,
+                        aid = aid,
+                    )
+                }
+            }
     }
 }

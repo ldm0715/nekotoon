@@ -16,15 +16,22 @@
 - 要存几百条记录、要按条件查询、要排序 → **Room**
 - 存图片/视频等大文件 → 文件系统
 
-### ★ 本项目的选择
+### ★ 本项目的选择：两个都用
 
-目前只用 **DataStore**。理由：
+| 存哪 | 存什么 | 为什么 |
+|---|---|---|
+| **DataStore** | 主题模式、工作场合模式、阅读模式、高速模式、线路列表、图片域名、DoH 端点 | 全是标量或小列表，`Flow` 读、`suspend` 写就够 |
+| **Room** | 收藏、浏览记录、阅读进度、下载记录 | 要按 aid 查、要排序、要 LEFT JOIN 三张表 |
 
-1. 现在的全部持久化需求就是「主题模式、工作场合模式、阅读模式、高速模式、
-   线路列表、图片域名」—— 全是标量或小列表
-2. Room 需要 **KSP 注解处理**，会给构建引入新的复杂度
-   （本项目是 CLI 环境，没有 IDE 辅助，首次构建的稳定性优先）
-3. 等 Phase 4 真正需要「书架 + 历史 + 进度」时再引入 Room，那时它的价值才显现
+**引入 Room 的时机就是这样自然到来的**：早期只有「几个开关」，上 Room 是自找麻烦
+（它需要 KSP 注解处理，会给构建引入新复杂度）；
+等到要存「几百条记录 + 按更新时间排序 + 关联作品元数据」时，Room 的价值才显现。
+
+> 判据：**「需要按某个字段筛 / 排序 / 跟另一张表拼」就上 Room。**
+> 详见 [13 · Room 数据库](13-room.md)。
+
+⚠️ 即使用了 Room，**这两样仍然放 DataStore，不要搬进数据库**：
+「当前选中的线路」「用户固定的图片域名」—— 它们是单个值，不是记录集合。
 
 ---
 
@@ -138,12 +145,73 @@ runCatching { ThemeMode.valueOf(prefs[Keys.THEME_MODE].orEmpty()) }
 本项目**没有**存线路的探测结果以外的东西，也没有存「首页数据」——
 因为那些从接口重新拉就行，存了反而要处理「本地数据过期」的问题。
 
-**特别注意**：本项目**没有缓存图片 URL**，因为 `verify` 签名是按天轮换的，
-存下来的 URL 第二天就失效了。**URL 不持久化，图片文件本身才缓存。**
+**特别注意**：本项目**没有缓存图片 URL**，因为 `verify` 签名**只有 0～6 小时有效期**
+（实测时间戳落在 6 小时 UTC 网格上），存下来的 URL 很快就会失效。
+**URL 不持久化，图片文件本身才缓存。**
+
+同理，**下载记录表里也不存任何页图 URL**，只存页索引 —— 每次下载前重拉一次列表拿新签名。
 
 ---
 
-## 六、`SharedPreferences` 和 DataStore 的区别
+## 六、★ 大文件放哪：应用私有目录 vs SAF
+
+设置、书架这些是「小数据」。下载的漫画是**大文件**，要另外考虑。
+
+| 方案 | 位置 | 权限 | 用户能不能在文件管理器里看到 |
+|---|---|---|---|
+| **应用私有目录** | `filesDir/`（`/data/data/<包名>/files/`） | **零权限** | ❌ 看不到 |
+| 外部私有目录 | `getExternalFilesDir()` | 零权限（API 19+） | 勉强能（路径很深） |
+| **SAF**（`ACTION_OPEN_DOCUMENT_TREE`） | 用户自选的任意目录 | 要用户授权 URI | ✅ 能看到 |
+
+### 本项目选了应用私有目录
+
+原计划是 SAF，**评估后放弃了**：
+
+- 要处理 persistable URI 授权、`DocumentFile` 逐文件写入很慢
+- 用户可能选到不可写、或后来被卸载的目录
+- **失败面很大，而换来的只是「文件在文件管理器里可见」**
+
+第一版直接落 `filesDir/downloads/{aid}/` —— 零权限、零坑。
+日后要「导出到…」再单独加，那时它只影响导出这一个动作，不影响下载主链路。
+
+> **通用建议**：**先问「用户真的需要碰这些文件吗」。**
+> 不需要的话，私有目录能省掉一整类权限和兼容性问题。
+
+### ⚠️ ★ 但必须把大目录排除出自动备份
+
+```xml
+<application android:allowBackup="true" ...>
+```
+
+`allowBackup="true"` 时，**应用私有目录也会被 Auto Backup 扫描**。
+一部 495 页的漫画 ≈ 280MB，会撑爆 25MB 的配额，
+后果是**整个备份静默失败** —— 用户换机时才发现什么都没备份上，而且没有任何报错。
+
+```xml
+<!-- res/xml/backup_rules.xml（API ≤ 30） -->
+<full-backup-content>
+    <exclude domain="file" path="downloads/" />
+</full-backup-content>
+
+<!-- res/xml/data_extraction_rules.xml（API 31+） -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="file" path="downloads/" /></cloud-backup>
+    <device-transfer><exclude domain="file" path="downloads/" /></device-transfer>
+</data-extraction-rules>
+```
+
+```xml
+<application
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:fullBackupContent="@xml/backup_rules"
+    android:allowBackup="true" ... >
+```
+
+**只要往私有目录写了可能很大的东西，就要做这一步。** 很容易漏。
+
+---
+
+## 七、`SharedPreferences` 和 DataStore 的区别
 
 你可能会看到老代码用 `SharedPreferences`：
 
@@ -165,7 +233,7 @@ val value = prefs.getString("key", null)
 
 ---
 
-## 七、本项目的数据流
+## 八、本项目的数据流
 
 ```
 用户点设置页的「暗色」
@@ -189,11 +257,14 @@ WnacgReaderTheme(darkTheme = true) 重新执行
 
 ---
 
-## 八、本项目里的位置
+## 九、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
-| `data/prefs/SettingsStore.kt` | 全部存储逻辑（key 定义、读写、默认值选择） |
+| `data/prefs/SettingsStore.kt` | 全部 DataStore 逻辑（key 定义、读写、默认值选择） |
+| `data/db/` | Room 的三件套与 Migration，见 [13 · Room](13-room.md) |
+| `data/repo/DownloadRepo.kt` | `filesDir/downloads/{aid}/` 的布局与读写 |
+| `res/xml/backup_rules.xml`、`data_extraction_rules.xml` | 备份排除 |
 | `MainActivity.kt` | 订阅主题模式 |
 | `ui/settings/SettingsViewModel.kt` | `stateIn` 把 Flow 变成 StateFlow |
 | `ui/reader/ReaderViewModel.kt` | 读写阅读模式 |
@@ -202,4 +273,5 @@ WnacgReaderTheme(darkTheme = true) 重新执行
 
 - [DataStore 官方文档](https://developer.android.com/topic/libraries/architecture/datastore)
 - [应用数据与文件](https://developer.android.com/training/data-storage)
-- [Room 持久化库](https://developer.android.com/training/data-storage/room)（Phase 4 会用）
+- [Room 持久化库](https://developer.android.com/training/data-storage/room) —— 本项目已用，见 [13](13-room.md)
+- [自动备份](https://developer.android.com/identity/data/autobackup)

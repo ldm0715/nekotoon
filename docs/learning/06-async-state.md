@@ -157,11 +157,88 @@ val state: StateFlow<HomeUiState> = _state.asStateFlow()
 ### 改值
 
 ```kotlin
-_state.value = newState            // 直接赋值
-_state.update { it.copy(loading = true) }   // 基于旧值算新值（并发安全）
+_state.value = newState                     // 直接赋值
+_state.update { it.copy(loading = true) }   // 基于「最新值」算新值（推荐）
 ```
 
-`update { }` 在多个协程可能同时改的时候更安全。
+### ★★ 但 `_state.value = _state.value.copy(...)` 是个陷阱
+
+上面两种写法看着差不多，**差别在参数里有没有挂起调用**。
+
+先看这个写法（本项目真的这么写过，然后阅读器永远转圈）：
+
+```kotlin
+viewModelScope.launch {
+    _state.value = _state.value.copy(
+        mode = settings.readerMode.first(),      // ← suspend！
+        highSpeed = settings.highSpeed.first(),  // ← suspend！
+    )
+}
+```
+
+看起来是「读出当前状态 → 改两个字段 → 写回」。**实际不是。**
+
+**Kotlin 的求值顺序是「先算接收者，再算参数」**，所以真实执行顺序是：
+
+| 步骤 | 发生了什么 |
+|---|---|
+| ① | 求值接收者 `_state.value` —— **此刻的对象被捕获下来** |
+| ② | 调用 `settings.readerMode.first()` → **挂起 ~70ms** 去读 DataStore |
+| ③ | 恢复，对**第 ① 步捕获的那个旧对象**调 `copy(...)` |
+| ④ | 写回 —— **把期间别人写进去的东西全盖掉了** |
+
+这 70ms 里如果另一个协程把状态更新成了 `pages=67, ready=true`，
+第 ④ 步就会把它打回 `pages=0, ready=false`。
+
+**为什么会「有时正常有时不正常」**：取决于两边的耗时谁长。
+
+| 场景 | 状态写入耗时 | 结果 |
+|---|---|---|
+| 走网络取数据 | ~500ms | 读 DataStore 那 70ms 早跑完了 → **碰巧正确** |
+| 走本地缓存 | ~40ms | 比 DataStore 还快 → **覆盖发生在写入之后** → 打回原形 |
+
+一个**一直存在**的 bug，只有在「另一条路变得足够快」时才暴露出来。
+
+### 正确写法：`update { }`
+
+```kotlin
+viewModelScope.launch {
+    _state.update { it.copy(
+        mode = settings.readerMode.first(),
+        highSpeed = settings.highSpeed.first(),
+    ) }
+}
+```
+
+`update { }` 内部是 **CAS 循环**：读最新值 → 算新值 → 尝试写入；
+如果写入前值被别人改了，就重来一遍。**不可能基于陈旧值计算**。
+
+⚠️ 注意 `update { it -> ... }` 里的 `it` **是状态对象**，
+会把外层 lambda 的 `it` 遮住。像这样写会编译失败：
+
+```kotlin
+.onFailure {
+    _state.update { it.copy(error = it.friendlyMessage()) }   // ❌ 两个 it 冲突
+}
+```
+
+显式命名即可：
+
+```kotlin
+.onFailure { e ->
+    _state.update { s -> s.copy(error = e.friendlyMessage()) }
+}
+```
+
+### 自检口诀 ★
+
+> **看一眼 `copy(` 的括号里有没有 `suspend` 函数调用。有 → 必须改成 `update`。**
+
+本项目排查时一次性把全部 33 处 `X.value = X.value.copy(...)` 都换成了 `X.update { it.copy(...) }` ——
+其中只有少数几处真的有挂起点夹在中间，但两者从代码上不好一眼区分，
+统一改成本为零，还能防止以后新增字段时再踩。
+
+---
 
 ### 观察
 

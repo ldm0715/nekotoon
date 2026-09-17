@@ -12,6 +12,7 @@ import com.wnacgreader.app.ui.common.friendlyMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CategoryTreeUiState(
@@ -40,7 +41,7 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
 
     fun loadTree() {
         if (_tree.value.loading && _tree.value.tree.isNotEmpty()) return
-        _tree.value = _tree.value.copy(loading = true, error = null)
+        _tree.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             runCatching { repo.categoryTree() }
                 .onSuccess { data ->
@@ -50,7 +51,7 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
                     pager.refresh()
                 }
                 .onFailure { e ->
-                    _tree.value = _tree.value.copy(loading = false, error = e.friendlyMessage())
+                    _tree.update { it.copy(loading = false, error = e.friendlyMessage()) }
                 }
         }
     }

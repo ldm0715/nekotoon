@@ -361,6 +361,20 @@ adb shell input tap 500 1200                # 点击坐标
 adb shell input swipe 500 1500 500 500      # 滑动
 ```
 
+> ⚠️ **但用户就坐在旁边时，别用这招。**
+>
+> 盲点击 + 截图这条路非常慢：坐标要从截图换算、点击经常被延迟吞掉、每轮来回几十秒，
+> 而且**前台如果不是你的应用，点击会落到用户的聊天软件上**（本项目真的点到过微信）。
+>
+> **判断标准**：不需要人操作的（装包、读 logcat、拉文件、`run-as` 看目录）自己动手；
+> **需要人操作的两下点完的事，直接请用户点**，告诉他点哪里、看什么。
+>
+> 真要用 `input tap` 时，**每次点击前先确认前台是我们的应用**：
+>
+> ```bash
+> adb shell dumpsys activity activities | grep -m1 ResumedActivity
+> ```
+
 ### 屏幕自动熄灭会打断测试
 
 ```bash
@@ -372,7 +386,119 @@ adb shell svc power stayon true    # 调试期间保持亮屏
 
 ---
 
-## 十、★ 真机验证 vs 「编译通过」
+## 十、★ 定位「状态变了但界面不动」
+
+这是本项目最难查的一类问题（阅读器永远转圈，根因见
+[changes/stateflow-stale-snapshot-clobber](../changes/stateflow-stale-snapshot-clobber.md)）。
+把过程记下来，下次能少走弯路。
+
+### 第 1 步：先确定是「数据层」还是「UI 层」
+
+**在真相的源头打日志**，别猜。
+
+```
+I ReaderViewModel: load 完成：67 页, source=LOCAL, index=0     ← 数据层说：我好了
+I ReaderScreen:    compose ready=true pages=67                ← 界面层说：我重组了
+```
+
+日志一打，层就分开了。如果数据层说「好了」而界面层根本没输出第二行，
+那问题在 **UI 没收到状态**，跟网络、数据库、缓存**全都无关** ——
+不要在错误的方向上继续挖。
+
+### 第 2 步：打点看「信号」有没有送到
+
+把 `collectAsStateWithLifecycle()` 临时换成**手工收集**，把每一次 emit 打出来：
+
+```kotlin
+var state by remember { mutableStateOf(viewModel.state.value) }
+LaunchedEffect(Unit) {
+    viewModel.state.collect {
+        Log.i("Probe", "收到 emit：ready=${it.ready} pages=${it.pages.size}")
+        state = it
+    }
+}
+```
+
+这一步把问题一分为二：
+
+| 观察 | 结论 |
+|---|---|
+| 收不到第二条 emit | **Flow 侧**有问题（收集被取消 / 生命周期不对） |
+| 收到了 emit，但界面不动 | **Compose 侧**有问题（重组没被触发） |
+
+> ❗ 这次探针**一次就跑出了答案**，而且日志里出现了诡异的一幕：
+> `emit ready=true` 之后又来了一条 `emit ready=false pages=0` ——
+> 说明**有东西把状态打回了初始值**，而不是「信号没送到」。
+> 如果没有这一步，会一直在 Compose 生命周期上白费力气。
+
+### 第 3 步：怀疑「对象被换掉了」时，打实例 hash
+
+状态回到了「全新的初始值」，有两种可能：**换了个 ViewModel 实例**，
+或者**同一个实例的状态被重置**。用 `System.identityHashCode` 一眼区分：
+
+```kotlin
+// 构造时
+Log.i(TAG, "VM 构造 ${System.identityHashCode(this)}")
+// 组合时
+Log.i("ReaderScreen", "compose vm=${System.identityHashCode(viewModel)} ...")
+```
+
+hash 一致 ⇒ 同一个对象 ⇒ 是**状态被改写**了，去审计所有写 `_state` 的地方。
+
+### 第 4 步：看时序，而不是看代码
+
+最后定位到根因靠的是**把日志的时刻排成时间线**：
+
+```
+.117  load 完成：ready=true
+.121  compose ready=true          ← UI 已经正常了
+.190  emit ready=false pages=0    ← 73ms 后被覆盖
+```
+
+那个 **73ms** 就是线索 —— 它正好等于一次 DataStore 读取的耗时，
+顺着这个数字去查「谁在 70ms 后才回来写状态」，一找一个准。
+
+### 通用教训
+
+1. **先分层，再深挖。** 数据层 / UI 层分开后，搜索空间立刻小一半
+2. **临时探针要打到「信号通道」上**，不要只打在自己以为有问题的地方
+3. **数字是线索。** 时间差、条数、hash —— 记下来，它们常常直接指向根因
+4. **没有找到根因之前不要改代码。** 这次如果一开始就去改 Compose 的
+   生命周期用法，大概率是把问题改得更难查
+
+---
+
+## 十一、★ 反编译看你用的库到底是什么样
+
+文档和实际代码经常不一致。遇到「我明明配了却不生效」，**直接看字节码比反复试快得多**。
+
+```bash
+# 从 Gradle 缓存里找到 AAR
+AAR=$(find ~/.gradle/caches/modules-2 -name "work-runtime-2.11.2.aar" | head -1)
+
+# AAR 就是 zip，里面的 classes.jar 是真正的字节码
+unzip -o -q "$AAR" classes.jar
+
+# 看某个类的公开方法签名
+"$JAVA_HOME/bin/javap" -classpath classes.jar androidx.work.WorkManager | grep enqueueUniqueWork
+
+# 看某个方法到底怎么实现的（-c 反汇编）
+"$JAVA_HOME/bin/javap" -classpath classes.jar -c androidx.work.WorkManagerInitializer
+```
+
+本项目两次靠这个定案：
+
+- **`enqueueUniqueWork` 收的是 `OneTimeWorkRequest` 不是 `WorkRequest`** ——
+  签名一列出来就清楚了，不用瞎试重载
+- **WorkManager 2.11 的初始化器根本不读 `Configuration.Provider`** ——
+  反汇编后看到 `create()` 里**没有** `instanceof Configuration$Provider` 分支，
+  直接证实了「文档说的那套在这个版本已失效」
+
+> ⚠️ `javap` 需要 JDK（不是 JRE）。本项目用 `E:\JDK21`。
+
+---
+
+## 十二、★ 真机验证 vs 「编译通过」
 
 **这是本项目最重要的一条经验。**
 
@@ -416,7 +542,7 @@ adb shell svc power stayon true    # 调试期间保持亮屏
 
 ---
 
-## 十一、本项目里的位置
+## 十三、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|

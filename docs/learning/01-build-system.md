@@ -210,6 +210,50 @@ dependencies {
 
 好处：版本集中、改名一处生效、IDE 能提示有哪些可用。
 
+### ★ 注解处理：`implementation` 之外的第二条依赖通道
+
+有些库**一半是编译期的**。最典型的是 Room：
+
+```kotlin
+@Query("SELECT * FROM reading_progress WHERE aid = :aid")
+suspend fun progressOf(aid: Long): ProgressEntity?
+```
+
+这条 SQL 到 `Cursor` 的转换代码，是**构建时自动生成**的。
+
+这类库会拆成两个 artifact：
+
+| artifact | 干什么 | 怎么声明 |
+|---|---|---|
+| `room-runtime` | 运行时真正用到的代码 | `implementation(...)` |
+| `room-compiler` | **编译器**，生成上面那些代码 | `ksp(...)` |
+
+```kotlin
+dependencies {
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)      // ← 不是 implementation
+}
+```
+
+处理器本身**不进 APK**，所以不能写成 `implementation`（那会白白增大包体）。
+
+**KSP**（Kotlin Symbol Processing）就是跑这类处理器的框架，
+需要在插件里单独声明版本：
+
+```kotlin
+plugins { alias(libs.plugins.ksp) }
+```
+
+⚠️ **KSP 的版本号要单独确认**。它以前是 `2.3.21-1.0.30` 这种
+「Kotlin 版本 + KSP 版本」的形式，**现在改成了独立版本号**（如 `2.3.12`）。
+升级 Kotlin 时不能想当然认为 KSP 跟着走 —— 去查它 POM 里依赖的 `kotlin-stdlib` 版本。
+
+> 项目里还有一条相关约定：**不用 Hilt**。它也需要 KSP，会显著增加构建的失败面，
+> 而本项目界面数量有限，一个手写的 `AppContainer` 足够 ——
+> **能少一层编译期魔法就少一层**。
+>
+> 详见 [13 · Room 数据库](13-room.md) 第二节。
+
 ---
 
 ## 六、AAR 元数据 —— 「这个库要求什么」

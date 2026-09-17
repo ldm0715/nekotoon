@@ -38,3 +38,7 @@
 |---|---|---|
 | 2026-09-17 | [phase-0-3-implementation](phase-0-3-implementation.md) | 从空目录到能读漫画：工程骨架、网络层、浏览详情、阅读器 |
 | 2026-09-17 | [ui-and-ia-refactor](ui-and-ia-refactor.md) | 移植 OpenMinis 设计系统，重排导航结构，修好滑动手势与懒加载 |
+| 2026-09-17 | [phase-4-shelf-and-progress](phase-4-shelf-and-progress.md) | Room 书架：收藏 / 浏览记录 / 阅读进度，`ready` 门禁保证恢复位置正确 |
+| 2026-09-17 | [phase-5-line-pinning-and-image-domains](phase-5-line-pinning-and-image-domains.md) | 线路可固定、图片域名独立管理、阅读器页图域名降级链；修掉被限速器污染的 RTT |
+| 2026-09-17 | [phase-6-downloads-offline](phase-6-downloads-offline.md) | WorkManager 整本下载 + 应用私有目录 + 断网阅读；短时效签名下的三条规则 |
+| 2026-09-17 | [stateflow-stale-snapshot-clobber](stateflow-stale-snapshot-clobber.md) | 「阅读器永远转圈」的根因：`_state.value = _state.value.copy(suspend...)` 的陈旧快照覆盖 |

@@ -337,6 +337,85 @@ LaunchedEffect(Unit) { listState.scrollToItem(10) }
 > ⚠️ `initialFirstVisibleItemIndex` **只在首次组合时生效**。本项目两种阅读模式在
 > `when` 的不同分支里，切换模式时会被销毁重建，所以「首次」正好等于「刚切过来」。
 
+### ★★ 但它和「异步加载」放在一起就会打架
+
+这是本项目花了不少时间才定位的一个坑。
+
+**场景**：阅读器要「恢复上次读到第几页」。这个页索引是**异步**读出来的
+（从数据库查），而 `ReaderContent` 原本的进入条件只是「页列表非空」：
+
+```kotlin
+when {
+    state.pages.isEmpty() && state.loading -> LoadingBox()
+    else -> ReaderContent(...)      // ← 数据一到就进来了
+}
+```
+
+问题在于状态是**分两次**到达的：
+
+```
+t0  页列表到了          → ReaderContent 首次组合，initialFirstVisibleItemIndex = 0（还没恢复值）
+t1  进度也从库里读到了   → 但「首次组合」早就过去了，初值参数再也不生效
+```
+
+结果：每次都从第 0 页开始，恢复功能形同虚设。
+
+**解法：加一个「都准备好了吗」的门禁。**
+
+```kotlin
+data class ReaderUiState(
+    val pages: List<ReaderPage> = emptyList(),
+    /**
+     * 页列表与进度**双双就绪**后才为 true。
+     * ReaderContent 只允许在这之后首次组合。
+     */
+    val ready: Boolean = false,
+    ...
+)
+```
+
+```kotlin
+fun load() {
+    ...
+    // 顺序要紧：pageIndex 先落，state 后落。两者在同一个 continuation 里同步写，
+    // Compose 只会看到最终快照，ReaderContent 首次组合时 initialIndex 已经是恢复值。
+    _pageIndex.value = restored
+    _state.update { it.copy(pages = pages, ready = true) }
+}
+```
+
+```kotlin
+when {
+    !state.ready && state.error == null -> LoadingBox()   // ← 门禁
+    state.error != null -> ErrorBox(...)
+    else -> ReaderContent(...)
+}
+```
+
+### ★ 顺带一个不一致：`LazyListState` 不纠正越界初值
+
+```kotlin
+// VerticalReader
+rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)          // ❌ 越界 → 空白
+// HorizontalReader
+rememberPagerState(initialPage = initialIndex.coerceIn(0, size - 1))       // ✅ 自己夹紧了
+```
+
+`PagerState` 会把越界值夹到合法范围，**`LazyListState` 不会** ——
+传一个大于 `lastIndex` 的索引会得到一片空白。
+
+恢复的进度对应的是**旧版本**的页数（作品被重新上传过、页数变少）时就会撞上。
+两边都要自己 `coerceIn`：
+
+```kotlin
+val listState = rememberLazyListState(
+    initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
+)
+```
+
+> **通用提醒**：看起来是「同一个概念的两种实现」（列表 / 分页器），
+> **边界行为未必一致**。凡是传初值的地方，自己夹紧一次最省事。
+
 ---
 
 ## 七、列表底部的「加载更多」
