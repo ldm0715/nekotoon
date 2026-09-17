@@ -48,6 +48,14 @@ android {
             "/META-INF/NOTICE*",
         )
     }
+
+    testOptions {
+        unitTests {
+            // 让 android.util.Log 这类桩方法返回默认值而不是抛 "not mocked"。
+            // DownloadRepo 里有 Log 调用，没这行就没法在 JVM 上测它的文件逻辑。
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 kotlin {

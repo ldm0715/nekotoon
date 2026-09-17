@@ -2,12 +2,15 @@ package com.wnacgreader.app
 
 import android.app.Application
 import android.util.Log
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.wnacgreader.app.data.download.AppWorkerFactory
 import com.wnacgreader.app.di.AppContainer
 
-class App : Application(), SingletonImageLoader.Factory {
+class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
     lateinit var container: AppContainer
         private set
@@ -16,6 +19,34 @@ class App : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         container = AppContainer(this)
         Log.i("wnacgReader", "App 启动，线路种子 ${com.wnacgreader.app.data.net.LineManager.SEED_LINES.size} 条")
+        initWorkManager()
+    }
+
+    /**
+     * 给 WorkManager 一个能构造 [com.wnacgreader.app.data.download.DownloadWorker] 的工厂，
+     * Worker 才能显式拿到 [AppContainer]（而不是回头去 `applicationContext as App`）。
+     *
+     * ⚠️ 日志级别写死 INFO，**不要用 `BuildConfig.DEBUG`** —— AGP 8 默认不开
+     * `buildFeatures.buildConfig`，引用它会直接编译失败。
+     */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(AppWorkerFactory(container))
+            .setMinimumLoggingLevel(Log.INFO)
+            .build()
+
+    /**
+     * **必须手动初始化** —— `AndroidManifest.xml` 里已经把
+     * `androidx.startup` 的 `WorkManagerInitializer` 移除了。
+     *
+     * 原因：WorkManager 2.11 的那个初始化器无条件用默认配置，完全不看
+     * `Configuration.Provider`（反编译确认它的 `create()` 里没有 instanceof 分支）。
+     * 不禁用的话上面这个 `workManagerConfiguration` 永远不会被读到，
+     * Worker 会因为找不到 `(Context, WorkerParameters)` 构造函数而全部 FAILED。
+     */
+    private fun initWorkManager() {
+        runCatching { WorkManager.initialize(this, workManagerConfiguration) }
+            .onFailure { Log.w("wnacgReader", "WorkManager 初始化失败：${it.message}") }
     }
 
     /** Coil 复用容器里那个走 DoH + 限速的 client。 */

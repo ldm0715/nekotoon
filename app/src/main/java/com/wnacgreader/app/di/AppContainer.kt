@@ -71,6 +71,16 @@ class AppContainer(context: Context) {
 
     val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
 
+    /**
+     * 后台下载专用。**刻意不复用 [imageClient]** ——
+     * 后者的信号量只有 4 个 permit，后台下载会长期占满，阅读器每翻一页都要
+     * 排在若干个 60s 超时的下载后面。
+     */
+    val downloadClient: OkHttpClient = HttpClients.download(dohDns)
+
+    /** 探测专用：无限速、不复用连接。见 `HttpClients.probe` 的说明。 */
+    private val probeClient: OkHttpClient = HttpClients.probe(dohDns)
+
     private val retrofit: Retrofit = Retrofit.Builder()
         // 真实 URL 全部由 @Url 提供，这里只是个占位 —— 线路切换才能只换 URL 不换实例
         .baseUrl("https://localhost/")
@@ -140,6 +150,12 @@ class AppContainer(context: Context) {
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { dohDns.updateEndpoints(it) }
         }
+        // 冷启动先把持久化的线路 / 图片域名恢复出来。**不在这里探测** ——
+        // 探测会打 7 个请求，让它由设置页和需要它的地方显式触发。
+        scope.launch { runCatching { lineManager.bootstrapIfNeeded() } }
+        // 进程被杀时残留的 RUNNING 收回成 QUEUED：WorkManager 那边的任务还在，
+        // 会在条件满足时重跑，所以 UI 上写「排队中」才对。
+        scope.launch { runCatching { database.downloadDao().requeueUnfinished(System.currentTimeMillis()) } }
     }
 
     private companion object {

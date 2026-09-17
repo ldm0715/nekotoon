@@ -55,13 +55,59 @@ fun ShelfScreen(
             }
         }
 
-        when (tab) {
-            0 -> EmptyBox(
-                "还没有浏览记录。\n\n（阅读历史与进度是 Phase 4 的内容，尚未实现。）",
-            )
-            else -> EmptyBox(
-                "还没有下载内容。\n\n（下载与离线阅读是 Phase 6 的内容，尚未实现。）",
-            )
+        Box(Modifier.weight(1f)) {
+            when (tab) {
+                0 -> ShelfTab(
+                    rows = favorites,
+                    imgDomains = imgDomains,
+                    emptyText = "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。",
+                    onClick = onOpenDetail,
+                )
+
+                1 -> ShelfTab(
+                    rows = history,
+                    imgDomains = imgDomains,
+                    emptyText = "还没有浏览记录。\n\n看过的作品会自动出现在这里。",
+                    onClick = onContinueReading,
+                )
+
+                else -> DownloadTab(
+                    items = downloads,
+                    imgDomains = imgDomains,
+                    onOpen = onContinueReading,
+                    onPause = viewModel::pauseDownload,
+                    onResume = viewModel::resumeDownload,
+                    onCancel = viewModel::cancelDownload,
+                    onDelete = viewModel::deleteDownload,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ShelfTab(
+    rows: List<ShelfRow>,
+    imgDomains: List<String>,
+    emptyText: String,
+    onClick: (Long) -> Unit,
+) {
+    if (rows.isEmpty()) {
+        EmptyBox(emptyText)
+        return
+    }
+
+    // AlbumGrid 只吃 AlbumBrief，进度得靠 aid 反查。建一次 map，别在每张卡片里线性扫。
+    val progressByAid = remember(rows) { rows.associateBy { it.album.aid } }
+
+    AlbumGrid(
+        albums = rows.map { it.album.toBrief() },
+        imgDomains = imgDomains,
+        onAlbumClick = { onClick(it.id) },
+        subtitleOf = { brief ->
+            progressByAid[brief.id]
+                ?.takeIf { it.hasProgress }
+                ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
+        },
+    )
 }

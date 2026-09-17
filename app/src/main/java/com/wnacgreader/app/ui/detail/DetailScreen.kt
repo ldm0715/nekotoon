@@ -39,11 +39,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumDetail
+import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.common.workSafeImageModel
+
+/** 超过这个页数就先弹体积确认。495 页的样本实测约 280MB。 */
+private const val BIG_ALBUM_PAGES = 200
 
 @Composable
 fun DetailScreen(
@@ -241,6 +246,75 @@ private fun DetailContent(
                     modifier = Modifier.padding(14.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * 下载按钮。按下载状态换文案与动作：
+ * 没下过 → 下载 / 排队中 → 取消 / 下载中 → 暂停 / 已暂停或失败 → 继续 / 已完成 → 提示去书架看。
+ *
+ * 大本子的体积确认在调用方做（[DetailContent] 里的 `confirmBig`）。
+ */
+@Composable
+private fun DownloadButton(
+    detail: AlbumDetail,
+    download: DownloadEntity?,
+    onClick: () -> Unit,
+    onPause: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val status = download?.status
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(
+            onClick = {
+                when (status) {
+                    DownloadStatus.RUNNING, DownloadStatus.QUEUED -> onPause()
+                    else -> onClick()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                when (status) {
+                    null -> "下载整本"
+                    DownloadStatus.QUEUED -> "排队中…（点按暂停）"
+                    DownloadStatus.RUNNING ->
+                        "下载中 ${download.doneCount} / ${download.pageCount}（点按暂停）"
+                    DownloadStatus.PAUSED -> "继续下载（${download.doneCount} / ${download.pageCount}）"
+                    DownloadStatus.DONE -> "已下载 ${download.pageCount} 页 · 去书架看"
+                    DownloadStatus.FAILED -> "重试下载"
+                    DownloadStatus.CANCELLED -> "继续下载"
+                },
+            )
+        }
+
+        if (status == DownloadStatus.RUNNING || status == DownloadStatus.PAUSED) {
+            LinearProgressIndicator(
+                progress = { download?.progress ?: 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (download?.status?.isActive == true) {
+            TextButton(onClick = onCancel) { Text("取消下载") }
+        }
+
+        if (download?.status == DownloadStatus.FAILED) {
+            Text(
+                text = download.error ?: "下载失败",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        if (detail.pages > 0) {
+            Text(
+                text = "存到应用私有目录，约 ${detail.pages / 2} MB（估算）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

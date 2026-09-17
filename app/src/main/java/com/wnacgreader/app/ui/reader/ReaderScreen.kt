@@ -161,6 +161,7 @@ private fun ReaderContent(
                 pageIndex = pageIndex,
                 total = pages.size,
                 highSpeed = state.highSpeed,
+                offline = state.source == PageSource.LOCAL,
                 onSeek = onPageChanged,
                 onToggleHighSpeed = onToggleHighSpeed,
                 onToggleMode = onToggleMode,
@@ -283,6 +284,8 @@ private fun ReaderChrome(
     pageIndex: Int,
     total: Int,
     highSpeed: Boolean,
+    /** 本地已下载完整，完全离线在读 */
+    offline: Boolean,
     onSeek: (Int) -> Unit,
     onToggleHighSpeed: () -> Unit,
     onToggleMode: () -> Unit,
@@ -304,7 +307,7 @@ private fun ReaderChrome(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                 }
                 Text(
-                    text = "${pageIndex + 1} / $total",
+                    text = if (offline) "${pageIndex + 1} / $total · 离线" else "${pageIndex + 1} / $total",
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Row {

@@ -37,6 +37,22 @@ data class ReaderPage(
     /** 高速模式下优先用 `lq`；没有 `lq` 就退回原图。 */
     fun urlFor(highSpeed: Boolean): String =
         if (highSpeed && !lowQualityUrl.isNullOrBlank()) lowQualityUrl else url
+
+    /** 喂给 Coil 的 model：**本地优先**，否则远程 URL。 */
+    fun dataFor(highSpeed: Boolean): Any = localFile ?: urlFor(highSpeed)
+
+    /**
+     * 换域名重试的候选（不含当前首选）。
+     *
+     * ⚠️ **必须从 [rawUrl] / [rawLowQualityUrl] 派生**，不能对已经换过域名的
+     * [url] 再调一次 `ImageHostMapper.map()` —— 那时 `subdomainOf` 返回 null，
+     * `map()` 原样返回，六个域名会得到同一个 URL，候选链完全是死的。
+     */
+    fun alternates(highSpeed: Boolean, imgDomains: List<String>): List<String> {
+        val raw = if (highSpeed) rawLowQualityUrl ?: rawUrl else rawUrl
+        val current = urlFor(highSpeed)
+        return ImageHostMapper.candidates(raw, imgDomains).filter { it != current }
+    }
 }
 
 class ReaderRepo(

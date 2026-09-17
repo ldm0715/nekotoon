@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ 的备份 / 迁移规则。理由同 backup_rules.xml：
+  下载目录体积有几个 GB，进备份会撑爆配额并让备份静默失败。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="downloads/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="downloads/" />
+    </device-transfer>
+</data-extraction-rules>

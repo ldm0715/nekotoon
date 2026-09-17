@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -7,9 +8,34 @@
     <application
         android:name=".App"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.WnacgReader">
+
+        <!--
+          ⚠️ 必须禁掉 WorkManager 的默认初始化器。
+
+          WorkManager 2.11 的 `WorkManagerInitializer` 无条件用
+          `Configuration.Builder().build()` 初始化，**完全不看 `Configuration.Provider`**
+          （反编译确认：它的 create() 里压根没有 instanceof Configuration$Provider 分支）。
+          不禁用的话我们那个 AppWorkerFactory 永远不会被调用，WorkManager 会回退到反射，
+          而 DownloadWorker 没有 (Context, WorkerParameters) 构造函数 —— 直接
+          `NoSuchMethodException`，下载全部立刻 FAILED。
+
+          禁用之后由 `App.onCreate` 手动 `WorkManager.initialize(...)`。
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API ≤ 30 的备份规则。
+
+  ⚠️ 必须排除 downloads/ —— 一部 495 页的漫画 ≈ 280MB，
+  会被 Auto Backup 扫进去、撑爆 25MB 配额，**导致整个备份静默失败**
+  （用户不会收到任何提示，直到换机时才发现什么都没备份上）。
+-->
+<full-backup-content>
+    <exclude domain="file" path="downloads/" />
+</full-backup-content>

@@ -1,0 +1,332 @@
+package com.wnacgreader.app.data.repo
+
+import android.util.Log
+import com.wnacgreader.app.data.db.DownloadDao
+import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.DownloadStatus
+import com.wnacgreader.app.data.net.ImageHostMapper
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** 下载一本书时每页宽高。离线阅读靠它预分配占位，避免布局跳动。 */
+@Serializable
+data class DownloadMeta(
+    val aid: Long,
+    val title: String,
+    /** 原始 `*.wnacg.download` URL（**不是**换过域名的） */
+    val cover: String,
+    val pageCount: Int,
+    /** `[[w, h], ...]` */
+    val dims: List<List<Int>> = emptyList(),
+    val finishedAt: Long = 0,
+)
+
+/** 单页下载的结果。区分「签名过期」和「网络抖动」是重试策略的关键。 */
+sealed interface PageResult {
+    /** 成功，返回写入的字节数 */
+    data class Ok(val bytes: Long) : PageResult
+
+    /** 403。**说明 `verify` 签名过期了**，重拉 `act=pages` 才有用，换域名没用。 */
+    data object Forbidden : PageResult
+
+    /** 换域名 / 稍后重试可能成功：404、5xx、超时、连接失败 */
+    data class Retryable(val message: String) : PageResult
+
+    /** 重试没意义：比如 200 但返回的是一张 HTML 错误页 */
+    data class Fatal(val message: String) : PageResult
+}
+
+/**
+ * 下载的存储与取数。
+ *
+ * ## 布局
+ *
+ * ```
+ * filesDir/downloads/{aid}/
+ * ├── meta.json
+ * ├── page_00000.img
+ * └── ...
+ * ```
+ *
+ * - 文件名用**数组下标**，固定 5 位十进制 —— 页号位数不固定（`0001.webp` vs `001.webp`），
+ *   绝不能用 URL 里的页号；固定宽度还让字典序等于下标序，方便肉眼排查。
+ * - 后缀固定 `.img`：Coil 用 `BitmapFactory` 按内容嗅探格式、不看扩展名，
+ *   固定后缀能避免「同一页重下后扩展名变了」产生孤儿文件。
+ *
+ * ## 为什么没有 `download_pages` 表
+ *
+ * 「这一页下没下」用 `File.exists() && length() > 0` 就能确定，495 行/本的表不换来任何能力。
+ * 而且**磁盘才是唯一事实来源**：DB 和文件不同步时表会撒谎，文件不会。
+ */
+class DownloadRepo(
+    private val dao: DownloadDao,
+    private val client: OkHttpClient,
+    private val json: Json,
+    private val filesDir: File,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+
+    private val root: File get() = File(filesDir, DIR_NAME)
+
+    fun localDir(aid: Long): File = File(root, aid.toString())
+
+    /** ⚠️ 用**数组下标**，不是从 URL 抠出来的页号。 */
+    fun pageFile(aid: Long, index: Int): File =
+        File(localDir(aid), "page_%05d.img".format(index))
+
+    private fun partFile(aid: Long, index: Int): File =
+        File(localDir(aid), "page_%05d.part".format(index))
+
+    // ---- 元数据 ----
+
+    private fun metaFile(aid: Long): File = File(localDir(aid), META_NAME)
+
+    fun readMeta(aid: Long): DownloadMeta? {
+        val file = metaFile(aid)
+        if (!file.isFile) return null
+        return runCatching { json.decodeFromString<DownloadMeta>(file.readText()) }
+            .onFailure { Log.w(TAG, "meta.json 读取失败 aid=$aid：${it.message}") }
+            .getOrNull()
+    }
+
+    private fun writeMeta(meta: DownloadMeta) {
+        val dir = localDir(meta.aid)
+        if (!dir.isDirectory && !dir.mkdirs()) {
+            Log.w(TAG, "创建目录失败：$dir")
+            return
+        }
+        runCatching { metaFile(meta.aid).writeText(json.encodeToString(meta)) }
+            .onFailure { Log.w(TAG, "meta.json 写入失败 aid=${meta.aid}：${it.message}") }
+    }
+
+    // ---- 磁盘状态 ----
+
+    /** 磁盘上已有的**非空**页文件数。这是唯一权威的「下了多少」。 */
+    fun localPageCount(aid: Long): Int {
+        val dir = localDir(aid)
+        if (!dir.isDirectory) return 0
+        return dir.listFiles { f ->
+            f.isFile && f.name.startsWith(PAGE_PREFIX) && f.name.endsWith(PAGE_SUFFIX) && f.length() > 0
+        }?.size ?: 0
+    }
+
+    fun localBytes(aid: Long): Long {
+        val dir = localDir(aid)
+        if (!dir.isDirectory) return 0
+        return dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+    }
+
+    /** 完整 = 有 meta.json 且非空页文件数 ≥ meta 里记的页数。 */
+    fun isComplete(aid: Long): Boolean {
+        val meta = readMeta(aid) ?: return false
+        return localPageCount(aid) >= meta.pageCount
+    }
+
+    /**
+     * 本地完整的话，直接构造出整本的页列表 —— **离线阅读走这条，一个网络请求都不发**。
+     *
+     * 不完整返回 `null`，让调用方走网络（并可以用 [overlayLocal] 贴上已下好的部分）。
+     */
+    fun localPagesOrNull(aid: Long): List<ReaderPage>? {
+        val meta = readMeta(aid) ?: return null
+        if (meta.pageCount <= 0 || localPageCount(aid) < meta.pageCount) return null
+        return (0 until meta.pageCount).map { index ->
+            val dim = meta.dims.getOrNull(index)
+            ReaderPage(
+                index = index,
+                // 本地可用，这两个字段用不到，但留空串要保证「不能拿它去换域名」
+                rawUrl = "",
+                rawLowQualityUrl = null,
+                url = "",
+                lowQualityUrl = null,
+                width = dim?.getOrNull(0) ?: 0,
+                height = dim?.getOrNull(1) ?: 0,
+                localFile = pageFile(aid, index),
+            )
+        }
+    }
+
+    /** 给网络页列表逐页贴上已有的本地文件（下了一部分时也有用）。 */
+    fun overlayLocal(aid: Long, pages: List<ReaderPage>): List<ReaderPage> = pages.map { page ->
+        val file = pageFile(aid, page.index)
+        if (file.isFile && file.length() > 0) page.copy(localFile = file) else page
+    }
+
+    /** 删除整本。**不可逆** —— 调用方必须先做二次确认。 */
+    suspend fun deleteLocal(aid: Long) = withContext(Dispatchers.IO) {
+        val dir = localDir(aid)
+        val removed = dir.deleteRecursively()
+        if (!removed) Log.w(TAG, "删除目录失败：$dir")
+        dao.delete(aid)
+    }
+
+    // ---- 网络取页 ----
+
+    /**
+     * 换着图片域名重试下载单页。
+     *
+     * ⚠️ 403 **不换域名** —— 那是 `verify` 签名过期，换哪个域名都一样，
+     * 只能重拉 `act=pages`。区分这两件事是重试策略的核心。
+     */
+    suspend fun fetchPage(
+        rawUrl: String,
+        aid: Long,
+        index: Int,
+        imgDomains: List<String>,
+    ): PageResult = withContext(Dispatchers.IO) {
+        val candidates = ImageHostMapper.candidates(rawUrl, imgDomains)
+        if (candidates.isEmpty()) return@withContext PageResult.Fatal("没有可用的图片域名")
+
+        var lastRetryable: PageResult.Retryable? = null
+        for (candidate in candidates) {
+            when (val result = tryDownload(candidate, aid, index)) {
+                is PageResult.Ok -> return@withContext result
+                PageResult.Forbidden -> return@withContext PageResult.Forbidden
+                is PageResult.Fatal -> return@withContext result
+                is PageResult.Retryable -> {
+                    lastRetryable = result
+                    Log.d(TAG, "第 $index 页域名失败，换下一个：${result.message}")
+                }
+            }
+        }
+        lastRetryable ?: PageResult.Retryable("所有图片域名都失败")
+    }
+
+    private fun tryDownload(url: String, aid: Long, index: Int): PageResult {
+        val dir = localDir(aid)
+        if (!dir.isDirectory && !dir.mkdirs()) return PageResult.Fatal("创建目录失败")
+
+        val part = partFile(aid, index)
+        return try {
+            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (response.code == 403) return PageResult.Forbidden
+                if (!response.isSuccessful) {
+                    return PageResult.Retryable("HTTP ${response.code}")
+                }
+
+                // 200 但给了个 HTML 页面 —— 是错误页，重试多少次都一样
+                val contentType = response.body.contentType()?.toString().orEmpty()
+                if (contentType.contains("text/html")) {
+                    return PageResult.Fatal("服务端返回了错误页（$contentType）")
+                }
+
+                val bytes = response.body.byteStream().use { input ->
+                    part.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (bytes <= 0L) {
+                    part.delete()
+                    return PageResult.Retryable("下到 0 字节")
+                }
+                // 先写 .part 再改名：中断时不会留下一个「看起来下好了」的半截文件
+                val target = pageFile(aid, index)
+                if (!part.renameTo(target)) {
+                    part.delete()
+                    return PageResult.Fatal("重命名失败")
+                }
+                PageResult.Ok(bytes)
+            }
+        } catch (e: IOException) {
+            part.delete()
+            PageResult.Retryable(e.message ?: "网络异常")
+        } catch (e: Exception) {
+            part.delete()
+            PageResult.Fatal(e.message ?: "未知错误")
+        }
+    }
+
+    fun writeMetaFor(aid: Long, title: String, cover: String, pageCount: Int, pages: List<ReaderPage>) {
+        writeMeta(
+            DownloadMeta(
+                aid = aid,
+                title = title,
+                cover = cover,
+                pageCount = pageCount,
+                dims = pages.map { listOf(it.width, it.height) },
+                finishedAt = now(),
+            ),
+        )
+    }
+
+    /** 清理上次中断留下的 `.part` 残留。 */
+    fun cleanPartials(aid: Long) {
+        localDir(aid).listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+    }
+
+    // ---- DB 状态 ----
+
+    fun observe(aid: Long): Flow<DownloadEntity?> = dao.observe(aid)
+
+    fun observeAll(): Flow<List<DownloadEntity>> = dao.observeAll()
+
+    suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
+
+    suspend fun markQueued(aid: Long, title: String, cover: String, pageCount: Int) = dao.upsert(
+        DownloadEntity(aid, title, cover, pageCount, localPageCount(aid), DownloadStatus.QUEUED, updatedAt = now()),
+    )
+
+    suspend fun markRunning(aid: Long, pageCount: Int) {
+        val existing = dao.get(aid)
+        dao.upsert(
+            (existing ?: DownloadEntity(aid, "", "", pageCount, 0, DownloadStatus.RUNNING)).copy(
+                pageCount = pageCount,
+                doneCount = localPageCount(aid),
+                status = DownloadStatus.RUNNING,
+                error = null,
+                updatedAt = now(),
+            ),
+        )
+    }
+
+    suspend fun updateProgress(aid: Long, doneCount: Int, pageCount: Int) =
+        dao.updateProgress(aid, doneCount, pageCount, localBytes(aid), now())
+
+    suspend fun markDone(aid: Long, pageCount: Int) = dao.upsert(
+        (dao.get(aid) ?: DownloadEntity(aid, "", "", pageCount, pageCount, DownloadStatus.DONE)).copy(
+            doneCount = pageCount,
+            status = DownloadStatus.DONE,
+            error = null,
+            bytes = localBytes(aid),
+            updatedAt = now(),
+        ),
+    )
+
+    suspend fun markFailed(aid: Long, message: String) = dao.upsert(
+        (dao.get(aid) ?: DownloadEntity(aid, "", "", 0, 0, DownloadStatus.FAILED)).copy(
+            status = DownloadStatus.FAILED,
+            error = message,
+            bytes = localBytes(aid),
+            updatedAt = now(),
+        ),
+    )
+
+    suspend fun markPaused(aid: Long) = dao.get(aid)?.let {
+        dao.upsert(it.copy(status = DownloadStatus.PAUSED, updatedAt = now()))
+    }
+
+    suspend fun markCancelled(aid: Long) = dao.get(aid)?.let {
+        dao.upsert(it.copy(status = DownloadStatus.CANCELLED, updatedAt = now()))
+    }
+
+    /** Worker 真的被停掉时才调 —— 用户主动取消的话状态已经是 CANCELLED，别覆盖。 */
+    suspend fun markPausedIfRunning(aid: Long) {
+        val existing = dao.get(aid) ?: return
+        if (existing.status == DownloadStatus.RUNNING || existing.status == DownloadStatus.QUEUED) {
+            dao.upsert(existing.copy(status = DownloadStatus.PAUSED, updatedAt = now()))
+        }
+    }
+
+    companion object {
+        private const val TAG = "DownloadRepo"
+        private const val DIR_NAME = "downloads"
+        private const val META_NAME = "meta.json"
+        private const val PAGE_PREFIX = "page_"
+        private const val PAGE_SUFFIX = ".img"
+    }
+}

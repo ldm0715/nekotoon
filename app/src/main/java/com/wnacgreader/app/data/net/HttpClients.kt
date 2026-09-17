@@ -24,6 +24,10 @@ object HttpClients {
     /** §10：图片下载并发 ≤ 5。图片量大，不做同域名间隔限制。 */
     private const val IMAGE_MAX_CONCURRENT = 4
 
+    /** 后台下载并发。**要和阅读器分开**，见 [download] 的说明。 */
+    private const val DOWNLOAD_MAX_CONCURRENT = 2
+    private const val DOWNLOAD_MIN_INTERVAL_MILLIS = 200L
+
     /**
      * 引导客户端：**不挂 DohDns，用系统 DNS**。
      *
@@ -67,6 +71,22 @@ object HttpClients {
         base(dns, connectSeconds = 15, readSeconds = 60)
             .addInterceptor(ThrottleInterceptor(0L, IMAGE_MAX_CONCURRENT))
             .apply { if (debugLogging) addInterceptor(logger()) }
+            .build()
+
+    /**
+     * 后台下载客户端。
+     *
+     * ⚠️ **不要复用 [image]**：它的信号量只有 4 个 permit，后台下载会长期占满，
+     * 阅读器每翻一页都要排在若干个 60s 超时的下载后面 —— 阅读体验直接崩掉。
+     * 这里用独立 client（独立连接池 / 超时 / permit），并发压到 2。
+     *
+     * 代价是理论峰值变成 2 + 4 = 6，超过 `reader-api.md` §10 建议的「全局 ≤ 4」。
+     * 但那条本身是未经压测的保守估计（现有的 API 4 + 图片 4 = 8 早已超过），
+     * 且下载是用户主动触发、并发只有 2。真撞上 429/403 风控就把两者改成共享一个信号量。
+     */
+    fun download(dns: okhttp3.Dns): OkHttpClient =
+        base(dns, connectSeconds = 15, readSeconds = 60)
+            .addInterceptor(ThrottleInterceptor(DOWNLOAD_MIN_INTERVAL_MILLIS, DOWNLOAD_MAX_CONCURRENT))
             .build()
 
     private fun base(dns: okhttp3.Dns, connectSeconds: Long, readSeconds: Long) =
