@@ -103,6 +103,31 @@ class WorkSafeGuardTest {
         )
     }
 
+    // ---------- 规则三：缓存 key ----------
+
+    @Test
+    fun `图片请求必须挂稳定的磁盘缓存 key`() {
+        val workSafe = File(sourceRoot(), "com/wnacgreader/app/ui/common/WorkSafe.kt")
+        assertTrue("WorkSafe.kt 不见了：${workSafe.absolutePath}", workSafe.isFile)
+
+        val text = workSafe.readText()
+        assertTrue(
+            "workSafeImageModel 必须给远程 URL 设 diskCacheKey。" +
+                "不设的话 Coil 拿整个 URL 当 key，而 URL 里的 verify 签名走 6 小时 UTC 网格轮换、" +
+                "域名也会随线路降级变化 —— 等于周期性地把整个图片磁盘缓存作废，" +
+                "重读同一本书要整本重下。见 ImageHostMapper.cacheKey 与基础测试 ImageCacheKeyTest。",
+            text.contains("diskCacheKey("),
+        )
+        // 反过来也要守住：内存 key 不能跟着一起设。
+        // Coil 的内存缓存存的是**按尺寸解码后的位图**，马赛克档解码到 24px、
+        // 正常档解码到显示尺寸，共用内存 key 会让两者互相覆盖。
+        assertTrue(
+            "不要给图片设 memoryCacheKey —— 马赛克档与正常档的解码尺寸不同，" +
+                "共用内存缓存 key 会把 24px 的马赛克位图当正常图放大渲染。",
+            !text.contains("memoryCacheKey("),
+        )
+    }
+
     // ---------- 扫描基建 ----------
 
     /**

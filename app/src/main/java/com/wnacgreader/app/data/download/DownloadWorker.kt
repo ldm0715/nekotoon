@@ -106,6 +106,9 @@ class DownloadWorker(
                 is PageResult.Ok -> {
                     done++
                     index++
+                    // 这一页成功了，说明新签名是好的 —— 计数归零，它才是「**连续**失效」。
+                    // 以前从不重置，实际是整本累计：495 页的书碰上 3 次分散的 403 就整本失败。
+                    signatureRefreshes = 0
                     downloads.updateProgress(aid, done, total)
                 }
 

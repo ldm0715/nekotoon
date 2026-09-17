@@ -181,24 +181,54 @@ class App : Application(), SingletonImageLoader.Factory {
 
 ---
 
-## 五、缓存标识：为什么「换过域名」不影响缓存
+## 五、缓存标识：`cacheKey` 为什么必须去掉域名和签名
 
-同一张图换域名后 URL 不同：
+同一张图换域名后 URL 不同，`verify` 签名还会轮换：
 
 ```
-https://img5.qy0.ru/data/3849/90/001.webp?verify=...
-https://img1.wnimg1.cfd/data/3849/90/001.webp?verify=...
+https://img5.qy0.ru/data/3849/90/001.webp?verify=1789603200-uFsujBVZ…
+https://img1.wnimg1.cfd/data/3849/90/001.webp?verify=1789624800-Wg1ylDk8…
 ```
 
-Coil 默认用 **URL 作为缓存 key**，所以这两个会被当成不同的图，各存一份。
+Coil **默认拿整个 URL 当缓存 key**，所以这两个会被当成不同的图，各存一份。
+后果比「多占一点磁盘」严重得多：
 
-本项目还叠加了一个更棘手的问题：**`verify` 签名按天轮换** ——
-同一张图每天的 URL 都不一样。这意味着**磁盘缓存每天都会失效一次**，
-重新下载全部图片。
+- **换域名**（线路降级、用户手动切图片线路）→ 缓存全部 miss
+- **`verify` 轮换**（6 小时 UTC 网格，一天 4 次）→ 缓存全部作废
 
-> 本项目目前的取舍：接受这个代价（磁盘 256MB 会淘汰旧数据），
-> 没有做自定义缓存 key。如果要优化，可以用 `memoryCacheKey` / `diskCacheKey`
-> 指定一个不含签名的稳定 key。
+也就是说，用完整 URL 当 key 等于**周期性地把整个图片磁盘缓存清空一次**，
+重读同一本书要整本重下。
+
+### 解法：照官方的 `imgCacheKey`
+
+官方 APK 里图片的「身份」是 `(子域名, 路径)` —— 域名和 query 都用
+`reDeriveImg()` 重新推导，那个函数和 `imgCacheKey()` 用的是**同一个正则**。
+本项目在 `ImageHostMapper.cacheKey()` 里做了等价实现：
+
+```
+https://img5.qy0.ru/data/3849/90/001.webp?verify=…    ┐
+https://img1.wnimg1.cfd/data/3849/90/001.webp?verify=… ├→ img/data/3849/90/001.webp
+//img5.wnacg.download/data/3849/90/001.webp?verify=…   ┘
+```
+
+同一张图换域名、换签名都是**同一条缓存**。它是安全的，因为换域名换的是同一份字节
+（实测 `img1.wnimg1.cfd` 与 `img5.qy0.ru` 字节数一致），而签名只在 query 里。
+
+### ⚠️ 只设 `diskCacheKey`，不要设 `memoryCacheKey`
+
+两者都挂在 `WorkSafe.kt` 的 `workSafeImageModel()` 里，但它只设磁盘 key：
+
+| | 存什么 | key 里能不能去掉尺寸 |
+|---|---|---|
+| 磁盘缓存 | **原始编码字节** | 能 —— 同一份字节与解码尺寸无关 |
+| 内存缓存 | **按尺寸解码后的位图** | **不能** |
+
+马赛克档把长边压到 24px、正常档按显示尺寸解码，**同一张图两种解码尺寸**。
+一旦指定了 `memoryCacheKey`，两者共用一条内存条目 ——
+结果是把 24px 的马赛克位图当成正常图放大渲染（或反过来，马赛克失效）。
+
+`WorkSafeGuardTest` 里有一条源码扫描测试同时钉住这两点：
+必须设 `diskCacheKey`，且不许出现 `memoryCacheKey`。
 
 ---
 

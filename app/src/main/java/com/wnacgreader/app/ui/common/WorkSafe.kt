@@ -5,6 +5,7 @@ import androidx.compose.runtime.compositionLocalOf
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.size.Scale
+import com.wnacgreader.app.data.net.ImageHostMapper
 import com.wnacgreader.app.data.prefs.WorkMode
 
 /**
@@ -36,31 +37,50 @@ private const val MOSAIC_PIXELS = 24
 /**
  * 按当前工作模式构造 Coil 的 model。
  *
- * - [WorkMode.OFF] → 直接把 model 交给 Coil，按显示尺寸解码
+ * - [WorkMode.OFF] → 按显示尺寸解码
  * - [WorkMode.MOSAIC] → 强制解码到 [MOSAIC_PIXELS]，再由 Compose 放大，形成马赛克
  * - [WorkMode.NO_IMAGES] → 返回 `null`，**不发起任何请求**
  *
  * [data] 是 `Any?` 而不是 `String?`：离线阅读时喂进来的是本地 `File`。
- * 现有的 `String` 调用点不受影响。
  *
  * ⚠️ 注意 [WorkMode.MOSAIC] **不阻止下载** —— 原图字节仍会走网络并写进
  * Coil 的磁盘缓存，只是不按原样渲染。要完全不落地只能用 [WorkMode.NO_IMAGES]。
+ *
+ * ## 为什么 OFF 档也要构造 ImageRequest
+ *
+ * 以前 OFF 档直接 `return data`，让 Coil 自己去建请求 —— 那样就没有位置挂
+ * [ImageRequest.Builder.diskCacheKey]。而**磁盘缓存的 key 必须由我们指定**：
+ * 默认 key 是整个 URL，含易变域名与 `verify` 签名（6 小时轮换），
+ * 等于每 6 小时把缓存全作废一次。见 [ImageHostMapper.cacheKey]。
  */
 @Composable
 fun workSafeImageModel(data: Any?): Any? {
     if (data == null) return null
     val mode = LocalWorkMode.current
     if (mode == WorkMode.NO_IMAGES) return null
-    if (mode == WorkMode.OFF) return data
 
     val context = LocalPlatformContext.current
-    return ImageRequest.Builder(context)
-        .data(data)
+    val builder = ImageRequest.Builder(context).data(data)
+
+    // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
+    // 且给它一个拼出来的 key 反而可能和远程那条撞上。
+    if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
+
+    if (mode == WorkMode.MOSAIC) {
         // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
-        .size(MOSAIC_PIXELS, MOSAIC_PIXELS)
-        .scale(Scale.FIT)
-        .build()
+        builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
+    }
+    return builder.build()
 }
+
+// ⚠️ **只设 `diskCacheKey`，不设 `memoryCacheKey`。**
+//
+// Coil 的内存缓存存的是**按尺寸解码后的位图**，而同一张图在两种模式下的解码尺寸不同
+// （马赛克 24px / 正常显示尺寸）。指定了 `memoryCacheKey` 就等于让两者共用一条内存条目，
+// 结果是把 24px 的马赛克位图当成正常图放大渲染。
+//
+// 磁盘缓存存的是**原始编码字节**，与解码尺寸无关，所以指定磁盘 key 是安全的 ——
+// 这也正是官方那套 `(子域名, 路径)` 标识想表达的东西。
 
 /**
  * 标题脱敏。

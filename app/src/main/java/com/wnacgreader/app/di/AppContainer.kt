@@ -72,6 +72,30 @@ class AppContainer(context: Context) {
     val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
 
     /**
+     * Coil 走**同一个** [imageClient]，复用 DoH 与限速逻辑。
+     *
+     * 缓存上限是**故意设的**：阅读器要跑 495 页的长图，默认内存缓存会 OOM。
+     *
+     * 声明在 [downloadRepo] 之前，是因为下载那条路径要查这个缓存
+     * （在线读过的页不该再下一遍）—— 顺序调过来就不用靠 lambda 做前向引用了。
+     */
+    val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageClient })) }
+        .memoryCache {
+            MemoryCache.Builder()
+                .maxSizePercent(appContext, MEMORY_CACHE_FRACTION)
+                .build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(appContext.cacheDir.resolve("image_cache").absolutePath.toPath())
+                .maxSizeBytes(DISK_CACHE_BYTES)
+                .build()
+        }
+        .crossfade(true)
+        .build()
+
+    /**
      * 后台下载专用。**刻意不复用 [imageClient]** ——
      * 后者的信号量只有 4 个 permit，后台下载会长期占满，阅读器每翻一页都要
      * 排在若干个 60s 超时的下载后面。
@@ -114,33 +138,29 @@ class AppContainer(context: Context) {
 
     val downloadRepo = DownloadRepo(
         dao = database.downloadDao(),
-        // 用下载专用 client：**不能复用 imageClient**，它的 4 个 permit 会被
+        // 用下载专用 client：**不能复用 imageClient**，它的 permit 会被
         // 后台下载长期占满，阅读器每翻一页都要排在 60s 超时的下载后面。
         client = downloadClient,
         json = json,
         filesDir = appContext.filesDir,
+        // 在线读过的页已经在 Coil 的磁盘缓存里 —— 直接复制过来，一个请求都不发。
+        // 官方 `doPage` 同样先 `getCachePathAsync(imgCacheKey(url))` 再决定下不下。
+        copyFromImageCache = { key, dest ->
+            val disk = imageLoader.diskCache
+            val snapshot = disk?.openSnapshot(key)
+            if (disk == null || snapshot == null) {
+                0L
+            } else {
+                // 复制必须在 snapshot 还开着的时候做：关掉之后这条缓存就可能被 LRU 淘汰
+                snapshot.use {
+                    runCatching {
+                        disk.fileSystem.copy(it.data, dest.absolutePath.toPath())
+                        dest.length()
+                    }.getOrDefault(0L)
+                }
+            }
+        },
     )
-
-    /**
-     * Coil 走**同一个** [imageClient]，复用 DoH 与限速逻辑。
-     *
-     * 缓存上限是**故意设的**：阅读器要跑 495 页的长图，默认内存缓存会 OOM。
-     */
-    val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageClient })) }
-        .memoryCache {
-            MemoryCache.Builder()
-                .maxSizePercent(appContext, MEMORY_CACHE_FRACTION)
-                .build()
-        }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(appContext.cacheDir.resolve("image_cache").absolutePath.toPath())
-                .maxSizeBytes(DISK_CACHE_BYTES)
-                .build()
-        }
-        .crossfade(true)
-        .build()
 
     init {
         // 把用户在设置里改过的 DoH 端点灌回去；没改过就保持默认

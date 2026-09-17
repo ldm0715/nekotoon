@@ -21,8 +21,17 @@ object HttpClients {
     private const val API_MIN_INTERVAL_MILLIS = 200L
     private const val API_MAX_CONCURRENT = 4
 
-    /** §10：图片下载并发 ≤ 5。图片量大，不做同域名间隔限制。 */
-    private const val IMAGE_MAX_CONCURRENT = 4
+    /**
+     * 图片并发。取官方阅读器 `net_conc_v1` 里 `img` 的默认值（3）。
+     *
+     * 官方值域是 1–6，默认 3；同一份配置里还有 `pf`（预读并发，默认 2）。
+     * 官方 UI 上写得很直白：「網絡差時不要調太高 —— 連接數越多越互相搶帶寬，
+     * 反而每張都下不完。卡頓或經常載入失敗時請往下調。」
+     *
+     * 图片量大，不做同域名间隔限制 —— 官方也没有同域间隔，它靠**逐页退避**
+     * （见 [com.wnacgreader.app.data.net.RetryBackoff]）来给失败重试节流。
+     */
+    private const val IMAGE_MAX_CONCURRENT = 3
 
     /** 后台下载并发。**要和阅读器分开**，见 [download] 的说明。 */
     private const val DOWNLOAD_MAX_CONCURRENT = 2
@@ -36,6 +45,7 @@ object HttpClients {
     fun bootstrap(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor(RequestCounter.interceptor("doh"))
         .build()
 
     /**
@@ -50,11 +60,13 @@ object HttpClients {
     fun probe(dns: okhttp3.Dns): OkHttpClient =
         base(dns, connectSeconds = 5, readSeconds = 5)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .addInterceptor(RequestCounter.interceptor("probe"))
             .build()
 
     /** API 客户端：走 [dns]，带全局限速。 */
     fun api(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
         base(dns, connectSeconds = 10, readSeconds = 20)
+            .addInterceptor(RequestCounter.interceptor("api"))
             .addInterceptor(ThrottleInterceptor(API_MIN_INTERVAL_MILLIS, API_MAX_CONCURRENT))
             .apply { if (debugLogging) addInterceptor(logger()) }
             .build()
@@ -69,6 +81,7 @@ object HttpClients {
      */
     fun image(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
         base(dns, connectSeconds = 15, readSeconds = 60)
+            .addInterceptor(RequestCounter.interceptor("image"))
             .addInterceptor(ThrottleInterceptor(0L, IMAGE_MAX_CONCURRENT))
             .apply { if (debugLogging) addInterceptor(logger()) }
             .build()
@@ -86,6 +99,7 @@ object HttpClients {
      */
     fun download(dns: okhttp3.Dns): OkHttpClient =
         base(dns, connectSeconds = 15, readSeconds = 60)
+            .addInterceptor(RequestCounter.interceptor("download"))
             .addInterceptor(ThrottleInterceptor(DOWNLOAD_MIN_INTERVAL_MILLIS, DOWNLOAD_MAX_CONCURRENT))
             .build()
 

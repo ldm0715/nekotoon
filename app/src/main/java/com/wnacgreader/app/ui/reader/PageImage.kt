@@ -40,6 +40,9 @@ fun PageImage(
         page = page,
         highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
+        // 开等待提示：加了逐页退避之后，6 个候选域名全失败最长要 60 秒才轮到
+        // 下面的 onExhausted，中途不给反馈用户只能盯着空白页。见 ReaderPageImage 的说明。
+        waitHint = true,
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(
                 pageNumber = pageNumber,

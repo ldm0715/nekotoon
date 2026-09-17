@@ -5,9 +5,11 @@ import com.wnacgreader.app.data.db.DownloadDao
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.data.net.ImageHostMapper
+import com.wnacgreader.app.data.net.RetryBackoff
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -70,6 +72,13 @@ class DownloadRepo(
     private val client: OkHttpClient,
     private val json: Json,
     private val filesDir: File,
+    /**
+     * 把 Coil 图片磁盘缓存里 [key] 的字节写进 [dest]，返回写入字节数；未命中返回 0。
+     *
+     * 做成注入的函数而不是直接依赖 Coil，是为了让 [DownloadRepo] 保持可单测
+     * （`DownloadRepoTest` 不碰 ImageLoader）。真实实现见 `AppContainer`。
+     */
+    private val copyFromImageCache: (key: String, dest: File) -> Long = { _, _ -> 0L },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -174,6 +183,16 @@ class DownloadRepo(
      *
      * ⚠️ 403 **不换域名** —— 那是 `verify` 签名过期，换哪个域名都一样，
      * 只能重拉 `act=pages`。区分这两件事是重试策略的核心。
+     *
+     * ## 候选之间按官方公式退避
+     *
+     * 第 0 个候选是首次尝试，第 i 个候选等同于**第 i 次重试**，等
+     * [RetryBackoff.delayMillis] 那么久再发。官方 `doPage` 就是这么做的
+     * （逐页 `{attempt, until}`，2/4/8/16/30s）。
+     *
+     * 这不是可有可无的礼貌：以前这里是**无间隔的 `for` 循环**，
+     * 而 `ThrottleInterceptor` 的同域间隔是**按 host 记**的、每个候选都是不同 host，
+     * 等于 6 个域名背靠背打出去 —— 一个失败页就是一次 6 连发。
      */
     suspend fun fetchPage(
         rawUrl: String,
@@ -185,14 +204,15 @@ class DownloadRepo(
         if (candidates.isEmpty()) return@withContext PageResult.Fatal("没有可用的图片域名")
 
         var lastRetryable: PageResult.Retryable? = null
-        for (candidate in candidates) {
+        for ((attempt, candidate) in candidates.withIndex()) {
+            if (attempt > 0) delay(RetryBackoff.delayMillis(attempt))
             when (val result = tryDownload(candidate, aid, index)) {
                 is PageResult.Ok -> return@withContext result
                 PageResult.Forbidden -> return@withContext PageResult.Forbidden
                 is PageResult.Fatal -> return@withContext result
                 is PageResult.Retryable -> {
                     lastRetryable = result
-                    Log.d(TAG, "第 $index 页域名失败，换下一个：${result.message}")
+                    Log.d(TAG, "第 $index 页域名失败，${RetryBackoff.delayMillis(attempt + 1)}ms 后换下一个：${result.message}")
                 }
             }
         }
@@ -204,6 +224,21 @@ class DownloadRepo(
         if (!dir.isDirectory && !dir.mkdirs()) return PageResult.Fatal("创建目录失败")
 
         val part = partFile(aid, index)
+        val target = pageFile(aid, index)
+
+        // ① 先查 Coil 的图片磁盘缓存 —— 在线读过的页不该再下一遍。
+        //    官方 `doPage` 也是先 `getCachePathAsync(imgCacheKey(url))`，命中就复用本地文件。
+        //    key 与读图共用（ImageHostMapper.cacheKey），所以「读过的书再下载」几乎零请求。
+        part.delete() // 复制要求目标不存在
+        val cachedBytes = runCatching {
+            copyFromImageCache(ImageHostMapper.cacheKey(url), part)
+        }.getOrDefault(0L)
+        if (cachedBytes > 0L && part.renameTo(target)) {
+            Log.d(TAG, "第 $index 页命中图片缓存，跳过下载（$cachedBytes 字节）")
+            return PageResult.Ok(cachedBytes)
+        }
+        part.delete()
+
         return try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (response.code == 403) return PageResult.Forbidden
@@ -225,7 +260,6 @@ class DownloadRepo(
                     return PageResult.Retryable("下到 0 字节")
                 }
                 // 先写 .part 再改名：中断时不会留下一个「看起来下好了」的半截文件
-                val target = pageFile(aid, index)
                 if (!part.renameTo(target)) {
                     part.delete()
                     return PageResult.Fatal("重命名失败")

@@ -53,6 +53,45 @@ object ImageHostMapper {
         imgDomains.map { map(raw, it) }.distinct()
 
     /**
+     * 图片的**稳定标识** —— 官方 `imgCacheKey` 的等价实现（`office/work/wnacg.js` L599765）。
+     *
+     * ```
+     * 官方原式：/^(https?:)?\/\/((?:t|img)\d+|webp)\.[^/]+(\/.*)?$/i
+     *           → 子域名去掉尾随数字，路径去掉 query，两者拼接
+     * ```
+     *
+     * **域名和 query 都不进 key**，因为这两段都是易变的传输细节：
+     * - 域名：换线路 / 失败降级都会换，但换的是同一份字节（实测 `img1.wnimg1.cfd`
+     *   与 `img5.qy0.ru` 返回同样字节数）；
+     * - query：`verify` 签名走 **6 小时 UTC 网格**轮换，一天变 4 次。
+     *
+     * 所以用完整 URL 当 key 等于**每 6 小时把整个磁盘缓存作废一次**，
+     * 重读同一本书要整本重下。官方把图片的「身份」定义为 `(子域名, 路径)`，
+     * 域名和 query 用 `reDeriveImg()` 重新推导 —— 那个函数用的是**同一个正则**。
+     *
+     * ```
+     * https://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsuj…  → img/data/3854/14/0001.webp
+     * //t4.wnacg.download/data/t/3370/28/17666028909263.gif                → t/data/t/3370/28/17666028909263.gif
+     * //webp.wnacg.download/data/3854/14/0001.webp.w1280.webp?verify=…     → webp/data/3854/14/0001.webp.w1280.webp
+     * ```
+     *
+     * 原图与 `lq` 的路径本身就不同，所以两者天然是两个 key，不会串味。
+     *
+     * 匹配不上时**原样返回**（与官方一致）—— 非 wnacg 图床的 URL 不做任何假设。
+     */
+    fun cacheKey(url: String): String {
+        val m = IMG_URL_PATTERN.matchEntire(url) ?: return url
+        val sub = m.groupValues[1].replace(TRAILING_DIGITS, "")
+        return sub + m.groupValues[2].substringBefore('?')
+    }
+
+    /** 官方那一条正则，原样搬过来。 */
+    private val IMG_URL_PATTERN =
+        Regex("""^(?:https?:)?//((?:t|img)\d+|webp)\.[^/]+(/.*)?$""", RegexOption.IGNORE_CASE)
+
+    private val TRAILING_DIGITS = Regex("""\d+$""")
+
+    /**
      * 取出 subdomain；返回 `null` 表示这条 URL 不归本类管（host 不在 [ORIGIN_BASE] 下）。
      *
      * ```

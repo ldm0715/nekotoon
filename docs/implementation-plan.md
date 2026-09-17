@@ -7,7 +7,7 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（59 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（74 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
@@ -450,8 +450,13 @@ GET {base}/?ctl=api&act={action}
 > `adb` 不在 PATH，用绝对路径。
 
 **JVM 单测能覆盖的**（已落地，`app/src/test/`）：
-图片域名替换的全部边界、`kw` 参数不被写成 `q`、信封 `code != 0` 抛 `ApiException`。
+图片域名替换的全部边界、图片缓存 key 的稳定性、退避时刻表、`kw` 参数不被写成 `q`、
+信封 `code != 0` 抛 `ApiException`。
 这些是**不需要设备**就能验证的部分，优先写。
+
+**限流参数全部来自官方 APK 的提取**，不是估的：见 [`rate-limit.md`](./rate-limit.md)
+与 [`changes/rate-limit-alignment.md`](./changes/rate-limit-alignment.md)。
+请求计数器（`RequestCounter`，logcat tag `ReqCount`）用来验证改动效果。
 
 **必须真机验的**：DoH 解析、线路探测与切换、Coil 实际下载、阅读器内存。
 
