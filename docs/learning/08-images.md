@@ -67,8 +67,12 @@ ImageRequest.Builder(context)
 
 **没指定尺寸时，Coil 不知道你要显示多大，只能按原图尺寸解码。**
 
-本项目的预加载代码一次加载 4 张 → **4 × 17.7MB ≈ 71MB**。
+当时本项目的预加载代码一次加载 4 张 → **4 × 17.7MB ≈ 71MB**。
 在内存受限的手机上，这很容易 OOM。
+
+> 那份手写的预加载后来**整套删掉了**：现在左右翻页交给 `HorizontalPager` 的
+> `beyondViewportPageCount`，竖排交给 `LazyColumn` 自带的预取，
+> 尺寸则交给 `AsyncImage` 从布局约束算。「不要手写预加载」是这一节留下的结论。
 
 雪上加霜的是：这个尺寸和真正显示时的尺寸**不一致**，
 Coil 的内存缓存 key 里包含尺寸 —— 所以等真正显示时，**这份缓存还用不上**，纯浪费。
@@ -237,7 +241,9 @@ https://img1.wnimg1.cfd/data/3849/90/001.webp?verify=… ├→ img/data/3849/90
 ```kotlin
 LazyColumn {
     items(pages, key = { it.index }) { page ->
-        AsyncImage(model = page.urlFor(highSpeed), ...)
+        // 阅读器并不直接写 AsyncImage —— 这一层在 ui/common/ReaderPageImage.kt 里
+        // （它负责失败退避重试、等待提示、本地文件优先）
+        ReaderPageImage(page = page, highSpeed = highSpeed, ...)
     }
 }
 ```
@@ -286,15 +292,23 @@ fun urlFor(highSpeed: Boolean): String =
 
 然后在 Compose 里：
 
+**本地文件优先**用 `dataFor()`，别直接用 `urlFor()` —— 后者只返回远程 URL，
+离线时会让已经下好的页**白白发一次网络请求**：
+
 ```kotlin
-AsyncImage(model = workSafeImageModel(page.urlFor(highSpeed)), ...)
+AsyncImage(model = workSafeImageModel(page.dataFor(highSpeed)), ...)
 ```
 
 `workSafeImageModel` 会根据「工作场合模式」决定：
 
-- 正常 → 直接返回 URL 字符串
+- 正常 → 返回一个按**布局约束**定尺寸的 `ImageRequest`（不手动 `.size()`）
 - 马赛克 → 返回一个解码到 24px 的 `ImageRequest`
 - 不出图 → 返回 `null`（**不发任何请求**），显示页码占位
+
+⚠️ **正常档也是 `ImageRequest`，不是直接返回 URL 字符串。**
+磁盘缓存 key 必须由我们指定（见第五节），而挂 key 需要先有一个
+`ImageRequest.Builder` —— 返回裸字符串就没有地方挂了。
+代价是调用方拿到的永远是对象；好处是三种模式走同一条构造路径。
 
 > 把「URL 该怎么给 Coil」封装成一个函数，比在每个调用处写 if-else 清楚得多。
 
@@ -377,8 +391,9 @@ data class ReaderPage(
 
 1. **本地文件不要重试** —— 文件不在就是不在，重试毫无意义。`ReaderPageImage`
    对 `localFile != null` 的页只给一次机会。
-2. `workSafeImageModel` 的参数要从 `String?` 放宽到 `Any?`，才能同时接受 URL 和 `File`
-   （现有传 `String` 的调用点源码兼容）
+2. `workSafeImageModel` 的参数是 `Any?`（不是 `String?`），才能同时接受 URL 和 `File`。
+   它内部用 `if (data is String)` 区分两者 —— **只有远程 URL 才设 `diskCacheKey`**，
+   本地 `File` 不设：本地文件没有域名/签名问题，而拼出来的 key 反而可能和远程那条撞上。
 
 ---
 
@@ -392,6 +407,7 @@ data class ReaderPage(
 | `ui/common/AlbumGrid.kt` | `AsyncImage` 的典型用法 |
 | `ui/reader/PageImage.kt` | 重试到顶后的重试入口、等待提示开关 |
 | `ui/common/ReaderPageImage.kt` | 失败退避重试 + 等待提示；**不换图片域名** |
+| `data/net/RetryBackoff.kt` | 退避公式 `min(30000, 2000×2^min(attempt-1,4))`，阅读器与下载共用 |
 | `ui/reader/ReaderScreen.kt` | LazyColumn / Pager 里的图片、`beyondViewportPageCount` |
 | `ui/reader/ZoomablePage.kt` | 按 `w`/`h` 预分配占位 |
 | `data/net/ImageHostMapper.kt` | 图片域名替换（用全局域名换一次） |

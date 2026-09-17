@@ -489,7 +489,9 @@ if (onLoadMore != null) {
   这里用它是因为「值从 false 变 true 的瞬间」才算一次触发。
 
 ⚠️ **调用方必须保证 `onLoadMore` 幂等**（重复调用安全）。
-本项目的 `AlbumsPager.loadMore()` 里就有 `if (loading || !hasMore) return` 的守卫。
+本项目的 `AlbumsPager.loadMore()` 里就有
+`if (loading || !hasMore || !loadedOnce) return` 的守卫
+（`!loadedOnce` 那一项是防「首屏还没回来就触发加载更多」）。
 
 ### ⚠️ 但同一个守卫用在「换条件」上就是 bug
 

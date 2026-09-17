@@ -42,8 +42,9 @@ client.newCall(request).enqueue(callback)
 > ⚠️ `.use { }` 是 Kotlin 的**自动关闭**语法，等价于 try-with-resources。
 > OkHttp 的 `Response` 必须关闭，否则连接池会泄漏。
 
-本项目在 `LineManager` 里用同步版（包在 `withContext(Dispatchers.IO)` 里），
-其余场景全部走 Retrofit 的 `suspend` 函数。
+本项目在 `LineManager`、`DownloadRepo`（逐页下载）和 `ImageDomainProbe`
+里用同步版（包在 `withContext(Dispatchers.IO)` 里），
+其余场景走 Retrofit 的 `suspend` 函数。
 
 ---
 
@@ -77,8 +78,8 @@ Retrofit.Builder().baseUrl("https://api.example.com/").build()
 suspend fun user(@Path("id") id: Int): User
 ```
 
-**但本项目有 7 条线路**，请求要能在它们之间切换。如果 baseUrl 固定，
-就得**每条线路建一个 Retrofit 实例**。
+**但本项目的线路不只一条**（内置 4 条种子 + 服务端下发的），请求要能在它们之间切换。
+如果 baseUrl 固定，就得**每条线路建一个 Retrofit 实例**。
 
 改用 `@Url` 之后：
 
@@ -181,17 +182,27 @@ private class ThrottleInterceptor(
 ```
 
 **为什么需要**：上游在 Cloudflare 后面，速率限制**没有验证过**（不做压测）。
-保守实现：API 全局并发 ≤ 4、同域名间隔 ≥ 200ms。
+API 侧按保守值实现：**全局并发 ≤ 4、同域名间隔 ≥ 200ms**。
 
-**注意图片客户端用不同的参数**：
+**注意三个客户端用的参数不一样**：
 
 ```kotlin
-HttpClients.api(dohDns, debugLogging = true)      // 间隔 200ms，并发 4
-HttpClients.image(dohDns, debugLogging = true)    // 间隔 0，并发 4
+HttpClients.api(dohDns, debugLogging = true)       // 并发 4，同域间隔 200ms
+HttpClients.image(dohDns, debugLogging = true)     // 并发 3，无间隔
+HttpClients.download(dohDns)                       // 并发 2，同域间隔 200ms
 ```
 
-图片一次要拉几十上百张，如果也加 200ms 间隔会慢得没法用。
-**同一条规则不能无脑套到所有请求上。**
+图片一次要拉几十上百张，再加 200ms 间隔会慢得没法用 —— 它的节流靠**逐页退避**
+（[`RetryBackoff`](../../app/src/main/java/com/wnacgreader/app/data/net/RetryBackoff.kt)，
+2/4/8/16/30s）而不是间隔。**同一条规则不能无脑套到所有请求上。**
+
+> 并发 3 不是随手定的：2026-09-18 从官方 APK 里反编译出官方阅读器的图片并发默认值
+> 就是 3，下载并发默认 2（和本项目本来就一致）。提取过程与其余参数见
+> [`rate-limit.md`](../rate-limit.md)。
+
+⚠️ 顺带记住 `ThrottleInterceptor` 的间隔是**按 host 记**的（`lastRequestAt` 是一张
+`host → 时间戳` 的表）。这是对的 —— 限速保护的是上游某个域，不是「本 App 的请求」。
+但要知道它的含义：**换了 host 就等于换了名额**。
 
 ---
 
@@ -220,7 +231,8 @@ class DohDns(...) : Dns {
 | 干净解析器解析 `img5.wnacg.download` | ❌ **NXDOMAIN（域名根本不存在）** |
 
 关键在最后一条：那个域名**不是被污染成假 IP，而是 DNS 里根本没有**。
-所以 DoH 也救不了它 —— 真正解决问题的是**换域名**（见 `ImageHostMapper`）。
+所以 DoH 也救不了它 —— 真正解决问题的是**把 URL 换成用户选的那个图片域名**
+（`ImageHostMapper.map()`，见 08）。
 
 **结论：DoH 降级为「异常网络的兜底」，顺序反成「系统 DNS 优先」。**
 
@@ -523,12 +535,18 @@ data/api/
 data/net/
 ├── DohDns.kt            自定义 Dns，系统 DNS 优先 + DoH 兜底
 ├── HttpClients.kt       OkHttp 客户端工厂 + 限速拦截器
-├── LineManager.kt       线路池、探测、失败切换
-└── ImageHostMapper.kt   图片域名替换（见 08）
+├── LineManager.kt       线路池、探测、持久化（**没有失败切换**，见本篇 §八）
+├── ImageHostMapper.kt   图片域名替换 + 缓存 key（见 08）
+├── ImageDomainProbe.kt  各图片域名的 TTFB 测速（只给设置页用）
+├── RetryBackoff.kt      页级退避公式 2/4/8/16/30s（阅读器与下载共用）
+└── RequestCounter.kt    只记数的请求统计，logcat tag `ReqCount`
 
 data/repo/
 ├── BrowseRepo.kt        浏览相关接口
-└── ReaderRepo.kt        阅读器接口
+├── ReaderRepo.kt        阅读器接口
+├── DownloadRepo.kt      下载落盘、重试、查图片缓存
+├── DetailRepo.kt        详情
+└── LibraryRepo.kt       书架（Room）
 ```
 
 分层是：
@@ -536,7 +554,7 @@ data/repo/
 ```
 界面 → ViewModel → Repo → Service(Retrofit) → OkHttp
                      ↑
-                LineManager 在这里拦截，负责换线
+                LineManager 在这里提供当前线路（失败不自动换线，见本篇 §八）
 ```
 
 ---
@@ -547,7 +565,7 @@ data/repo/
 |---|---|
 | `data/net/HttpClients.kt` | 超时配置、限速拦截器、日志拦截器 |
 | `data/net/DohDns.kt` | 自定义 `Dns` 的完整实现 |
-| `data/net/LineManager.kt` | `withLine` 的失败切换、`IOException` 的用法 |
+| `data/net/LineManager.kt` | `withLine` 固定用当前线路、`IOException` 的用法 |
 | `data/api/ApiUrls.kt` | URL 拼接、`unwrap()` |
 | `data/api/ApiException.kt` | 为什么不用 `IOException` 做父类 |
 | `data/api/WnacgService.kt` | `@Url` 的用法 |

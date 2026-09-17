@@ -254,7 +254,7 @@ CompositionLocalProvider(LocalWorkMode provides workMode) {
 
 // 3. 任意深处读取，不用改中间任何函数的签名
 @Composable
-fun workSafeImageModel(url: String?): Any? {
+fun workSafeImageModel(data: Any?): Any? {
     val mode = LocalWorkMode.current
     ...
 }

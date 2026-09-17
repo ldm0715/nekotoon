@@ -116,7 +116,8 @@ private suspend fun probeAll(bases: List<String>): List<ProbeResult> = coroutine
 }
 ```
 
-四条线路**同时**探测，总耗时等于最慢的那条，而不是四条相加。
+这些线路**同时**探测，总耗时等于最慢的那条，而不是逐条相加。
+（条数是「内置种子 + 服务端下发/上次记下的」去重后的数量，通常 4~10 条。）
 
 ### `coroutineScope { }` 和 `withContext(Dispatchers.IO)`
 
@@ -270,8 +271,8 @@ val state by viewModel.state.collectAsStateWithLifecycle()
 | `collectAsStateWithLifecycle()` | App 退到后台 → 停止收集；回到前台 → 恢复 |
 
 **为什么重要**：后台还收集意味着后台还在收数据、还在重组、还在耗电。
-本项目还有更具体的例子 —— 阅读器的页索引变化会触发预加载，
-**App 在后台时不该继续预加载**。
+本项目还有更具体的例子 —— 阅读器的页索引变化会**触发一次防抖的进度落盘**
+（写 Room，`PROGRESS_SAVE_DEBOUNCE_MS = 500`），**App 在后台时不该继续写**。
 
 ### `initialValue` 参数
 
@@ -315,15 +316,36 @@ viewModelScope.launch {
 }
 ```
 
-本项目的用法里，`runCatching` 包的都是**真正的请求**，
-且外面没有依赖取消信号的逻辑，所以是安全的。
+**光「吃掉信号」还不算最糟 —— 真正会出事的是它接着写了状态。**
 
-**严格做法**是自己判断：
+本项目 [`AlbumsPager`](../../app/src/main/java/com/wnacgreader/app/ui/common/AlbumsPager.kt)
+换条件（切分类 / 换关键词）时会 `firstPageJob?.cancel()` 掉上一次请求。
+如果那个被取消的请求的 `runCatching` 把它当成普通失败，
+就会写一条 `error` 到状态里 —— **把新条件刚拿到的结果顶掉**，
+界面显示成「加载失败」。
+
+所以那里显式区分：**取消不是失败，什么都不写。**
 
 ```kotlin
-runCatching { ... }
-    .onFailure { if (it is CancellationException) throw it }
+try {
+    val data = loader(page)
+    if (gen != generation) return@launch      // 迟到的旧结果，丢掉
+    _state.update { ... }
+} catch (e: CancellationException) {
+    throw e                                   // ← 取消：重抛，不写状态
+} catch (e: Exception) {
+    if (gen != generation) return@launch
+    _state.update { it.copy(loading = false, error = e.friendlyMessage()) }
+}
 ```
+
+**判断标准：外面有没有「一旦取消就不该有副作用」的要求。**
+有就别用 `runCatching`（或者像这里一样换回 `try/catch` 显式重抛）。
+
+> 本项目其余地方的 `runCatching` 包的还是「发出去就等着」的普通请求，
+> 没有这个要求，仍然是方便的写法 —— 但要记住它这个行为。
+> 哪天某处开始依赖取消信号，那里就得跟着换掉。
+> 详见 [`changes/category-picker-refresh.md`](../changes/category-picker-refresh.md)。
 
 ---
 

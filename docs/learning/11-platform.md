@@ -167,8 +167,11 @@ Compose 会自动响应配置变化重新组合。
 - `INTERNET` —— 网络
 - `ACCESS_NETWORK_STATE` —— 判断网络状态
 
-**没有申请任何存储权限** —— 因为目前不下载文件。Phase 6 做下载时会需要
-（而且现代 Android 推荐用 SAF，不需要 `WRITE_EXTERNAL_STORAGE`）。
+**没有申请任何存储权限** —— 而且现在有下载功能也不需要：文件落在
+**应用私有目录** `filesDir/downloads/{aid}/`，读写自己的私有目录是零权限的。
+
+（现代 Android 也不推荐 `WRITE_EXTERNAL_STORAGE`。要让文件管理器看见、或者导出到
+用户选的位置，才需要走 SAF —— 本项目没做，见 10 篇。）
 
 ### `android:icon`
 

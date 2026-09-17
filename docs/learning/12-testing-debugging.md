@@ -297,8 +297,28 @@ adb shell am start -n com.wnacgreader.app/.MainActivity
 # 3. 操作应用（或等几秒）
 
 # 4. 导出日志
-adb logcat -d -s Http:V LineManager:V DohDns:V
+adb logcat -d -s Http:V LineManager:V DohDns:V ReqCount:I
 ```
+
+### 「到底发了多少请求」——`ReqCount` ★
+
+要判断「是不是打太多请求了」，光看 `Http` 的逐条日志数不过来。
+本项目有个只记数、不改行为的拦截器（`data/net/RequestCounter.kt`），
+按 **用途 + host** 分桶，每累计 50 个请求往 logcat 打一行汇总：
+
+```bash
+adb logcat -s ReqCount:I
+```
+
+```
+I/ReqCount: 累计 67 个请求：
+  62	image img5.qy0.ru
+   3	api api.wnacgapp1.date
+   2	doh cloudflare-dns.com
+```
+
+它是**唯一能验证缓存有没有生效**的手段 —— 读同一本书两次，
+第二次 `image` 那行应该消失或接近 0。没有它，就只能靠猜。
 
 **先清空**很重要，否则会混进一堆之前的日志。
 
@@ -636,7 +656,12 @@ unzip -o -q "$AAR" classes.jar
 | 文件 | 看什么 |
 |---|---|
 | `app/src/test/.../ImageHostMapperTest.kt` | 边界覆盖、期望值来自实测 |
+| `app/src/test/.../ImageCacheKeyTest.kt` | 缓存 key 的正则边界（子域名去尾随数字、去 query） |
+| `app/src/test/.../RetryBackoffTest.kt` | 退避公式 2/4/8/16/30s、指数封顶 |
+| `app/src/test/.../OrderedImgDomainsTest.kt` | 域名顺序只认用户选择，**RTT 不影响顺序** |
+| `app/src/test/.../AlbumsPagerTest.kt` | generation 作废旧请求、`refresh` 不被 `loading` 挡 |
 | `app/src/test/.../ApiUrlsTest.kt` | 测「静默失败」的坑（`kw` vs `q`）、测异常 |
+| `app/src/test/.../WorkSafeGuardTest.kt` | **源码扫描**式测试：必须设 `diskCacheKey`、不许出现 `memoryCacheKey` |
 | `app/build.gradle.kts` | `testImplementation(libs.junit)` |
 
 ## 延伸
