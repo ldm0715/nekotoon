@@ -5,6 +5,22 @@
 >
 > 上一阶段的动效基础设施与返回键见
 > [`motion-and-back-navigation.md`](./motion-and-back-navigation.md)。
+>
+> ---
+>
+> ## ⚠️ 后面的手势归属已经反转 —— 先读这一段
+>
+> 本文描述时，**外层（四个大 tab）可拖拽、内层（页内 tab）不可拖拽**。
+> 2026-09-18 晚些时候反过来了：**外层 `userScrollEnabled = false`，横滑只切页内的 tab**。
+> 见 [`inner-tab-swipe.md`](inner-tab-swipe.md)。
+>
+> 所以读这篇时注意：
+>
+> - **架构、滚动位置保活、`blockTouches`、`pageChrome`、转场与掉帧那几节全部仍然有效。**
+> - 凡是讲「谁抢谁的手势」的地方（**§1.7**、起因里那句「跟手拖拽」、
+>   别踩回去第 6 条、验收清单 A4/A5/B3/B4）**都已作废**，文中逐处标了。
+> - 「外层可拖拽」当初的动机（内容在隔壁的空间感）现在由**页内 tab** 承担，
+>   大 tab 只能点底栏切。
 
 ## 起因
 
@@ -96,6 +112,11 @@ settings 现在不是 destination 了，那么写会**直接抛 `IllegalArgument
 
 ### 1.7 内部 tab：**禁用拖拽**的 pager
 
+> ⚠️ **2026-09-18 已反转**：下面这段的理由**不再成立**（外层现在不可拖拽）。
+> 内层现在**就是可拖拽的那一层**，`userScrollEnabled = true`。
+> 见 [`inner-tab-swipe.md`](inner-tab-swipe.md)。
+> 本节仍然有效的只有「不能用裸 `when`」和「`visited` 门禁」两条。
+
 首页（推荐/分类/排行）和书架（收藏/浏览记录/已缓存）原来是裸 `when`。
 
 不能退回 `when`（切走销毁整棵子树、而且外面没有任何 `SaveableStateProvider` 接着，
@@ -105,7 +126,7 @@ settings 现在不是 destination 了，那么写会**直接抛 `IllegalArgument
 ```kotlin
 HorizontalPager(
     state = innerPager,
-    userScrollEnabled = false,   // ★ 不消费横向拖拽
+    userScrollEnabled = false,   // ★ 不消费横向拖拽 —— ⚠️ 现在这里是 true
     beyondViewportPageCount = N - 1,
 ) { page -> if (page in visited) 内容 else Box(fillMaxSize) }
 ```
@@ -310,7 +331,10 @@ activeMode            = {vsyncRate=60.00 Hz}
 3. **所有滚动 state 在任何提前返回之前无条件声明**（2.4）。
 4. **二级页必须挂 `pageChrome()`** —— 不挂会透出下面的列表，而且很难发现。
 5. **阅读器不要挂 `pageChrome()`**，它自己铺纯黑。
-6. **内部 tab 不能改成可拖拽的 pager**，会和外层抢横向手势。
+6. ~~**内部 tab 不能改成可拖拽的 pager**，会和外层抢横向手势。~~
+   ⚠️ **2026-09-18 已反转**：现在正是内部可拖拽、外层不可拖拽
+   （`userScrollEnabled = false`）。手势归属整个翻过来了，
+   见 [`inner-tab-swipe.md`](inner-tab-swipe.md)。
 7. **`downloads_page` 与 pager 第 3 页共用 ViewModel 是刻意的**，别拆成两个。
 8. **改 `beyondViewportPageCount` 之前先想清楚滚动位置靠什么保活** ——
    这一块来回踩了三轮（第二节）。
@@ -336,17 +360,20 @@ activeMode            = {vsyncRate=60.00 Hz}
   - ✅ 什么都不发生
   - ❌ 穿透到下面的列表
 - [ ] **A4** 二级页压着时，用横滑手势划底部 tab 所在的区域
-  - ✅ 划不动（`userScrollEnabled = atTabLevel`）
-- [ ] **A5** 回到 tab 层（返回退出二级页），横滑正文区域
-  - ✅ **能划动**。❌ 划不动 → `blockTouches` 被写成了「条件性生效」而不是
-    「条件性增删修饰符」，这是最容易犯的那个错
+  - ✅ 划不动
+  - ⚠️ **2026-09-18 起这一条已不是有效判据**：tab 层永远 `userScrollEnabled = false`，
+    划不动不再能证明 `blockTouches` 生效。要看穿不穿，只信 A1 / A3 那两条**点击**用例
+- [ ] **A5** ~~回到 tab 层，横滑正文区域 → 能划动~~
+  ⚠️ **已作废**（2026-09-18）：横滑正文区域现在切的是**页面内**的 tab，
+  不再是底部大 tab。见 [`inner-tab-swipe.md`](inner-tab-swipe.md)
 
 ## B. tab 切换
 
 - [ ] **B1** 底栏**相邻**切换（首页↔书架、书架↔下载）：有横扫动画
 - [ ] **B2** 底栏**跨页**切换（首页↔设置，距离 3）：有横扫动画，不是硬切
-- [ ] **B3** 手指在正文区域**左右拖动**：内容跟手
-- [ ] **B4** 松手后吸附到正确的一页
+- [ ] **B3** ~~手指在正文区域**左右拖动**：内容跟手~~ ⚠️ **已作废**（2026-09-18）：
+  正文横滑现在只切页面内的 tab，底部大 tab 滑不动。见 [`inner-tab-swipe.md`](inner-tab-swipe.md)
+- [ ] **B4** ~~松手后吸附到正确的一页~~ ⚠️ 同上作废
 - [ ] **B5** 非首页 tab 按返回 → **滑回首页**
 - [ ] **B6** 首页按返回 → 弹「再返回一次退出」；2 秒内再按 → 退出
 - [ ] **B7** 首页「更多」→ 切到分类并选中那个分类
@@ -424,7 +451,7 @@ activeMode            = {vsyncRate=60.00 Hz}
 | 现象 | 大概位置 |
 |---|---|
 | A 组：点顶栏空白处点开了书 | `ui/nav/PageChrome.kt` 的 `blockTouches()`；或 `Routes.SHELL` 的空壳里被加了 `pointerInput` |
-| A5：tab 层划不动 | `blockTouches` 被写成了「条件性生效」，必须是「条件性增删修饰符」 |
+| A5：tab 层划不动 | ⚠️ 该用例已作废（见 `inner-tab-swipe.md`）。触摸穿透只信 A1 / A3 |
 | D 组：二级页透出列表 | 那个 destination 没挂 `Modifier.pageChrome()` |
 | C 组：位置丢 | 对应页面里滚动 state 是不是**在某个提前返回之后**声明的 |
 | H1：启动多请求 | `HomeScreen` / `ShelfScreen` 内部 pager 的 `visited` 门禁 |

@@ -298,7 +298,11 @@ fun AppNavHost(
         viewModel(factory = SettingsViewModel.factory(container))
 
     /**
-     * 四个 tab。`userScrollEnabled` 在二级页压上来时要关掉，否则横滑会穿透过去。
+     * 四个 tab。**这一层不接手势**（`userScrollEnabled = false`）—— 横滑归
+     * 页面内的 tab，见 [com.wnacgreader.app.ui.common.TabPager]。
+     *
+     * 它留在这里只为了两件事：**切 tab 的动画**（`switchTo` / 返回键的滑回首页），
+     * 以及**常驻组合**带来的滚动位置保活。
      *
      * ## 全部常驻（`TABS.size - 1`）
      *
@@ -388,7 +392,9 @@ fun AppNavHost(
             ) { inner ->
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = atTabLevel,
+                    // ★ 永远关掉。横滑归**页面内的 tab**（`TabPager`），这一层只保留
+                    // 程序化切换的动画（点底栏 / 返回键滑回首页）。
+                    userScrollEnabled = false,
                     // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
                     // 理由见上面 pagerState 的注释（附实测数字）。
                     beyondViewportPageCount = TABS.size - 1,

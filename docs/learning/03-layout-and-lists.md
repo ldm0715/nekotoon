@@ -233,6 +233,50 @@ HorizontalPager(
 pagerState.currentPage
 ```
 
+### ★ 横滑 pager 套横向列表：手势归谁
+
+横向可滚的东西叠在一起就会抢手势，**默认规则是「从里往外让」**：
+
+1. 手指按下 → 最里层那个 `scrollable` 先拿到事件（`Main` 通道从叶子往根走）。
+2. 它先滚，**滚到头之后用剩的位移再往上传**给外层 —— 这就是嵌套滚动。
+3. 外面那层 pager 于是接着滑。表现就是「横向列表滚到最后一条，整个页面翻走了」。
+
+所以「谁是可滑的那一层」是一个**必须显式选**的设计决定，靠 `userScrollEnabled` 表达：
+
+```kotlin
+// 外层（底部大 tab）：只保留程序化切换的动画，不接手势
+HorizontalPager(state = outer, userScrollEnabled = false, ...)
+    // 内层（页内 tab）：横滑归它
+    HorizontalPager(state = inner, userScrollEnabled = true, ...)
+```
+
+**反过来配就是经典 bug**：两层都开，谁在里面谁赢，外层永远划不动；
+两层都关，横向手势全丢，只剩点击。
+
+### ★ 也可以只让**某一块区域**不把手势交出去
+
+有时候不想要「滚到头就翻页」——比如一排分组胶囊，用户在上面横滑的意图
+**只可能是滚胶囊**，不该顺带翻页。这时候在那块区域挂一个
+`NestedScrollConnection`，把 `onPostScroll` 里剩下的横向位移吃掉：
+
+```kotlin
+override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+    Offset(available.x, 0f)      // 横向独吞，纵向放过
+```
+
+⚠️ **光堵这一条不够**。横向位移有两个来源：
+
+| 手指落在哪 | 走哪条路 | 光靠 nestedScroll 能挡住吗 |
+|---|---|---|
+| 可滚子节点上（胶囊、列表） | 子级滚完 → 嵌套滚动往上派发 | ✅ |
+| 这一层里没有可滚子节点的地方（内边距、行尾按钮） | 压根不派发嵌套滚动，直接到外层 pager | ❌ 得再挂 `pointerInput` 消费 |
+
+所以完整的做法是**两条一起堵**（本项目是 `Modifier.isolateHorizontalScroll()`，
+在 `ui/common/GestureIsolation.kt`）。
+
+反过来注意：只挂 `pointerInput` 也不行 —— 它拦不住**松手之后的惯性**
+（fling 不走指针事件，只走嵌套滚动的 `SideEffect` 派发）。
+
 ---
 
 ## 五、★ 嵌套滚动容器的崩溃陷阱
@@ -575,6 +619,7 @@ fun MyComponent() { ... }
 | `ui/settings/SettingsScreen.kt` | 整页一个 `LazyColumn`（解法 2） |
 | `ui/reader/ReaderScreen.kt` | `LazyColumn` / `HorizontalPager`、滚动状态 |
 | `ui/reader/ZoomablePage.kt` | `BoxWithConstraints` + `aspectRatio` |
+| `ui/common/GestureIsolation.kt` | 让一块区域独吞横向手势（**嵌套滚动 + 指针两层一起堵**） |
 
 ## 延伸
 

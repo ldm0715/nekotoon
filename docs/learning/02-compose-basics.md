@@ -236,13 +236,17 @@ var expanded by rememberSaveable { mutableStateOf<Int?>(null) }
 var expandedId by rememberSaveable { mutableIntStateOf(-1) }
 ```
 
-同理，`enum` 虽然是 `Serializable`，本项目也改成了存它的**序号**：
+同理，`enum` 虽然是 `Serializable`，能不用它就不用它 —— 存**序号**或**名字**更稳：
 
 ```kotlin
-// 本项目 ui/home/HomeScreen.kt
+// 通用做法：存序号，读的时候再还原
 var tabIndex by rememberSaveable { mutableIntStateOf(0) }
 val tab = HomeTab.entries[tabIndex]
 ```
+
+> ⚠️ 本项目 `ui/home/HomeScreen.kt` **已经不是这么写的了**（2026-09-18 起）：
+> 页内 tab 的当前页由 `rememberTabPager(...)` 统一管，而 `PagerState` 本身就是
+> `rememberSaveable` 的，页面里不再另存一份序号。上面这段只作为写法示例。
 
 ### `mutableIntStateOf` / `mutableFloatStateOf`
 

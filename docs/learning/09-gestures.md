@@ -295,6 +295,12 @@ Modifier
 |---|---|
 | `ui/reader/ZoomablePage.kt` | 完整的自定义手势循环、`ZoomState`、点击区域 |
 | `ui/reader/ReaderScreen.kt` | `userScrollEnabled = !zoomed` 的锁定逻辑 |
+| `ui/nav/PageChrome.kt` | `blockTouches()`：「条件性**增删修饰符**，不是条件性生效」的范例 |
+| `ui/common/GestureIsolation.kt` | 让**一块区域**独吞横向手势（嵌套滚动 + 指针两层一起堵） |
+| `ui/common/TabPager.kt` | 页内 tab 的「点 / 滑」双向同步，以及「路过 ≠ 访问」 |
+
+> 📌 横向手势在两个可滚容器之间怎么仲裁、以及为什么「只堵嵌套滚动」会漏掉一半，
+> 见 [03 · 布局与列表](03-layout-and-lists.md) 的「横滑 pager 套横向列表：手势归谁」。
 
 ## 延伸
 

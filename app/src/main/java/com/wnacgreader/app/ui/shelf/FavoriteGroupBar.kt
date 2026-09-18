@@ -47,6 +47,7 @@ import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.ui.common.FILTER_HEIGHT
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
+import com.wnacgreader.app.ui.common.isolateHorizontalScroll
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -127,7 +128,14 @@ fun FavoriteGroupBar(
     }
 
     Row(
-        modifier = modifier.fillMaxWidth().height(TOOLBAR_HEIGHT),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(TOOLBAR_HEIGHT)
+            // ⚠️ 这一条不能省。外层书架 pager 现在**可滑**，而底下那条 LazyRow 是横向
+            // 可滚的 —— 默认的嵌套滚动会在胶囊滚到头之后把用剩的位移交给 pager，
+            // 表现就是「滚到最后一条，页面自己翻到了下一个 tab」。
+            // 挂上它之后，手指落在这一条上**只滚分组**，横向手势不外泄。
+            .isolateHorizontalScroll(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LazyRow(

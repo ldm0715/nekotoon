@@ -81,3 +81,4 @@
 | 2026-09-18 | [favorites-pin-and-multiselect](favorites-pin-and-multiselect.md) | 收藏列加搜索 / 多选（**仅限当前分组**）；分组条只显示**钉住的**（`默认` + 当前选中项永远在）；底部「移出分组」+「取消收藏」两个动作；DB v3→v4 加 `pinned`（**实体上必须带 `@ColumnInfo(defaultValue)`，只改迁移会装机崩**） |
 | 2026-09-18 | [search-route-pattern](search-route-pattern.md) | 首页进搜索页预填 `{kw}` 并自动搜一次：`navigate()` 被传了 **route pattern** 而不是实例路由，`navArgument` 的 `defaultValue` 只在参数缺席时兜底；`detail-tag-click-to-search` 的检查项 C1 预言过却没执行 |
 | 2026-09-18 | [secondary-page-content-color](secondary-page-content-color.md) | 暗色下二级页大片文字图标发黑（搜索页联想词"消失"就是它）：`LocalContentColor` 默认值是纯黑、**只有 `Surface` 提供**，而二级页的 NavHost 是 `Scaffold` 的兄弟节点；顺带修好阅读器顶栏/底栏（`Surface(color = 主题色.copy(alpha=…))` 解析不出 `on*`） |
+| 2026-09-18 | [inner-tab-swipe](inner-tab-swipe.md) | 横滑只切**页面内**的 tab，大 tab 不再可滑（**把两个 pager 的可滑动性对调**，切换动画全保留）；新增 `rememberTabPager` 管「点/滑/`visited` 门禁」与 `Modifier.isolateHorizontalScroll()` 圈住分组条的手势；**程序化切换途中的中间页不算"访问过"** |

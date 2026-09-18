@@ -133,6 +133,22 @@ navController.navigate(Routes.detail(album.id))
 
 ## 四、底部导航
 
+> ### ⚠️ 本节是**通用套路**，本项目现在不这么干
+>
+> 下面这套「一个 tab 一个 destination + `popUpTo` / `saveState`」是 Navigation 库的
+> 标准写法，**本项目已经不用了**：四个 tab 改成了同一个 `HorizontalPager` 的四页，
+> 二级页由 NavHost 叠在上面承载（见
+> [`../changes/tab-pager-navigation.md`](../changes/tab-pager-navigation.md)）。
+>
+> 不用它的原因是两条硬伤：
+>
+> 1. **状态保活靠 `saveState` / `restoreState` 的隐式恢复**，而 pager 的四页常驻组合后
+>    `remember` 的原生语义就够用，还顺带把「切走销毁子树」这类问题一并消掉。
+> 2. **切 tab 变得没有空间感** —— 那是整个内容区做一次转场，不是"内容在隔壁"的翻页。
+>
+> 那三个选项的**含义**仍然值得理解（很多 App 就是这么写的），所以下面保留。
+> 只是别照着改本项目的代码。
+
 ```kotlin
 private val TABS = listOf(
     Tab(Routes.HOME, "首页", Icons.Filled.Home),
@@ -188,6 +204,10 @@ Scaffold(
 ```
 
 本项目里搜索、详情、阅读器都是二级页，全屏显示且自带返回。
+
+> ⚠️ 本项目的**判据不一样**：它不是"当前路由在 tab 路由表里"，
+> 而是 `currentRoute == Routes.SHELL`（那个空壳起始目的地占位，等价于"当前没有二级页"）。
+> 而且底栏是**硬切**的（`if (atTabLevel) TabBar(...)`），没有进出动画。
 
 ---
 
@@ -358,7 +378,7 @@ var pendingCateId by remember { mutableStateOf<Int?>(null) }
 // 点「更多」时
 onMore = { section ->
     pendingCateId = section.cate_id
-    tabIndex = HomeTab.CATEGORY.ordinal
+    tabPager.select(HomeTab.CATEGORY.ordinal)
 }
 
 // 分类 tab 首次组合时消费掉
@@ -479,11 +499,16 @@ navigation(route = "settings_graph", startDestination = "settings") {
 
 | 文件 | 看什么 |
 |---|---|
-| `ui/nav/AppNav.kt` | 路由定义、底部导航、三个 `navigate` 选项 |
+| `ui/nav/AppNav.kt` | 路由定义、二级页的转场参数、`BackHandler` 的 `enabled` 判据 |
+| `ui/common/TabPager.kt` | 页内 tab 的「点 / 滑」双向同步（`index` 只是镜像，pager 才是事实来源） |
 | `ui/detail/DetailViewModel.kt` | Factory 的标准写法 |
 | `ui/common/AlbumsPager.kt` | 故意**不是** ViewModel 的复用组件（被各 VM 持有） |
 | `ui/home/HomeScreen.kt` | 懒创建 VM + pending 值的处理 |
 | `ui/search/SearchScreen.kt` | 二级页的返回（`onBack` 回调） |
+
+> 📌 **第四节**（底部导航）在本项目里已被 `HorizontalPager` 取代；
+> 四个 tab 变成 pager 的四页之后，"页面自己持有状态"这件事见
+> [`../changes/tab-pager-navigation.md`](../changes/tab-pager-navigation.md) 第二节。
 
 ## 延伸
 

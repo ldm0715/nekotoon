@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkAdded
@@ -32,8 +31,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +55,7 @@ import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.SelectionActionBar
 import com.wnacgreader.app.ui.common.SelectionToolbar
 import com.wnacgreader.app.ui.common.formatDate
-import com.wnacgreader.app.ui.common.switchTo
+import com.wnacgreader.app.ui.common.rememberTabPager
 import com.wnacgreader.app.ui.theme.Spacing
 
 private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
@@ -136,19 +133,9 @@ fun ShelfScreen(
     onContinueReading: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-
-    // 内部三个 tab 的载体。`tab` 仍是唯一的事实来源，pager 只是它的呈现方式 ——
-    // 双向不同步会把「点 tab」和「划页面」变成两条会打架的路径。
-    //
-    // 三页全部常驻 + 未访问过的只渲染空 Box（`visited` 门禁）。
-    // 完整理由见 `HomeScreen` 里那段长注释，两边是同一套。
-    val innerPager = rememberPagerState(pageCount = { SHELF_TABS.size })
-    val visited = remember { mutableStateListOf(tab) }
-    LaunchedEffect(tab) {
-        if (tab !in visited) visited += tab
-        innerPager.switchTo(tab)
-    }
+    // 内部三个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
+    // 点 tab、手滑、`visited` 门禁三件事全收在 `TabPager` 里，首页用的是同一套。
+    val tabPager = rememberTabPager(SHELF_TABS.size)
 
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -166,14 +153,16 @@ fun ShelfScreen(
 
     // ---- 搜索 / 多选 ----
     //
-    // 全部挂在 `remember(tab)` 上：**换 tab 自动重置**。搜索词和勾选是「对着当前
-    // 这一列」的临时状态，带到另一列去只会让人以为筛选失效了。
+    // 全部挂在 `remember(tabPager.index)` 上：**换 tab 自动重置**。搜索词和勾选是
+    // 「对着当前这一列」的临时状态，带到另一列去只会让人以为筛选失效了。
+    //
+    // 手滑也算换 tab（`index` 跟着 pager 走），所以这一条对手滑同样生效。
     //
     // 不进 ViewModel —— 同「弹层的可见性归屏幕本地状态」那条惯例。
-    var searching by remember(tab) { mutableStateOf(false) }
-    var query by remember(tab) { mutableStateOf("") }
-    var selecting by remember(tab) { mutableStateOf(false) }
-    var selected by remember(tab) { mutableStateOf(emptySet<Long>()) }
+    var searching by remember(tabPager.index) { mutableStateOf(false) }
+    var query by remember(tabPager.index) { mutableStateOf("") }
+    var selecting by remember(tabPager.index) { mutableStateOf(false) }
+    var selected by remember(tabPager.index) { mutableStateOf(emptySet<Long>()) }
 
     /** 待确认的批量删除。带上「哪一列」—— 两列的确认文案不一样。 */
     var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
@@ -193,12 +182,12 @@ fun ShelfScreen(
     // `DownloadsViewModel` 里是同一套，那边写在 Flow 里，这里没有 Flow 可用，
     // 所以在组合期求交。
     //
-    // 两个 `remember` 都**无条件执行**（不用 `when (tab)` 分支）：
+    // 两个 `remember` 都**无条件执行**（不用 `when (tabPager.index)` 分支）：
     // 分支会让 remember 槽位错位，那是这套代码库里已经踩过的坑（见 `ShelfTab` 的注释）。
     val favoritesIds = remember(favoritesShown) { favoritesShown.mapTo(HashSet()) { it.album.aid } }
     val historyIds = remember(historyShown) { historyShown.mapTo(HashSet()) { it.album.aid } }
     val cachedIds = remember(cachedShown) { cachedShown.mapTo(HashSet()) { it.download.aid } }
-    val visibleIds: Set<Long> = when (tab) {
+    val visibleIds: Set<Long> = when (tabPager.index) {
         // 收藏那份是「当前分组 + 当前查询」的交集，所以「全选」选的正是当前分组
         // 里筛出来的那些 —— 用户要的「作用仅限当前分组」
         0 -> favoritesIds
@@ -251,14 +240,14 @@ fun ShelfScreen(
             }
 
             PrimaryTabRow(
-                selectedTabIndex = tab,
+                selectedTabIndex = tabPager.index,
                 divider = {},
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
                 SHELF_TABS.forEachIndexed { index, label ->
                     Tab(
-                        selected = tab == index,
-                        onClick = { tab = index },
+                        selected = tabPager.index == index,
+                        onClick = { tabPager.select(index) },
                         text = { Text(label) },
                         // 同 HomeScreen：不显式传的话三个标签全是主色
                         selectedContentColor = MaterialTheme.colorScheme.primary,
@@ -307,7 +296,7 @@ fun ShelfScreen(
             )
 
             // 收藏列平时是分组条（它自带 `⌕` + 视图切换，这一轮又多了搜索和多选）
-            tab == 0 -> FavoriteGroupBar(
+            tabPager.index == 0 -> FavoriteGroupBar(
                 groups = groups,
                 selectedId = selectedGroupId,
                 viewMode = viewMode,
@@ -329,18 +318,21 @@ fun ShelfScreen(
         }
 
         Box(Modifier.weight(1f)) {
-            // 三个内部 tab 用**禁用了拖拽的 pager**，不是裸 `when` —— 理由同
-            // `HomeScreen` 里那段注释：`when` 切走会销毁整棵子树、而且外面没有
-            // `SaveableStateProvider` 接着，滚动位置必然丢；而可拖拽的 pager
-            // 会和底栏那层抢横向手势。
+            // 三个内部 tab 用 **pager** 而不是裸 `when` —— 理由同 `HomeScreen` 里那段
+            // 注释：`when` 切走会销毁整棵子树、而且外面没有 `SaveableStateProvider`
+            // 接着，滚动位置必然丢。
+            //
+            // ⚠️ 这是**可滑**的那一层（外层四个大 tab 的 pager 是
+            // `userScrollEnabled = false`）。收藏页的分组条自带 `isolateHorizontalScroll()`
+            // —— 手指落在它上面只滚分组，不翻页。
             HorizontalPager(
-                state = innerPager,
-                userScrollEnabled = false,
+                state = tabPager.pager,
+                userScrollEnabled = true,
                 beyondViewportPageCount = SHELF_TABS.size - 1,
                 key = { SHELF_TABS[it] },
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                if (page !in visited) {
+                if (page !in tabPager.visited) {
                     Box(Modifier.fillMaxSize())
                     return@HorizontalPager
                 }
@@ -435,7 +427,7 @@ fun ShelfScreen(
                 // 「移出分组」只在**选中了具体分组**时才有意义 ——
                 // 「默认」是「全部收藏」这个虚拟集合，没有「移出去」可言，
                 // 摆一个点了没用的按钮是假的。
-                if (tab == 0 && selectedGroupId != null) {
+                if (tabPager.index == 0 && selectedGroupId != null) {
                     SecondaryButton(
                         onClick = {
                             pendingDelete = PendingDelete(
@@ -456,7 +448,7 @@ fun ShelfScreen(
                     }
                 }
 
-                val (label, icon) = if (tab == 0) {
+                val (label, icon) = if (tabPager.index == 0) {
                     // 收藏列剩下那个是「取消收藏」——比「删除」重，
                     // 因为它连别的分组里的归属一起拿掉
                     "取消收藏" to Icons.Filled.FavoriteBorder
@@ -464,8 +456,8 @@ fun ShelfScreen(
                     "删除" to Icons.Outlined.DeleteOutline
                 }
                 val kind = when {
-                    tab == 0 -> DeleteKind.UNFAVORITE
-                    tab == 2 -> DeleteKind.CACHED
+                    tabPager.index == 0 -> DeleteKind.UNFAVORITE
+                    tabPager.index == 2 -> DeleteKind.CACHED
                     else -> DeleteKind.HISTORY
                 }
 

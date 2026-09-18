@@ -237,8 +237,10 @@ Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBar
 
 1. **不要删掉 `NavHost` 上的四个转场参数** —— 删了就是回到 700ms 交叉淡化，
    而且没有任何注释之外的线索提示这件事。
-2. **四个 tab 的转场覆盖不能省。** 删了它们会继承二级页的横向位移，
-   暗示四个平级 tab 之间有前后顺序。
+2. ~~**四个 tab 的转场覆盖不能省。**~~ ⚠️ **已作废**：四个 tab 早就不是四个
+   Nav destination 了，那几处 `composable(...)` 连同覆盖一起删掉了
+   （见 [`tab-pager-navigation.md`](tab-pager-navigation.md)）。
+   现在 tab 之间**就该**是横扫。
 3. **`BackHandler` 的 `enabled` 必须限定在首页。** 放宽到所有路由会抢掉
    详情页 / 搜索页的返回。
 4. **`Motion.Easing` 的成员类型标注必须写别名 `ComposeEasing`**，
@@ -271,7 +273,13 @@ Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBar
 - [ ] **A5** 详情页那行下载状态 → 下载页
   - ✅ 方向与 A1 一致（也是 push）
 
-## B. tab 之间必须是「淡」不是「滑」 ← 最容易错
+## B. ~~tab 之间必须是「淡」不是「滑」~~ ← ⚠️ 整组已作废
+
+> **这一组描述的架构已经不在了。** 四个 tab 早已不是四个 Nav destination，而是同一个
+> `HorizontalPager` 的四页（见 [`tab-pager-navigation.md`](tab-pager-navigation.md)），
+> 于是"按 destination 覆盖转场"这套说法连同下面三条用例一起失效 ——
+> 现在 tab 之间的切换**就是横扫**，而且是刻意的。
+> 2026-09-18 起横滑只切页面内 tab，见 [`inner-tab-swipe.md`](inner-tab-swipe.md)。
 
 - [ ] **B1** 底栏 `首页 → 书架`
   - ✅ **纯淡入淡出，没有任何横向位移**
@@ -346,7 +354,9 @@ Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBar
 | 现象 | 大概位置 |
 |---|---|
 | 整体还是慢吞吞的交叉淡化 | `AppNav.kt` 的 `NavHost` —— 四个转场参数是不是被删了 |
-| tab 之间会横滑 | 四个 tab 的 `composable(...)` 上的 `enterTransition` / `popEnterTransition` 覆盖 |
+| ~~tab 之间会横滑~~ | ⚠️ **已作废**：现在 tab 之间**本来就该横扫**（`HorizontalPager`）。见 `tab-pager-navigation.md` |
+| 页内 tab 滑不动 / 底栏反而能滑 | 手势归属写反了 —— 见 `inner-tab-swipe.md` |
+| 横向列表滚到头会误翻页 | 那块区域缺 `Modifier.isolateHorizontalScroll()` |
 | 阅读器出现「黑边扫过」 | `Routes.READER` 的 `composable(...)` 没覆盖成 `ReaderEnter` / `ReaderExit` |
 | 时长想统一调 | `ui/theme/Motion.kt` 的 `Duration` 与各 spring 的 `stiffness` |
 | 首页返回直接退出 | `AppNavHost` 顶部的 `BackHandler`；`MainActivity` 有没有传 `onExit` |

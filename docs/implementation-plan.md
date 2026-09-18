@@ -186,6 +186,8 @@ wnacgReader/
         │           ├── nav/AppNav.kt      二级页路由 + tab 层的 pager + 转场参数
         │           │                      + 「再返回一次退出」
         │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
+        │           │                      ⚠️ **tab 层不接手势**（userScrollEnabled = false），
+        │           │                         横滑归页面内的 tab —— 见 inner-tab-swipe.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
         │           │                      ⚠️ pageChrome() 只管二级页的**底色**，contentColor
         │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
@@ -200,6 +202,10 @@ wnacgReader/
         │           │                      SearchBar · SelectionToolbar · SelectionActionBar
         │           │                      TitleFilter（标题匹配，纯函数有单测）
         │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
+        │           │                      TabPager ★（rememberTabPager：页内 tab 的
+        │           │                        点/滑/visited 门禁，首页书架共用）
+        │           │                      GestureIsolation ★（isolateHorizontalScroll：
+        │           │                        某块区域独吞横向手势，不传给外层 pager）
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
         │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
         │           │                      StateViews · Errors
