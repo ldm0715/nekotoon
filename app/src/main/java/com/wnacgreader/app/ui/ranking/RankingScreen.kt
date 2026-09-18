@@ -1,22 +1,19 @@
 package com.wnacgreader.app.ui.ranking
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.RankingType
 import com.wnacgreader.app.ui.common.AlbumListPane
+import com.wnacgreader.app.ui.common.ListToolbar
 
-private val TYPE_LABELS = mapOf(
+internal val TYPE_LABELS = mapOf(
     RankingType.DAY to "日榜",
     RankingType.WEEK to "周榜",
     RankingType.MONTH to "月榜",
@@ -24,6 +21,16 @@ private val TYPE_LABELS = mapOf(
     RankingType.ALL to "总榜",
 )
 
+/**
+ * 首页「排行」tab。
+ *
+ * 五个榜单**收进左上角的筛选按钮**，点开是底部弹层（见 [RankingBoardSheet]）——
+ * 原来那排 `FilterChip` 横占一整行，把首屏内容压下去一大截。
+ * 右边对称地放视图切换键。
+ *
+ * ⚠️ [RankingType.WEEK] 是**默认榜**（见 `RankingViewModel` 的初值），
+ * 所以 `filterActive == false` 的含义是「停在默认榜」，**不是**「还没选」。
+ */
 @Composable
 fun RankingScreen(
     viewModel: RankingViewModel,
@@ -33,20 +40,19 @@ fun RankingScreen(
 ) {
     val type by viewModel.type.collectAsStateWithLifecycle()
     val page by viewModel.pager.state.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(RankingType.entries.toList(), key = { it.name }) { item ->
-                FilterChip(
-                    selected = type == item,
-                    onClick = { viewModel.selectType(item) },
-                    label = { Text(TYPE_LABELS[item] ?: item.value) },
-                )
-            }
-        }
+        ListToolbar(
+            viewMode = viewMode,
+            onViewModeChange = viewModel::setViewMode,
+            filterLabel = TYPE_LABELS[type] ?: type.value,
+            filterActive = type != RankingType.WEEK,
+            // 不带前置图标：「周榜」两个字已经说清楚了，再加个图形是噪声
+            onFilterClick = { sheetOpen = true },
+        )
         AlbumListPane(
             page = page,
             imgDomains = imgDomains,
@@ -54,7 +60,19 @@ fun RankingScreen(
             onRetry = viewModel.pager::retry,
             onLoadMore = viewModel.pager::loadMore,
             onRefresh = viewModel.pager::pullRefresh,
+            viewMode = viewMode,
             emptyText = "榜单暂时没有内容",
+        )
+    }
+
+    if (sheetOpen) {
+        RankingBoardSheet(
+            selected = type,
+            onDismiss = { sheetOpen = false },
+            onSelect = {
+                viewModel.selectType(it)
+                sheetOpen = false
+            },
         )
     }
 }

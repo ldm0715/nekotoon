@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.download.DownloadScheduler
+import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.di.AppContainer
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +32,22 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     val downloads: StateFlow<List<DownloadEntity>> = container.downloadRepo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 收藏 / 浏览记录共用**一个**设置 —— 它们在同一个页面里，只是两个 tab。
+     * 「缓存下载」不参与：那一列有进度条和操作按钮，网格形态根本装不下。
+     *
+     * ⚠️ 不调 `pager.refresh()` 之类 —— 视图模式是纯展示态。
+     * `Eagerly` 是有意的取舍 —— 代价与「为什么不改 `WhileSubscribed`」
+     * 见 `BrowseViewModel.viewMode` 上那段说明（注意这条和上面 [favorites] 那条
+     * 用的是同一个枚举值、但理由不同，别混）。
+     */
+    val viewMode: StateFlow<AlbumViewMode> = container.settings.shelfViewMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AlbumViewMode.GRID)
+
+    fun setViewMode(mode: AlbumViewMode) {
+        viewModelScope.launch { container.settings.setShelfViewMode(mode) }
+    }
 
     fun pauseDownload(aid: Long) = DownloadScheduler.pause(
         container.appContext,

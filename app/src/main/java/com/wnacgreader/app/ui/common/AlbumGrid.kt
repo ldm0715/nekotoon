@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -33,8 +34,9 @@ import com.wnacgreader.app.ui.theme.Spacing
 /**
  * 封面比例。列表页封面基本都是竖版。
  *
- * 三处封面（网格卡片 / 详情页 / 书架缩略图）都用它，所以不再是 `private` ——
- * 各写一个字面量迟早会漂。`ZoomablePage` 在拿不到图片尺寸时也回落到同一个值。
+ * **四处**封面（网格卡片 / 列表行缩略图 / 详情页 / 书架下载行）都用它，
+ * 所以不再是 `private` —— 各写一个字面量迟早会漂。
+ * `ZoomablePage` 在拿不到图片尺寸时也回落到同一个值。
  */
 internal const val COVER_ASPECT = 0.72f
 
@@ -117,6 +119,9 @@ fun AlbumCard(
  * 列数见 [DEFAULT_COLUMNS]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
  * 这两个值跟首页「推荐」tab 手搭的网格**必须一致**，否则首页的作品卡
  * 会比分类页小一圈。
+ *
+ * [state] 默认内部自己 remember。**由调用方传入的唯一场景是网格/列表视图切换** ——
+ * state 挂在父组件上才不会被子组件换掉时销毁，滚动位置才保得住（见 `AlbumListPane`）。
  */
 @Composable
 fun AlbumGrid(
@@ -125,13 +130,14 @@ fun AlbumGrid(
     onAlbumClick: (AlbumBrief) -> Unit,
     modifier: Modifier = Modifier,
     columns: Int = DEFAULT_COLUMNS,
+    state: LazyGridState = rememberLazyGridState(),
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /** 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。 */
     subtitleOf: (AlbumBrief) -> String? = { null },
 ) {
-    val gridState = rememberLazyGridState()
+    val gridState = state
 
     if (onLoadMore != null) {
         val shouldLoadMore by remember {

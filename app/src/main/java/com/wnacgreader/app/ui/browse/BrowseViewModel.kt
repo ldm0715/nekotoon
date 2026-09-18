@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.api.dto.CategoryNode
-import com.wnacgreader.app.data.repo.BrowseRepo
+import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.AlbumsPager
 import com.wnacgreader.app.ui.common.friendlyMessage
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -21,7 +24,9 @@ data class CategoryTreeUiState(
     val error: String? = null,
 )
 
-class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
+class BrowseViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val repo = container.browseRepo
 
     private val _tree = MutableStateFlow(CategoryTreeUiState())
     val tree: StateFlow<CategoryTreeUiState> = _tree.asStateFlow()
@@ -41,6 +46,28 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
     val selectedCateId: StateFlow<Int> = _selectedCateId.asStateFlow()
 
     val pager = AlbumsPager(viewModelScope) { page -> repo.albums(_selectedCateId.value, page) }
+
+    /**
+     * `Eagerly` 是有意的取舍：即使这一页没进过，也持着一条 DataStore 订阅。
+     * 代价是本地 DataStore 的一条极短 Flow（内存缓存 + 一次 `map`），可忽略；
+     * 换来的是**切页不重新读盘、首帧不跳变**。
+     *
+     * ⚠️ **不要**改成 `WhileSubscribed`：那样离开页面订阅就停，再回来要重读一次
+     * DataStore，而 `stateIn` 的初值 `GRID` 会先发出来、再被持久值纠正 ——
+     * 正好制造出「每次切回来视图闪一下」的跳变。
+     * （`ShelfViewModel` 用 `WhileSubscribed` 是另一码事：Room 的 Flow 是**激活查询**，
+     * 不停的话会一直跟着库变化重跑，别把那边的理由套过来。）
+     */
+    val viewMode: StateFlow<AlbumViewMode> = container.settings.browseViewMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AlbumViewMode.GRID)
+
+    /**
+     * ⚠️ **不调 `pager.refresh()`** —— 和紧邻的 [selectCate] 不一样。
+     * 视图模式是纯展示态，数据一条都没变，刷一次就是白打一个请求。
+     */
+    fun setViewMode(mode: AlbumViewMode) {
+        viewModelScope.launch { container.settings.setBrowseViewMode(mode) }
+    }
 
     init {
         loadTree()
@@ -76,8 +103,8 @@ class BrowseViewModel(private val repo: BrowseRepo) : ViewModel() {
     }
 
     companion object {
-        fun factory(repo: BrowseRepo): ViewModelProvider.Factory = viewModelFactory {
-            initializer { BrowseViewModel(repo) }
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { BrowseViewModel(container) }
         }
     }
 }

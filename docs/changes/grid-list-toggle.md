@@ -1,0 +1,165 @@
+# 列表 / 网格视图切换
+
+给分类、排行、搜索、书架**加列表视图**，并把两处占版面过大的筛选控件
+收成左上角的小按钮、右上角对称放视图切换键。
+
+## 为什么做
+
+网格卡片一屏能放的东西被卡面尺寸锁死：封面 + 标题（两行）+ 一行分类。
+而 `AlbumBrief` 里其实还带着 `pages` / `comments` / `time`，排行接口还额外带
+`favs` / `rank`（`docs/api.md` §2.10.4）—— 这些字段在整个 App 里**没有任何出口**。
+
+列表视图把信息密度的问题一次解决：一行 = 缩略图 + 标题 + 类别 +
+`24P · 3 评论 · 收藏 2734 · 2024-09-17`。
+
+同时两处筛选控件比内容还抢眼：
+
+- 分类页的选择器是一条**通栏 48dp 假输入框**（`BarButton`），横穿整屏；
+- 排行页是一排 **5 个 `FilterChip`**，横占一整行。
+
+## 做了什么
+
+| 位置 | 改动 |
+|---|---|
+| `ui/common/AlbumList.kt`（新） | `AlbumRow` / `AlbumList` / `defaultAlbumMeta`。几何照抄既有的 `DownloadRow`（56dp 缩略图 + 文字列） |
+| `ui/common/ListToolbar.kt`（新） | 左筛选 + 右视图切换。分类 / 排行 / 搜索 / 书架共用 |
+| `ui/common/AlbumListPane.kt` | 加 `viewMode` / `metaOf`，成为网格 / 列表的**唯一分派点** |
+| `ui/ranking/RankingBoardSheet.kt`（新） | 五个榜单收进底部弹层 |
+| `AlbumGrid` / `AlbumList` | 各多一个 `state` 参数（默认仍是内部 `remember`） |
+| `SettingsStore` | `AlbumViewMode` 枚举 + 4 个键 |
+
+## 几个刻意的决定
+
+### 高亮色用 `secondaryContainer`，不是 `primaryContainer`
+
+`Colors.kt` 标注得很清楚：「FilterChip 选中态与 NavigationBar indicator 取的就是这个」。
+新的筛选按钮接过的正是旧的排行 `FilterChip` 行的位置 —— 用同一个 token，
+用户看到的才是**同一套「筛选条件生效中」的视觉语言**。
+`primaryContainer` 是设置页选中行的 token，语义不同。
+
+### 筛选按钮的前置图标分页面给
+
+`BrowseScreen` 里记着一条曾经的修正：分类选择器的图标被**特意**从列表图形
+（`Icons.Filled.List`）换成 `Icons.Filled.Category`，理由是纯列表图形读不出
+「选分类」，还和底栏「书架」撞图标。所以分类页保留 `Category`；
+排行页**不传图标**（「周榜」两个字自解释）。
+
+### 榜单弹层不复用 `RouteListItem`
+
+`RouteListItem` 的 KDoc 把自己定义成「**线路类设置项**的统一样式」，
+只有 `NetworkSettings` 两个调用点。而且它用的是「左侧 3dp 色条 + 加粗」——
+那读作「高亮 / 光标」，不是「这就是当前选中项」；
+`CategoryPickerSheet` 尾部那个 `Check` 图标才是这个语义。
+混用会把两套单选视觉搅在一起。所以弹层样式**克隆 `CategoryPickerSheet`**：
+标题 20dp + `titleMedium`、`bodyLarge`、选中变主色 + 尾部 `Check` 18dp。
+
+### 权重挂在包筛选按钮的 `Box` 上
+
+`Row` 按顺序用**剩余宽度**测量非权重子项。把筛选按钮直接当第一个非权重子项，
+一个长分类名（`categoryLabel` 能拼出「寫真& Cosplay · 雜誌&短篇」）就会先按整行宽
+测完，留给后面 `IconButton` 的空间被挤没 —— 而 `Modifier.size(48.dp)` 走的是
+`constraints.constrain`，是**缩**不是溢出，切换按钮会瘪掉而不是撑出去。
+
+把权重给 `Box` 之后，`IconButton` 作为非权重子项**先**按整行宽测完，永远挤不掉。
+
+### 筛选按钮 32dp 视觉高度，但不自己加 `minimumInteractiveComponentSize`
+
+M3 的可点击 `Surface` 内部已经加了它，自己再加一遍是空操作。
+真正要保证的是「外层 `Row` 恰好 48dp 高」：热区扩展到 48dp 时上下各有 8dp 余量，
+不会和邻居的触达区叠在一起。**不是**简单的「压到 32dp 就完事」。
+
+## 踩到的坑
+
+### 1. 视图模式是纯展示态，不能跟邻居一样 `pager.refresh()`
+
+`selectCate` / `selectType` / `search` 换的是**数据条件**，所以都要刷。
+`setViewMode` 挨着它们，照抄就是白打一个请求。三处 ViewModel 的 KDoc 都写明了。
+
+### 2. 弹层里不能用 `LazyColumn`
+
+`CategoryPickerSheet` 早就记着：本 App 的 `ModalBottomSheet` 给 `LazyColumn` 的是
+**无限高约束，会崩**。5 个选项用普通 `Column` 摊开约 270dp，任何屏幕都放得下。
+
+### 3. 滚动 state 挂高之后，换条件必须显式回顶
+
+为了让「切视图不丢位置」，两个 `LazyState` 从组件内部提到了 `AlbumListPane`。
+副作用是：以前换分类 / 换关键词时网格整个卸载，`rememberLazyGridState()` 跟着一起没，
+位置自然归零；现在它活着，新条件的第一页会被旧的滚动下标顶到中段，
+甚至一到位就触发加载更多。
+
+所以补了一次显式归零，挂在 `page.albums.isEmpty()` 上 ——
+`refresh()` 清空列表，`pullRefresh()` 保着旧列表原地替换，这个信号刚好区分两者。
+
+用 `requestScrollToItem` 而不是 `scrollToItem`：后者是**挂起的**，
+要等一次测量才能生效，而列表此刻正处在加载态、根本没进组合。
+
+### 4. 列表行不能渲染空串 meta，而且空白串要能回落到默认值
+
+`AlbumEntity.toBrief()` 只填 `id/title/cover/category/pages`，`time` / `comments` /
+`favs` 全空，`pages` 还可能是 `0`。所以书架的默认 meta 经常是空串 ——
+`Text("")` 仍会吃掉一行高度和内边距，必须**整个 `Text` 不渲染**。
+规则对齐 `DetailScreen.detailMeta` 的「缺项直接不出现」。
+
+光在渲染处挡一道还不够。原本写的是 `meta ?: defaultAlbumMeta(album)`，
+但 **`?:` 只认 `null`** —— 调用方给 `""` 时会**跳过**默认元信息，直接落进渲染判断。
+所以先把空白串归一化：
+
+```kotlin
+val metaText = meta?.takeIf { it.isNotBlank() } ?: defaultAlbumMeta(album)
+```
+
+`metaOf` 参数的契约也随之写死：**返回 `null` 或空白串都表示「我不提供」**，
+两种情况都由 `AlbumRow` 回落到 `defaultAlbumMeta`。
+
+## 几处说法与取舍的边界
+
+### 滚动位置是「近似保留」，不是「位置还原」
+
+网格一行 ≈ 列表三条，两种布局的行高差三倍。把 `firstVisibleItemIndex` 直接搬过去，
+只能保证「落在这附近的作品上」，做不到视觉落点一致。KDoc 里写的是「近似 / 大致对应」。
+
+**v1 有意接受这个近似**，两条更"精确"的路都不走：
+
+- 带 `firstVisibleItemScrollOffset` 折算 —— 那个偏移量是按**源条目**的像素量出来的，
+  搬到高度差三倍的条目上买不到多少精度；
+- 下标映射表 —— 要跟着字号、封面比例、有无排名数字走，维护成本远大于收益。
+
+### 首帧那次 `requestScrollToItem(0)` 是无害的，不跳过
+
+`LaunchedEffect(viewMode)` 首次组合会执行一次，此时两个 state 都是 index 0。
+`requestScrollToItem` 不挂起、不动画、不触发滚动，只是把「下次测量从第 0 项开始」
+写进 state，而写进去的值就是当前值。加个 `firstRun` 标志去跳过它，
+只会给将来的读者多一处要理解、没有实际收益的分支。
+
+### 视图切换是有意的全量重组
+
+`AlbumGrid` / `AlbumList` 是两棵不同的组合树，切换时整个列表子树重建 ——
+位置靠 hoisted state 抵掉，用户感知不到代价。**不要**把它「优化」成单棵树
+（给 `LazyVerticalGrid` 传 `columns = 1` 再靠行内布局硬撑）：那样网格视图
+要么被列表布局的约束绑死，要么得在同一个 item 里塞两套分支，两边排版都会变糊。
+
+### `Eagerly` 的代价是有意取舍
+
+四个 ViewModel 各持一条 DataStore 订阅，即使对应页面从未进入。代价是本地
+DataStore 的一条极短 Flow，可忽略；换来的是切页不重新读盘、首帧不跳变。
+
+**不能**改成 `WhileSubscribed`：离开页面订阅就停，再回来要重读一次 DataStore，
+而 `stateIn` 的初值 `GRID` 会先发出来、再被持久值纠正 ——
+正好制造出「每次切回来视图闪一下」的跳变。
+（`ShelfViewModel` 对 Room 那三条用 `WhileSubscribed` 是另一码事：
+Room 的 Flow 是**激活查询**，不停会一直跟着库变化重跑。两者别混。）
+
+## 数据粒度
+
+`AlbumBrief` **没有 `author` 和 `tags`**（那两个只在 `AlbumDetail` 上），
+所以列表行能显示的字段上限就是：缩略图 / 标题 / 类别 / 页数 / 评论 / 收藏 / 排名 / 时间。
+要显示作者得改数据模型或每行额外请求，这一版不做。
+
+## 测试
+
+`./gradlew testDebugUnitTest` 通过（含 `WorkSafeGuardTest`）。
+新增的 `AlbumList.kt` 走 `AlbumCover` + `maskedTitle`，**没有**往守卫的
+`asyncImageAllowed` 白名单里加名字。
+
+真机验收清单（可勾选，出问题时带定位提示）见
+[`checklists/grid-list-toggle.md`](../checklists/grid-list-toggle.md)。

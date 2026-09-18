@@ -90,7 +90,7 @@ fun HomeScreen(
 
             HomeTab.CATEGORY -> {
                 val browseViewModel: BrowseViewModel =
-                    viewModel(factory = BrowseViewModel.factory(container.browseRepo))
+                    viewModel(factory = BrowseViewModel.factory(container))
                 // 从「更多」跳进来时把分类选上；VM 是懒创建的，所以不能直接在外面设
                 LaunchedEffect(pendingCateId) {
                     pendingCateId?.let {
@@ -106,7 +106,7 @@ fun HomeScreen(
             }
 
             HomeTab.RANKING -> RankingScreen(
-                viewModel = viewModel(factory = RankingViewModel.factory(container.browseRepo)),
+                viewModel = viewModel(factory = RankingViewModel.factory(container)),
                 imgDomains = imgDomains,
                 onAlbumClick = onAlbumClick,
             )

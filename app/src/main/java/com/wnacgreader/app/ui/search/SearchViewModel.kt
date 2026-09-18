@@ -5,16 +5,21 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.wnacgreader.app.data.repo.BrowseRepo
+import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.AlbumsPager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SearchViewModel(private val repo: BrowseRepo) : ViewModel() {
+class SearchViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val repo = container.browseRepo
 
     private val _keyword = MutableStateFlow("")
     val keyword: StateFlow<String> = _keyword.asStateFlow()
@@ -27,6 +32,21 @@ class SearchViewModel(private val repo: BrowseRepo) : ViewModel() {
     val submitted: StateFlow<String> = _submitted.asStateFlow()
 
     val pager = AlbumsPager(viewModelScope) { page -> repo.search(_submitted.value, page) }
+
+    /**
+     * `Eagerly` 是有意的取舍 —— 代价与「为什么不改 `WhileSubscribed`」
+     * 见 `BrowseViewModel.viewMode` 上那段说明。
+     */
+    val viewMode: StateFlow<AlbumViewMode> = container.settings.searchViewMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AlbumViewMode.GRID)
+
+    /**
+     * ⚠️ **不调 `pager.refresh()`** —— 和 [search] 不一样。
+     * 视图模式是纯展示态，换一下就把刚搜出来的结果重新打一遍是白费请求。
+     */
+    fun setViewMode(mode: AlbumViewMode) {
+        viewModelScope.launch { container.settings.setSearchViewMode(mode) }
+    }
 
     private var suggestJob: Job? = null
 
@@ -65,8 +85,8 @@ class SearchViewModel(private val repo: BrowseRepo) : ViewModel() {
     companion object {
         private const val SUGGEST_DEBOUNCE_MILLIS = 300L
 
-        fun factory(repo: BrowseRepo): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SearchViewModel(repo) }
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { SearchViewModel(container) }
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.common.AlbumListPane
 import com.wnacgreader.app.ui.common.EmptyBox
+import com.wnacgreader.app.ui.common.ListToolbar
 
 /**
  * 搜索页。从首页顶部的搜索栏进入，所以带返回。
@@ -45,6 +46,7 @@ fun SearchScreen(
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
     val page by viewModel.pager.state.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
     Column(modifier) {
         Row(
@@ -85,6 +87,15 @@ fun SearchScreen(
         } else if (submitted.isBlank()) {
             EmptyBox("输入关键词开始搜索")
         } else {
+            // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
+            // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
+            //
+            // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：
+            // 外层 Column 的高度是 wrap-content，嵌套后内层拿不到有界约束。
+            ListToolbar(
+                viewMode = viewMode,
+                onViewModeChange = viewModel::setViewMode,
+            )
             AlbumListPane(
                 page = page,
                 imgDomains = imgDomains,
@@ -92,6 +103,7 @@ fun SearchScreen(
                 onRetry = viewModel.pager::retry,
                 onLoadMore = viewModel.pager::loadMore,
                 onRefresh = viewModel.pager::pullRefresh,
+                viewMode = viewMode,
                 emptyText = "没有搜到「$submitted」",
             )
         }

@@ -255,7 +255,7 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
 
                 composable(Routes.SEARCH) {
                     SearchScreen(
-                        viewModel = viewModel(factory = SearchViewModel.factory(container.browseRepo)),
+                        viewModel = viewModel(factory = SearchViewModel.factory(container)),
                         imgDomains = imgDomains,
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
                         onBack = { navController.popBackStack() },

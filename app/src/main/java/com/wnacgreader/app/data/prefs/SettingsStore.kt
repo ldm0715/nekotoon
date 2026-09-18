@@ -19,6 +19,14 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 enum class ReaderMode { VERTICAL, HORIZONTAL }
 
 /**
+ * 作品列表的呈现方式。
+ *
+ * [GRID] = 封面网格（默认），[LIST] = 一行一条的详细列表。
+ * 两者数据完全一样，只是信息密度不同 —— 列表行能多塞页数 / 评论 / 收藏 / 时间。
+ */
+enum class AlbumViewMode { GRID, LIST }
+
+/**
  * 配色模式。
  *
  * ⚠️ [LIGHT] / [DARK] 是**应用内覆盖**，会盖掉系统设置。
@@ -65,6 +73,10 @@ class SettingsStore(
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val WORK_MODE = stringPreferencesKey("work_mode")
         val WORK_MODE_ASKED = booleanPreferencesKey("work_mode_asked")
+        val BROWSE_VIEW_MODE = stringPreferencesKey("browse_view_mode")
+        val RANKING_VIEW_MODE = stringPreferencesKey("ranking_view_mode")
+        val SEARCH_VIEW_MODE = stringPreferencesKey("search_view_mode")
+        val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -192,6 +204,37 @@ class SettingsStore(
     suspend fun setReaderMode(mode: ReaderMode) = edit { it[Keys.READER_MODE] = mode.name }
 
     suspend fun setHighSpeed(enabled: Boolean) = edit { it[Keys.HIGH_SPEED] = enabled }
+
+    // ---------- 列表视图模式 ----------
+    //
+    // **四个页面各记各的**，不是一个全局开关 —— 粒度对齐参考实现逆向出的
+    // `cate_view_v1` / `rank_view_v1` / `search_view_v1` / `shelf_view_v1`
+    // （见 `docs/api.md` §4）。分类页的列表模式下切到排行页，排行页仍按它自己
+    // 记住的模式渲染。
+
+    val browseViewMode: Flow<AlbumViewMode> = viewMode(Keys.BROWSE_VIEW_MODE)
+    val rankingViewMode: Flow<AlbumViewMode> = viewMode(Keys.RANKING_VIEW_MODE)
+    val searchViewMode: Flow<AlbumViewMode> = viewMode(Keys.SEARCH_VIEW_MODE)
+    val shelfViewMode: Flow<AlbumViewMode> = viewMode(Keys.SHELF_VIEW_MODE)
+
+    suspend fun setBrowseViewMode(mode: AlbumViewMode) =
+        edit { it[Keys.BROWSE_VIEW_MODE] = mode.name }
+
+    suspend fun setRankingViewMode(mode: AlbumViewMode) =
+        edit { it[Keys.RANKING_VIEW_MODE] = mode.name }
+
+    suspend fun setSearchViewMode(mode: AlbumViewMode) =
+        edit { it[Keys.SEARCH_VIEW_MODE] = mode.name }
+
+    suspend fun setShelfViewMode(mode: AlbumViewMode) =
+        edit { it[Keys.SHELF_VIEW_MODE] = mode.name }
+
+    /** 读不到时回落 [AlbumViewMode.GRID] —— 网格是改造前唯一存在过的形态。 */
+    private fun viewMode(key: Preferences.Key<String>): Flow<AlbumViewMode> =
+        context.dataStore.data.map { prefs ->
+            runCatching { AlbumViewMode.valueOf(prefs[key].orEmpty()) }
+                .getOrDefault(AlbumViewMode.GRID)
+        }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit(block)

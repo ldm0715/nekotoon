@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -20,10 +23,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
+import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
+import com.wnacgreader.app.ui.common.AlbumList
 import com.wnacgreader.app.ui.common.EmptyBox
+import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.theme.Spacing
 
 private val SHELF_TABS = listOf("收藏", "浏览记录", "缓存下载")
@@ -68,6 +75,7 @@ fun ShelfScreen(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxSize()) {
         Column(
@@ -114,11 +122,24 @@ fun ShelfScreen(
         // (#101112) 只差一点，光靠明度差不够，补一条细线把边界钉住。
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        // 视图切换键。放在分割线**下面**（内容这一侧，页面底色上）——
+        // 上面那块是「页头」，坐在 `surfaceContainerLow` 上，工具栏不属于页头。
+        //
+        // 「缓存下载」不给：那一列有进度条和一排操作按钮，网格形态装不下，
+        // 摆一个只有单向的切换键是假的。
+        if (tab < 2) {
+            ListToolbar(
+                viewMode = viewMode,
+                onViewModeChange = viewModel::setViewMode,
+            )
+        }
+
         Box(Modifier.weight(1f)) {
             when (tab) {
                 0 -> ShelfTab(
                     rows = favorites,
                     imgDomains = imgDomains,
+                    viewMode = viewMode,
                     emptyText = "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。",
                     onClick = onOpenDetail,
                 )
@@ -126,6 +147,7 @@ fun ShelfScreen(
                 1 -> ShelfTab(
                     rows = history,
                     imgDomains = imgDomains,
+                    viewMode = viewMode,
                     emptyText = "还没有浏览记录。\n\n看过的作品会自动出现在这里。",
                     onClick = onContinueReading,
                 )
@@ -148,6 +170,7 @@ fun ShelfScreen(
 private fun ShelfTab(
     rows: List<ShelfRow>,
     imgDomains: List<String>,
+    viewMode: AlbumViewMode,
     emptyText: String,
     onClick: (Long) -> Unit,
 ) {
@@ -156,17 +179,46 @@ private fun ShelfTab(
         return
     }
 
-    // AlbumGrid 只吃 AlbumBrief，进度得靠 aid 反查。建一次 map，别在每张卡片里线性扫。
+    // 「读到 12/67」。AlbumGrid 只吃 AlbumBrief，进度得靠 aid 反查。
+    // 建一次 map，别在每张卡片里线性扫。
     val progressByAid = remember(rows) { rows.associateBy { it.album.aid } }
+    val progressOf: (AlbumBrief) -> String? = { brief ->
+        progressByAid[brief.id]
+            ?.takeIf { it.hasProgress }
+            ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
+    }
 
-    AlbumGrid(
-        albums = rows.map { it.album.toBrief() },
-        imgDomains = imgDomains,
-        onAlbumClick = { onClick(it.id) },
-        subtitleOf = { brief ->
-            progressByAid[brief.id]
-                ?.takeIf { it.hasProgress }
-                ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
-        },
-    )
+    val albums = rows.map { it.album.toBrief() }
+
+    // 两个滚动 state 挂在**这里**：换 viewMode 会把下面分支的整棵子树销毁重建，
+    // state 若留在组件内部就一起没了，翻到后面再切一下会被丢回第一条。
+    //
+    // ⚠️ 和 `AlbumListPane` 同一套做法，同一套局限：**只是 index 近似对齐**，
+    // 网格一行 ≈ 列表三条，行高差三倍，做不到像素级一致。取舍的理由见那边。
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+    LaunchedEffect(viewMode) {
+        when (viewMode) {
+            AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
+            AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)
+        }
+    }
+
+    if (viewMode == AlbumViewMode.LIST) {
+        AlbumList(
+            albums = albums,
+            imgDomains = imgDomains,
+            onAlbumClick = { onClick(it.id) },
+            state = listState,
+            metaOf = progressOf,
+        )
+    } else {
+        AlbumGrid(
+            albums = albums,
+            imgDomains = imgDomains,
+            onAlbumClick = { onClick(it.id) },
+            state = gridState,
+            subtitleOf = progressOf,
+        )
+    }
 }

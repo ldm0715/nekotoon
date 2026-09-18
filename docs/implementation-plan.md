@@ -2,6 +2,7 @@
 
 > 配套文档：[`reader-api.md`](./reader-api.md)（接口） · [`api.md`](./api.md)（逆向汇总） ·
 > [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**） ·
+> [`checklists/`](./checklists/README.md)（**真机验收清单 —— 改动后照着走**） ·
 > [`learning/`](./learning/README.md)（**Android 开发知识笔记**，面向第一次写 Android 的人）
 >
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
@@ -174,7 +175,8 @@ wnacgReader/
         │           ├── theme/             Colors · Shape · Spacing · Type · Theme
         │           │                      —— 四类 token 分文件，见 design-tokens-and-work-safe-guard.md
         │           ├── nav/AppNav.kt      路由 + 底部导航
-        │           ├── common/            AlbumGrid · AlbumListPane · AlbumsPager
+        │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
+        │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
         │           │                      StateViews · Errors
         │           │                      AlbumCover ★（封面唯一入口，含占位三态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
@@ -184,7 +186,8 @@ wnacgReader/
         │           ├── home/              HomeScreen（搜索栏 + 三 tab）
         │           │                      RecommendPane · HomeViewModel
         │           ├── browse/            BrowseScreen · CategoryPickerSheet ★
-        │           ├── ranking/           RankingScreen · RankingViewModel
+        │           ├── ranking/           RankingScreen · RankingBoardSheet ★
+        │           │                      RankingViewModel
         │           ├── search/            SearchScreen · SearchViewModel
         │           ├── detail/            DetailScreen · DetailViewModel
         │           │                      PreviewGrid ★（内容预览九宫格）

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,15 +14,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.CategoryNode
 import com.wnacgreader.app.ui.common.AlbumListPane
-import com.wnacgreader.app.ui.common.BarButton
 import com.wnacgreader.app.ui.common.ErrorBox
+import com.wnacgreader.app.ui.common.ListToolbar
 
 /**
  * 首页「分类」tab。
  *
- * 分类树不在这一屏里摊开 —— 顶栏是一个选择器入口，点开从底部弹层里选。
- * 弹层是 **Finder 分栏视图**（见 [CategoryPickerSheet]），选完自动收起，
- * 主界面始终留给作品网格。
+ * 分类树不在这一屏里摊开 —— 左上角是一个**紧凑的筛选按钮**（不是通栏假输入框），
+ * 点开从底部弹层里选。弹层是 **Finder 分栏视图**（见 [CategoryPickerSheet]），
+ * 选完自动收起，主界面始终留给作品列表。右边对称地放视图切换键。
  *
  * ⚠️ 列表**没有排序选项**，API 不支持，固定按最新优先。
  */
@@ -37,13 +36,20 @@ fun BrowseScreen(
     val tree by viewModel.tree.collectAsStateWithLifecycle()
     val selectedCateId by viewModel.selectedCateId.collectAsStateWithLifecycle()
     val page by viewModel.pager.state.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        CategorySelectorBar(
-            label = categoryLabel(tree.tree, selectedCateId),
-            onClick = { sheetOpen = true },
+        ListToolbar(
+            viewMode = viewMode,
+            onViewModeChange = viewModel::setViewMode,
+            // `selectedCateId == 0` 就是「全部分類」（见 BrowseViewModel），
+            // 那是默认条件，按钮不高亮 —— 高亮只用来标「筛选正在生效」。
+            filterLabel = categoryLabel(tree.tree, selectedCateId),
+            filterActive = selectedCateId != 0,
+            leadingIcon = Icons.Filled.Category,
+            onFilterClick = { sheetOpen = true },
         )
 
         when {
@@ -57,6 +63,7 @@ fun BrowseScreen(
                 onRetry = viewModel.pager::retry,
                 onLoadMore = viewModel.pager::loadMore,
                 onRefresh = viewModel.pager::pullRefresh,
+                viewMode = viewMode,
             )
         }
     }
@@ -77,20 +84,10 @@ fun BrowseScreen(
 /**
  * 当前筛选条件的可读名称，如 `同人誌 · 漢化`。
  *
- * 图标用 [Icons.Filled.Category] 而不是原来的 `Icons.Filled.List` ——
+ * 图标用 [Icons.Filled.Category] 而不是 `Icons.Filled.List` ——
  * `List` 是个纯列表图形，跟「选分类」没关系，而且底部导航的「书架」也用了它。
+ * 现在它挂在 [ListToolbar] 的 `leadingIcon` 上，这条理由不变。
  */
-@Composable
-private fun CategorySelectorBar(label: String, onClick: () -> Unit) {
-    BarButton(
-        label = label,
-        onClick = onClick,
-        leadingIcon = Icons.Filled.Category,
-        trailingIcon = Icons.Filled.KeyboardArrowDown,
-    )
-}
-
-/** 把 cate id 翻成「父 · 子」这样的可读名称。 */
 private fun categoryLabel(tree: List<CategoryNode>, cateId: Int): String {
     tree.forEach { top ->
         if (top.id == cateId) return top.name
