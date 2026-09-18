@@ -2,6 +2,7 @@ package com.wnacgreader.app.ui.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.size.Scale
@@ -50,17 +51,31 @@ fun workSafeImageModel(data: Any?): Any? {
     if (mode == WorkMode.NO_IMAGES) return null
 
     val context = LocalPlatformContext.current
-    val builder = ImageRequest.Builder(context).data(data)
 
-    // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
-    // 且给它一个拼出来的 key 反而可能和远程那条撞上。
-    if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
+    // ⚠️ **必须 `remember`。**
+    //
+    // 这个函数是在**组合期**求值的（它就是喂给 Coil 那个图片组件的 `model` 实参），
+    // 而它所在的那个 item 在加载状态变化、图片淡入、滚动复用时会**反复重组**。
+    // 不加 `remember` 就是每次重组都走一遍 `ImageHostMapper.cacheKey`——
+    // 里面是两次正则匹配，乘上可见项数、乘上重组次数，全是主线程开销。
+    //
+    // ⚠️ 别把这条写成「不 remember 会让 Coil 反复重发请求」——**不会**。
+    // Coil 按请求对象的相等性判断要不要重开，而它是实现了 `equals`/`hashCode` 的
+    // （`javap -p coil3.request.ImageRequest` 里能看到）。这里省下来的纯粹是主线程的
+    // 分配与正则，不是网络。
+    return remember(data, mode, context) {
+        val builder = ImageRequest.Builder(context).data(data)
 
-    if (mode == WorkMode.MOSAIC) {
-        // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
-        builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
+        // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
+        // 且给它一个拼出来的 key 反而可能和远程那条撞上。
+        if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
+
+        if (mode == WorkMode.MOSAIC) {
+            // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
+            builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
+        }
+        builder.build()
     }
-    return builder.build()
 }
 
 // ⚠️ **只设 `diskCacheKey`，不设 `memoryCacheKey`。**

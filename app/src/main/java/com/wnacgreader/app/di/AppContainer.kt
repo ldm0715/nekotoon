@@ -100,6 +100,22 @@ class AppContainer(context: Context) {
                 .maxSizeBytes(DISK_CACHE_BYTES)
                 .build()
         }
+        // ⚠️ **三个执行上下文都必须从主线程挪开。**
+        //
+        // Coil 的默认值是 `Dispatchers.Main.immediate`（反编译 3.5.0 的
+        // `ImageLoader$Builder.build$lambda$0` 确认过，返回的是 `MainCoroutineDispatcher`）。
+        // 对普通列表页无所谓 —— 一屏一两张图。但**阅读器一屏就是三四张、滚动还带
+        // 预取，翻页时同时有若干请求在飞**，于是「只要下一张图在加载，主线程就一直
+        // 被图片这条链路占着」，表现就是图在加载的时候滑不动、图一好就顺了。
+        //
+        // 三个各管一段，职责别搞混：
+        // - interceptor：请求编排 + 我们的 `ThrottleInterceptor`（**里面是阻塞的
+        //   `Semaphore.acquire()`**，放主线程上就是直接卡住）
+        // - fetcher：网络下载
+        // - decoder：位图解码
+        .interceptorCoroutineContext(Dispatchers.Default)
+        .fetcherCoroutineContext(Dispatchers.IO)
+        .decoderCoroutineContext(Dispatchers.Default)
         .crossfade(true)
         .build()
 
