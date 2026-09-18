@@ -7,7 +7,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.ShelfRow
-import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.di.AppContainer
@@ -30,7 +29,11 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     val history: StateFlow<List<ShelfRow>> = library.observeHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val downloads: StateFlow<List<DownloadEntity>> = container.downloadRepo.observeAll()
+    /**
+     * 「已缓存」tab。**只列下完的** —— 下载的任务管理全在底部那个「下载」tab，
+     * 这里只回答「本机上有哪些能断网读」。
+     */
+    val cached: StateFlow<List<DownloadEntity>> = container.downloadRepo.observeDone()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
@@ -49,34 +52,13 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setShelfViewMode(mode) }
     }
 
-    fun pauseDownload(aid: Long) = DownloadScheduler.pause(
-        container.appContext,
-        container.downloadRepo,
-        container.appScope,
-        aid,
-    )
-
-    fun cancelDownload(aid: Long) = DownloadScheduler.cancel(
-        container.appContext,
-        container.downloadRepo,
-        container.appScope,
-        aid,
-    )
-
-    /** 从 PAUSED / FAILED / CANCELLED 继续。已下好的页会被 Worker 跳过。 */
-    fun resumeDownload(item: DownloadEntity) {
-        DownloadScheduler.enqueue(
-            context = container.appContext,
-            repo = container.downloadRepo,
-            scope = container.appScope,
-            aid = item.aid,
-            title = item.title,
-            cover = item.cover,
-            pageCount = item.pageCount,
-        )
-    }
-
-    /** ⚠️ 不可逆。调用方必须先弹 `AlertDialog` 二次确认。 */
+    /**
+     * ⚠️ 不可逆。调用方必须先弹 `AlertDialog` 二次确认。
+     *
+     * 这里只删内容不取消任务 —— 「已缓存」列出的都是 `DONE`，本来就没有在跑的 work。
+     * 要连任务一起处理（比如删一本正在下的）请走下载页，那边用的是
+     * `DownloadScheduler.remove`。
+     */
     fun deleteDownload(aid: Long) {
         viewModelScope.launch { runCatching { container.downloadRepo.deleteLocal(aid) } }
     }

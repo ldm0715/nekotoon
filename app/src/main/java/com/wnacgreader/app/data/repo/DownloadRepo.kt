@@ -296,16 +296,66 @@ class DownloadRepo(
     }
 
     // ---- DB 状态 ----
+    //
+    // 状态语义见 `DownloadStatus`。一句话版本：
+    // **「在队列里」是 PAUSED，「已开始等调度」才是 QUEUED** —— 加入队列不等于开跑。
 
     fun observe(aid: Long): Flow<DownloadEntity?> = dao.observe(aid)
 
-    fun observeAll(): Flow<List<DownloadEntity>> = dao.observeAll()
+    /** 下载页的队列：所有还没下完的。下完会自己从这里消失，去书架「已缓存」。 */
+    fun observeQueue(): Flow<List<DownloadEntity>> = dao.observeQueue()
+
+    /** 书架「已缓存」tab 用。 */
+    fun observeDone(): Flow<List<DownloadEntity>> = dao.observeDone()
 
     suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
 
-    suspend fun markQueued(aid: Long, title: String, cover: String, pageCount: Int) = dao.upsert(
-        DownloadEntity(aid, title, cover, pageCount, localPageCount(aid), DownloadStatus.QUEUED, updatedAt = now()),
-    )
+    suspend fun queued(): List<DownloadEntity> = dao.queued()
+
+    /**
+     * 加入下载队列。
+     *
+     * **只写 DB，一个 WorkManager 调用都没有** —— 用户要自己去下载页点「开始」。
+     * 对已下载（`DONE`）或正在跑的条目是 no-op，由 DAO 那边的条件 UPDATE 保证。
+     *
+     * `localPageCount` 是磁盘扫描，所以整段必须待在 IO 上。
+     */
+    suspend fun addToQueue(aid: Long, title: String, cover: String, pageCount: Int) =
+        withContext(Dispatchers.IO) {
+            val at = now()
+            dao.addToQueue(
+                DownloadEntity(
+                    aid = aid,
+                    title = title,
+                    cover = cover,
+                    pageCount = pageCount,
+                    doneCount = localPageCount(aid),
+                    status = DownloadStatus.PAUSED,
+                    updatedAt = at,
+                ),
+                at = at,
+            )
+        }
+
+    /** 单本开始。返回 `false` = 它是 `DONE`，没动。 */
+    suspend fun startFromQueue(aid: Long): Boolean =
+        withContext(Dispatchers.IO) { dao.markQueuedById(aid, now()) > 0 }
+
+    /** 全部开始。`FAILED` 也会被重开 —— 页数变化那类会立刻再失败一次，由用户决定。 */
+    suspend fun startAllPending() = withContext(Dispatchers.IO) { dao.requeueAllPending(now()) }
+
+    /**
+     * 全部暂停。返回被影响的 aid，调用方拿它逐个 `cancelUniqueWork`。
+     *
+     * ⚠️ **先取名单再批量 UPDATE**。顺序反了 `activeAids()` 就是空集，
+     * 正在跑的 Worker 拿不到取消信号（状态虽然被改成 PAUSED，协程还在写文件，
+     * 最后照样 upsert 成 DONE）。
+     */
+    suspend fun pauseAllActive(): List<Long> = withContext(Dispatchers.IO) {
+        val aids = dao.activeAids()
+        dao.pauseAll(now())
+        aids
+    }
 
     suspend fun markRunning(aid: Long, pageCount: Int) {
         val existing = dao.get(aid)
@@ -342,21 +392,19 @@ class DownloadRepo(
         ),
     )
 
-    suspend fun markPaused(aid: Long) = dao.get(aid)?.let {
-        dao.upsert(it.copy(status = DownloadStatus.PAUSED, updatedAt = now()))
-    }
+    /** 用户点「暂停」。`QUEUED`（已交给 WorkManager 但还没轮到跑）也一起停。 */
+    suspend fun markPaused(aid: Long) = dao.markPausedIfActive(aid, now())
 
-    suspend fun markCancelled(aid: Long) = dao.get(aid)?.let {
-        dao.upsert(it.copy(status = DownloadStatus.CANCELLED, updatedAt = now()))
-    }
+    /**
+     * Worker 被停掉时的状态归位。
+     *
+     * ⚠️ 和 [markPaused] 不是一回事：这条只写 `RUNNING`，因为归位是异步的，
+     * 可能在用户刚点完「开始」之后才跑到。理由详见 `DownloadDao.markPausedIfRunning`。
+     */
+    suspend fun markPausedIfRunning(aid: Long) = dao.markPausedIfRunning(aid, now())
 
-    /** Worker 真的被停掉时才调 —— 用户主动取消的话状态已经是 CANCELLED，别覆盖。 */
-    suspend fun markPausedIfRunning(aid: Long) {
-        val existing = dao.get(aid) ?: return
-        if (existing.status == DownloadStatus.RUNNING || existing.status == DownloadStatus.QUEUED) {
-            dao.upsert(existing.copy(status = DownloadStatus.PAUSED, updatedAt = now()))
-        }
-    }
+    /** Worker 退避重试前把「下载中」写回「排队中」，别让退避期谎报在跑。 */
+    suspend fun markQueuedIfRunning(aid: Long) = dao.markQueuedIfRunning(aid, now())
 
     companion object {
         private const val TAG = "DownloadRepo"

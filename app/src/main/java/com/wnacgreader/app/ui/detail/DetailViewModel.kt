@@ -139,12 +139,16 @@ class DetailViewModel(
         }
     }
 
-    /** 开始下载。已下好的页会被 Worker 跳过，所以重复点也是安全的。 */
-    fun startDownload() {
+    /**
+     * 加入下载队列。**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。
+     *
+     * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底），
+     * 所以顶栏那个开关反复点也不会把下好的书打回队列。
+     */
+    fun addToQueue() {
         val detail = _state.value.detail ?: return
-        DownloadScheduler.enqueue(
-            context = container.appContext,
-            repo = container.downloadRepo,
+        DownloadScheduler.addToQueue(
+            repo = downloads,
             scope = container.appScope,
             aid = aid,
             title = detail.title,
@@ -153,19 +157,14 @@ class DetailViewModel(
         )
     }
 
-    fun pauseDownload() = DownloadScheduler.pause(
-        container.appContext,
-        container.downloadRepo,
-        container.appScope,
-        aid,
-    )
-
-    fun cancelDownload() = DownloadScheduler.cancel(
-        container.appContext,
-        container.downloadRepo,
-        container.appScope,
-        aid,
-    )
+    /**
+     * 从队列移除，并把已下好的页一起删掉。
+     *
+     * ⚠️ 不可逆。调用方必须先弹 `AlertDialog` 二次确认 —— 唯一的例外是
+     * 「刚加入队列、一个字节都没下」那种，那时没有东西可删，直接移除更顺手。
+     */
+    fun removeFromQueue() =
+        DownloadScheduler.remove(container.appContext, downloads, container.appScope, aid)
 
     companion object {
         fun factory(container: AppContainer, aid: Long): ViewModelProvider.Factory = viewModelFactory {

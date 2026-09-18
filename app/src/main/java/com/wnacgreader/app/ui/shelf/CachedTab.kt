@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,34 +27,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DownloadEntity
-import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
+import com.wnacgreader.app.ui.common.formatBytes
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 
 /**
- * 书架「缓存下载」tab。
+ * 书架「已缓存」tab。
  *
- * 不用 `AlbumGrid` —— 这里要进度条和一排操作按钮，网格卡片塞不下。
- * 封面仍然走 `workSafeImageModel` + `maskedTitle`，和别处保持同一套工作场合策略。
+ * ## 为什么只有完成态
+ *
+ * 下载的**任务管理**（排队、开始、暂停、删任务）全在底部那个「下载」tab 里，
+ * 这里只回答一个问题：**我本机上有哪些能断网读的书**。
+ *
+ * 以前这一栏是「缓存下载」，把任务控制（暂停 / 继续 / 取消）和内容浏览混在一个
+ * 列表里，同一屏上既有「下到 37% 的」又有「下完的」，点一下的行为还不一样。
+ * 拆开之后这里只有一个动作：点开读，或者删掉。
+ *
+ * 不用 `AlbumGrid` —— 网格卡片塞不下「N 页 · X MB」这行信息。
+ * 封面仍然走 `AlbumCover` + `maskedTitle`，和别处保持同一套工作场合策略。
  */
 @Composable
-fun DownloadTab(
+fun CachedTab(
     items: List<DownloadEntity>,
     imgDomains: List<String>,
     onOpen: (Long) -> Unit,
-    onPause: (Long) -> Unit,
-    onResume: (DownloadEntity) -> Unit,
-    onCancel: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
         EmptyBox(
-            "还没有下载内容。\n\n在作品详情页点「下载」，下完就能断网看。",
+            "还没有下载完成的内容。\n\n在「下载」页把书下完，这里就能断网读。",
             modifier,
         )
         return
@@ -69,13 +74,10 @@ fun DownloadTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(items, key = { it.aid }) { item ->
-            DownloadRow(
+            CachedRow(
                 item = item,
                 imgDomains = imgDomains,
                 onOpen = { onOpen(item.aid) },
-                onPause = { onPause(item.aid) },
-                onResume = { onResume(item) },
-                onCancel = { onCancel(item.aid) },
                 onDelete = { pendingDelete = item },
             )
         }
@@ -85,7 +87,7 @@ fun DownloadTab(
     pendingDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("删除下载？") },
+            title = { Text("删除缓存？") },
             text = {
                 Text(
                     "会删掉《${maskedTitle(item.title, item.aid, LocalWorkMode.current)}》" +
@@ -106,18 +108,14 @@ fun DownloadTab(
 }
 
 @Composable
-private fun DownloadRow(
+private fun CachedRow(
     item: DownloadEntity,
     imgDomains: List<String>,
     onOpen: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(
-        // 下载完成的点进去直接离线阅读；其它状态点了没意义，所以只给终态挂点击
-        onClick = { if (item.status == DownloadStatus.DONE) onOpen() },
+        onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -144,61 +142,21 @@ private fun DownloadRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = item.statusText(),
+                        text = cachedSubtitle(item),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (item.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            if (item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.PAUSED) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                when (item.status) {
-                    DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                        ActionButton("暂停", onPause)
-
-                    DownloadStatus.PAUSED, DownloadStatus.FAILED, DownloadStatus.CANCELLED ->
-                        ActionButton("继续", onResume)
-
-                    DownloadStatus.DONE -> Unit
-                }
-                if (item.status.isActive) {
-                    ActionButton("取消", onCancel)
-                }
-                ActionButton("删除", onDelete)
+                TextButton(onClick = onDelete) { Text("删除") }
             }
         }
     }
 }
 
-@Composable
-private fun ActionButton(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(label) }
-}
-
-private fun DownloadEntity.statusText(): String = when (status) {
-    DownloadStatus.QUEUED -> "排队中"
-    DownloadStatus.RUNNING ->
-        "下载中 ${doneCount} / $pageCount${if (bytes > 0) "（${formatBytes(bytes)}）" else ""}"
-    DownloadStatus.PAUSED -> "已暂停 ${doneCount} / $pageCount"
-    DownloadStatus.DONE -> "已完成 · $pageCount 页 · ${formatBytes(bytes)} · 点按离线阅读"
-    DownloadStatus.FAILED -> "失败：${error ?: "未知原因"}"
-    DownloadStatus.CANCELLED -> "已取消 ${doneCount} / $pageCount"
-}
-
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> "%.2f GB".format(bytes.toDouble() / (1L shl 30))
-    bytes >= 1L shl 20 -> "%.1f MB".format(bytes.toDouble() / (1L shl 20))
-    bytes >= 1L shl 10 -> "%.0f KB".format(bytes.toDouble() / (1L shl 10))
-    else -> "$bytes B"
+private fun cachedSubtitle(item: DownloadEntity): String {
+    val size = if (item.bytes > 0) " · ${formatBytes(item.bytes)}" else ""
+    return "${item.pageCount} 页$size · 点按离线阅读"
 }

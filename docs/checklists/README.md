@@ -21,3 +21,4 @@
 | 2026-09-18 | [detail-tag-block](detail-tag-block.md) | 详情页标签块：行距 4dp / 胶囊 24dp / 两行截断与展开收起 / 换作品自动收起 / 超长标签省略 |
 | 2026-09-18 | [detail-tag-click-to-search](detail-tag-click-to-search.md) | 点标签去搜：跳转与预填 / 特殊字符标签 / 首页搜索框回归 / 搜索历史 / 触达区实测 |
 | 2026-09-18 | [detail-tag-overflow-indicator](detail-tag-overflow-indicator.md) | 标签末行「+N」：空白有没有填上 / 数字对不对 / 点了是展开不是搜「+7」 / 三种状态组合 |
+| 2026-09-18 | [download-queue-redesign](download-queue-redesign.md) | 下载队列：加入≠开始 / 并发真的只有 2 本 / 下完自动排空 / 删了不复活 / 冷启动续跑 |

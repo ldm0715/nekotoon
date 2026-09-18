@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -39,6 +41,8 @@ import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.WorkModeDialog
 import com.wnacgreader.app.ui.detail.DetailScreen
 import com.wnacgreader.app.ui.detail.DetailViewModel
+import com.wnacgreader.app.ui.downloads.DownloadsScreen
+import com.wnacgreader.app.ui.downloads.DownloadsViewModel
 import com.wnacgreader.app.ui.home.HomeScreen
 import com.wnacgreader.app.ui.reader.ReaderScreen
 import com.wnacgreader.app.ui.reader.ReaderViewModel
@@ -53,9 +57,10 @@ import com.wnacgreader.app.ui.shelf.ShelfViewModel
 import kotlinx.coroutines.launch
 
 object Routes {
-    /** 底部导航三个 tab */
+    /** 底部导航四个 tab */
     const val HOME = "home"
     const val SHELF = "shelf"
+    const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
 
     /** 二级页 —— 带返回，不显示底栏 */
@@ -129,6 +134,7 @@ private val TABS = listOf(
         Icons.Outlined.CollectionsBookmark,
         Icons.Filled.CollectionsBookmark,
     ),
+    Tab(Routes.DOWNLOADS, "下载", Icons.Outlined.Download, Icons.Filled.Download),
     Tab(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
@@ -234,6 +240,14 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     )
                 }
 
+                composable(Routes.DOWNLOADS) {
+                    DownloadsScreen(
+                        viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                        imgDomains = imgDomains,
+                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                    )
+                }
+
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         viewModel = viewModel(factory = SettingsViewModel.factory(container)),
@@ -301,6 +315,12 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         // 点标签 = 搜这个词。push 而不是 popUpTo ——
                         // 系统返回键应该回到这本作品的详情页。
                         onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
+                        // 点详情页那行下载状态 = 去下载页。**不加 `popUpTo(HOME)`** ——
+                        // 那是底栏切换用的（会把整条栈弹平），在这里会把详情页一起弹掉，
+                        // 用户看完进度想回详情还得重新找。压在上面、返回回到详情才对。
+                        onOpenDownloads = {
+                            navController.navigate(Routes.DOWNLOADS) { launchSingleTop = true }
+                        },
                     )
                 }
 

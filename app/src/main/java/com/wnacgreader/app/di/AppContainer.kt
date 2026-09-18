@@ -9,6 +9,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.wnacgreader.app.data.api.WnacgService
 import com.wnacgreader.app.data.db.LibraryDatabase
+import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
 import com.wnacgreader.app.data.net.ImageDomainProbe
@@ -173,9 +174,28 @@ class AppContainer(context: Context) {
         // 冷启动先把持久化的线路 / 图片域名恢复出来。**不在这里探测** ——
         // 探测会打 7 个请求，让它由设置页和需要它的地方显式触发。
         scope.launch { runCatching { lineManager.bootstrapIfNeeded() } }
-        // 进程被杀时残留的 RUNNING 收回成 QUEUED：WorkManager 那边的任务还在，
-        // 会在条件满足时重跑，所以 UI 上写「排队中」才对。
-        scope.launch { runCatching { database.downloadDao().requeueUnfinished(System.currentTimeMillis()) } }
+    }
+
+    /**
+     * 冷启动恢复下载队列。把残留的 `RUNNING` 收回 `QUEUED`，再补满并发位。
+     *
+     * ⚠️ **必须由 `App.onCreate` 在 `initWorkManager()` 之后调用，不能塞进 `init{}`。**
+     * manifest 里移除了 `androidx.startup` 的 `WorkManagerInitializer`，
+     * 构造容器时 WorkManager 还没初始化，[DownloadScheduler.pump] 里的
+     * `WorkManager.getInstance(...)` 会抛 `IllegalStateException`。
+     *
+     * ⚠️ 两步必须**在同一个 `launch` 里顺序执行**：`requeueUnfinished` 写的是 DB，
+     * `pump` 读的也是 DB，拆成两条协程的话 pump 可能读到改之前的状态 ——
+     * 于是「上次被杀时正在下」的那几本永远没人给它们入队。
+     *
+     * 进程被杀时 WorkManager 那边的任务**仍然存在**，会在条件满足时重跑，
+     * 所以 UI 上写「排队中」才对（这也是 `requeueUnfinished` 的理由）。
+     */
+    fun bootstrapDownloads() {
+        scope.launch {
+            runCatching { database.downloadDao().requeueUnfinished(System.currentTimeMillis()) }
+            runCatching { DownloadScheduler.pump(appContext, downloadRepo) }
+        }
     }
 
     private companion object {

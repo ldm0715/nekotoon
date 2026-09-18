@@ -194,8 +194,10 @@ wnacgReader/
         │           │                      PreviewGrid ★（内容预览九宫格）
         │           ├── reader/            ReaderScreen · PageImage（薄包装）· ZoomablePage ★
         │           │                      ReaderViewModel（支持指定起始页）
-        │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 缓存下载 三 tab）
-        │           │                      ShelfViewModel · DownloadTab
+        │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab）
+        │           │                      ShelfViewModel · CachedTab
+        │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
+        │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表）
         │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）
         │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
@@ -218,7 +220,9 @@ wnacgReader/
 
 > 与原计划的差异：`HomeRepo` 并入了 `BrowseRepo`；`ui/lines/` 重构成了 `ui/settings/`；
 > `ui/browse/` 现在只有分类相关；搜索是首页跳转过去的二级页，不是底部导航项；
-> **`ui/downloads/` 没有单独建包 —— 下载列表并进了 `ui/shelf/` 的第三个 tab**。
+> **`ui/downloads/` 后来真的单独建了包** —— 下载队列是底部导航的第四个 tab，
+> 不再是书架里的一个 tab（见
+> [`changes/download-queue-redesign.md`](./changes/download-queue-redesign.md)）。
 
 ---
 
@@ -402,7 +406,7 @@ GET {base}/?ctl=api&act={action}
 
 实际落地与计划的差异：
 
-- 书架是**三个 tab**（收藏 / 浏览记录 / 缓存下载），收藏独立成一个 tab
+- 书架是**三个 tab**（收藏 / 浏览记录 / 已缓存），收藏独立成一个 tab
 - 「浏览记录」按 `COALESCE(progress.updatedAt, history.viewedAt)` 排序 ——
   读过的排前面，直接就是「继续阅读」入口，不需要再单开一条查询
 - 浏览记录 tab 点卡片**直接进阅读器**，收藏 tab 点卡片进详情页
@@ -445,6 +449,12 @@ GET {base}/?ctl=api&act={action}
 2. **续传是「页」粒度，不是「字节」粒度**。HTTP Range 支持上游未确认，
    所以不建立在它之上。目录约定（`page_00000.part` → rename 成 `.img`）已经留好，
    真确认支持 Range 再加也不动 DB。
+
+> ⚠️ **下载的界面在 [`changes/download-queue-redesign.md`](./changes/download-queue-redesign.md)
+> 里被重做过。** 引擎三层（`DownloadScheduler` / `DownloadWorker` / `DownloadRepo`）没变，
+> 变的是它长在哪：详情页只留一个加入队列的小开关，任务管理挪进底部导航的「下载」tab，
+> 书架第三 tab 改成只列下完的「已缓存」。同时**加入队列不再等于立刻下载** ——
+> 加入只写一行 `PAUSED`，用户点「开始」才动。
 
 ---
 

@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,7 +47,6 @@ import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.freeTextSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
@@ -62,7 +64,13 @@ private val COVER_WIDTH = 126.dp
  * ## 层级
  *
  * 一屏里只有一个第一优先级元素（作品标题，`titleLarge` 22sp）和一个主按钮
- * （开始阅读）。下载降级成次级按钮，收藏移到顶栏右上角。
+ * （开始阅读）。下载和收藏都收进顶栏右上角的小图标。
+ *
+ * ## 下载为什么从内容区搬走了
+ *
+ * 之前内容区那个 `DownloadBlock` 一个按钮扛 6 种状态文案，还带进度条和取消按钮，
+ * 和「开始阅读」抢视觉权重。现在顶栏那个图标是**纯开关**（加了没有、点了就加），
+ * 进度和控制全在下载页 —— 但内容区留了一行只读状态，见 `DownloadStatusRow`。
  *
  * ## 为什么不再有卡片
  *
@@ -84,9 +92,17 @@ fun DetailScreen(
     onRead: (startPage: Int?) -> Unit,
     /** 点标签 = 用这个词去搜。 */
     onTagClick: (String) -> Unit,
+    /** 点内容区那行下载状态 = 去下载页看进度。 */
+    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // 大本子先问一句：495 页 ≈ 280MB，写进内部存储前该让用户知道。
+    // ⚠️ 这两个 state 必须在**这一层**：触发器在顶栏的 actions 里，
+    // 对话框要盖住整页，放进 DetailContent 就跨了 composition 层级。
+    var confirmBig by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
 
     Column(modifier.fillMaxSize()) {
         // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
@@ -96,8 +112,45 @@ fun DetailScreen(
         AppTopBar(
             onBack = onBack,
             actions = {
-                // 收藏是纯本地的，详情还没读出来之前不知道状态，所以加载完再显示
-                if (state.detail != null) {
+                // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
+                // 详情没读出来之前这些都没有，所以加载完再显示。
+                val detail = state.detail
+                if (detail != null) {
+                    val download = state.download
+                    IconButton(
+                        onClick = {
+                            when {
+                                download == null ->
+                                    if (detail.pages > BIG_ALBUM_PAGES) {
+                                        confirmBig = true
+                                    } else {
+                                        viewModel.addToQueue()
+                                    }
+
+                                // 一个字节都还没下 —— 没什么可删的，
+                                // 拿「会删掉全部页图」的破坏性弹窗吓人是不诚实的
+                                download.status == DownloadStatus.PAUSED && download.doneCount == 0 ->
+                                    viewModel.removeFromQueue()
+
+                                else -> pendingRemove = download
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (download == null) {
+                                Icons.Outlined.Download
+                            } else {
+                                Icons.Filled.DownloadDone
+                            },
+                            contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
+                            tint = if (download == null) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+
                     IconButton(onClick = viewModel::toggleFavorite) {
                         Icon(
                             imageVector = if (state.favorite) {
@@ -128,13 +181,63 @@ fun DetailScreen(
                 previewPages = state.previewPages,
                 previewError = state.previewError,
                 onRetryPreview = viewModel::retryPreview,
-                onStartDownload = viewModel::startDownload,
-                onPauseDownload = viewModel::pauseDownload,
-                onCancelDownload = viewModel::cancelDownload,
+                onOpenDownloads = onOpenDownloads,
                 onRead = onRead,
                 onTagClick = onTagClick,
             )
         }
+    }
+
+    if (confirmBig) {
+        state.detail?.let { detail ->
+            AlertDialog(
+                onDismissRequest = { confirmBig = false },
+                title = { Text("加入下载队列？") },
+                text = {
+                    Text(
+                        "这本有 ${detail.pages} 页，按每页平均 0.5 MB 估算约 " +
+                            "${detail.pages / 2} MB，会存进应用私有目录。",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmBig = false
+                        viewModel.addToQueue()
+                    }) { Text("加入队列") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmBig = false }) { Text("取消") }
+                },
+            )
+        }
+    }
+
+    // 移除是不可逆的 —— 已下好的页会一起删掉。文案按「有没有东西可删」分两种：
+    // 对一个刚加入队列、一个字节都没下的本说「会删掉 N 页」是假话。
+    pendingRemove?.let { item ->
+        val downloaded = item.status == DownloadStatus.DONE
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text(if (downloaded) "删除已下载的缓存？" else "从下载队列移除？") },
+            text = {
+                Text(
+                    if (downloaded) {
+                        "这本的 ${item.pageCount} 页会从本机删掉，删了要重新下。"
+                    } else {
+                        "已下载的 ${item.doneCount} 页缓存会一起删掉，删了要重新下。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.removeFromQueue()
+                    pendingRemove = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemove = null }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -147,37 +250,10 @@ private fun DetailContent(
     previewPages: List<ReaderPage>,
     previewError: String?,
     onRetryPreview: () -> Unit,
-    onStartDownload: () -> Unit,
-    onPauseDownload: () -> Unit,
-    onCancelDownload: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
 ) {
-    // 大本子先问一句：495 页 ≈ 280MB，写进内部存储前该让用户知道
-    var confirmBig by remember { mutableStateOf(false) }
-
-    if (confirmBig) {
-        AlertDialog(
-            onDismissRequest = { confirmBig = false },
-            title = { Text("下载整本？") },
-            text = {
-                Text(
-                    "这本有 ${detail.pages} 页，按每页平均 0.5 MB 估算约 " +
-                        "${detail.pages / 2} MB，会存进应用私有目录。",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmBig = false
-                    onStartDownload()
-                }) { Text("下载") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmBig = false }) { Text("取消") }
-            },
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -231,15 +307,11 @@ private fun DetailContent(
             )
         }
 
-        DownloadBlock(
-            detail = detail,
-            download = download,
-            onClick = {
-                if (detail.pages > BIG_ALBUM_PAGES) confirmBig = true else onStartDownload()
-            },
-            onPause = onPauseDownload,
-            onCancel = onCancelDownload,
-        )
+        // 下载队列的状态。顶栏那个开关按设计是**纯开关、不显示进度**，
+        // 但一点反馈都不给的话，用户点完「加入队列」会以为没反应 ——
+        // 而加入队列本来就不会立刻开始下，更容易被当成坏了。
+        // 这里点它是去下载页，不在详情页做控制。
+        download?.let { DownloadStatusRow(item = it, onClick = onOpenDownloads) }
 
         // 简介。**排在标签与内容预览之上** —— 预览是增值信息（只有 8 张，取不到还能
         // 整块消失），让一句正文压在它下面要划过整个九宫格才看得到，不合适。
@@ -328,82 +400,51 @@ private fun MetaRow(label: String, value: String) {
 }
 
 /**
- * 下载区块。按状态换文案与动作：
- * 没下过 → 下载 / 排队中 → 取消 / 下载中 → 暂停 / 已暂停或失败 → 继续 / 已完成 → 提示去书架看。
+ * 内容区那行下载状态。**只读** —— 点它是去下载页，控制全在那边。
  *
- * **次级按钮**，尺寸和主按钮拉开 —— 之前两者都是填满宽度的同尺寸按钮，
- * 「开始阅读」和「下载整本」视觉权重一样，用户看不出该点哪个。
- *
- * 大本子的体积确认在调用方做（[DetailContent] 里的 `confirmBig`）。
+ * 措辞和下载页的 `statusText()` 刻意不同：那边列表里全是下载任务，
+ * 「等待下载」已经够清楚；这里用户刚点完顶栏那个图标，需要一句话确认
+ * **「加进去了，但还没开始下」**，所以 `PAUSED` 要写全。
  */
 @Composable
-private fun DownloadBlock(
-    detail: AlbumDetail,
-    download: DownloadEntity?,
-    onClick: () -> Unit,
-    onPause: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val status = download?.status
-
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+private fun DownloadStatusRow(item: DownloadEntity, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.md, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            SecondaryButton(
-                onClick = {
-                    when (status) {
-                        DownloadStatus.RUNNING, DownloadStatus.QUEUED -> onPause()
-                        else -> onClick()
-                    }
+            Text(
+                text = item.queueSummary(),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (item.status == DownloadStatus.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    when (status) {
-                        null -> "下载整本"
-                        DownloadStatus.QUEUED -> "排队中…（点按暂停）"
-                        DownloadStatus.RUNNING ->
-                            "下载中 ${download.doneCount} / ${download.pageCount}（点按暂停）"
-                        DownloadStatus.PAUSED -> "继续下载（${download.doneCount} / ${download.pageCount}）"
-                        DownloadStatus.DONE -> "已下载 ${download.pageCount} 页 · 去书架看"
-                        DownloadStatus.FAILED -> "重试下载"
-                        DownloadStatus.CANCELLED -> "继续下载"
-                    },
-                )
-            }
-
-            // 体积只在「还没开始下」的时候显示 —— 那时它是决策依据。
-            // 下载中再显示会把按钮文案挤到换行，而且那时候进度条才是重点。
-            if (status == null && detail.pages > 0) {
-                Text(
-                    text = "约 ${detail.pages / 2} MB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (status == DownloadStatus.RUNNING || status == DownloadStatus.PAUSED) {
-            // status 非空说明 download 也非空，Kotlin 能自己推出来
-            LinearProgressIndicator(
-                progress = { download.progress },
-                modifier = Modifier.fillMaxWidth(),
             )
-        }
-
-        if (download?.status?.isActive == true) {
-            TextButton(onClick = onCancel) { Text("取消下载") }
-        }
-
-        if (download?.status == DownloadStatus.FAILED) {
-            Text(
-                text = download.error ?: "下载失败",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+private fun DownloadEntity.queueSummary(): String = when (status) {
+    DownloadStatus.PAUSED ->
+        if (doneCount > 0) "已加入下载队列 · 等待下载（已下 $doneCount / $pageCount）" else "已加入下载队列 · 等待下载"
+    DownloadStatus.QUEUED -> "已加入下载队列 · 排队中"
+    DownloadStatus.RUNNING -> "正在下载 $doneCount / $pageCount"
+    DownloadStatus.DONE -> "已下载 $pageCount 页 · 可离线阅读"
+    DownloadStatus.FAILED -> "下载失败：${error ?: "未知原因"}"
+    DownloadStatus.CANCELLED -> "已加入下载队列 · 已取消"
 }

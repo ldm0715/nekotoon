@@ -29,15 +29,32 @@ class DownloadRepoTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    /** [DownloadRepo] 只在 DB 状态那几个方法里用 dao，文件逻辑一个都不碰。 */
+    /**
+     * [DownloadRepo] 只在 DB 状态那几个方法里用 dao，文件逻辑一个都不碰。
+     *
+     * ⚠️ `DownloadDao` 是抽象类，新增一个抽象方法这里就编译不过 —— 加 DAO 方法时
+     * 记得同步补 override，别让测试源集先红。
+     */
     private class FakeDao : DownloadDao() {
         override suspend fun upsert(download: DownloadEntity) = error("不该被调用")
         override fun observe(aid: Long): Flow<DownloadEntity?> = error("不该被调用")
-        override fun observeAll(): Flow<List<DownloadEntity>> = error("不该被调用")
+        override fun observeQueue(): Flow<List<DownloadEntity>> = error("不该被调用")
+        override fun observeDone(): Flow<List<DownloadEntity>> = error("不该被调用")
         override suspend fun get(aid: Long): DownloadEntity? = null
         override suspend fun delete(aid: Long) = error("不该被调用")
         override suspend fun updateProgress(aid: Long, doneCount: Int, pageCount: Int, bytes: Long, at: Long) =
             error("不该被调用")
+
+        override suspend fun queued(): List<DownloadEntity> = error("不该被调用")
+        override suspend fun activeAids(): List<Long> = error("不该被调用")
+        override suspend fun insertIfAbsent(download: DownloadEntity): Long = error("不该被调用")
+        override suspend fun markPendingIfIdle(aid: Long, at: Long): Int = error("不该被调用")
+        override suspend fun markQueuedById(aid: Long, at: Long): Int = error("不该被调用")
+        override suspend fun requeueAllPending(at: Long) = error("不该被调用")
+        override suspend fun pauseAll(at: Long) = error("不该被调用")
+        override suspend fun markPausedIfActive(aid: Long, at: Long): Int = error("不该被调用")
+        override suspend fun markPausedIfRunning(aid: Long, at: Long) = error("不该被调用")
+        override suspend fun markQueuedIfRunning(aid: Long, at: Long) = error("不该被调用")
 
         override suspend fun requeueUnfinished(at: Long) = error("不该被调用")
     }

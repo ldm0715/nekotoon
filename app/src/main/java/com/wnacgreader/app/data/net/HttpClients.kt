@@ -33,7 +33,19 @@ object HttpClients {
      */
     private const val IMAGE_MAX_CONCURRENT = 3
 
-    /** 后台下载并发。**要和阅读器分开**，见 [download] 的说明。 */
+    /**
+     * 后台下载的**每请求**并发上限。**要和阅读器分开**，见 [download] 的说明。
+     *
+     * ⚠️ 三个容易混的东西，别当成一回事：
+     *
+     * - **这个 2** = 同时几个**请求**的 permit 上限。
+     * - `DownloadScheduler.MAX_CONCURRENT` = 同时几**本**（现在是 1，严格串行）。
+     * - 官方 `dl_conc_v1` = 同时几**页**（默认 2，范围 1–3，见 `docs/rate-limit.md` §1.3）。
+     *
+     * 数字 2 是对着官方那个默认值抄的，但**含义不同**。而本项目一本之内逐页串行、
+     * 同时只下一本，所以**实际只有 1 个请求在飞，这 2 个 permit 用不满** ——
+     * 这是刻意的（串行是产品语义）。改 `MAX_CONCURRENT` 时它会重新变得有意义。
+     */
     private const val DOWNLOAD_MAX_CONCURRENT = 2
     private const val DOWNLOAD_MIN_INTERVAL_MILLIS = 200L
 

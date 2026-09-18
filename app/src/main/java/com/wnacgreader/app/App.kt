@@ -20,6 +20,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         container = AppContainer(this)
         Log.i("wnacgReader", "App 启动，线路种子 ${com.wnacgreader.app.data.net.LineManager.SEED_LINES.size} 条")
         initWorkManager()
+        // ⚠️ 顺序是硬要求：`bootstrapDownloads` 会调 `WorkManager.getInstance(...)`
+        // 去补下载队列的并发位，而 WorkManager 这时候才刚初始化完。
+        container.bootstrapDownloads()
     }
 
     /**

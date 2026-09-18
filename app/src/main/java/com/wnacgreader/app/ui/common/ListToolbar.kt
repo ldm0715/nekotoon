@@ -30,10 +30,10 @@ import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /** 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。 */
-private val TOOLBAR_HEIGHT = 48.dp
+internal val TOOLBAR_HEIGHT = 48.dp
 
 /** 筛选按钮的**视觉**高度。比触达热区小，靠外层 48dp 撑开。 */
-private val FILTER_HEIGHT = 32.dp
+internal val FILTER_HEIGHT = 32.dp
 
 /**
  * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
@@ -92,10 +92,11 @@ fun ListToolbar(
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (filterLabel != null) {
-                FilterButton(
+                ChipButton(
                     label = filterLabel,
-                    active = filterActive,
+                    selected = filterActive,
                     leadingIcon = leadingIcon,
+                    showArrow = true,
                     onClick = onFilterClick,
                 )
             }
@@ -123,18 +124,43 @@ fun ListToolbar(
     }
 }
 
+/**
+ * 工具条上那种胶囊小按钮：**左边筛选、下载页的「已下载 / 未下载」开关**共用。
+ *
+ * ## 选中色
+ *
+ * [selected] 用 `secondaryContainer` —— 正是 `Colors.kt` 里标注
+ * 「FilterChip 选中态与 NavigationBar indicator 取的就是这个」的那个 token。
+ * 本组件接过的就是旧的排行 `FilterChip` 行的位置，用同一个 token
+ * 才能让「筛选条件生效中」在全 App 是同一副长相。
+ *
+ * ## 尾部箭头
+ *
+ * [showArrow] 只在**筛选**语义下为 true（点开是个下拉）。开关型的按钮——
+ * 比如下载页的「已下载 / 未下载」——点了是直接切视图，没有下拉可展开，
+ * 带箭头是骗人的。默认 false 就是让调用方显式选择。
+ *
+ * ## 触达热区
+ *
+ * 按钮视觉高度只有 [FILTER_HEIGHT]，但**不需要**自己加
+ * `Modifier.minimumInteractiveComponentSize()` —— M3 的可点击 `Surface` 内部已经加了。
+ * 真正要保证的是「外层 `Row` 恰好 [TOOLBAR_HEIGHT] 高」：热区扩展到 48dp 时
+ * 上下各有 8dp 余量，不会和邻居的触达区叠在一起。
+ */
 @Composable
-private fun FilterButton(
+internal fun ChipButton(
     label: String,
-    active: Boolean,
-    leadingIcon: ImageVector?,
+    selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    showArrow: Boolean = false,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.height(FILTER_HEIGHT),
+        modifier = modifier.height(FILTER_HEIGHT),
         shape = AppShapes.Chip,
-        color = if (active) {
+        color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
@@ -163,16 +189,18 @@ private fun FilterButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp),
-            )
+            if (showArrow) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }

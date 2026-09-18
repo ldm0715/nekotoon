@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.data.repo.PageResult
 import com.wnacgreader.app.di.AppContainer
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,11 @@ private const val MAX_ATTEMPTS = 3
  *
  * 文件已存在且非空就跳过。**HTTP Range 支持尚未确认**，所以方案不建立在它之上；
  * 真支持的话再加 `.part` + `Range` 增强即可，目录约定已经留好了。
+ *
+ * ## 坑位
+ *
+ * 这本跑完（或确定不会再跑）时要通知 [DownloadScheduler] 让出并发位，
+ * 见 [doWork] 里的 `releaseSlot`。
  */
 class DownloadWorker(
     appContext: Context,
@@ -39,23 +45,36 @@ class DownloadWorker(
         val aid = inputData.getLong(KEY_AID, -1L)
         if (aid <= 0L) return Result.failure()
         return try {
-            run(aid)
+            run(aid).also { result ->
+                // ⚠️ 退避重试时**不放**坑位：这份 work 还挂在 WorkManager 里等着重跑，
+                // 放掉的话 pump 会再放进一本，并发变成 MAX_CONCURRENT + 1。
+                if (result !is Result.Retry) releaseSlot(aid)
+            }
         } catch (e: CancellationException) {
             // 被取消（用户暂停，或系统回收）。
             // ⚠️ `CoroutineWorker.onStopped()` 是 final 的、覆盖不了，
             // 所以取消时的状态归位只能挂在这里。
             markPausedQuietly(aid)
+            releaseSlot(aid)
             throw e
         }
     }
 
     private suspend fun run(aid: Long): Result {
         val downloads = container.downloadRepo
-        val existing = downloads.get(aid)
+
+        // ⚠️ 行没了 = 用户删了它（下载页「删除缓存」或详情页移出队列），直接收工。
+        // 原写法用 `existing?.title.orEmpty()` 一路空转到下完，最后 `markDone` 的
+        // upsert 还会让整行**复活**成一本「已完成」的书 —— 文件却是不全的。
+        val existing = downloads.get(aid) ?: return Result.failure()
+
+        // 用户按了「全部暂停」：pump 的入队和 pauseAll 的取消之间有窗口，
+        // 落到这里时状态已经是 PAUSED 了。什么都不用做 —— 状态本来就是对的。
+        if (existing.status == DownloadStatus.PAUSED) return Result.success()
 
         // ① 重拉页列表拿新鲜签名 —— 绝不复用上一次的 URL
         var pages = runCatching { container.readerRepo.pages(aid) }.getOrNull()
-            ?: return Result.retry()
+            ?: return retryLater(aid)
 
         val total = pages.size
         if (total == 0) {
@@ -75,8 +94,8 @@ class DownloadWorker(
         downloads.markRunning(aid, total)
         downloads.writeMetaFor(
             aid = aid,
-            title = existing?.title.orEmpty(),
-            cover = existing?.cover.orEmpty(),
+            title = existing.title,
+            cover = existing.cover,
             pageCount = total,
             pages = pages,
         )
@@ -86,8 +105,18 @@ class DownloadWorker(
         var index = 0
 
         while (index < total) {
-            // 取消信号到了就立刻收工，状态由 doWork 的 CancellationException 分支归位
-            if (isStopped) return Result.failure()
+            if (isStopped) {
+                // ⚠️ 这里**不能**直接 `return` —— 那样走不到 `CancellationException`
+                // 分支，状态会永远停在 RUNNING。而 pump 只捞 QUEUED、
+                // `requeueAllPending` 只覆盖 PAUSED/FAILED/CANCELLED，
+                // 这一本就只有等下次冷启动才救得回来。
+                markPausedQuietly(aid)
+                return Result.failure()
+            }
+
+            // 下到一半被删了（用户在多选里删了这本）→ 立刻收工。
+            // 不查这一道的话，Worker 会把刚删掉的目录 `mkdirs()` 重建出来。
+            if (downloads.get(aid) == null) return Result.failure()
 
             val target = downloads.pageFile(aid, index)
             if (target.isFile && target.length() > 0) {
@@ -121,7 +150,7 @@ class DownloadWorker(
                     }
                     Log.i(TAG, "第 $index 页 403，刷新签名（第 $signatureRefreshes 次）")
                     pages = runCatching { container.readerRepo.pages(aid) }.getOrNull()
-                        ?: return Result.retry()
+                        ?: return retryLater(aid)
                     if (pages.size != total) {
                         downloads.markFailed(aid, "下载途中作品页数发生了变化")
                         return Result.failure()
@@ -134,7 +163,7 @@ class DownloadWorker(
                         return Result.failure()
                     }
                     // 交给 WorkManager 退避重试；已下好的页下次会自动跳过
-                    return Result.retry()
+                    return retryLater(aid)
                 }
 
                 is PageResult.Fatal -> {
@@ -150,18 +179,43 @@ class DownloadWorker(
     }
 
     /**
+     * 交给 WorkManager 退避重试之前调。
+     *
+     * 退避起步 30 秒（指数退避），这段时间得把状态从「下载中」写回「排队中」——
+     * 一直挂着 `RUNNING` 的话，界面会谎报它在下，而实际什么都没跑。
+     */
+    private suspend fun retryLater(aid: Long): Result {
+        runCatching { container.downloadRepo.markQueuedIfRunning(aid) }
+        return Result.retry()
+    }
+
+    /**
      * 被取消时把状态归位。
      *
      * ⚠️ `CoroutineWorker.onStopped()` 是 **final** 的，覆盖不了 —— 所以这件事
-     * 只能在 [doWork] 的 `CancellationException` 分支里做，而且要换
-     * [AppContainer.appScope]（自身作用域已经被取消了）。
+     * 只能在 [doWork] 的 `CancellationException` 分支和 [run] 的 `isStopped` 早退里做，
+     * 而且要换 [AppContainer.appScope]（自身作用域已经被取消了）。
      *
-     * 只改「RUNNING / QUEUED」的行：用户主动取消时调度侧已经写了 CANCELLED，
-     * 无条件覆盖会把「已取消」变成「已暂停」。
+     * ⚠️ 用 `markPausedIfRunning` 而不是 `markPaused`：这个写入是**异步**的，
+     * 可能在用户刚点完「开始」（状态已经是 `QUEUED`）之后才落到库里，
+     * 那时无条件写 `PAUSED` 会把用户的操作吃掉。
      */
     private fun markPausedQuietly(aid: Long) {
         container.appScope.launch {
             runCatching { container.downloadRepo.markPausedIfRunning(aid) }
+        }
+    }
+
+    /**
+     * 让出并发位并补下一本。
+     *
+     * 和 [markPausedQuietly] 一样换 `appScope`：取消路径上自身作用域已经没了。
+     */
+    private fun releaseSlot(aid: Long) {
+        container.appScope.launch {
+            runCatching {
+                DownloadScheduler.onWorkerFinished(container.appContext, container.downloadRepo, aid)
+            }
         }
     }
 

@@ -33,14 +33,16 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.theme.Spacing
 
-private val SHELF_TABS = listOf("收藏", "浏览记录", "缓存下载")
+private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
 
 /**
  * 书架。
  *
  * - **收藏**：手动标记的，点卡片进详情页（这是内容管理，不是续读）
  * - **浏览记录**：读过的和看过的，点卡片**直接进阅读器**（这是「继续阅读」的主入口）
- * - **缓存下载**：下载到本机，可断网阅读
+ * - **已缓存**：下完的书，可断网阅读。**下载的任务管理不在这里** ——
+ *   排队、开始、暂停、删任务全在底部导航的「下载」tab，两边数据源都不同
+ *   （这里是 `observeDone()`，那里是 `observeQueue()`；两边正好互补、不重叠）。
  *
  * ## 为什么有说明头，以及它为什么有独立底色
  *
@@ -74,7 +76,7 @@ fun ShelfScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val cached by viewModel.cached.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxSize()) {
@@ -125,8 +127,8 @@ fun ShelfScreen(
         // 视图切换键。放在分割线**下面**（内容这一侧，页面底色上）——
         // 上面那块是「页头」，坐在 `surfaceContainerLow` 上，工具栏不属于页头。
         //
-        // 「缓存下载」不给：那一列有进度条和一排操作按钮，网格形态装不下，
-        // 摆一个只有单向的切换键是假的。
+        // 「已缓存」不给：那一列每条只有封面、标题和一排文字按钮，
+        // 网格形态装不下、摆一个只有单向的切换键是假的。
         if (tab < 2) {
             ListToolbar(
                 viewMode = viewMode,
@@ -152,13 +154,10 @@ fun ShelfScreen(
                     onClick = onContinueReading,
                 )
 
-                else -> DownloadTab(
-                    items = downloads,
+                else -> CachedTab(
+                    items = cached,
                     imgDomains = imgDomains,
                     onOpen = onContinueReading,
-                    onPause = viewModel::pauseDownload,
-                    onResume = viewModel::resumeDownload,
-                    onCancel = viewModel::cancelDownload,
                     onDelete = viewModel::deleteDownload,
                 )
             }
