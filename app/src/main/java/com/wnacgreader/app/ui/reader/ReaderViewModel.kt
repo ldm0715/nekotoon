@@ -22,6 +22,8 @@ import com.wnacgreader.app.data.repo.toEntity
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.friendlyMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 翻页后多久落盘。太短会疯狂写库，太长则退出时容易丢。配合 `flushProgress()` 兜底。 */
 private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
@@ -69,6 +72,13 @@ data class ReaderUiState(
     val mode: ReaderMode = ReaderMode.VERTICAL,
     /** 高速模式：用 `lq` 低画质图代替原图 */
     val highSpeed: Boolean = false,
+    /**
+     * 允许手势缩放（双指捏合 / 双击）。
+     *
+     * 关掉之后 `ZoomablePage` 那一层**根本不挂**手势修饰符，只剩滚动 / 翻页。
+     * 见 `ReaderBottomPanel` 上那个开关。
+     */
+    val zoomEnabled: Boolean = true,
     /** 画面调节：灰度 / 饱和度 / 亮度 / 对比度。全局共用一套。 */
     val imageAdjust: ImageAdjust = ImageAdjust(),
     /**
@@ -153,6 +163,7 @@ class ReaderViewModel(
             _state.update { it.copy(
                 mode = settings.readerMode.first(),
                 highSpeed = settings.highSpeed.first(),
+                zoomEnabled = settings.readerZoom.first(),
                 imageAdjust = settings.imageAdjust.first(),
             ) }
         }
@@ -208,12 +219,31 @@ class ReaderViewModel(
         _state.update { it.copy(loading = true, error = null, ready = false) }
 
         viewModelScope.launch {
-            val local = runCatching { downloads.localPagesOrNull(aid) }
-                .getOrNull()
+            // 进度和页列表**并行**取 —— 两者谁也不依赖谁，串行会让 Room 那次查询
+            // 整个叠在网络往返后面。
+            val progress = async {
+                runCatching { library.progressOf(aid) }.getOrNull()?.pageIndex
+            }
+
+            // ⚠️ 下面三件事都是**阻塞**的，一件都不能留在主线程上：
+            // `viewModelScope.launch` 没有指定 dispatcher，恢复点就在 Main。
+            //
+            // - `localPagesOrNull`：读 `meta.json` + JSON 解析 + `listFiles`（纯磁盘）
+            // - `repo.pages`：网络部分自己会在 IO 上跑，但返回之后的**每页两次
+            //   `HttpUrl` 解析**是在恢复的上下文里做的 —— 495 页 ≈ 990 次
+            // - `overlayLocal`：每页两次文件系统调用（`isFile` / `length`）
+            //
+            // 以前这三件全在主线程上做，既是掉帧，也把「终于画出那一帧」整体推后。
+            val local = withContext(Dispatchers.IO) {
+                runCatching { downloads.localPagesOrNull(aid) }.getOrNull()
+            }
             val loaded: Pair<List<ReaderPage>, PageSource> = if (local != null) {
                 local to PageSource.LOCAL
             } else {
-                val remote = runCatching { downloads.overlayLocal(aid, repo.pages(aid)) }
+                val remote = runCatching {
+                    val fetched = withContext(Dispatchers.Default) { repo.pages(aid) }
+                    withContext(Dispatchers.IO) { downloads.overlayLocal(aid, fetched) }
+                }
                     .onFailure { e ->
                         _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
                     }
@@ -235,7 +265,7 @@ class ReaderViewModel(
                 keepCurrentIndex && carriedCount > 0 -> carriedIndex
                 // 从预览缩略图指定了目标页：优先级高于进度，且**只生效一次**
                 pendingStartPage != null -> pendingStartPage!!.also { pendingStartPage = null }
-                else -> runCatching { library.progressOf(aid) }.getOrNull()?.pageIndex ?: 0
+                else -> progress.await() ?: 0
             }
             // ⚠️ 必须在这里夹紧。VerticalReader 的 rememberLazyListState **不做越界纠正**，
             // 传一个 > lastIndex 的初值会得到一片空白（HorizontalPager 有 coerce，两者不一致）。
@@ -268,6 +298,11 @@ class ReaderViewModel(
     fun setHighSpeed(enabled: Boolean) {
         _state.update { it.copy(highSpeed = enabled) }
         viewModelScope.launch { settings.setHighSpeed(enabled) }
+    }
+
+    fun setZoomEnabled(enabled: Boolean) {
+        _state.update { it.copy(zoomEnabled = enabled) }
+        viewModelScope.launch { settings.setReaderZoom(enabled) }
     }
 
     /**

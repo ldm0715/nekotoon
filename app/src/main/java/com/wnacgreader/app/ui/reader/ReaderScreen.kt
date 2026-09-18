@@ -1,6 +1,11 @@
 package com.wnacgreader.app.ui.reader
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,31 +90,46 @@ fun ReaderScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    when {
-        // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
-        // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
-        !state.ready && state.error == null -> LoadingBox(modifier)
-        state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() }, modifier = modifier)
-        state.pages.isEmpty() -> ErrorBox("没有取到任何页", onRetry = { viewModel.load() }, modifier = modifier)
-        else -> ReaderContent(
-            state = state,
-            pageIndex = pageIndex,
-            seek = seek,
-            onPageChanged = viewModel::onPageChanged,
-            onSeek = viewModel::seekTo,
-            onModeChange = viewModel::setMode,
-            onToggleHighSpeed = { viewModel.setHighSpeed(!state.highSpeed) },
-            onPreviewAdjust = viewModel::previewImageAdjust,
-            onCommitAdjust = viewModel::commitImageAdjust,
-            onToggleFavorite = viewModel::toggleFavorite,
-            onLongClickFavorite = { groupPickerOpen = true },
-            onAddDownload = viewModel::addToQueue,
-            onRemoveDownload = viewModel::removeFromQueue,
-            // 重载是为了换一份新鲜签名，位置要保住
-            onReload = { viewModel.load(keepCurrentIndex = true) },
-            onBack = onBack,
-            modifier = modifier,
-        )
+    // ⚠️ **黑底必须在门禁之外，这是「闪一下上一屏」的根治点。**
+    //
+    // 路由那边是 `ReaderEnter = EnterTransition.None`，它成立的**前提是这个路由
+    // 第一帧就不透明** —— 否则 NavHost 下面那层（tab 层的 pager，恒常驻、不参与
+    // 任何转场）会原样露出来，看起来就是「点进阅读器却回到了上一个 tab + 一个转圈」。
+    //
+    // 黑底原来住在 `ReaderContent` 里，而 `ReaderContent` 在 `ready` 之后才组合 ——
+    // 于是从点击到页列表拉回来这一两秒里，整层是个**透明的洞**。
+    // 两处 KDoc（`AppNav` 的 `ReaderEnter`、下面 `ReaderContent` 的进场动画）当时
+    // 都把"第一帧就已经是纯黑"写成了既成事实，其实并没有。
+    //
+    // 现在黑底无条件铺在最外面：第一帧就到位，`LoadingBox` 的转圈和错误态都坐在它
+    // 上面，内容出来之后再在它上面做缩放 + 淡入。
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        when {
+            // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
+            // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
+            !state.ready && state.error == null -> LoadingBox()
+            state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() })
+            state.pages.isEmpty() -> ErrorBox("没有取到任何页", onRetry = { viewModel.load() })
+            else -> ReaderContent(
+                state = state,
+                pageIndex = pageIndex,
+                seek = seek,
+                onPageChanged = viewModel::onPageChanged,
+                onSeek = viewModel::seekTo,
+                onModeChange = viewModel::setMode,
+                onToggleHighSpeed = { viewModel.setHighSpeed(!state.highSpeed) },
+                onToggleZoom = viewModel::setZoomEnabled,
+                onPreviewAdjust = viewModel::previewImageAdjust,
+                onCommitAdjust = viewModel::commitImageAdjust,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onLongClickFavorite = { groupPickerOpen = true },
+                onAddDownload = viewModel::addToQueue,
+                onRemoveDownload = viewModel::removeFromQueue,
+                // 重载是为了换一份新鲜签名，位置要保住
+                onReload = { viewModel.load(keepCurrentIndex = true) },
+                onBack = onBack,
+            )
+        }
     }
 
     if (groupPickerOpen) {
@@ -135,6 +155,7 @@ private fun ReaderContent(
     onSeek: (Int) -> Unit,
     onModeChange: (ReaderMode) -> Unit,
     onToggleHighSpeed: () -> Unit,
+    onToggleZoom: (Boolean) -> Unit,
     onPreviewAdjust: (ImageAdjust) -> Unit,
     onCommitAdjust: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -151,6 +172,11 @@ private fun ReaderContent(
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(pageIndex) { zoomed = false }
+
+    // ⚠️ 关掉缩放的瞬间必须把外层锁也解开。`zoomed` 只由 `onZoomChanged` 写，
+    // 而关掉开关之后那一层压根不挂手势，就再也没有人来把它改回 false 了 ——
+    // 留在 true 就是「滚动被永久锁死」。
+    LaunchedEffect(state.zoomEnabled) { if (!state.zoomEnabled) zoomed = false }
 
     // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
@@ -170,9 +196,15 @@ private fun ReaderContent(
      * 一度用「把淡入起点抬到 `initialAlpha = 0.85`」来盖住它 —— 那等于没有动画，
      * 点进去就是「啪」一下全黑。
      *
-     * 正解是分工：**黑底不淡入**（路由那边 `enterTransition = None`，所以第一帧
-     * 就已经是纯黑，不可能闪过上一屏），**动效交给内容**（0.94 → 1.0 缩放 + 淡入）。
+     * 正解是分工：**黑底不淡入**（路由那边 `enterTransition = None`，而且
+     * `ReaderScreen` 最外层**无条件**铺了一层纯黑，所以第一帧就已经是黑的，
+     * 不可能闪过上一屏），**动效交给内容**（0.94 → 1.0 缩放 + 淡入）。
      * 读起来是「画面沉入黑底」。
+     *
+     * ⚠️ 这层 `ReaderContent` 里的黑底是**第二道**，不是第一道 —— 真正保证
+     * 「第一帧就黑」的是 `ReaderScreen` 门禁**外面**那层。这里留着是为了
+     * `ReaderContent` 单独拿出来时也是自洽的。
+     * **别把外面那层挪走**，见 `ReaderScreen` 里那段注释。
      *
      * 用两个 `animateFloatAsState` 而不是一个：缩放要弹簧（`Motion.Floor`），
      * 透明度不能用弹簧 —— 过冲会让 alpha 越过 1。
@@ -209,6 +241,7 @@ private fun ReaderContent(
                     seek = seek,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
+                    zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoomed = it },
@@ -222,6 +255,7 @@ private fun ReaderContent(
                     seek = seek,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
+                    zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoomed = it },
@@ -235,6 +269,7 @@ private fun ReaderContent(
                     seek = seek,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
+                    zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoomed = it },
@@ -243,7 +278,21 @@ private fun ReaderContent(
             }
         }
 
-        if (chromeVisible) {
+        // 顶栏 / 底栏的进出。
+        //
+        // 以前是 `if (chromeVisible) { ... }` 硬切 —— 点一下中间，"啪"地整条消失，
+        // 很硬。现在**从哪来回哪去**：顶栏从上边滑出去、底栏往下边滑出去，
+        // 进场走反方向。
+        //
+        // 位移用 `Motion.pageOffset`、透明度用 `Motion.fade()` —— 和页面转场同一对
+        // 规格。`Motion` 的类注释要求这两者节奏一致，一个弹簧一个曲线会让动画
+        // "上半身和下半身不同步"。
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = slideInVertically(Motion.pageOffset) { -it } + fadeIn(Motion.fade()),
+            exit = slideOutVertically(Motion.pageOffset) { -it } + fadeOut(Motion.fade()),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             ReaderTopBar(
                 title = state.album?.title.orEmpty(),
                 albumId = state.album?.aid ?: 0L,
@@ -255,8 +304,15 @@ private fun ReaderContent(
                 onLongClickFavorite = onLongClickFavorite,
                 onAddDownload = onAddDownload,
                 onRemoveDownload = onRemoveDownload,
-                modifier = Modifier.align(Alignment.TopCenter),
             )
+        }
+
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = slideInVertically(Motion.pageOffset) { it } + fadeIn(Motion.fade()),
+            exit = slideOutVertically(Motion.pageOffset) { it } + fadeOut(Motion.fade()),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             ReaderBottomPanel(
                 pageIndex = pageIndex,
                 total = pages.size,
@@ -266,8 +322,9 @@ private fun ReaderContent(
                 onSeek = onSeek,
                 onModeChange = onModeChange,
                 onToggleHighSpeed = onToggleHighSpeed,
+                onToggleZoom = { onToggleZoom(!state.zoomEnabled) },
+                zoomEnabled = state.zoomEnabled,
                 onOpenAdjust = { showAdjust = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
@@ -296,6 +353,8 @@ private fun VerticalReader(
     seek: SeekRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
+    /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
+    zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
@@ -338,6 +397,7 @@ private fun VerticalReader(
                 onClickRight = {},
                 onClickCenter = onToggleChrome,
                 onZoomChanged = onZoomChanged,
+            zoomEnabled = zoomEnabled,
                 onReload = onReload,
             )
         }
@@ -353,6 +413,8 @@ private fun PagedReader(
     seek: SeekRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
+    /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
+    zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
@@ -394,6 +456,7 @@ private fun PagedReader(
             onClickRight = { pagerState.step(scope, +1, pages.lastIndex) },
             onClickCenter = onToggleChrome,
             onZoomChanged = onZoomChanged,
+            zoomEnabled = zoomEnabled,
             onReload = onReload,
         )
     }
@@ -414,6 +477,8 @@ private fun DoubleReader(
     seek: SeekRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
+    /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
+    zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
@@ -456,6 +521,7 @@ private fun DoubleReader(
             onClickRight = { pagerState.step(scope, +1, spreads - 1) },
             onClickCenter = onToggleChrome,
             onZoomChanged = onZoomChanged,
+            zoomEnabled = zoomEnabled,
             onReload = onReload,
         )
     }

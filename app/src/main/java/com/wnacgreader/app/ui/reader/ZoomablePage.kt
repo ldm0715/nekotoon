@@ -77,6 +77,8 @@ fun ZoomableBox(
     onClickCenter: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** `false` = 这一页不允许手势缩放，只剩滚动 / 翻页。见 `ReaderBottomPanel` 的开关。 */
+    zoomEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     BoxWithConstraints(
@@ -89,21 +91,43 @@ fun ZoomableBox(
 
         val animatedScale by animateFloatAsState(zoom.scale, label = "scale")
 
+        // 关掉缩放时**强行按 1 倍渲染**并把平移归零：`ZoomState` 是每个 item 自己的
+        // `remember`，上一轮放大过的话里面还留着 scale = 2f，不管它就会「开关关了但图还是放大的」。
+        val scale = if (zoomEnabled) animatedScale else 1f
+        val pan = if (zoomEnabled) zoom.offset else Offset.Zero
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = animatedScale
-                    scaleY = animatedScale
-                    translationX = zoom.offset.x
-                    translationY = zoom.offset.y
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = pan.x
+                    translationY = pan.y
                 }
-                .pointerInput(Unit) { pinchAndPan(zoom, containerWidth, containerHeight, onZoomChanged) }
-                .pointerInput(Unit) {
+                // ⚠️ 条件性地**增删修饰符**，不是让它条件性生效 —— 永远挂着的 pointerInput
+                // 节点仍然是命中测试的候选（同 `blockTouches` 的教训）。
+                .then(
+                    if (zoomEnabled) {
+                        Modifier.pointerInput(Unit) {
+                            pinchAndPan(zoom, containerWidth, containerHeight, onZoomChanged)
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .pointerInput(zoomEnabled) {
                     detectTapGestures(
-                        onDoubleTap = {
-                            if (zoom.isZoomed) zoom.reset() else zoom.scale = 2f
-                            onZoomChanged(zoom.isZoomed)
+                        // 只有开着缩放才注册双击。顺带一个好处：注册了 `onDoubleTap` 之后
+                        // 单击要等一个 doubleTapTimeout（~300ms）才回调，关掉缩放正好
+                        // 把这个延迟也去掉 —— 「点一下收菜单」立刻生效。
+                        onDoubleTap = if (zoomEnabled) {
+                            {
+                                if (zoom.isZoomed) zoom.reset() else zoom.scale = 2f
+                                onZoomChanged(zoom.isZoomed)
+                            }
+                        } else {
+                            null
                         },
                         onTap = { position ->
                             if (zoom.isZoomed) return@detectTapGestures
@@ -141,6 +165,8 @@ fun ZoomablePage(
     modifier: Modifier = Modifier,
     fillHeight: Boolean = false,
     colorFilter: ColorFilter? = null,
+    /** `false` = 不允许手势缩放，见 `ReaderBottomPanel` 的开关。 */
+    zoomEnabled: Boolean = true,
 ) {
     val aspect = if (page.width > 0 && page.height > 0) {
         page.width.toFloat() / page.height.toFloat()
@@ -154,6 +180,7 @@ fun ZoomablePage(
         onClickRight = onClickRight,
         onClickCenter = onClickCenter,
         onZoomChanged = onZoomChanged,
+        zoomEnabled = zoomEnabled,
         modifier = modifier
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect)),
@@ -182,6 +209,8 @@ fun ZoomableSpread(
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
     colorFilter: ColorFilter? = null,
+    /** `false` = 不允许手势缩放，见 `ReaderBottomPanel` 的开关。 */
+    zoomEnabled: Boolean = true,
 ) {
     ZoomableBox(
         zoom = zoom,
@@ -189,6 +218,7 @@ fun ZoomableSpread(
         onClickRight = onClickRight,
         onClickCenter = onClickCenter,
         onZoomChanged = onZoomChanged,
+        zoomEnabled = zoomEnabled,
         modifier = modifier.fillMaxSize(),
     ) {
         Row(Modifier.fillMaxSize()) {
@@ -275,7 +305,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
 
             val pressedCount = event.changes.count { it.pressed }
             val twoFingers = pressedCount >= 2
-            val handling = twoFingers || zoom.scale > 1f
+            // ⚠️ 「要不要吃单指拖动」和「往上汇报的 isZoomed」**必须是同一个判据**。
+            // 一度写成 `scale > 1f` 配 `isZoomed = scale > 1.01f`，两者差一点点 ——
+            // 捏合收尾时 scale 落在 (1, 1.01] 是完全正常的，那会变成
+            // 「外层滚动已经解锁（userScrollEnabled = true）、但这一页仍然吃掉所有
+            // 单指拖动」：整本划不动，而屏幕上又看不出任何缩放。
+            val handling = twoFingers || zoom.isZoomed
             if (!handling) continue        // 单指未放大 —— 让事件流过去
 
             val zoomChange = event.calculateZoom()
@@ -283,7 +318,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
             val wasZoomed = zoom.isZoomed
 
             zoom.scale = (zoom.scale * zoomChange).coerceIn(1f, MAX_SCALE)
-            if (zoom.scale <= 1f) {
+            // 没到缩放阈值就直接归位到**恰好 1f**，别留一个小数点后两位的残值
+            if (!zoom.isZoomed) zoom.scale = 1f
+
+            if (!zoom.isZoomed) {
                 zoom.offset = Offset.Zero
             } else {
                 zoom.offset += panChange

@@ -109,6 +109,7 @@ class SettingsStore(
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
+        val READER_ZOOM = booleanPreferencesKey("reader_zoom")
         val WORK_MODE = stringPreferencesKey("work_mode")
         val WORK_MODE_ASKED = booleanPreferencesKey("work_mode_asked")
         val BROWSE_VIEW_MODE = stringPreferencesKey("browse_view_mode")
@@ -207,6 +208,17 @@ class SettingsStore(
     /** 高速模式：用 `lq` 低画质图替代原图，省流量、加载快。 */
     val highSpeed: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.HIGH_SPEED] ?: false }
+
+    /**
+     * 阅读器是否允许**手势缩放**（双指捏合 / 双击）。
+     *
+     * 默认 `true` —— 缩放是阅读器的常规能力，关掉它是给「总误触」的人留的出口。
+     * 关掉之后那一页只剩滚动 / 翻页，点击分区（收起菜单）照常。
+     */
+    val readerZoom: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.READER_ZOOM] ?: true }
+
+    suspend fun setReaderZoom(enabled: Boolean) = edit { it[Keys.READER_ZOOM] = enabled }
 
     /**
      * 当前工作场合模式。

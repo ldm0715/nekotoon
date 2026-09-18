@@ -1,6 +1,8 @@
 package com.wnacgreader.app.ui.reader
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -88,9 +91,21 @@ fun ReaderTopBar(
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA),
+    // ⚠️ 用普通 `Box` + `background`，**不要换成 `Surface`**。
+    //
+    // M3 的非点击 `Surface` 内部会挂一个空的 `pointerInput` 节点（防点击穿透），
+    // 而 Compose 的命中测试**遇到顶层兄弟节点命中就停下**，不再往下面的兄弟走 ——
+    // 于是这一条盖住的范围里，拖动**永远到不了**底下的 `LazyColumn`：
+    // 从这一条上起手想滚页，什么都不会发生。
+    //
+    // 这正是项目在 `ui/common/AppTopBar.kt` 里已经踩过的坑、也已经定好的规矩：
+    // 「普通 `Row` 不碰 window insets，也就没有这个问题」。
+    // 内容色不用管：`Surface` 原本因为 color 带 alpha 也解析不出 `on*`，
+    // 回落的同样是 `LocalContentColor`（= 主题根那层 Surface 给的 `onBackground`）。
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA)),
     ) {
         Row(
             modifier = Modifier
@@ -150,12 +165,19 @@ fun ReaderBottomPanel(
     onToggleHighSpeed: () -> Unit,
     onOpenAdjust: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 是否允许手势缩放。关掉之后 `ZoomablePage` 那一层不挂手势。 */
+    zoomEnabled: Boolean = true,
+    onToggleZoom: () -> Unit = {},
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA),
+    // ⚠️ 同样用普通 `Column` + `background`，理由见 `ReaderTopBar` 上那段 ——
+    // 这一条有两百来 dp 高，正好是拇指歇着的位置，`Surface` 会把它整块变成死区。
+    // 里面那些控件（滑块 / 分段控件 / 胶囊）各自是 pointer 节点，交互不受影响。
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA)),
     ) {
         Column(
             modifier = Modifier
@@ -208,18 +230,39 @@ fun ReaderBottomPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                FilterChip(
-                    selected = highSpeed,
-                    onClick = onToggleHighSpeed,
-                    label = { Text("高速") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Bolt,
-                            contentDescription = null,
-                            modifier = Modifier.size(SEGMENT_ICON_SIZE),
-                        )
-                    },
-                )
+                // 两个开关挨在一起，中间留一点间距；「画面」是**动作**不是开关，
+                // 所以留在右边独立一格（用 SpaceBetween 把它们拉开）。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    FilterChip(
+                        selected = highSpeed,
+                        onClick = onToggleHighSpeed,
+                        label = { Text("高速") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = null,
+                                modifier = Modifier.size(SEGMENT_ICON_SIZE),
+                            )
+                        },
+                    )
+                    // 关掉之后这一页只剩滚动 / 翻页 —— 给「总是双指误触放大」的人一个出口。
+                    // ⚠️ 状态要落盘（同「高速」），不然每次进阅读器又自己开回来。
+                    FilterChip(
+                        selected = zoomEnabled,
+                        onClick = onToggleZoom,
+                        label = { Text("缩放") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.ZoomIn,
+                                contentDescription = null,
+                                modifier = Modifier.size(SEGMENT_ICON_SIZE),
+                            )
+                        },
+                    )
+                }
                 TextButton(onClick = onOpenAdjust) {
                     Icon(
                         imageVector = Icons.Outlined.Tune,

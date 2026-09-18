@@ -31,7 +31,7 @@ private val ReaderEnter: EnterTransition = fadeIn(Motion.cover, initialAlpha = 0
 
 | | 谁负责 | 怎么动 |
 |---|---|---|
-| 黑底 | 路由的 `enterTransition` | **`EnterTransition.None`** —— 第一帧就到位，不淡入，所以不可能闪过上一屏 |
+| 黑底 | 路由的 `enterTransition` + `ReaderScreen` 最外层 | **`EnterTransition.None`** —— 第一帧就到位，不淡入，所以不可能闪过上一屏 |
 | 内容 | `ReaderScreen` 内部 | 0.94 → 1.0 缩放 + 淡入 |
 
 读起来是「画面沉入黑底」，而且有明确的运动。
@@ -119,7 +119,9 @@ pop 是「揭开」而不是「盖住」，露出的是没动过的列表，淡�
 
 - [ ] **A1** 书架 → **浏览记录** → 点一条
   - ✅ 画面**瞬时全黑**，然后页图从上一点点的位置**缩放着淡入**
-  - ❌ 看到列表停留了半秒才进黑 → 黑底有帧没到位
+  - ❌ 看到列表停留了半秒才进黑 → 黑底有帧没到位。
+    ⚠️ 2026-09-18 这条**真的发生过**，而且原因不是 `ReaderEnter`（它一直是对的），
+    是黑底住在 `ready` 门禁里 —— 见 [`reader-entry-black-frame.md`](reader-entry-black-frame.md)
   - ❌ 「啪」一下直接出现、看不出运动 → 内容那段动画没生效
 - [ ] **A2** 书架 → **已缓存** → 点一条：同上
 - [ ] **A3** 详情页 → 开始阅读：同上
@@ -161,7 +163,7 @@ pop 是「揭开」而不是「盖住」，露出的是没动过的列表，淡�
 
 | 现象 | 大概位置 |
 |---|---|
-| A1 闪过上一屏 | `AppNav.kt` 的 `ReaderEnter` —— 必须是 `EnterTransition.None` |
+| A1 闪过上一屏 | **两处都要查**：`AppNav.kt` 的 `ReaderEnter`（必须是 `EnterTransition.None`），**以及** `ReaderScreen` 最外层那层无条件黑底 —— 后者一度被挪进了 `ready` 门禁里，见 [`reader-entry-black-frame.md`](reader-entry-black-frame.md) |
 | A1 没有运动 | `ReaderScreen` 里 `arrived` / `enterScale` / `enterAlpha` 那三个 |
 | A5 二次进入没动画 | `arrived` 的 `remember` 是否随页面重建 |
 | B1 / B2 长按没反应 | `ShelfScreen` 的 `onAlbumLongClick` / `CachedTab` 的 `onOpenDetail` 有没有透传 |
