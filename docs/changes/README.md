@@ -53,3 +53,4 @@
 | 2026-09-18 | [category-filter-cate-id-and-all-option](category-filter-cate-id-and-all-option.md) | 分类筛选从来没生效：参数名是 `cate_id` 不是 `cate`（服务端静默忽略）；选择器右栏加「全部」统一「更多」跳转 |
 | 2026-09-18 | [search-history](search-history.md) | 搜索页加历史胶囊：点重搜、长按删单条、清空二次确认；输入框为空时盖住结果区 |
 | 2026-09-18 | [hide-recents-content](hide-recents-content.md) | 设置新增「隐私」页：默认在最近任务里隐藏内容（Android 13+ 的 `setRecentsScreenshotEnabled`），不碰 `FLAG_SECURE` |
+| 2026-09-18 | [detail-desc-section](detail-desc-section.md) | 详情页简介从最底部提到标签上方并加小标题；空值整块隐藏；隐蔽模式下连同简介一起收起 |

@@ -38,6 +38,7 @@ import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
+import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.AppTopBar
@@ -47,6 +48,7 @@ import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.freeTextSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
@@ -239,6 +241,21 @@ private fun DetailContent(
             onCancel = onCancelDownload,
         )
 
+        // 简介。**排在标签与内容预览之上** —— 预览是增值信息（只有 8 张，取不到还能
+        // 整块消失），让一句正文压在它下面要划过整个九宫格才看得到，不合适。
+        //
+        // 空串就整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则：
+        // 实测样本 aid=385414 就是 ""，给一块只写「暂无简介」的死块不如让它消失。
+        //
+        // 隐蔽模式下同样整块收起 —— 简介里常常就是标题原文，标题都遮成「作品 #id」了，
+        // 底下再叉一段原文等于白遮。
+        if (detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text("简介", style = MaterialTheme.typography.titleMedium)
+                Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
         // tags 可能为空数组，也可能有值 —— 两种都要能正常显示
         if (detail.tags.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -274,14 +291,6 @@ private fun DetailContent(
                 )
                 TextButton(onClick = onRetryPreview) { Text("重试") }
             }
-        }
-
-        if (detail.desc.isNotBlank()) {
-            Text(
-                text = detail.desc,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(bottom = Spacing.lg),
-            )
         }
     }
 }

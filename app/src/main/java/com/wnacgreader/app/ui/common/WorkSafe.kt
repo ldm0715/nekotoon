@@ -83,5 +83,17 @@ fun workSafeImageModel(data: Any?): Any? {
 fun maskedTitle(title: String, albumId: Long, mode: WorkMode): String =
     if (mode == WorkMode.OFF || albumId <= 0L) title else "作品 #$albumId"
 
+/**
+ * 简介这类**自由文本**在隐蔽模式下整块不出现。
+ *
+ * 为什么不复用 [maskedTitle]：标题遮成「作品 #id」还留下了一个可用信息（知道是哪一本），
+ * 简介遮完就只剩一句废话，不如整块收起。
+ *
+ * 而它常常就是标题原文 —— 不收起等于标题白遮。这正是
+ * [maskedTitle] 那段 KDoc 说的「只糊图不糊标题等于没做」的同一件事，
+ * 只是漏在了旁边的正文里。
+ */
+fun freeTextSuppressed(mode: WorkMode): Boolean = mode != WorkMode.OFF
+
 /** 只按模式判断要不要出图，给阅读器这类需要占位的地方用。 */
 fun imagesSuppressed(mode: WorkMode): Boolean = mode == WorkMode.NO_IMAGES

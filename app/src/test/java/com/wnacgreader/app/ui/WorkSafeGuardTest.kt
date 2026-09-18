@@ -16,13 +16,15 @@ import java.io.File
  * 1. 图片必须走 [com.wnacgreader.app.ui.common.workSafeImageModel]
  *    （`NO_IMAGES` 时返回 null，**不发请求**）
  * 2. 作品标题必须走 [com.wnacgreader.app.ui.common.maskedTitle]
+ * 3. 作品简介必须走 [com.wnacgreader.app.ui.common.freeTextSuppressed]
  *
- * 两者都是**约定**，编译器不会拦。只要有一个页面直接写
+ * 三者都是**约定**，编译器不会拦。只要有一个页面直接写
  * `AsyncImage(model = coverUrl(...))`，或者直接 `Text(album.title)`，
  * 那一页就整页漏掉 —— 而作者自己测的时候是正常模式，根本看不见。
  *
  * 所以这里把它变成可执行的：**新增展示封面的组件时必须走 `AlbumCover`，
- * 新增展示标题的地方必须走 `maskedTitle`**，否则这个测试红。
+ * 新增展示标题的地方必须走 `maskedTitle`，新增展示简介的地方必须走
+ * `freeTextSuppressed`**，否则这个测试红。
  */
 class WorkSafeGuardTest {
 
@@ -40,7 +42,7 @@ class WorkSafeGuardTest {
     private val asyncImageAllowed = setOf("AlbumCover.kt", "ReaderPageImage.kt")
 
     /**
-     * 会被当成「作品标题」的接收者名。
+     * 会被当成「作品实体」的接收者名。标题规则和简介规则共用这一张名单。
      *
      * ⚠️ 这是个**启发式**，不是类型分析 —— 所以特意用了白名单而不是
      * 「凡是 `.title` 都算」。`section.title`（首页分组的分类名，如「最新更新」）
@@ -48,10 +50,20 @@ class WorkSafeGuardTest {
      *
      * 新增实体类型时把变量名加进来即可。
      */
-    private val albumTitleReceivers = listOf("album", "detail", "item", "entry", "work")
+    private val workReceivers = listOf("album", "detail", "item", "entry", "work")
 
     private val albumTitlePattern = Regex(
-        """\b(${albumTitleReceivers.joinToString("|")})\.title\b""",
+        """\b(${workReceivers.joinToString("|")})\.title\b""",
+    )
+
+    /**
+     * 会被当成「作品简介」的字段名。
+     *
+     * 同上，也是启发式：来源只有 `AlbumDetail.desc` 一个字段，
+     * 但同一个值可能挂着不同的变量名传进渲染函数，所以按名单匹配而不是写死 `detail`。
+     */
+    private val freeTextPattern = Regex(
+        """\b(${workReceivers.joinToString("|")})\.desc\b""",
     )
 
     // ---------- 基本前提 ----------
@@ -103,7 +115,26 @@ class WorkSafeGuardTest {
         )
     }
 
-    // ---------- 规则三：缓存 key ----------
+    // ---------- 规则三：简介这类自由文本 ----------
+
+    @Test
+    fun `渲染作品简介的地方必须同时调 freeTextSuppressed`() {
+        val offenders = sourceFiles()
+            .filter { it.readText().contains("Text(") }
+            .filter { freeTextPattern.containsMatchIn(it.readText()) }
+            .filter { !it.readText().contains("freeTextSuppressed(") }
+            .map { it.relativePath() }
+            .sorted()
+
+        assertEquals(
+            "这些文件渲染了作品简介却没调 freeTextSuppressed —— 简介里常常就是标题原文，" +
+                "标题遮成「作品 #id」而底下原样叉出一段简介，等于标题白遮。",
+            emptyList<String>(),
+            offenders,
+        )
+    }
+
+    // ---------- 规则四：缓存 key ----------
 
     @Test
     fun `图片请求必须挂稳定的磁盘缓存 key`() {
