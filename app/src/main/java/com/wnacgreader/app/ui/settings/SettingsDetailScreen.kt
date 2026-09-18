@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.settings
 
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ fun SettingsDetailScreen(
         when (section) {
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
             SettingsSection.WORK_MODE -> WorkModeSection(viewModel, onBack)
+            SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
             SettingsSection.API_LINES -> ApiLinesSection(viewModel, onBack)
             SettingsSection.IMG_LINES -> ImgLinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)
@@ -109,6 +112,43 @@ private fun WorkModeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     showDivider = index < WorkMode.entries.lastIndex,
                 )
             }
+        }
+    }
+}
+
+// ---------------- 隐私 ----------------
+
+/**
+ * 隐私。目前只有一项：在「最近任务」里隐藏内容。
+ *
+ * ⚠️ **Android 13（API 33）以下这一页不生效**，唯一的实现手段
+ * `Activity.setRecentsScreenshotEnabled` 是 13 才加的。
+ * 这里**不隐藏**这一项而是把它置灰 + 写明原因 —— 直接藏掉的话，
+ * 低版本用户不知道有这回事，也没法判断是自己没找到还是系统不支持。
+ *
+ * 不用 `FLAG_SECURE` 兜底：它会连**用户主动截屏**一起禁掉，副作用远大于收益。
+ */
+@Composable
+private fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
+    val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
+    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    Column(Modifier.fillMaxSize()) {
+        AppTopBar(onBack = onBack, title = SettingsSection.PRIVACY.title)
+
+        SettingsCard(modifier = Modifier.padding(top = Spacing.sm)) {
+            SwitchRow(
+                title = "隐藏内容于最近任务",
+                description = if (supported) {
+                    "切到后台后，任务切换器里只显示一块空白，而不是这个应用的画面。" +
+                        "只影响那一处 —— 自己按截屏键、投屏、录屏都不受影响。"
+                } else {
+                    "需要 Android 13 或更高版本，本机不生效。"
+                },
+                checked = hideRecents,
+                enabled = supported,
+                onCheckedChange = viewModel::setHideRecents,
+            )
         }
     }
 }
@@ -175,6 +215,60 @@ internal fun ChoiceRow(
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant,
                 modifier = Modifier.padding(start = Spacing.lg),
+            )
+        }
+    }
+}
+
+/**
+ * 开关行。几何照抄 [ChoiceRow]，只把右边的单选圈换成开关。
+ *
+ * 整行可点（`Switch` 的 `onCheckedChange` 传 `null`），否则行和开关会各有一层涟漪。
+ */
+@Composable
+internal fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    description: String? = null,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        enabled = enabled,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = Spacing.lg,
+                    end = Spacing.lg,
+                    top = Spacing.md,
+                    bottom = Spacing.md,
+                ),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = enabled,
+                modifier = Modifier.padding(start = Spacing.md),
             )
         }
     }

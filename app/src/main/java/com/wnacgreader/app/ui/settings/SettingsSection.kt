@@ -11,6 +11,7 @@ package com.wnacgreader.app.ui.settings
 enum class SettingsSection(val id: String, val title: String) {
     THEME("theme", "配色"),
     WORK_MODE("work-mode", "显示级别"),
+    PRIVACY("privacy", "隐私"),
     API_LINES("api-lines", "接口线路"),
     IMG_LINES("img-lines", "图片线路"),
     DOH("doh", "DoH 端点"),

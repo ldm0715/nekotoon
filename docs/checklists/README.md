@@ -16,3 +16,4 @@
 |---|---|---|
 | 2026-09-18 | [grid-list-toggle](grid-list-toggle.md) | 四个列表页加列表视图；筛选控件收成左上角按钮 |
 | 2026-09-18 | [search-history](search-history.md) | 搜索历史胶囊：显示时机 / 长按删除 / 清空确认 / 上限与排序 / 滚动与触达区 |
+| 2026-09-18 | [hide-recents-content](hide-recents-content.md) | 最近任务隐藏内容：卡片是素的 / 主动截屏不受影响 / 开关能关 / 冷启动那一小段 |

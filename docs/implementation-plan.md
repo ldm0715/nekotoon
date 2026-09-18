@@ -197,7 +197,7 @@ wnacgReader/
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 缓存下载 三 tab）
         │           │                      ShelfViewModel · DownloadTab
         │           └── settings/          SettingsScreen（入口行列表）
-        │                                  SettingsDetailScreen（二级页分发 + 外观两项）
+        │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）
         │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
         ├── schemas/                       Room 导出的 schema JSON（**进 git**）

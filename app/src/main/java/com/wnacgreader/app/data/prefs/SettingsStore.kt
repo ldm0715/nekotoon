@@ -78,6 +78,7 @@ class SettingsStore(
         val SEARCH_VIEW_MODE = stringPreferencesKey("search_view_mode")
         val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -173,6 +174,25 @@ class SettingsStore(
     /** 首次启动的「是否在工作场合」是否已经问过。 */
     val workModeAsked: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.WORK_MODE_ASKED] ?: false }
+
+    /**
+     * 在「最近任务」（任务切换器）里隐藏本应用的内容。
+     *
+     * ⚠️ **读不到时默认 `true`** —— 和 [workMode] 默认 MOSAIC 是同一条原则：
+     * 宁可多糊一层，也不要在用户没表态之前先把内容亮出去。
+     *
+     * 实现见 `MainActivity` —— 只有 **Android 13（API 33）及以上**才真的生效
+     * （`Activity.setRecentsScreenshotEnabled`）。13 以下**刻意不做兜底**：
+     * 唯一的手段是 `FLAG_SECURE`，而它会让用户连主动截屏都用不了。
+     *
+     * ⚠️ 与 [workMode] 是**两件事**，不要合并：workMode 管的是「App 在前台时渲染什么」，
+     * 这个管的是「App 退到后台后系统那张快照里有什么」。workMode = NO_IMAGES 时
+     * 后台卡片仍可能拍到标题和界面骨架。
+     */
+    val hideRecents: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.HIDE_RECENTS] ?: true }
+
+    suspend fun setHideRecents(enabled: Boolean) = edit { it[Keys.HIDE_RECENTS] = enabled }
 
     suspend fun setWorkMode(mode: WorkMode) = edit {
         it[Keys.WORK_MODE] = mode.name

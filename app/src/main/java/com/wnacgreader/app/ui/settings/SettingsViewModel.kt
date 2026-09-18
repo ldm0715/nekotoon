@@ -27,6 +27,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val workMode: StateFlow<WorkMode> = container.settings.workMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, WorkMode.MOSAIC)
 
+    /** 在「最近任务」里隐藏内容。默认 `true`（安全那一侧），仅 Android 13+ 生效。 */
+    val hideRecents: StateFlow<Boolean> = container.settings.hideRecents
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     /** DoH 端点。系统 DNS 优先，全部失败才用它们。 */
     val dohEndpoints: StateFlow<List<String>> = container.settings.dohEndpoints
         .stateIn(viewModelScope, SharingStarted.Eagerly, DohDns.DEFAULT_ENDPOINTS)
@@ -80,6 +84,17 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setWorkMode(mode: WorkMode) {
         viewModelScope.launch { container.settings.setWorkMode(mode) }
+    }
+
+    /**
+     * 改「最近任务隐藏内容」。
+     *
+     * ⚠️ 这里**不用**像 [setDohEndpoints] 那样显式回灌 —— 那个是因为 `AppContainer.init`
+     * 只读一次 DataStore。这个设置在 `MainActivity` 里是**订阅**的
+     * （`collectAsStateWithLifecycle`），写完下一帧自己就生效了。
+     */
+    fun setHideRecents(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setHideRecents(enabled) }
     }
 
     /**

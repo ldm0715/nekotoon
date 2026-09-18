@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.settings
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ fun SettingsScreen(
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
+    val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
@@ -89,6 +91,22 @@ fun SettingsScreen(
                         title = "显示级别",
                         summary = workMode.summary(),
                         onClick = { onOpenSection(SettingsSection.WORK_MODE) },
+                    )
+                }
+            }
+
+            item("privacy") {
+                SettingSection(title = "隐私") {
+                    SettingsNavRow(
+                        title = "隐藏内容于最近任务",
+                        summary = when {
+                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
+                                "需要 Android 13"
+                            hideRecents -> "已隐藏"
+                            else -> "显示"
+                        },
+                        onClick = { onOpenSection(SettingsSection.PRIVACY) },
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
                     )
                 }
             }

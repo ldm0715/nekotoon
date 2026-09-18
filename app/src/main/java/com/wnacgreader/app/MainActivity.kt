@@ -2,6 +2,7 @@ package com.wnacgreader.app
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -25,10 +26,35 @@ class MainActivity : ComponentActivity() {
             val themeMode by container.settings.themeMode
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
 
+            // ⚠️ 初值必须是 `true`（隐藏），不能图省事写 `false` 或直接取默认 ——
+            // 这是「读盘回来之前那一小段」的状态。写 false 的话，冷启动瞬间把 App
+            // 切到后台，系统会抢在 DataStore 发出值之前按**不隐藏**拍一张快照。
+            val hideRecents by container.settings.hideRecents
+                .collectAsStateWithLifecycle(initialValue = true)
+
             val dark = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+
+            // 在「最近任务」里不显示本应用的画面。
+            //
+            // 用的是 Android 13（API 33）才加的 `Activity.setRecentsScreenshotEnabled`：
+            // 设为 false 后系统**不再为概览界面截图**，改拿主题的 windowBackground
+            // 顶替 —— 本项目那个是纯色（见 `res/values{,-night}/colors.xml`），
+            // 所以任务卡会是一块素色。
+            //
+            // ⚠️ 它**只**影响概览界面那一处。和 `FLAG_SECURE` 不同，用户自己按截屏键、
+            // 投屏、录屏**都不受影响** —— 这正是选它而不是 FLAG_SECURE 的原因。
+            //
+            // ⚠️ API 33 以下**刻意不做兜底**：唯一的手段就是 `FLAG_SECURE`，
+            // 而它会把用户主动截屏一起禁掉，副作用远大于收益。低版本的用户
+            // 在设置页会看到这一项被置灰 + 写明「需要 Android 13」。
+            LaunchedEffect(hideRecents) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    setRecentsScreenshotEnabled(!hideRecents)
+                }
             }
 
             // 应用内配色覆盖会盖掉系统设置，所以系统栏图标和窗口底色都得手动翻 ——
