@@ -87,3 +87,4 @@
 | 2026-09-19 | [reader-image-pipeline-off-main](reader-image-pipeline-off-main.md) | **「只要下一张图在加载就滑不动」**：Coil 的 interceptor / fetcher / decoder **三个上下文默认全挂在主线程**（反编译确认），阅读器一屏三四张 + 预取就把主线程占死了；顺带给 `workSafeImageModel` 补 `remember`（省主线程的分配与正则，**不是**省网络） |
 | 2026-09-19 | [reader-chrome-and-zoom](reader-chrome-and-zoom.md) | 阅读器底栏加**缩放开关**（落盘，关掉不挂手势）；菜单进出加位移动画；★ **两条栏不能用 `Surface`** —— M3 的非点击 `Surface` 会挂 `pointerInput`，命中测试停在它那层，栏覆盖范围内拖动到不了下面的列表；顺带修 `scale > 1f` 与 `isZoomed` 阈值不一致导致的"整本划不动" |
 | 2026-09-19 | [reader-page-placeholder](reader-page-placeholder.md) | 页图占位从「一片黑、2 秒后才有一句提示」改成**三级**：`第 N 页` → `正在加载，请稍候`（带转圈）→ 沿用官方那套 `图片较大` / `已等待 N 秒`。**第一档不给转圈** —— "还没轮到"和"正在等"是两回事 |
+| 2026-09-19 | [work-mode-switch-stale-images](work-mode-switch-stale-images.md) | 换显示级别后**标题变了、封面却没变**：请求是对的（日志实测 `size=24×24`），是 Coil 在内存缓存里命中了上一张原图。加 `memoryCacheKeyExtras(mode)` 把两种模式的条目分开 + 图片节点包一层 `key(mode)` 强制重建 |

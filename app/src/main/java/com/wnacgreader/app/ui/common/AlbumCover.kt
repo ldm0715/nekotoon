@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,15 +118,21 @@ fun AlbumCover(
                     pulsing = state == CoverState.LOADING,
                 )
             }
-            AsyncImage(
-                // 工作场合模式决定原图 / 马赛克；NO_IMAGES 上面已经拦掉了
-                model = workSafeImageModel(coverUrl),
-                contentDescription = null,
-                contentScale = contentScale,
-                modifier = Modifier.fillMaxSize(),
-                onSuccess = { state = CoverState.LOADED },
-                onError = { state = CoverState.FAILED },
-            )
+            // ⚠️ `key(mode)`：换显示级别时**重建**这个图片节点，而不是指望 Coil
+            // 自己认出"请求变了、要重画"。实测（见 `reader-image-pipeline-off-main.md`
+            // 那一批的调试）出现过请求确实换了、画面却没换的情况；重建是最稳的。
+            // 显示级别是低频操作，重建一次的代价无所谓。
+            key(mode) {
+                AsyncImage(
+                    // 工作场合模式决定原图 / 马赛克；NO_IMAGES 上面已经拦掉了
+                    model = workSafeImageModel(coverUrl),
+                    contentDescription = null,
+                    contentScale = contentScale,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { state = CoverState.LOADED },
+                    onError = { state = CoverState.FAILED },
+                )
+            }
         }
 
         // 多选标记在**左上角**：右上角被收藏 / 缓存角标占了。

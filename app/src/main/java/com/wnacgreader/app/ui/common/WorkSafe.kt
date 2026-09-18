@@ -70,6 +70,17 @@ fun workSafeImageModel(data: Any?): Any? {
         // 且给它一个拼出来的 key 反而可能和远程那条撞上。
         if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
 
+        // ⚠️ **这一段不能省**：它把两种模式的内存缓存条目**明确分开**。
+        //
+        // 不加的话，「原图 → 马赛克」切过去之后封面**纹丝不动** —— 请求本身是对的
+        // （实测日志里是新请求、带 `size=24×24 scale=FIT`），但 Coil 的内存缓存
+        // 按 `(data, size)` 找条目，命中上一张按显示尺寸解码的位图就直接拿来画了，
+        // 新的小图压根没被解出来。
+        //
+        // 注意这和「不要设 `memoryCacheKey`」**不冲突**：那条说的是别**取代**默认 key
+        // （取代了两种模式就会共用一条），`Extras` 是**追加**在默认 key 后面的。
+        builder.memoryCacheKeyExtras(mapOf("workMode" to mode.name))
+
         if (mode == WorkMode.MOSAIC) {
             // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
             builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)

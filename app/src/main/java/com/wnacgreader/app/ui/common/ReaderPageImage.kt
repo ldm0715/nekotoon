@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,13 +124,16 @@ fun ReaderPageImage(
     }
 
     Box(modifier = modifier) {
-        AsyncImage(
-            model = workSafeImageModel(page.dataFor(highSpeed)),
-            contentDescription = null,
-            contentScale = contentScale,
-            colorFilter = colorFilter,
-            onLoading = { started = true },
-            onSuccess = { loaded = true },
+        // ⚠️ `key(workMode)`：换显示级别时**重建**图片节点，理由同 `AlbumCover`
+        // 里那段 —— 不能指望 Coil 每次都自己认出"请求变了、要重画"。
+        key(LocalWorkMode.current) {
+            AsyncImage(
+                model = workSafeImageModel(page.dataFor(highSpeed)),
+                contentDescription = null,
+                contentScale = contentScale,
+                colorFilter = colorFilter,
+                onLoading = { started = true },
+                onSuccess = { loaded = true },
             onError = {
                 if (!backingOff) {
                     val next = attempt + 1
@@ -150,7 +154,8 @@ fun ReaderPageImage(
                 }
             },
             modifier = Modifier.fillMaxSize(),
-        )
+            )
+        }
 
         // 还没出图时这块区域写什么。**三级递进**，见 [pendingHint]。
         //
