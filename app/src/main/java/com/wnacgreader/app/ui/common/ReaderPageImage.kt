@@ -1,7 +1,11 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.wnacgreader.app.data.net.RetryBackoff
 import com.wnacgreader.app.data.repo.ReaderPage
+import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -88,6 +94,15 @@ fun ReaderPageImage(
     // 已等待秒数。**按页累计，不随 attempt 归零** —— 官方那句「已等待 {s} 秒」
     // 说的是这一页总共等了多久，不是某一次重试等了多久。
     var loaded by remember(page.index, highSpeed) { mutableStateOf(false) }
+
+    /**
+     * 请求**已经发出去**了。
+     *
+     * 和 [loaded] 一起用来分三档占位文案：两者都 false 是「还没轮到这一页」，
+     * `started && !loaded` 是「正在加载」。字面上差一帧的事，但对用户是
+     * 「这里有东西，只是还没轮到」和「它在转」两种完全不同的读法。
+     */
+    var started by remember(page.index, highSpeed) { mutableStateOf(false) }
     var waitedSeconds by remember(page.index, highSpeed) { mutableIntStateOf(0) }
 
     LaunchedEffect(page.index, highSpeed, loaded, waitHint) {
@@ -113,6 +128,7 @@ fun ReaderPageImage(
             contentDescription = null,
             contentScale = contentScale,
             colorFilter = colorFilter,
+            onLoading = { started = true },
             onSuccess = { loaded = true },
             onError = {
                 if (!backingOff) {
@@ -136,14 +152,30 @@ fun ReaderPageImage(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (waitHint && !loaded && waitedSeconds >= WAIT_HINT_GRACE_SECONDS) {
-            Text(
-                text = waitHintText(waitedSeconds),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
+        // 还没出图时这块区域写什么。**三级递进**，见 [pendingHint]。
+        //
+        // 「还没轮到这一页」那档**不给转圈** —— 转圈的含义是"正在等"，而那一档是
+        // "还没开始等"。给了转圈会让整屏都是转圈，反而分不出哪一页真的在等。
+        if (waitHint && !loaded) {
+            Column(
                 modifier = Modifier.align(Alignment.Center),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                if (started) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(
+                    text = pendingHint(page.displayNumber, started, waitedSeconds),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }
@@ -176,17 +208,32 @@ private const val MAX_ATTEMPTS = 4
 private const val WAIT_HINT_SLOW_SECONDS = 8
 
 /**
- * 低于这个秒数不显示提示。
+ * 低于这个秒数不显示「图片较大」。
  *
- * 官方是从 0 秒就显示的，但本项目没有占位图，页面加载时那块区域本来就是空的 ——
- * 照搬会让每一张正常加载的图都闪一下「图片较大」，快速翻页时尤其乱。
- * 所以加一个宽限期，只让**真的卡住了**的页出现提示。
+ * 官方是从 0 秒就显示那一句的，但本项目没有占位图 —— 照搬会让每一张正常加载的图都
+ * 闪一下「图片较大」，快速翻页时尤其乱。
+ *
+ * ⚠️ 注意这一档**不再意味着"什么都不显示"**：低于它的这段是「正在加载，请稍候」+
+ * 转圈（见 [pendingHint]）。「图片较大」只是第二档文案，不是"开始提示"的开关。
  */
 private const val WAIT_HINT_GRACE_SECONDS = 2
 
-private fun waitHintText(seconds: Int): String =
-    if (seconds >= WAIT_HINT_SLOW_SECONDS) {
-        "已等待 $seconds 秒，较大图片需要更久"
-    } else {
-        "图片较大，请稍候"
-    }
+/**
+ * 还没出图时，那块区域写什么。**三级**：
+ *
+ * | 阶段 | 文案 | 有转圈吗 |
+ * |---|---|---|
+ * | 请求还没发出去（`!started`） | `第 N 页` | 否 |
+ * | 已经在加载，未满 [WAIT_HINT_GRACE_SECONDS] 秒 | `正在加载，请稍候` | 是 |
+ * | 超过 [WAIT_HINT_GRACE_SECONDS] 秒 | `图片较大，请稍候` | 是 |
+ * | 超过 [WAIT_HINT_SLOW_SECONDS] 秒 | `已等待 {s} 秒，较大图片需要更久` | 是 |
+ *
+ * 第一档写页码而不是留白：那块区域本来就是黑的，给个序号至少让人知道
+ * 「这里是第几页、只是还没轮到」，而不是「这里什么都没有」。
+ */
+private fun pendingHint(pageNumber: Int, started: Boolean, waitedSeconds: Int): String = when {
+    !started -> "第 $pageNumber 页"
+    waitedSeconds >= WAIT_HINT_SLOW_SECONDS -> "已等待 $waitedSeconds 秒，较大图片需要更久"
+    waitedSeconds >= WAIT_HINT_GRACE_SECONDS -> "图片较大，请稍候"
+    else -> "正在加载，请稍候"
+}
