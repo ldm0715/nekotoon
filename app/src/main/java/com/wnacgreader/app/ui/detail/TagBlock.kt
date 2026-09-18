@@ -119,24 +119,51 @@ fun TagBlock(
             val labelStyle = MaterialTheme.typography.labelLarge
             val measurer = rememberTextMeasurer()
 
+            /**
+             * 一个胶囊占多宽：文字宽 + 左右内边距，再按 [TAG_MAX_WIDTH] 截顶。
+             *
+             * 量出来的字宽和真正渲染的一致 —— 实测过：点「展开」后前两行的排布
+             * 和收起时完全相同，说明这套估算没有偏大或偏小。
+             */
+            fun chipWidthOf(text: String): Float = min(
+                measurer.measure(
+                    text = AnnotatedString(text),
+                    style = labelStyle,
+                    maxLines = 1,
+                ).size.width + paddingPx * 2,
+                maxChipPx,
+            )
+
             val widths = remember(tags, labelStyle, availablePx) {
-                tags.map { tag ->
-                    val text = measurer.measure(
-                        text = AnnotatedString(tag),
-                        style = labelStyle,
-                        maxLines = 1,
-                    )
-                    min(text.size.width + paddingPx * 2, maxChipPx)
-                }
+                tags.map { chipWidthOf(it) }
+            }
+
+            // 不对「展开」按钮本身留位，只给行尾的 +N 指示胶囊留。
+            //
+            // N 会随 shown 变，而 N 的位数又影响胶囊宽度 —— 这是个环。不去迭代收敛，
+            // 直接按最坏情况算：N 取 tags.size（实际一定更小），保留量必够。
+            // 代价最多是多留一个字符的宽度。
+            val reservePx = remember(tags, labelStyle, availablePx) {
+                chipWidthOf("+${tags.size}") + gapPx
             }
 
             val fitCount = remember(widths, availablePx, gapPx) {
                 fitInLines(widths, gapPx, availablePx, TAG_LINES)
             }
+            val hasOverflow = fitCount < tags.size
+
+            // 溢出时要重算一次，在最后一行给指示胶囊留出位置
+            val shown = remember(fitCount, widths, availablePx, gapPx, reservePx, hasOverflow) {
+                if (hasOverflow) {
+                    fitInLines(widths, gapPx, availablePx, TAG_LINES, reservePx)
+                } else {
+                    fitCount
+                }
+            }
 
             // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块
-            val visible = if (expanded) tags else tags.take(maxOf(fitCount, 1))
-            val hasOverflow = fitCount < tags.size
+            val visible = if (expanded) tags else tags.take(maxOf(shown, 1))
+            val hidden = tags.size - visible.size
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +186,17 @@ fun TagBlock(
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     visible.forEach { tag ->
-                        TagChip(tag = tag, onClick = { onTagClick(tag) })
+                        TagChip(text = tag, onClick = { onTagClick(tag) })
+                    }
+
+                    // 行尾的「+N」：把最后一行留下的那块空白填上，
+                    // 顺带告诉用户还藏着几个。展开后没有藏起来的东西，就不出现。
+                    if (!expanded && hasOverflow) {
+                        TagChip(
+                            text = "+$hidden",
+                            muted = true,
+                            onClick = { expanded = true },
+                        )
                     }
                 }
             }
@@ -168,7 +205,7 @@ fun TagBlock(
 }
 
 /**
- * 单个标签胶囊。外壳照抄 `SearchHistoryBlock.HistoryChip`：
+ * 单个胶囊。外壳照抄 `SearchHistoryBlock.HistoryChip`：
  * `surfaceContainerLow` 底 + `AppShapes.Chip` 圆角 + `labelLarge` 文字 +
  * 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区。
  *
@@ -179,11 +216,15 @@ fun TagBlock(
  * ⚠️ `clip` 必须在 `clickable` **之前**：`Surface` 的 `shape` 只画自己的底色，
  * 水波纹是 `clickable` 的 indication 节点画在**自己的**节点边界内的 ——
  * 不先裁的话，一个方角波纹会盖在圆角上。
+ *
+ * @param muted 行尾那个「+N」用。底色和几何跟标签完全一样，只把文字调淡一档 ——
+ *   它是「还有更多」的提示，不是一个标签。
  */
 @Composable
 private fun TagChip(
-    tag: String,
+    text: String,
     onClick: () -> Unit,
+    muted: Boolean = false,
 ) {
     Surface(
         modifier = Modifier
@@ -195,13 +236,18 @@ private fun TagChip(
             .clickable(onClick = onClick),
         shape = AppShapes.Chip,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (muted) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = tag,
+                text = text,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -222,6 +268,9 @@ private fun TagChip(
  * 而 `FlowRow` 的 `overflow` 参数已被官方弃用，自己算反而可控。
  *
  * @param widths 元素宽度，单位与 [available] / [gap] 一致（px）
+ * @param reservedOnLastLine 只在**第 [maxLines] 行**扣掉的宽度，给行尾的
+ *   「+N」指示胶囊留位。其余各行不受影响。默认 0 = 不留位。
+ *   前 [maxLines]−1 行永远不扣，所以它不会把第一行也挤掉。
  * @return 能放下的元素个数，范围 `0..widths.size`
  */
 internal fun fitInLines(
@@ -229,6 +278,7 @@ internal fun fitInLines(
     gap: Float,
     available: Float,
     maxLines: Int,
+    reservedOnLastLine: Float = 0f,
 ): Int {
     if (maxLines <= 0 || available <= 0f) return 0
 
@@ -237,12 +287,15 @@ internal fun fitInLines(
     var count = 0
 
     for (w in widths) {
+        // 最后一行的可用宽要扣掉给指示胶囊留的那块
+        val limit = if (line == maxLines) available - reservedOnLastLine else available
+
         when {
             // 每行的第一个元素不看 gap，也不因为「比整行还宽」而换行 ——
             // 换行也解决不了它超宽，只会白白多占一行（`maxLines = 1` 时甚至会把
             // 唯一的元素挤掉，返回 0）。
             used == 0f -> used = w
-            used + gap + w <= available -> used += gap + w
+            used + gap + w <= limit -> used += gap + w
             else -> {
                 line++
                 if (line > maxLines) return count

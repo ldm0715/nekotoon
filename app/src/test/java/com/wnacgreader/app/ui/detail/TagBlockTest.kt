@@ -78,4 +78,73 @@ class TagBlockTest {
     fun `空列表返回 0`() {
         assertEquals(0, fitInLines(emptyList(), gap, line, maxLines = 2))
     }
+
+    // ---------- reservedOnLastLine：给行尾的「+N」留位 ----------
+
+    @Test
+    fun `默认不留位时与改动前完全一致`() {
+        assertEquals(2, fitInLines(listOf(30f, 30f, 30f), gap, line, maxLines = 1))
+        assertEquals(4, fitInLines(listOf(30f, 30f, 30f, 30f, 30f, 30f), gap, line, maxLines = 2))
+    }
+
+    @Test
+    fun `最后一行放得下但放不下保留量时少放一个`() {
+        // 单行：30 + 8 + 30 = 68 <= 100，本来放得下两个。
+        // 留 40 给指示胶囊后只剩 60，第二个塞不进去。
+        assertEquals(
+            1,
+            fitInLines(listOf(30f, 30f, 30f), gap, line, maxLines = 1, reservedOnLastLine = 40f),
+        )
+    }
+
+    @Test
+    fun `保留量只扣最后一行，前面的行不受影响`() {
+        // 两行、六个 30：本来每行两个共四个。留位后第二行只能放一个，总共三个。
+        assertEquals(
+            3,
+            fitInLines(
+                listOf(30f, 30f, 30f, 30f, 30f, 30f),
+                gap,
+                line,
+                maxLines = 2,
+                reservedOnLastLine = 40f,
+            ),
+        )
+    }
+
+    @Test
+    fun `最后一行本来就放不下下一个时保留量不改变结果`() {
+        // 单行 100：40 + 8 + 70 = 118 > 100，第二个元素本来就没戏。
+        // 再扣掉 5 的保留量也还是没戏，结果应该一模一样。
+        assertEquals(1, fitInLines(listOf(40f, 70f), gap, line, maxLines = 1))
+        assertEquals(
+            1,
+            fitInLines(listOf(40f, 70f), gap, line, maxLines = 1, reservedOnLastLine = 5f),
+        )
+    }
+
+    @Test
+    fun `保留量比整行还宽也不会退化成 0`() {
+        // 每行的第一个元素永远留在该行，不因为超宽而被挤掉 ——
+        // 退化成 0 会让调用方渲染出一个空的标签块
+        assertEquals(
+            1,
+            fitInLines(listOf(30f, 30f), gap, line, maxLines = 1, reservedOnLastLine = 500f),
+        )
+    }
+
+    @Test
+    fun `保留量比整行还宽时仍占满前面的行`() {
+        // 第一行不受保留量影响，照常放两个；第二行只放得下第一个元素
+        assertEquals(
+            3,
+            fitInLines(
+                listOf(30f, 30f, 30f, 30f),
+                gap,
+                line,
+                maxLines = 2,
+                reservedOnLastLine = 500f,
+            ),
+        )
+    }
 }

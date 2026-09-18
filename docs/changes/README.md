@@ -56,3 +56,4 @@
 | 2026-09-18 | [detail-desc-section](detail-desc-section.md) | 详情页简介从最底部提到标签上方并加小标题；空值整块隐藏；隐蔽模式下连同简介一起收起 |
 | 2026-09-18 | [detail-tag-block](detail-tag-block.md) | 详情页标签从 `AssistChip` 换成 24dp 自绘胶囊（行距 24→4dp），限两行 + 「展开」；换行数自己算，不用已弃用的 `FlowRow.overflow` |
 | 2026-09-18 | [detail-tag-click-to-search](detail-tag-click-to-search.md) | 点标签跳搜索页并自动搜这个词；胶囊换回 32dp + 48dp 触达区（行距 4→20dp）；`search?kw=` 用查询参数并 `Uri.encode` |
+| 2026-09-18 | [detail-tag-overflow-indicator](detail-tag-overflow-indicator.md) | 标签末行加「+N」胶囊填掉右边的大块空白并给出隐藏数量；`fitInLines` 加「只扣最后一行」的保留量 |
