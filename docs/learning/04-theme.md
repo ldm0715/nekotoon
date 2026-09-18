@@ -285,6 +285,40 @@ val LocalWorkMode = compositionLocalOf { WorkMode.MOSAIC }
 
 **默认值应该选「错的那一侧也不危险」的那个。**
 
+### ⚠️ 有的默认值是「危险」的 —— `LocalContentColor`
+
+上面那条规则，**Compose 自己有一条没做到**：
+
+```kotlin
+val LocalContentColor = compositionLocalOf { Color.Black }
+```
+
+`MaterialTheme` **不提供**它 —— 只给 `colorScheme` / `shapes` / `typography`。
+提供 `LocalContentColor` 的只有 `Surface`（`Scaffold` 内部也是靠一层 `Surface`）。
+
+所以只要某个子树**不在任何 `Surface` 里**，里面所有
+
+- 没写 `color` 的 `Text`
+- 没写 `tint` 的 `Icon`
+- `IconButton`（它的 `iconButtonColors()` 默认 `contentColor` **就是** `LocalContentColor.current`）
+
+都会渲染成**纯黑**。浅色底上看不出任何异常，深色底上直接看不见 ——
+**一个只在暗色模式下暴露的坑**。
+
+注意 `Surface` 也不是万能的：只有当它的 `color` **恰好全等于** `colorScheme` 里某个色时，
+`contentColorFor()` 才能解析出对应的 `on*`。传 `Color.Transparent`、
+传自定义色、或者传主题色 `.copy(alpha = …)`，都会解析失败并**回落给
+`LocalContentColor`** —— 于是又掉进上面的坑。
+
+两条推论：
+
+- **自己定义的 `CompositionLocal`，默认值按上面那条规则选。**
+  这条踩的就是反面教材：默认值选成了"最危险的那一侧"。
+- **在应用的根上放一层 `Surface`**（本项目放在 `WnacgReaderTheme` 里），
+  让"不在任何 Surface 里"这种情况压根不存在。
+
+完整案例见 [`../changes/secondary-page-content-color.md`](../changes/secondary-page-content-color.md)。
+
 ---
 
 ## 八、★ 组件不一定听你的主题
@@ -353,7 +387,7 @@ ui/theme/
 ├── Shape.kt     AppShapes（命名 token）+ 映射到 M3 的 Shapes 槽位
 ├── Spacing.kt   间距阶梯
 ├── Type.kt      排版（只改 letterSpacing + 标题字重）
-└── Theme.kt     接线：colorScheme / shapes / typography
+└── Theme.kt     接线：colorScheme / shapes / typography + 根上那层 Surface
 ```
 
 **分成五个文件而不是一个 `Tokens.kt`**：这四类的变化频率和审查方式不同 ——
@@ -378,7 +412,7 @@ GPL-3.0 发布，要么自行取一套相近但不同的色值。
 | `ui/theme/Shape.kt` | 命名圆角 token、映射到 M3 槽位、`CornerFull` 的说明 |
 | `ui/theme/Spacing.kt` | 间距阶梯，以及为什么用普通 `object` 而不是 `CompositionLocal` |
 | `ui/theme/Type.kt` | 中文字距归零、为什么**不**钉 `fontFamily` |
-| `ui/theme/Theme.kt` | 接线 |
+| `ui/theme/Theme.kt` | 接线，以及根上那层 `Surface` —— 全 App `LocalContentColor` 的唯一来源 |
 | `ui/common/Buttons.kt` | 因为 `CornerFull` 而不得不用包装件的例子 |
 | `ui/common/WorkSafe.kt` | `CompositionLocal` 的完整例子 |
 | `MainActivity.kt` | 主题模式解析（跟随系统 / 暗色 / 亮色） |

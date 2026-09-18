@@ -178,12 +178,18 @@ wnacgReader/
         │       └── ui/
         │           ├── theme/             Colors · Shape · Spacing · Type · Motion · Theme
         │           │                      —— token 分文件，见 design-tokens-and-work-safe-guard.md
+        │           │                      ⚠️ Theme.kt 在根上包了一层 Surface —— 全 App
+        │           │                         `LocalContentColor` 的唯一来源（Compose 的默认值是
+        │           │                         纯黑），见 secondary-page-content-color.md
         │           │                      —— Motion 是所有动画时长的唯一来源（spring 为主，
         │           │                         透明度/颜色用 tween），见 motion-and-back-navigation.md
         │           ├── nav/AppNav.kt      二级页路由 + tab 层的 pager + 转场参数
         │           │                      + 「再返回一次退出」
         │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
+        │           │                      ⚠️ pageChrome() 只管二级页的**底色**，contentColor
+        │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
+        │           │                         Scaffold 里）—— 见 secondary-page-content-color.md
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
         │           │                      ⚠️ AlbumGrid.metaOf 与 AlbumList.metaOf 同名不同义：
         │           │                      网格**一项一行**、列表**并排一行**（见 shelf-time-and-card-meta.md）
