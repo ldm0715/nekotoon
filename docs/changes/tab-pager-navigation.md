@@ -221,42 +221,56 @@ activeMode            = {vsyncRate=60.00 Hz}
 最终回到**最简的一条**：单一路径、`Motion.tabSwitch(distance)` 按距离给时长
 （相邻 240ms，跨 2 页以上 320ms 封顶）。
 
-### 3.4 ⚠️ 未解决：点底栏切 tab 仍然掉帧
+### 3.4 ⚠️ 未解决：点底栏切 tab 被指掉帧
 
-**这个问题没有解决，别以为下面的数字说明它好了。**
+**这个问题没有解决。** 但下面要说清楚一件事：**仪表上看不出掉帧** —— 已经因为
+照着"掉帧"这个描述去优化帧率绕过三轮了，不要再重复。
 
 `dumpsys gfxinfo` 在「反复切 tab」窗口里测到的：
 
-| | 值 |
-|---|---|
-| Janky frames | 2.5% ~ 5% |
-| 中位帧 | 7 ~ 9ms（预算 16.67ms，**没超**） |
-| GPU | 3ms 平坦 |
-| Slow UI thread | 41 / 42 个 janky 帧 |
-| **High input latency** | **1074 / 1676 ≈ 64%** |
+| | 值 | 60Hz 的预算 16.67ms |
+|---|---|---|
+| Janky frames | 2.5% ~ 5% | 正常 |
+| 中位帧 | 7 ~ 9ms | ✅ |
+| 90 / 95 分位 | 11~13 / 16ms | ✅（95 分位贴着线） |
+| GPU | 3ms 平坦 | 空着 |
+| Slow UI thread | 41 / 42 个 janky 帧 | |
+| High input latency | 1074 / 1676 ≈ 64% | 见下 |
 
-最后一行才是线索：**六七成的帧输入延迟都偏高**，说明 UI 线程**长时间**是忙的，
-不是只有动画那 240ms。点了底栏要排队才被处理，动画起手就晚，读作"卡"。
-它也解释了为什么**滑动流畅而点按钮卡**——拖动是连续输入，晚一两帧看不出来；
-点击要等一次完整的「输入 → 响应」。
+### 已经排除的假设（★ 别再查这两条）
 
-**下一步的定性测试**（还没做）：
+1. **「设备是 120Hz、预算 8.33ms」** —— 实测 `dumpsys display` 是 **60Hz**。
+   见 3.2。
 
-```bash
-adb shell dumpsys gfxinfo com.wnacgreader.app reset
-# 什么都不做，放着等 10 秒
-adb shell dumpsys gfxinfo com.wnacgreader.app | head -7
-```
+2. **「有东西在不停重绘，UI 线程长期忙」** —— 实测**静止 10 秒产出 0 帧**：
 
-看 `Total frames rendered`：
+   ```bash
+   adb shell dumpsys gfxinfo com.wnacgreader.app reset
+   # 什么都不做，屏幕别熄，等 10 秒
+   adb shell dumpsys gfxinfo com.wnacgreader.app | head -7
+   # → Total frames rendered: 0
+   ```
 
-- 几十 → 空闲是静的，问题只在切 tab，继续查 pager
-- 几百上千 → **有东西在不停重绘**，那才是输入延迟一直高的根源
+   所以那条 `High input latency ≈ 64%` **不能**读成"长期忙" —— `gfxinfo` 只统计
+   **产出过的帧**，静止时不出帧。它描述的其实是「交互产生的那些帧里，
+   输入排队等待的比例偏高」，而不是"后台一直在重绘"。
 
-嫌疑名单（按可疑度）：`AlbumCover` 占位图的 `rememberInfiniteTransition` 呼吸动画、
-某个一直转的 `CircularProgressIndicator`、`ReaderPageImage` 里的
-`while (true) { delay(1_000) }` 常驻 ticker、被常驻组合架空的
-`WhileSubscribed` Room 活跃查询。
+   连带作废的嫌疑名单：`AlbumCover` 的呼吸占位、一直转的
+   `CircularProgressIndicator`、`ReaderPageImage` 的 `while(true){delay(1_000)}`
+   ticker、`WhileSubscribed` 的 Room 活跃查询 —— **都清白**。
+
+### 还没问清的问题（下一步从这里开始）
+
+仪表正常但用户主观说卡，说明要抓的**不是帧耗时**。先把主观描述问细：
+
+1. 点底栏之后是「等一下才开始动」，还是「一开始动就不顺」？
+   —— 前者是起手延迟，去看 `PagerState.animateScrollToPage` 内部的
+   `awaitScrollDependencies` 是不是要等一帧才开跑
+2. 不顺的是**内容**，还是**底栏**（指示器 / 图标）？
+3. **跨页**（首页→设置）比**相邻**（首页→书架）更明显吗？
+   —— 若只跨页明显，就还是 `MaxPagesForAnimateScroll = 3` 那一下预跳（见 3.1）
+
+**不要再没问清这三点就去改动画参数或组合面积。**
 
 ---
 
