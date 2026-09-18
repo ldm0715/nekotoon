@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -49,12 +53,35 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.THUMB_WIDTH
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.common.statusText
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
+
+/**
+ * 下载行的缩略图宽度。**比 `THUMB_WIDTH`(72dp) 大一档，是有意的。**
+ *
+ * 那一行右边比别处多两样东西（进度条 + 一对按钮），文字列加起来约 124dp，
+ * 而 72dp 的缩略图只有 100dp 高 —— 封面反而比右边那一列矮一截，
+ * 一眼看过去「信息比图重」，封面像是贴上去的小图标而不是这一行的配图。
+ *
+ * 88dp 配 `COVER_ASPECT` 得到 122dp，和右边那一列基本等高，两边重新平衡。
+ *
+ * ⚠️ 这个值**跟着这一列的内容走**（标题 2 行 + 状态 + 进度条 + 40dp 的按钮行），
+ * 不是「封面一律 88dp」。别处不要抄这个数 —— 书架那两种行没有按钮，
+ * 文字列只有 60~88dp，用 88dp 会反过来把封面撑得过大。
+ */
+private val DOWNLOAD_THUMB_WIDTH = 88.dp
+
+/**
+ * 行内按钮上那个图标的边长。
+ *
+ * 16dp 而不是默认的 24dp：两个按钮挤在文字列里，每个只分到约 104dp 宽，
+ * 而按钮自带的左右内边距加起来就有 48dp —— 留给「图标 + 间隔 + 两个字」的
+ * 只剩 50dp 出头。图标再大就要把「暂停」两个字挤断行了。
+ */
+private val BUTTON_ICON_SIZE = 16.dp
 
 /**
  * 下载页。底部导航的第三个 tab。
@@ -285,74 +312,110 @@ private fun DownloadRow(
             MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selecting) {
-                    Checkbox(
-                        checked = selected,
-                        // 整行已经是点击目标了，勾选框自己不接事件 ——
-                        // 否则「点框」和「点行」是两条会打架的路径
-                        onCheckedChange = null,
-                    )
-                }
-
-                AlbumCover(
-                    coverUrl = coverUrl(item.cover, imgDomains),
-                    albumId = item.aid,
-                    iconSize = 20.dp,
-                    // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
-                    modifier = Modifier
-                        .width(THUMB_WIDTH)
-                        .aspectRatio(COVER_ASPECT)
-                        .clip(AppShapes.Cover),
-                )
-
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = item.statusText(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (item.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-
-            // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
-            // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。
-            if (item.status == DownloadStatus.RUNNING ||
-                (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
-            ) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier.fillMaxWidth(),
+        // ⚠️ 进度条和按钮都在**封面右边那一列里**，不是铺在整行下面。
+        // 早先它们是 `Column` 里并排的兄弟：封面上一行、进度条一行、按钮一行 ——
+        // 每一行都只有左半边有内容，右半边全空，而封面反而成了这一块里最小的东西。
+        // 收进文字列之后，右边那一列自成一块（标题 → 状态 → 进度 → 操作），
+        // 封面回到「这一块的配图」的位置。
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            // Top 而不是 Center：这一列的高度由文字和按钮决定，封面和标题的**上沿**
+            // 对齐比「封面在行里居中」更重要。
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (selecting) {
+                Checkbox(
+                    checked = selected,
+                    // 整行已经是点击目标了，勾选框自己不接事件 ——
+                    // 否则「点框」和「点行」是两条会打架的路径
+                    onCheckedChange = null,
                 )
             }
 
-            // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
-            if (!selecting) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // 下载页里不会出现 DONE（它已经从列表里消失），但枚举要写全
-                    when (item.status) {
-                        DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                            TextButton(onClick = onPause) { Text("暂停") }
+            AlbumCover(
+                coverUrl = coverUrl(item.cover, imgDomains),
+                albumId = item.aid,
+                iconSize = 20.dp,
+                // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
+                modifier = Modifier
+                    .width(DOWNLOAD_THUMB_WIDTH)
+                    .aspectRatio(COVER_ASPECT)
+                    .clip(AppShapes.Cover),
+            )
 
-                        DownloadStatus.PAUSED, DownloadStatus.FAILED,
-                        DownloadStatus.CANCELLED, DownloadStatus.DONE,
-                        -> TextButton(onClick = onStart) { Text("开始") }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Text(
+                    text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.statusText(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (item.status == DownloadStatus.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+
+                // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
+                // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。
+                if (item.status == DownloadStatus.RUNNING ||
+                    (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { item.progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
+                if (!selecting) {
+                    // 两个按钮走**两套**样式，不再是一对长得一样的描边按钮：
+                    //
+                    // - 左边那个是这一行的主动作，用填充的主色。图标跟着状态走 ——
+                    //   在跑的给 ⏸（按下去是暂停），等着的给 ▶（按下去是开始）。
+                    //   只靠「暂停 / 开始」两个字区分，扫一眼分不出这行在不在跑。
+                    // - 右边是删除，是个**破坏性**动作，保持描边 + 中性色。
+                    //   给它主色会和「开始」抢；给它红色则在队列里太扎眼。
+                    //   和底部多选那一对（`SelectionActions`）是同一套分工。
+                    val running = item.status == DownloadStatus.RUNNING ||
+                        item.status == DownloadStatus.QUEUED
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        PrimaryButton(
+                            onClick = if (running) onPause else onStart,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = if (running) {
+                                    Icons.Filled.Pause
+                                } else {
+                                    Icons.Filled.PlayArrow
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(BUTTON_ICON_SIZE),
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text(if (running) "暂停" else "开始")
+                        }
+
+                        SecondaryButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(BUTTON_ICON_SIZE),
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text("删除")
+                        }
                     }
-                    TextButton(onClick = onDelete) { Text("删除") }
                 }
             }
         }

@@ -44,15 +44,20 @@ import com.wnacgreader.app.ui.theme.Spacing
 internal const val COVER_ASPECT = 0.72f
 
 /**
- * **横向行**（列表视图 / 书架「已缓存」/ 下载页）里缩略图的宽度。
+ * **横向行**（列表视图 / 书架「已缓存」）里缩略图的宽度。
  *
  * 曾经是 56dp —— 比它右边承载的三行文字还矮，看着像装饰而不是封面。
- * 72dp 配 [COVER_ASPECT] 得到 100dp 高：仍然比三行文字（约 80dp）略高，
+ * 72dp 配 [COVER_ASPECT] 得到 100dp 高：比三行文字（约 88dp）略高，
  * 封面是这一行的主体，同时一屏还能看到 4~5 条。
  *
- * ⚠️ **三处必须引用同一个值**：`AlbumRow` / `CachedTab.CachedRow` /
- * `DownloadsScreen.DownloadRow`。它们在不同页面、但都是「同一屏上的同一件事」，
- * 各写一个字面量迟早会漂成三个尺寸。
+ * ⚠️ **两处必须引用同一个值**：`AlbumRow` / `CachedTab.CachedRow`。
+ * 它们的文字列内容一样（标题 + 一两行小字）。
+ *
+ * ⚠️ **下载页的 `DownloadRow` 故意不用这个值**，它用自己那档 88dp：
+ * 那一行右边多了进度条和一对按钮，文字列约 124dp，用 72dp 会显得封面偏小。
+ *
+ * 由此可以推出这条常量该怎么定：**封面高度跟着右边那一列的内容走**，
+ * 目标是两者大致等高 —— 不是「所有缩略图统一一个数」。
  */
 internal val THUMB_WIDTH = 72.dp
 
