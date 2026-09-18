@@ -6,10 +6,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
@@ -22,11 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.wnacgreader.app.ui.theme.Spacing
 
 /** 封面槽位的三种状态。 */
 private enum class CoverState { LOADING, LOADED, FAILED }
@@ -60,6 +69,11 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  *
  * @param iconSize 占位图标的边长。100+dp 的网格卡片用默认值，
  *   56dp 的下载缩略图要调小。
+ * @param favorite 已收藏就画一个 ♥ 角标。
+ * @param cached 已下完就画一个 ⬇ 角标（**`DONE` 才算**，下载中的不算 ——
+ *   见 `DownloadRepo.observeDoneIds`）。
+ * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 115dp 宽）；
+ *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。
  */
 @Composable
 fun AlbumCover(
@@ -68,6 +82,9 @@ fun AlbumCover(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     iconSize: Dp = 32.dp,
+    favorite: Boolean = false,
+    cached: Boolean = false,
+    badgeSize: Dp = 22.dp,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -105,6 +122,52 @@ fun AlbumCover(
                 onError = { state = CoverState.FAILED },
             )
         }
+
+        // 本地状态角标。**放在这个 Box 里**（而不是让调用方在外面再包一层）：
+        // 只有在这里才能保证它永远在封面的裁剪区内、永远压在图上。
+        //
+        // ⚠️ 两个角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
+        // 一张没收藏没下载的封面右上角会挂一块看不见的空隙，反而更怪。
+        if (favorite || cached) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (favorite) {
+                    CoverBadge(Icons.Filled.Favorite, "已收藏", badgeSize)
+                }
+                if (cached) {
+                    CoverBadge(Icons.Filled.DownloadDone, "已缓存", badgeSize)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 封面右上角的圆形角标。
+ *
+ * 底下那层**半透明黑是必须的**：封面是任意一张图，白色图标压在浅色封面上会消失。
+ * 用固定的黑而不是主题色，是因为它压的是**图片**不是界面 ——
+ * 浅色主题下和深色主题下看到的是同一张图，角标就该是同一个样子。
+ */
+@Composable
+private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.62f),
+        )
     }
 }
 

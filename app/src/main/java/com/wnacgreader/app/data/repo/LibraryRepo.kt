@@ -9,6 +9,8 @@ import com.wnacgreader.app.data.db.LibraryDao
 import com.wnacgreader.app.data.db.ProgressEntity
 import com.wnacgreader.app.data.db.ShelfRow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** 详情的元数据 → 落库实体。 */
 fun AlbumDetail.toEntity(now: Long) = AlbumEntity(
@@ -102,6 +104,16 @@ class LibraryRepo(
     fun observeFavorites(): Flow<List<ShelfRow>> = dao.observeFavorites()
 
     fun observeFavorite(aid: Long): Flow<Boolean> = dao.observeFavorite(aid)
+
+    /**
+     * 全部收藏的 aid，给列表页的封面角标做命中判断。
+     *
+     * `distinctUntilChanged()` 是给下游的 Compose 用的：这个集合只在收藏 / 取消收藏时
+     * 才真的变，但 Room 每次写 `favorites` 都会推一版新的 `List`。不挡掉的话，
+     * 读它的每一张卡片都会跟着那个中间态重组一次。
+     */
+    fun observeFavoriteIds(): Flow<Set<Long>> =
+        dao.observeFavoriteIds().map { it.toSet() }.distinctUntilChanged()
 
     fun observeGroups(): Flow<List<FavoriteGroupEntity>> = dao.observeGroups()
 

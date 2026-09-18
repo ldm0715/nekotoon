@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +45,7 @@ import com.wnacgreader.app.ui.common.FavoriteToggle
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
+import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.common.freeTextSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
@@ -237,7 +239,7 @@ private fun DetailContent(
         // 底下再叉一段原文等于白遮。
         if (detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text("简介", style = MaterialTheme.typography.titleMedium)
+                SectionTitle(icon = Icons.AutoMirrored.Outlined.Article, text = "简介")
                 Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
             }
         }

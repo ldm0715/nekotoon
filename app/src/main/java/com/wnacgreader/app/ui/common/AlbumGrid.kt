@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +42,19 @@ import com.wnacgreader.app.ui.theme.Spacing
  * `ZoomablePage` 在拿不到图片尺寸时也回落到同一个值。
  */
 internal const val COVER_ASPECT = 0.72f
+
+/**
+ * **横向行**（列表视图 / 书架「已缓存」/ 下载页）里缩略图的宽度。
+ *
+ * 曾经是 56dp —— 比它右边承载的三行文字还矮，看着像装饰而不是封面。
+ * 72dp 配 [COVER_ASPECT] 得到 100dp 高：仍然比三行文字（约 80dp）略高，
+ * 封面是这一行的主体，同时一屏还能看到 4~5 条。
+ *
+ * ⚠️ **三处必须引用同一个值**：`AlbumRow` / `CachedTab.CachedRow` /
+ * `DownloadsScreen.DownloadRow`。它们在不同页面、但都是「同一屏上的同一件事」，
+ * 各写一个字面量迟早会漂成三个尺寸。
+ */
+internal val THUMB_WIDTH = 72.dp
 
 /**
  * 默认列数。
@@ -85,9 +99,14 @@ fun AlbumCard(
     modifier: Modifier = Modifier,
     /** 卡片底部那行小字。默认显示类别；书架传「读到 12/67」这类进度文案。 */
     subtitle: String? = null,
+    /** 阅读进度 0f..1f。非 null 就在副标题下面补一条进度条，null 则整块不出现。 */
+    progress: Float? = null,
+    /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
+    showFavoriteBadge: Boolean = true,
     onLongClick: (() -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.medium
+    val ids = LocalLibraryIds.current
 
     Surface(
         modifier = modifier
@@ -105,6 +124,8 @@ fun AlbumCard(
             AlbumCover(
                 coverUrl = coverUrl(album.cover, imgDomains),
                 albumId = album.id,
+                favorite = showFavoriteBadge && album.id in ids.favorites,
+                cached = album.id in ids.cached,
                 modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
             )
             Column(
@@ -129,6 +150,16 @@ fun AlbumCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                // 阅读进度。和下载行同一条 LinearProgressIndicator ——
+                // 「读到哪里了」和「下到哪里了」是同一类信息，不该长成两个样子。
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Spacing.sm),
+                    )
+                }
             }
         }
     }
@@ -157,6 +188,15 @@ fun AlbumGrid(
     onLoadMore: (() -> Unit)? = null,
     /** 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。 */
     subtitleOf: (AlbumBrief) -> String? = { null },
+    /** 每张卡片的阅读进度 0f..1f。默认 null → 不画进度条。只有书架会传。 */
+    progressOf: (AlbumBrief) -> Float? = { null },
+    /**
+     * 是否显示封面右上角那个 ♥ 角标（⬇ 角标不受它管，恒定显示）。
+     *
+     * 书架「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
+     * 是纯噪声。其余调用点保持默认。
+     */
+    showFavoriteBadge: Boolean = true,
     /** 长按卡片。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
@@ -191,6 +231,8 @@ fun AlbumGrid(
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
                 subtitle = subtitleOf(album),
+                progress = progressOf(album),
+                showFavoriteBadge = showFavoriteBadge,
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
                 // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },

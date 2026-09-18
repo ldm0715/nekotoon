@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,7 @@ import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
 import com.wnacgreader.app.ui.common.AlbumList
+import com.wnacgreader.app.ui.common.AlbumMeta
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
@@ -226,6 +229,8 @@ fun ShelfScreen(
                         },
                         onClick = onOpenDetail,
                         onAlbumLongClick = { groupTarget = it },
+                        // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
+                        showFavoriteBadge = false,
                         // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
                         scrollKey = selectedGroupId,
                     )
@@ -336,6 +341,14 @@ private fun ShelfTab(
      * 换视图模式时的位置保持不受影响。
      */
     scrollKey: Any? = null,
+    /**
+     * 是否显示封面右上角那个 ♥ 角标。
+     *
+     * 「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
+     * 是纯噪声，而且会盖住 72dp 缩略图的右上角。⬇ 角标不受这个开关影响：
+     * 「这本下没下过」在收藏列里仍然是有信息量的。
+     */
+    showFavoriteBadge: Boolean = true,
 ) {
     // ⚠️ **这两个 state 必须在任何提前返回之前**。
     //
@@ -367,13 +380,28 @@ private fun ShelfTab(
         return
     }
 
-    // 「读到 12/67」。AlbumGrid 只吃 AlbumBrief，进度得靠 aid 反查。
+    // 「读到 12/67」。AlbumGrid / AlbumList 只吃 AlbumBrief，进度得靠 aid 反查。
     // 建一次 map，别在每张卡片里线性扫。
     val progressByAid = remember(rows) { rows.associateBy { it.album.aid } }
-    val progressOf: (AlbumBrief) -> String? = { brief ->
+    val progressTextOf: (AlbumBrief) -> String? = { brief ->
         progressByAid[brief.id]
             ?.takeIf { it.hasProgress }
             ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
+    }
+    val progressOf: (AlbumBrief) -> List<AlbumMeta>? = { brief ->
+        progressTextOf(brief)?.let { listOf(AlbumMeta(it, Icons.AutoMirrored.Outlined.MenuBook)) }
+    }
+
+    // 进度条。下完的下载行有进度条，这里光一行小字是同一件事的两种表现。
+    // `hasProgress` 为假（还停在第 1 页）的行**不画** —— 一条几乎没动过的进度条
+    // 只会让每一行都多出一道横线。
+    val progressBarOf: (AlbumBrief) -> Float? = { brief ->
+        progressByAid[brief.id]
+            ?.takeIf { it.hasProgress }
+            ?.let { row ->
+                val total = row.pageCount ?: row.album.pages
+                if (total <= 0) null else ((row.pageIndex ?: 0) + 1).toFloat() / total
+            }
     }
 
     val albums = rows.map { it.album.toBrief() }
@@ -385,6 +413,8 @@ private fun ShelfTab(
             onAlbumClick = { onClick(it.id) },
             state = listState,
             metaOf = progressOf,
+            progressOf = progressBarOf,
+            showFavoriteBadge = showFavoriteBadge,
             onAlbumLongClick = onAlbumLongClick,
         )
     } else {
@@ -393,7 +423,9 @@ private fun ShelfTab(
             imgDomains = imgDomains,
             onAlbumClick = { onClick(it.id) },
             state = gridState,
-            subtitleOf = progressOf,
+            subtitleOf = progressTextOf,
+            progressOf = progressBarOf,
+            showFavoriteBadge = showFavoriteBadge,
             onAlbumLongClick = onAlbumLongClick,
         )
     }

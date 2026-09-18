@@ -11,6 +11,8 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -307,6 +309,17 @@ class DownloadRepo(
 
     /** 书架「已缓存」tab 用。 */
     fun observeDone(): Flow<List<DownloadEntity>> = dao.observeDone()
+
+    /**
+     * 全部下完的 aid，给列表页的封面角标做命中判断。
+     *
+     * ⚠️ `distinctUntilChanged()` 在这条上是**必需的，不是优化**：
+     * `downloads` 表每下完一页就写一次 `doneCount`，Room 也就每页推一版新 `List`，
+     * 而映射出来的 `Set` 从头到尾没变过。不挡掉的话，一本 495 页的书在整个下载过程中
+     * 会让所有列表卡片的角标跟着重组 495 次。
+     */
+    fun observeDoneIds(): Flow<Set<Long>> =
+        dao.observeDoneIds().map { it.toSet() }.distinctUntilChanged()
 
     suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
 

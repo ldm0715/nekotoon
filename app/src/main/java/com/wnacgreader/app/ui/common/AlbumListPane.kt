@@ -74,8 +74,8 @@ fun AlbumListPane(
     modifier: Modifier = Modifier,
     viewMode: AlbumViewMode = AlbumViewMode.GRID,
     emptyText: String = "没有内容",
-    /** 列表行底部小字的取法，透传给 [AlbumList]。网格视图下不用。 */
-    metaOf: (AlbumBrief) -> String? = { null },
+    /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
+    metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()

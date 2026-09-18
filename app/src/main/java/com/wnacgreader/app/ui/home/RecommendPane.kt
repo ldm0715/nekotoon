@@ -8,15 +8,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.HomeSection
@@ -106,8 +112,18 @@ private fun SectionGrid(
             title = section.title,
             emphasis = Emphasis.STRONG,
             action = {
-                // 跳到「分类」tab 并选中这一组对应的分类（HomeSection 自带 cate_id）
-                AppTextButton(onClick = onMore) { Text("更多") }
+                // 跳到「分类」tab 并选中这一组对应的分类（HomeSection 自带 cate_id）。
+                // 尾部的箭头是**纯提示**：这个按钮不是展开，是跳走 ——
+                // 光一个「更多」，用户不知道点下去是就地展开还是换页。
+                AppTextButton(onClick = onMore) {
+                    Text("更多")
+                    Spacer(Modifier.width(Spacing.xs))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             },
         )
 

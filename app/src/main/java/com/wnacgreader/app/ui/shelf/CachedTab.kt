@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,9 +38,11 @@ import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
 import com.wnacgreader.app.ui.common.LocalWorkMode
+import com.wnacgreader.app.ui.common.THUMB_WIDTH
 import com.wnacgreader.app.ui.common.formatBytes
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Spacing
 
 /**
  * 书架「已缓存」tab。
@@ -137,43 +144,61 @@ private fun CachedRow(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AlbumCover(
-                    coverUrl = coverUrl(item.cover, imgDomains),
-                    albumId = item.aid,
-                    // 缩略图只有 56dp，占位图标要跟着缩，否则会顶满整格
-                    iconSize = 20.dp,
-                    // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
-                    modifier = Modifier
-                        .width(56.dp)
-                        .aspectRatio(COVER_ASPECT)
-                        .clip(AppShapes.Cover),
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumCover(
+                coverUrl = coverUrl(item.cover, imgDomains),
+                albumId = item.aid,
+                iconSize = 20.dp,
+                // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
+                modifier = Modifier
+                    .width(THUMB_WIDTH)
+                    .aspectRatio(COVER_ASPECT)
+                    .clip(AppShapes.Cover),
+            )
 
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = cachedSubtitle(item),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(
+                    text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = cachedSubtitle(item),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDelete) { Text("删除") }
+            // 删除在**行尾**而不是封面下面独占一行。
+            // 之前那个位置有两个毛病：把行高撑出一截，而且这个破坏性操作
+            // 在视觉上是整行最显眼的元素 —— 打开这一页的人是想读书，不是想删书。
+            //
+            // `IconButton` 自己会吃掉点击，不会和外面 `combinedClickable` 的
+            // 「点按阅读 / 长按详情」打架。
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "删除缓存",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
+/**
+ * 行内的副标题：`12 页 · 3.4 MB`。
+ *
+ * ⚠️ 曾经末尾还有一句「· 点按离线阅读」。去掉有两个理由：
+ * 72dp 封面 + 行尾那个 48dp 图标按钮之后，文字列只剩 200dp 出头，这句话
+ * 必定换行；而且同一行右边已经有一个明确的操作按钮，再挂一句操作提示是冗余的。
+ */
 private fun cachedSubtitle(item: DownloadEntity): String {
     val size = if (item.bytes > 0) " · ${formatBytes(item.bytes)}" else ""
-    return "${item.pageCount} 页$size · 点按离线阅读"
+    return "${item.pageCount} 页$size"
 }

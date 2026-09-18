@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.combine
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -52,6 +53,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.di.AppContainer
+import com.wnacgreader.app.ui.common.LibraryIds
+import com.wnacgreader.app.ui.common.LocalLibraryIds
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.WorkModeDialog
 import com.wnacgreader.app.ui.common.switchTo
@@ -259,6 +262,20 @@ fun AppNavHost(
         .collectAsStateWithLifecycle(initialValue = WorkMode.MOSAIC)
     val workModeAsked by container.settings.workModeAsked
         .collectAsStateWithLifecycle(initialValue = true)
+
+    // 列表页封面角标要的本地状态：哪些收藏了、哪些下完了。
+    //
+    // ⚠️ 数据源是**两条只读单表的轻量查询**，不是 `observeFavorites()` /
+    // `observeDone()` —— 那两条分别拖着 reading_progress / browse_history 的依赖、
+    // 和整行实体，接进这里会让「每翻一页」和「每下一页」都触发一次全局重组。
+    // 理由写在 `LibraryDao.observeFavoriteIds` 和 `DownloadRepo.observeDoneIds` 上。
+    val libraryIds by remember(container) {
+        combine(
+            container.libraryRepo.observeFavoriteIds(),
+            container.downloadRepo.observeDoneIds(),
+        ) { favorites, cached -> LibraryIds(favorites, cached) }
+    }.collectAsStateWithLifecycle(initialValue = LibraryIds())
+
     val scope = rememberCoroutineScope()
 
     /**
@@ -339,6 +356,7 @@ fun AppNavHost(
 
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
+        LocalLibraryIds provides libraryIds,
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层 + 底栏）在下

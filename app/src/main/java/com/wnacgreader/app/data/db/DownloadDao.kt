@@ -42,6 +42,19 @@ abstract class DownloadDao {
     @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY updatedAt DESC, aid DESC")
     abstract fun observeDone(): Flow<List<DownloadEntity>>
 
+    /**
+     * 全部下完的 aid —— 给列表页的封面角标用。
+     *
+     * ⚠️ **不要用 [observeDone] 的输出去 `map { it.aid }` 代替这一条**：
+     * 那条把 title / cover / bytes 整行都读出来，而这一页要的只是一个命中判断。
+     *
+     * ⚠️ 但**这条同样会跟着下载进度高频发射** —— `downloads` 表每下完一页就写一次
+     * `doneCount`。调用方那层必须 `distinctUntilChanged()`（见 `DownloadRepo.observeDoneIds`），
+     * 否则整个下载过程中，每一页都会让所有列表卡片的角标重组一次。
+     */
+    @Query("SELECT aid FROM downloads WHERE status = 'DONE'")
+    abstract fun observeDoneIds(): Flow<List<Long>>
+
     @Query("SELECT * FROM downloads WHERE aid = :aid")
     abstract suspend fun get(aid: Long): DownloadEntity?
 

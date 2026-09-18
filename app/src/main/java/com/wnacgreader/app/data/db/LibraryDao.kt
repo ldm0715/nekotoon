@@ -80,6 +80,18 @@ abstract class LibraryDao {
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE aid = :aid)")
     abstract fun observeFavorite(aid: Long): Flow<Boolean>
 
+    /**
+     * 全部收藏的 aid —— 给列表页的封面角标用。
+     *
+     * ⚠️ **不要用 [observeFavorites] 的输出去 `map { it.aid }` 代替这一条。**
+     * 那条是 `favorites JOIN albums LEFT JOIN reading_progress LEFT JOIN browse_history`，
+     * Room 会把后两张表也算成依赖 —— **每写一次阅读进度就重新发射一次**，
+     * 接进列表页的后果是「从阅读器退回列表时整页重组」。
+     * 这条只读 `favorites` 一张表，只在收藏 / 取消收藏时动。
+     */
+    @Query("SELECT aid FROM favorites")
+    abstract fun observeFavoriteIds(): Flow<List<Long>>
+
     /** 收藏一个还没进过详情页的作品时，也得先把元数据补上，否则列表里看不到它。 */
     @Transaction
     open suspend fun setFavorite(album: AlbumEntity?, aid: Long, favorite: Boolean, at: Long) {

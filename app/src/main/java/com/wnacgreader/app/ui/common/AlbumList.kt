@@ -7,15 +7,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,19 +38,58 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
-/** 缩略图宽度。56dp 是和书架「缓存下载」行对齐的既有尺寸。 */
-private val THUMB_WIDTH = 56.dp
+/**
+ * 元信息行里图标的尺寸。
+ *
+ * 14sp 是这一行唯一能容下的尺寸：四个片段一共四个图标，每个再大 2sp
+ * 就会把「只留数值」省下来的横向空间又吃回去。行内文字的 `labelSmall` 是 11sp。
+ *
+ * ⚠️ **必须是 `sp` 不是 `dp`**：这个值要喂给 `Placeholder`，而 `Placeholder`
+ * 只认 `TextUnit`（它要跟着字号缩放，否则大字体下图标会比文字小一圈）。
+ * 图标本身用 `Density.toDp()` 换算成 dp 再 `size()`，两边才是同一个物理尺寸。
+ */
+private val META_ICON_SIZE = 14.sp
 
-/** 排名数字的最小占位宽度。用 `defaultMinSize` 而不是固定宽度 —— 大字体下不会把数字裁掉。 */
-private val RANK_MIN_WIDTH = 24.dp
+/**
+ * 列表行封面上角标的直径。
+ *
+ * 16dp 是 72dp 宽的缩略图能容下的上限：两个角标并排 16 + 4 + 16 = 36dp，
+ * 正好是封面宽度的一半。用 `AlbumCover` 默认的 22dp 会占掉六成，
+ * 而且盖住标题区上方的整片图。
+ */
+private val THUMB_BADGE_SIZE = 16.dp
+
+/**
+ * 元信息片段之间的间隔 + 图标与它自己的值之间的间隔。
+ *
+ * ⚠️ **两个都要有，而且后者要明显小于前者**：条目的分组靠这个差看出来 ——
+ * 图标紧跟着自己的值（1 个空格），下一个片段才拉开（2 个空格）。
+ * 曾经只有片段间隔、图标后面一个空格都没有，画出来是 `24P💬3♡2734`，
+ * 和类别那行 `⌸ 同人誌／漢化`（有 `Spacing.xs`）也不是一套。
+ *
+ * 用空格串而不是 `Spacer`，是因为整行是一条 [AnnotatedString]（见 [MetaLine]）。
+ * 11sp 下一个空格约 2.7dp，所以「1 + 2」两个级别的实得宽度约 2.7dp / 5.5dp。
+ * **总数刻意和改之前（片段间 3 个空格）持平** —— 这一行的宽度已经很紧，
+ * 补图标后的间隔不能顺手把整行撑宽。
+ */
+private const val META_GAP = "  "
+
+/** 图标与它自己的值之间的间隔。理由见 [META_GAP]。 */
+private const val META_ICON_GAP = " "
 
 /**
  * 列表视图的加载更多阈值：距末尾还剩这么多条时触发。
@@ -50,25 +99,52 @@ private val RANK_MIN_WIDTH = 24.dp
 private const val LOAD_MORE_THRESHOLD = 5
 
 /**
+ * 列表行底部的一个元信息片段。
+ *
+ * 拆成片段而不是拼一个字符串，是因为**每一段前面要挂一个图标**：
+ * 以前那行 `24P · 3 评论 · 收藏 2734 · 2024-09-17` 是一串等权重的小字，
+ * 扫读时分不出哪段是什么。改成「图标 + 值」之后，图标承担了原来那两个字的信息，
+ * 省下来的横向空间正好抵消封面从 56dp 涨到 72dp 的代价。
+ *
+ * [icon] 为 `null` 时只渲染文字 —— 调用方给的是自己的文案（书架那行「读到 12 / 67」）
+ * 时用得上。
+ */
+data class AlbumMeta(val text: String, val icon: ImageVector? = null)
+
+/**
  * 作品列表行 —— 网格卡片的信息量出口。
  *
- * 网格卡片塞不下 `pages` / `comments` / `time`，排行接口多给的 `favs` / `rank`
+ * 网格卡片塞不下 `pages` / `comments` / `time`，排行接口多给的 `favs`
  * 更是从来没露过面。这一行把它们都摊开：
  *
  * ```
- * ┌────┬──────────────────────────────────────┐
- * │  1 │ ▣  标题（最多两行）                    │
- * │    │    同人誌／漢化                        │
- * │    │    24P · 3 评论 · 收藏 2734 · 2024-09-17│
- * └────┴──────────────────────────────────────┘
+ * ┌──────┬──────────────────────────────────────┐
+ * │      │ 标题（最多两行）                       │
+ * │ 封面 │ ⌸ 同人誌／漢化                         │
+ * │      │ ≡ 24P  💬 3  ♡ 2734  📅 2024-09-17    │
+ * └──────┴──────────────────────────────────────┘
  * ```
+ *
+ * ## 为什么左侧没有排名数字
+ *
+ * 榜单接口会返回 `rank`，这里**曾经**在封面左边渲染过。去掉了，两个理由：
+ *
+ * 1. **和列表位置重复。** 榜单本来就是按名次排的，第 3 行就是第 3 名 ——
+ *    左边再写一个「3」，是在同一屏上把同一件事说两遍。
+ * 2. **它是横向空间最紧的那一行唯一能省的开销。** 一个排名数字连间隔要吃掉
+ *    36dp（这是 360dp 屏上元信息行唯一会溢出的场景）。去掉之后，
+ *    这一行的宽度约束和分类页完全一致，不用再为它单独考虑排版。
+ *
+ * ⚠️ `AlbumBrief.rank` **字段本身还在**（接口仍会返回），只是不再有渲染出口。
+ * 哪天要加回去，从 [AlbumRow] 的参数开始接，不要顺手塞进元信息行 ——
+ * 那一行已经没有余量了。
  *
  * 标题强制走 [maskedTitle]、封面走 [AlbumCover] —— 和 [AlbumCard] 一样，
  * 两者都绕不过去，工作场合模式靠它们生效。
  *
- * @param rank 左侧的排名数字。只有排行接口会返回（`null` 就不占位）。
- * @param meta 底部那行元信息。**返回 `null` 或空白串都表示「我不提供」**——
+ * @param meta 底部那行元信息。**返回 `null` 或空列表都表示「我不提供」**——
  *   两种都回落到 [defaultAlbumMeta]；回落之后仍为空则整行不渲染。
+ * @param progress 阅读进度 `0f..1f`。非 `null` 就在元信息行下面补一条进度条。
  * @param onLongClick 同 [AlbumCard]：**按 tab 变意思**的次要动作，标签取通用的
  *   [LONG_CLICK_LABEL]。用的是**没有 `onClick` 的 `Surface`** 自己挂
  *   `combinedClickable`，`clip` 必须在它之前。
@@ -79,17 +155,16 @@ fun AlbumRow(
     imgDomains: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    rank: Int? = null,
-    meta: String? = null,
+    meta: List<AlbumMeta>? = null,
+    progress: Float? = null,
+    /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumList] 的同名参数。 */
+    showFavoriteBadge: Boolean = true,
     onLongClick: (() -> Unit)? = null,
 ) {
-    // ⚠️ 空白串必须先归一化成 `null` 再走 `?:`。
-    // `meta ?: defaultAlbumMeta(album)` 是不够的 —— `?:` 只认 `null`，
-    // 调用方给 `""` 时会**跳过**默认元信息，直接落进下面的渲染判断里。
-    // 书架的进度文案（`metaOf`）在边界上就可能给空串。
-    val metaText = meta?.takeIf { it.isNotBlank() } ?: defaultAlbumMeta(album)
+    val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultAlbumMeta(album)
 
     val shape = MaterialTheme.shapes.medium
+    val ids = LocalLibraryIds.current
 
     Surface(
         modifier = modifier
@@ -109,21 +184,15 @@ fun AlbumRow(
             // 默认 Top 对齐：文字可能比缩略图高，封面不能被拉长
             verticalAlignment = Alignment.Top,
         ) {
-            if (rank != null) {
-                Text(
-                    text = rank.toString(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.defaultMinSize(minWidth = RANK_MIN_WIDTH),
-                )
-            }
-
             AlbumCover(
                 coverUrl = coverUrl(album.cover, imgDomains),
                 albumId = album.id,
-                // 缩略图只有 56dp，占位图标要跟着缩，否则会顶满整格
+                // 缩略图不大，占位图标要跟着缩，否则会顶满整格
                 iconSize = 20.dp,
+                favorite = showFavoriteBadge && album.id in ids.favorites,
+                cached = album.id in ids.cached,
+                // 缩略图只有 72dp 宽：默认的 22dp 角标两个并排会占掉六成宽度
+                badgeSize = THUMB_BADGE_SIZE,
                 modifier = Modifier
                     .width(THUMB_WIDTH)
                     .aspectRatio(COVER_ASPECT)
@@ -132,7 +201,10 @@ fun AlbumRow(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                // ⚠️ **8dp，不是 4dp**。缩略图 56→72dp 之后这一行的高度由封面
+                // （100dp）决定，三行文字却只有 68~88dp —— 4dp 间距下它们会缩成
+                // 一小坨挤在行顶，底下空出一大块，看着像没排版。
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Text(
                     text = maskedTitle(album.title, album.id, LocalWorkMode.current),
@@ -140,28 +212,130 @@ fun AlbumRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+
+                // 类别：一个图标 + 文字。图标取 `onSurfaceVariant` 而不是主色 ——
+                // 一行里已经有好几个图标了，全上主色会变成一屏彩色噪点。
+                MetaInline(
+                    icon = Icons.Outlined.Category,
                     text = album.category.ifBlank { "未分类" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                // 空白时**整个 Text 不渲染** —— 渲染空串仍会吃掉一行高度和内边距。
-                // 书架的作品来自本地库，这几个字段一个都没有，一定会走到这一支。
-                if (!metaText.isNullOrBlank()) {
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+
+                // 一段都没有时**整行不渲染** —— 渲染一条空的 `Text` 仍会吃掉
+                // 一行高度和内边距。书架的作品来自本地库，这几个字段一个都没有，
+                // 一定会走到这一支。
+                if (metaItems.isNotEmpty()) {
+                    MetaLine(metaItems)
+                }
+
+                // 阅读进度。和下载页那条 `LinearProgressIndicator` 同款 ——
+                // 「读到哪里了」和「下到哪里了」是同一类信息，不该长成两个样子。
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
     }
 }
+
+/** 图标 + 文字的单行组合，样式固定为 `labelSmall`。图标为 `null` 时只渲染文字。 */
+@Composable
+private fun MetaInline(icon: ImageVector?, text: String) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val iconSize = with(LocalDensity.current) { META_ICON_SIZE.toDp() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.padding(end = Spacing.xs).size(iconSize),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * 元信息行：**一条 [Text]**，图标用 `inlineContent` 嵌进去，不是若干个 `Row` 拼的。
+ *
+ * ⚠️ **不能用 `Row` + 每段一个 `Spacer` + `Icon`**，两种写法都会坏：
+ *
+ * - 不给权重：整行宽度按内容自然展开。四个片段在 11sp 下约 208dp，而一台 360dp
+ *   的屏上文字列只有 220dp（扣掉页边距 32、卡片内边距 24、封面 72、间距 12）——
+ *   **稍有字号缩放就溢出**，而且 `Row` 溢出不省略，是被父容器直接裁掉半截。
+ * - 给每段 `weight(1f, fill = false)`：权重是**均分**的，不考虑各段实际需要多少。
+ *   日期那段的自然宽度约 80dp，只分到 1/4（约 64dp）时会被截成 `2024-09…`，
+ *   **即使整行还有富余**。
+ *
+ * 放进 `AnnotatedString` 之后，占位符在排版里算一个字符，`Text` 的
+ * `maxLines` / `overflow` 覆盖整行 —— 只有真的放不下时，才从末尾开始省略。
+ */
+@Composable
+private fun MetaLine(items: List<AlbumMeta>) {
+    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val iconSize = with(LocalDensity.current) { META_ICON_SIZE.toDp() }
+
+    val inlineContent = remember(items, iconColor, iconSize) {
+        items.mapIndexedNotNull { index, item ->
+            item.icon?.let { icon ->
+                metaKey(index) to InlineTextContent(
+                    Placeholder(
+                        width = META_ICON_SIZE,
+                        height = META_ICON_SIZE,
+                        // 居中对齐到文字中线。用 Top/Bottom 会和汉字错位得很难看
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                    ),
+                    // `contentDescription = null`：这是装饰性图标，
+                    // 它表达的意思紧跟着的文字已经说了一遍，读屏再念一遍是噪声
+                ) { Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(iconSize)) }
+            }
+        }.toMap()
+    }
+
+    val text = remember(items) {
+        buildAnnotatedString {
+            items.forEachIndexed { index, item ->
+                if (index > 0) append(META_GAP)
+                if (item.icon != null) {
+                    appendInlineContent(metaKey(index), META_ICON_ALTERNATE)
+                    append(META_ICON_GAP)
+                }
+                append(item.text)
+            }
+        }
+    }
+
+    Text(
+        text = text,
+        inlineContent = inlineContent,
+        style = MaterialTheme.typography.labelSmall,
+        color = iconColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** `inlineContent` 的占位符 id。**按下标取**而不是按文案 —— 两段文案可能相同。 */
+private fun metaKey(index: Int) = "albumMeta$index"
+
+/**
+ * 占位符的替代文本（`appendInlineContent` 的第二个参数）。
+ *
+ * 排版时这个区间会被整个换成图标，替代文本**不会画出来**；它只在读屏和
+ * 「把 AnnotatedString 当普通字符串用」的场合出现。取零宽空格是为了让读屏
+ * **什么都不念** —— 图标是装饰性的，它表达的意思紧跟其后的数字已经说了一遍，
+ * 用 `"24P"` 当替代文本会让 TalkBack 念成「24P 24P」。
+ */
+private const val META_ICON_ALTERNATE = "​"
 
 /**
  * 相册列表。和 [AlbumGrid] 一一对应，只是换成一行一条。
@@ -179,13 +353,22 @@ fun AlbumList(
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /**
-     * 每行底部小字的取法。
+     * 每行元信息的取法。
      *
-     * **契约：返回 `null` 或空白串都表示「我不提供」**，由 [AlbumRow] 回落到
-     * [defaultAlbumMeta]。调用方不用自己判空 —— 但**也别用空白串表示别的意思**，
+     * **契约：返回 `null` 或空列表都表示「我不提供」**，由 [AlbumRow] 回落到
+     * [defaultAlbumMeta]。调用方不用自己判空 —— 但**也别用空列表表示别的意思**，
      * 它和 `null` 是同一个语义。
      */
-    metaOf: (AlbumBrief) -> String? = { null },
+    metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
+    /** 每行的阅读进度 `0f..1f`。默认 null → 不画进度条。只有书架会传。 */
+    progressOf: (AlbumBrief) -> Float? = { null },
+    /**
+     * 是否显示封面右上角那个 ♥ 角标（⬇ 角标不受它管，恒定显示）。
+     *
+     * 书架「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
+     * 是纯噪声。其余调用点保持默认。
+     */
+    showFavoriteBadge: Boolean = true,
     /** 长按某一行。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
@@ -216,8 +399,9 @@ fun AlbumList(
                 album = album,
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
-                rank = album.rank,
                 meta = metaOf(album),
+                progress = progressOf(album),
+                showFavoriteBadge = showFavoriteBadge,
                 // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
             )
@@ -231,24 +415,30 @@ fun AlbumList(
 }
 
 /**
- * 列表行的默认元信息：`24P · 0 评论 · 收藏 2734 · 2024-09-17`。
+ * 列表行的默认元信息：`24P` · `3` · `2734` · `2024-09-17`，每段带一个图标。
  *
  * 缺项直接不出现 —— 和 `DetailScreen.detailMeta` 同一条规则。
- * 硬凑成固定几段的话，非排行页每一行都会挂一串「0 评论」这种噪声。
+ * 硬凑成固定几段的话，非排行页每一行都会挂一串「0」这种噪声。
+ *
+ * ## 为什么不再写「3 评论」「收藏 2734」
+ *
+ * 图标已经把「这是什么」说完了，后面那两个字是重复的。省下来的横向空间
+ * 正好抵消封面从 56dp 涨到 72dp 的代价 —— 两件事必须一起做，
+ * 只放大封面不改文案的话，这一行会常年被省略号截断。
  *
  * ⚠️ **「0」和「没有」是两回事**，这里靠可空类型区分，具体见 `AlbumBrief` 的说明：
  *
- * - `comments` 为 `0` 时**照样显示**「0 评论」—— 那是真实的 0（没人评论）。
+ * - `comments` 为 `0` 时**照样显示**一个「0」—— 那是真实的 0（没人评论）。
  * - `favs` 为 `null` 时**不显示**。分类 / 搜索页拿到的就是 `null`（服务端不返回这个字段），
  *   写成 `?: 0` 会在每一行上陈述一个我们并不掌握的数字。排行页的 `favs` 是真实值，
  *   且榜单作品最低也几百，所以那样兜底**只会在分类页制造一整屏假的「0 收藏」**。
  * - 书架那两页 `comments` 也是 `null`（本地库没有这一列），自然不显示。
  *
- * 字段全空时返回 `null`，由 [AlbumRow] 整行略过。
+ * 字段全空时返回空列表，由 [AlbumRow] 整行略过。
  */
-private fun defaultAlbumMeta(album: AlbumBrief): String? = listOfNotNull(
-    "${album.pages}P".takeIf { album.pages > 0 },
-    album.comments?.let { "$it 评论" },
-    album.favs?.let { "$it 收藏" },
-    album.time.takeIf { it.isNotBlank() },
-).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+private fun defaultAlbumMeta(album: AlbumBrief): List<AlbumMeta> = listOfNotNull(
+    AlbumMeta("${album.pages}P", Icons.Outlined.Description).takeIf { album.pages > 0 },
+    album.comments?.let { AlbumMeta("$it", Icons.AutoMirrored.Outlined.Comment) },
+    album.favs?.let { AlbumMeta("$it", Icons.Filled.FavoriteBorder) },
+    album.time.takeIf { it.isNotBlank() }?.let { AlbumMeta(it, Icons.Outlined.CalendarToday) },
+)

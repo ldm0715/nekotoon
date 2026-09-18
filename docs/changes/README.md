@@ -70,3 +70,5 @@
 | 2026-09-18 | [motion-and-back-navigation](motion-and-back-navigation.md) | 动效 token（新增 `ui/theme/Motion.kt`）；页面转场参数，结束「四向相同的 700ms 库默认值」；首页「再返回一次退出」；搜索页去掉返回箭头并修好键盘遮挡 |
 | 2026-09-18 | [tab-pager-navigation](tab-pager-navigation.md) | 四个 tab 从 NavHost destination 改成 `HorizontalPager` 的四页；二级页改由 NavHost 叠在上层（`SHELL` 空壳 + `pageChrome()` + `blockTouches()`）；滚动位置保活踩了三轮；**切 tab 掉帧仍未解决** |
 | 2026-09-18 | [reader-entry-and-long-press](reader-entry-and-long-press.md) | 阅读器进场：黑底瞬时铺满 + 内容缩放淡入（修掉上一版「起点 85% 不透明 = 没有动画」的错误修法）；浏览记录 / 已缓存支持长按进详情 |
+| 2026-09-18 | [list-row-icons-and-thumb-size](list-row-icons-and-thumb-size.md) | 区块标题竖线 / 「更多」箭头 / 详情页小标题图标；列表行元信息改成「图标 + 只留数值」（为放大缩略图腾出横向空间）；浏览记录加进度条；「已缓存」的删除挪到行尾；缩略图 56→72dp 三处统一；排行榜去掉排名数字 |
+| 2026-09-18 | [cover-status-badges](cover-status-badges.md) | 列表封面右上角加「已收藏 / 已缓存」角标；新增 `LocalLibraryIds` + 两条只读单表查询（**不能**复用 `observeFavorites` / `observeDone`）；书架「收藏」tab 关掉 ♥ 角标 |

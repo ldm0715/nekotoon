@@ -49,6 +49,7 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.THUMB_WIDTH
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.common.statusText
@@ -301,11 +302,10 @@ private fun DownloadRow(
                 AlbumCover(
                     coverUrl = coverUrl(item.cover, imgDomains),
                     albumId = item.aid,
-                    // 缩略图只有 56dp，占位图标要跟着缩，否则会顶满整格
                     iconSize = 20.dp,
                     // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                     modifier = Modifier
-                        .width(56.dp)
+                        .width(THUMB_WIDTH)
                         .aspectRatio(COVER_ASPECT)
                         .clip(AppShapes.Cover),
                 )

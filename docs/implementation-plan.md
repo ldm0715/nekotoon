@@ -190,10 +190,12 @@ wnacgReader/
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
         │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
         │           │                      StateViews · Errors
-        │           │                      AlbumCover ★（封面唯一入口，含占位三态）
+        │           │                      AlbumCover ★（封面唯一入口，含占位三态 + 收藏/缓存角标）
+        │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
         │           │                      AppTopBar · BarButton · Buttons · SettingsCard
-        │           │                      SectionHeader · SettingSection · SettingsNavRow
+        │           │                      SectionHeader · SectionTitle ★ · SettingSection
+        │           │                      SettingsNavRow
         │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★
         │           ├── home/              HomeScreen（搜索栏 + 三 tab）
         │           │                      RecommendPane · HomeViewModel

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.common.AppTextButton
+import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlin.math.min
@@ -166,12 +169,11 @@ fun TagBlock(
             val hidden = tags.size - visible.size
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "标签",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
+                SectionTitle(
+                    icon = Icons.Outlined.Sell,
+                    text = "标签",
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
                     if (hasOverflow) {
                         AppTextButton(onClick = { expanded = !expanded }) {
