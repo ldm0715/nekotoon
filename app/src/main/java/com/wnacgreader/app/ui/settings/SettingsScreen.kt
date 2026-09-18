@@ -9,6 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,12 +91,14 @@ fun SettingsScreen(
                 SettingSection(title = "外观") {
                     SettingsNavRow(
                         title = "配色",
+                        icon = Icons.Outlined.Palette,
                         summary = themeMode.summary(),
                         onClick = { onOpenSection(SettingsSection.THEME) },
                         showDivider = true,
                     )
                     SettingsNavRow(
                         title = "显示级别",
+                        icon = Icons.Outlined.Visibility,
                         summary = workMode.summary(),
                         onClick = { onOpenSection(SettingsSection.WORK_MODE) },
                     )
@@ -99,6 +109,7 @@ fun SettingsScreen(
                 SettingSection(title = "隐私") {
                     SettingsNavRow(
                         title = "隐藏内容于最近任务",
+                        icon = Icons.Outlined.Lock,
                         summary = when {
                             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
                                 "需要 Android 13"
@@ -115,18 +126,21 @@ fun SettingsScreen(
                 SettingSection(title = "网络") {
                     SettingsNavRow(
                         title = "接口线路",
+                        icon = Icons.Outlined.Dns,
                         summary = lines.apiSummary(),
                         onClick = { onOpenSection(SettingsSection.API_LINES) },
                         showDivider = true,
                     )
                     SettingsNavRow(
                         title = "图片线路",
+                        icon = Icons.Outlined.Image,
                         summary = lines.orderedImgDomains.firstOrNull() ?: "无",
                         onClick = { onOpenSection(SettingsSection.IMG_LINES) },
                         showDivider = true,
                     )
                     SettingsNavRow(
                         title = "DoH 端点",
+                        icon = Icons.Outlined.Security,
                         summary = "${dohEndpoints.size} 个",
                         onClick = { onOpenSection(SettingsSection.DOH) },
                     )
@@ -138,6 +152,7 @@ fun SettingsScreen(
                     SettingSection(title = "关于") {
                         SettingsNavRow(
                             title = "版本",
+                            icon = Icons.Outlined.Info,
                             summary = version,
                             onClick = {},
                             enabled = false,
