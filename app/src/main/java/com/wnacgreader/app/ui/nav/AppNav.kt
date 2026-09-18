@@ -90,7 +90,13 @@ object Routes {
      */
     const val SHELL = "shell"
 
-    /** 二级页 —— 带返回，不显示底栏 */
+    // 二级页 —— 带返回，不显示底栏。⚠️ 以下三个都是 **pattern**，不能直接
+    // 交给 `navigate()`，一律走 [detail] / [reader] / [search] 那几个 builder。
+    /**
+     * ⚠️ 它的 `{kw}` 是占位符。直接 `navigate(SEARCH)` 会让 kw 取到字面量 `"{kw}"`，
+     * 覆盖掉下面 `navArgument` 的空串默认值，搜索页于是带着这个词自动搜一把。
+     * 首页那条路径用 `[search]()`（裸 `"search"`）。
+     */
     const val SEARCH = "search?kw={kw}"
     const val DETAIL = "detail/{aid}"
     const val READER = "reader/{aid}?page={page}"
@@ -394,7 +400,10 @@ fun AppNavHost(
                             container = container,
                             imgDomains = imgDomains,
                             onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                            onSearchClick = { navController.navigate(Routes.SEARCH) },
+                            // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
+                            // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
+                            // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
+                            onSearchClick = { navController.navigate(Routes.search()) },
                         )
 
                         1 -> ShelfScreen(

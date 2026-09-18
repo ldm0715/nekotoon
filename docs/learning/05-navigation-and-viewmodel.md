@@ -92,6 +92,27 @@ composable(
 
 `NavType` 支持 `IntType` / `LongType` / `StringType` / `BoolType` / `FloatType` 等。
 
+### ⚠️ `navigate()` 要传**实例路由**，不是 destination 的 route pattern
+
+上面 `Routes.DETAIL` 那个**带占位符的常量**，只用来在 `composable(route = …)` 里**注册**。
+`navigate()` 要的是把占位符**换成真实值**之后的串：
+
+```kotlin
+const val SEARCH = "search?kw={kw}"          // ← pattern，只能给 composable()
+navController.navigate(Routes.SEARCH)        // ✗ kw 取到字面量 "{kw}"
+navController.navigate("search?kw=${Uri.encode(word)}")   // ✓ 实例路由
+```
+
+**`navigate()` 不会因为占位符没被替换就报错** —— 它把整个串当 URI 解析，
+`{kw}` 原样成了参数值。而且这个值**显式存在**，
+`navArgument { defaultValue = "" }` **只在参数缺席时**兜底，兜不住它。
+
+症状通常是「页面进得去，但里面的值是错的」—— 比直接崩溃难查得多。
+**带参路由一律配一个 builder 函数**（本项目是 `Routes.detail()` / `reader()` / `search()`），
+调用方只准用 builder；pattern 常量上一律写注释标明。
+
+完整案例见 [`../changes/search-route-pattern.md`](../changes/search-route-pattern.md)。
+
 ### ⚠️ 复杂对象不要直接塞路由
 
 路由本质是**字符串**。传一个对象需要序列化 + URL 编码，很容易出错。

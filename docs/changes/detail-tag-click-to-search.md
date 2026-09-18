@@ -134,8 +134,14 @@
 
 - [ ] **C1** 首页顶部搜索框 → 进搜索页
   - ✅ 输入框是空的，下面显示搜索历史（如果有）
-  - ❌ 输入框里莫名其妙有个词 → `Routes.search(null)` 没走裸 `"search"`
+  - ❌ 输入框里莫名其妙有个词 → **先查调用点**：`AppNav` 里是不是有人写了
+    `navigate(Routes.SEARCH)`（pattern 不能直接 navigate）
   - ❌ 直接崩 / 进不去 → `SEARCH` 常量改坏了
+  - ⚠️ **这一条已经真实挂过一次**（2026-09-18），而且失败原因**不是上面写的那个**：
+    `Routes.search(null)` 本身是对的，坏的是**首页那个调用点压根没用它**、
+    把 `Routes.SEARCH`（pattern）直接交给了 `navigate()` —— 输入框里预填 `{kw}`、
+    还自动搜了一次。回归就发生在这份清单没被执行的时候。
+    完整根因见 [`search-route-pattern.md`](search-route-pattern.md)
 - [ ] **C2** 在 C1 里手输一个词搜
   - ✅ 正常出结果
 
@@ -198,7 +204,7 @@ adb shell uiautomator dump /sdcard/t.xml && adb shell cat /sdcard/t.xml | tr '>'
 | A1 跳了但没搜 | `SearchScreen` 的 `LaunchedEffect` 没写，或判断写反 |
 | A1 输入框没词 | `Routes.search()` 拼的串，或 `AppNav` 没读 `ARG_KW` |
 | B1 词被截断 | `Uri.encode` 漏了 |
-| C1 首页进搜索页带词 | `Routes.search(null)` 返回的不是裸 `"search"` |
+| C1 首页进搜索页带词 | **先查调用点**：`AppNav` 里有没有 `navigate(Routes.SEARCH)`（pattern 不能直接 navigate）。`Routes.search(null)` 返回的确实是裸 `"search"`，那一条没问题 |
 | E2 行距不对 | `TagChip` 里 `height` 与 `minimumInteractiveComponentSize` 的顺序/有无 |
 | E3 方角波纹 | `clip` 放到了 `clickable` 后面 |
 | E4 展开按钮消失 | `hasOverflow` / `fitInLines` 被这次改动碰了 |
