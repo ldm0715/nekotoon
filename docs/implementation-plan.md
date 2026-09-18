@@ -8,7 +8,7 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（73 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（87 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
@@ -202,12 +202,17 @@ wnacgReader/
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
         ├── schemas/                       Room 导出的 schema JSON（**进 git**）
         └── test/java/com/wnacgreader/app/
+            ├── data/api/ApiBodyCodeTest.kt
             ├── data/api/ApiUrlsTest.kt
+            ├── data/net/ImageCacheKeyTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
+            ├── data/net/RetryBackoffTest.kt
             ├── data/prefs/SearchHistoryTest.kt
-            ├── data/repo/ReaderPageTest.kt
             ├── data/repo/DownloadRepoTest.kt
+            ├── data/repo/ReaderPageTest.kt
+            ├── ui/common/AlbumsPagerTest.kt
+            ├── ui/common/ErrorsTest.kt
             └── ui/WorkSafeGuardTest.kt    ★ 源码扫描：防绕过工作场合模式
 ```
 
@@ -449,7 +454,7 @@ GET {base}/?ctl=api&act={action}
 
 ```bash
 ./gradlew assembleDebug
-./gradlew testDebugUnitTest          # 纯逻辑单测（图片域名替换、URL 拼装）
+./gradlew testDebugUnitTest          # 纯逻辑单测（URL 拼装、域名替换、退避、分页状态、搜索历史合并）
 "F:/Android_SDK/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk
 "F:/Android_SDK/platform-tools/adb.exe" logcat -s wnacgReader:V
 ```

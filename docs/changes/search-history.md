@@ -18,7 +18,7 @@
 | `ui/search/SearchViewModel.kt` | `history` StateFlow；`search()` 里记一笔；`removeHistory` / `clearHistory` |
 | `ui/search/SearchHistoryBlock.kt`（新） | `SearchHistoryBlock` + 私有 `HistoryChip` |
 | `ui/search/SearchScreen.kt` | 根节点包一层 `Box`、if/else 多一个分支、自建 Snackbar 宿主、清空确认框 |
-| `app/src/test/.../data/prefs/SearchHistoryTest.kt`（新） | 12 条用例 |
+| `app/src/test/.../data/prefs/SearchHistoryTest.kt`（新） | 13 条用例 |
 
 `AppContainer.kt` / `AppNav.kt` / `build.gradle.kts` / `libs.versions.toml` **零改动**，
 无新依赖。
@@ -172,7 +172,7 @@ M3 **可点击 `Surface`** 内部的 `minimumInteractiveComponentSize` 撑开热
 
 `./gradlew :app:testDebugUnitTest` 通过（含既有的 `WorkSafeGuardTest`）。
 
-`SearchHistoryTest` 的 12 条用例，每条都对应一个会**静默退化**的行为
+`SearchHistoryTest` 的 13 条用例，每条都对应一个会**静默退化**的行为
 （不写测试也不会报错，只是用户会发现「刚搜过的词不见了」或「历史越来越长」，
 很难倒查到原因）：顺序即新旧、重复搜索去重前插、超过上限丢最旧的、
 空串 / 纯空白不入库、入库前 trim、含逗号不被拆开、删不存在的词是 no-op、
