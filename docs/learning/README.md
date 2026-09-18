@@ -14,7 +14,7 @@
 | # | 文档 | 一句话 |
 |---|---|---|
 | 01 | [构建系统](01-build-system.md) | JDK / Gradle / AGP / Android SDK 各是什么，谁管谁；为什么需要 wrapper |
-| 02 | [Compose 基础](02-compose-basics.md) | 声明式 UI、`@Composable`、重组、状态与 `remember` |
+| 02 | [Compose 基础](02-compose-basics.md) | 声明式 UI、`@Composable`、重组、状态与 `remember`，**`remember` 缓存派生值的陷阱** |
 
 ### 第二组：理解界面是怎么搭出来的
 

@@ -190,13 +190,17 @@ GET {base}/?ctl=api&act=category_tree
 ### 3.3 `act=albums` — 相册列表
 
 ```
-GET {base}/?ctl=api&act=albums&cate={cid}&page={n}
+GET {base}/?ctl=api&act=albums&cate_id={cid}&page={n}
 ```
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `cate` | int | 否 | 分类 ID，`0` 或省略 = 全部 |
+| `cate_id` | int | 否 | 分类 ID，`0` 或省略 = 全部。**顶级与子类 id 都有效** |
 | `page` | int | 否 | 页码，从 `1` 开始 |
+
+> ⚠️ **参数名是 `cate_id`，不是 `cate`**（2026-09-18 实测更正）。
+> 服务端静默忽略未知参数：`cate=5` 与 `cate=0` 返回同一份全量列表，不报错。
+> 见 `docs/api.md` §2.10.5。
 
 ```jsonc
 {

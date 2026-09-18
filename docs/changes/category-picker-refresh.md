@@ -26,7 +26,7 @@ fun refresh() {
 于是**怎么点都没反应** —— 这就是「一直都是全部分類」的由来。
 
 > 顺带解释初始为什么是「全部分類」：服务端把 `{id: 0, name: "全部分類"}`
-> 放在 `category_tree` 的树顶（`docs/api.md`），`cate=0` 就是不过滤。
+> 放在 `category_tree` 的树顶（`docs/api.md`），`cate_id=0` 就是不过滤。
 
 ### 改法
 

@@ -36,10 +36,22 @@ class ApiUrlsTest {
     }
 
     @Test
-    fun `null 参数被忽略`() {
-        val url = apiUrl(base, "albums", mapOf("cate" to "5", "page" to null))
+    fun `分类参数名必须是 cate_id 而不是 cate`() {
+        val url = apiUrl(base, "albums", mapOf("cate_id" to "5", "page" to "1"))
 
-        assertTrue(url.contains("cate=5"))
+        assertTrue("必须带 cate_id", url.contains("cate_id=5"))
+        assertTrue("必须带 page", url.contains("page=1"))
+        // ⚠️ 服务端静默忽略未知参数：cate=5 / cate=0 / 不带参数返回**同一份全量列表**
+        // （pages 都是 24910），不报错也不返回空。
+        // 症状是「点任何分类列表都不变」——所以这条必须钉死。
+        assertFalse("不能用 cate", url.contains("cate=5"))
+    }
+
+    @Test
+    fun `null 参数被忽略`() {
+        val url = apiUrl(base, "albums", mapOf("cate_id" to "5", "page" to null))
+
+        assertTrue(url.contains("cate_id=5"))
         assertFalse(url.contains("page"))
     }
 

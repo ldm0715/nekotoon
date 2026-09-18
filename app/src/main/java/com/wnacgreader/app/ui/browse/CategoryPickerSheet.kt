@@ -24,7 +24,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +40,7 @@ import com.wnacgreader.app.data.api.dto.CategoryNode
  *
  * ```
  * ┌────────────┬──────────────┐
- * │ 全部分類    │              │
+ * │ 全部分類    │  全部         │
  * │ 同人誌  ▸ │  日語         │
  * │ 單行本     │  English      │
  * │ 雜誌&短篇  │  漢化      ✓  │
@@ -50,20 +50,32 @@ import com.wnacgreader.app.data.api.dto.CategoryNode
  * └────────────┴──────────────┘
  * ```
  *
- * 层级靠**横向位置**表达：左栏是父，点它右栏就换上它的子项。
+ * 层级靠**横向位置**表达：左栏是父，点它右栏就换上它那一组的内容。
  * 不是缩进树（子项在父项下面），也不是折叠面板（一行一张卡）。
  *
- * ## 点左栏只「浏览」，不改条件
+ * ## 左栏只管导航，右栏才是选项
  *
- * 点左栏 = 右栏换上它的子项，**筛选条件不动**，弹层也不关（好让你接着挑语言）。
- * 顶级分类是个**分组**，不是可选项 —— 用户真正想要的是「同人誌 · 漢化」这种
- * 带语言的二级条件。点它顺手改条件会让列表白刷一次、还看不出为什么。
+ * 点左栏**只**换右栏 —— 不改筛选条件、不关弹层。
+ * 右栏第一行永远是「**全部**」，下面才是它的子分类。
  *
- * **例外**：左栏里没有子项可展开的那些（服务端在树顶放的「全部分類」就是，
- * `id=0`；以及少数本身不带子项的一级分类）**它自己就是最终条件**，点了就选中并关闭 ——
- * 否则用户没有任何办法回到「全部分類」。
+ * 「全部」用的就是左栏这一组**自己的 id**。这不是特例，是服务端本来就认顶级 id：
+ * `cate_id=5`（同人誌）返回它旗下全部子类的作品（实测 `pages=17590`，
+ * 而 `cate_id=0` 是 24910）。**顶级 id 和子类 id 一样是合法筛选条件。**
  *
- * 点右栏 = 选中该子分类并关闭。
+ * ## 为什么要这么设计
+ *
+ * 以前顶级分类**不可选**（点它只展开），唯一例外是「没有子项可展开的那些」点了直接生效。
+ * 那条例外路径既自成一类，又和首页的「更多」冲突 —— 「更多」拿到的正是顶级 id
+ * （首页各版块的 `cate_id` 是 `5` / `6` / `19` / `3`），
+ * 于是它能选中一个在这个选择器里根本选不了的东西。
+ *
+ * 加了「全部」之后两边就统一了：**进任何一组都是「点左栏 → 点右栏」两步，没有例外**，
+ * 而「更多」跳转等价于「选中某组的『全部』」—— 弹层打开时正是那个状态。
+ *
+ * 代价是没有子项的组（「全部分類」、寫真&Cosplay）也要两步才能选中，右栏只有一行
+ * 「全部」。换来的是没有分支的交互。
+ *
+ * 点右栏任意一行 = 选中并关闭。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,15 +103,17 @@ private fun CategoryColumns(
     onSelect: (cateId: Int) -> Unit,
 ) {
     // 左栏当前「正被浏览」的那一个 —— 它的子项显示在右栏。
-    // 初始落在包含当前选中项的那一组上，没有就取第一组。
-    var activeTopId by remember {
-        mutableIntStateOf(
-            tree.firstOrNull { it.owns(selectedCateId) }?.id
-                ?: tree.firstOrNull()?.id
-                ?: NO_CATE,
-        )
-    }
-    val activeTop = tree.firstOrNull { it.id == activeTopId }
+    //
+    // ⚠️ **存「用户点过哪个」，不要存算好的结果。**
+    // 写成 `remember { tree.firstOrNull { … } ?: … }` 是错的：`tree` 是网络来的，
+    // 弹层可能在它到达之前就打开（限速时窗口很大），那时算出的是 `NO_CATE`；
+    // 而 `remember` 没有 key、**永远不会重算**，树到了也只会在缓存里返回 `NO_CATE`
+    // —— 右栏永久空白。这里 `browsedTopId` 初值 `null` 表示「还没点过」，
+    // 于是下面的派生值每次重组都重算，树一到就自然落到正确的组上。
+    var browsedTopId by remember { mutableStateOf<Int?>(null) }
+    val activeTop = tree.firstOrNull { it.id == browsedTopId }
+        ?: tree.firstOrNull { it.owns(selectedCateId) }
+        ?: tree.firstOrNull()
 
     // 两栏各自滚动，所以整体高度必须显式给定 —— 否则 LazyColumn 拿到无限高约束会崩
     val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
@@ -113,41 +127,52 @@ private fun CategoryColumns(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Row(Modifier.fillMaxWidth().height(sheetHeight)) {
+            // 左栏：**只浏览**。点它右栏换上这一组的内容，不改条件、不关弹层。
             LazyColumn(Modifier.weight(1f).fillMaxHeight()) {
                 items(tree, key = { it.id }) { node ->
                     ColumnItem(
                         label = node.name,
-                        active = node.id == activeTopId,
+                        active = node.id == activeTop?.id,
                         selected = node.id == selectedCateId,
                         hasChildren = node.subs.isNotEmpty(),
-                        onClick = {
-                            activeTopId = node.id
-                            // ⚠️ 只有「没有子项可展开」的才当场生效。
-                            // 有子项的顶级分类只是个分组 —— 点它只换右栏，**不改筛选条件**，
-                            // 否则用户每次挑语言都会让列表白刷一次。
-                            // 没有子项的（「全部分類」id=0、少数一级分类）本身就是最终条件，
-                            // 不选它的话用户就没法回到「全部分類」了。
-                            if (node.subs.isEmpty()) onSelect(node.id)
-                        },
+                        onClick = { browsedTopId = node.id },
                     )
                 }
             }
 
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            // 右栏：第一行永远是「全部」，下面是这一组的子分类。
+            //
+            // 「全部」用的就是左栏这一组**自己的 id**。这不是特例 —— 服务端
+            // `cate_id=5`（同人誌）本来就返回它旗下全部子类的作品，所以顶级 id
+            // 和子类 id 一样是合法筛选条件。
+            //
+            // 有了它，左栏就不必再区分「有没有子项」：**每一组都有右栏**，
+            // 没有子项的那些（「全部分類」、寫真&Cosplay）右栏就只有孤零零一行「全部」。
+            // 换来的统一是：进任何一组都是「点左栏 → 点右栏」两步，没有例外路径。
             LazyColumn(Modifier.weight(1f).fillMaxHeight()) {
-                val subs = activeTop?.subs.orEmpty()
-                if (subs.isEmpty()) {
+                val top = activeTop
+                if (top == null) {
+                    // 只有树还没到（或真的空了）才会走到这里
                     item("empty") {
                         Text(
-                            text = if (activeTop == null) "" else "该分类没有子分类",
+                            text = "",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp),
                         )
                     }
                 } else {
-                    items(subs, key = { it.id }) { sub ->
+                    item("all") {
+                        ColumnItem(
+                            label = "全部",
+                            active = false,
+                            selected = top.id == selectedCateId,
+                            hasChildren = false,
+                            onClick = { onSelect(top.id) },
+                        )
+                    }
+                    items(top.subs, key = { it.id }) { sub ->
                         ColumnItem(
                             label = sub.name,
                             active = false,
@@ -212,9 +237,6 @@ private fun ColumnItem(
         }
     }
 }
-
-/** 「一个都没选中」的哨兵值。分类 id 不会是负数。 */
-private const val NO_CATE = -1
 
 /** 这一组（自身或它的某个子分类）是不是当前选中的。 */
 internal fun CategoryNode.owns(cateId: Int): Boolean =

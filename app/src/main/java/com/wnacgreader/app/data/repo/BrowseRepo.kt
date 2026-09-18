@@ -46,12 +46,30 @@ class BrowseRepo(
     /**
      * 分类下的相册列表。
      *
+     * ⚠️ 参数名是 **`cate_id`**，不是 `cate`。实测（2026-09-18）：
+     *
+     * | 参数 | pages | 返回列表 |
+     * |---|---|---|
+     * | 不带 / `cate=0` / `cate=5` / `cate=19` | 24910 | **完全相同** |
+     * | `cate_id=0` | 24910 | 全部 |
+     * | `cate_id=5` | 17590 | 同人誌（含全部子类） |
+     *
+     * 服务端**静默忽略未知参数** —— 不报错、不返回空，只是照常给全量列表。
+     * 所以写错参数名的症状是「点任何分类列表都不变」，且没有任何报错可循。
+     *
+     * 顶级 id 和子类 id **都有效**（`cate_id=5` 返回 5 旗下全部子类的作品），
+     * 不需要先降到叶子分类。
+     *
      * ⚠️ `albums` **不支持排序** —— 固定按最新优先（id 倒序）。
      * 不要做「按图片数排序」这类功能，API 没有对应能力。
      */
     suspend fun albums(cateId: Int, page: Int): AlbumListData = lines.withLine { base ->
         service.albums(
-            apiUrl(base, "albums", mapOf("cate" to cateId.toString(), "page" to page.toString())),
+            apiUrl(
+                base,
+                "albums",
+                mapOf("cate_id" to cateId.toString(), "page" to page.toString()),
+            ),
         ).unwrap()
     }
 

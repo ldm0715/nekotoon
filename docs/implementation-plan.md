@@ -324,7 +324,7 @@ GET {base}/?ctl=api&act={action}
 | 启动 | `app_config` | — |
 | 首页 | `home` | — |
 | 分类 | `category_tree` | — |
-| 列表 | `albums` | `cate`, `page` |
+| 列表 | `albums` | **`cate_id`**, `page` |
 | 搜索 | `search` | **`kw`**, `page` |
 | 联想 | `suggest` | **`kw`** |
 | 排行 | `ranking` | `type`(day/week/month/year/all), `page` |

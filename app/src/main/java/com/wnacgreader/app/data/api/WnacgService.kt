@@ -33,7 +33,11 @@ interface WnacgService {
     @GET
     suspend fun categoryTree(@Url url: String): ApiEnvelope<CategoryTreeData>
 
-    /** `act=albums&cate=&page=` —— ⚠️ **不支持排序**，固定按最新优先。 */
+    /**
+     * `act=albums&cate_id=&page=` —— ⚠️ **不支持排序**，固定按最新优先。
+     *
+     * ⚠️ 参数名是 **`cate_id`**，用 `cate` 会被**静默忽略**（返回全量列表、不报错）。
+     */
     @GET
     suspend fun albums(@Url url: String): ApiEnvelope<AlbumListData>
 

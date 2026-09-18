@@ -172,6 +172,46 @@ var count by remember { mutableStateOf(0) }
 
 `remember` 的语义是：**记住第一次组合时算出来的值，之后重组直接复用**。
 
+### ⚠️ `remember` 只能缓存「状态」，不能缓存「派生值」★
+
+上面那句话有个后果：**如果算出来的值依赖参数，参数变了它也**不**会重算。**
+
+```kotlin
+// ❌ 从 tree 算出来的派生结果被缓存了
+var activeTopId by remember {
+    mutableIntStateOf(tree.firstOrNull { it.owns(selectedId) }?.id ?: -1)
+}
+```
+
+`tree` 是网络来的，第一次组合时还是空的 → 算出 `-1`。
+等数据到了，**重组确实发生了，但 `remember` 只会在缓存里返回 `-1`**，
+不重算 —— 界面永久空白。
+
+判据很简单：
+
+| 缓存的东西 | 该不该 `remember` |
+|---|---|
+| 用户点过什么、弹层开没开（**输入**） | ✅ 该。初值就该是「还没有」 |
+| 从参数推导出来的结果（**输出**） | ❌ 不该。直接算，或用 `derivedStateOf` |
+
+**本项目的坑**（`ui/browse/CategoryPickerSheet.kt`）：分类树是异步来的，
+弹层可能在它到达之前就打开 —— 正常网速下窗口很小，**限速时窗口大开**。
+
+改法是**存「用户点过哪个」，把结果变成每次重组都重算的普通表达式**：
+
+```kotlin
+var browsedTopId by remember { mutableStateOf<Int?>(null) }   // 输入
+val activeTop = tree.firstOrNull { it.id == browsedTopId }    // 输出：每次重组都算
+    ?: tree.firstOrNull { it.owns(selectedCateId) }
+    ?: tree.firstOrNull()
+```
+
+⚠️ **注意不是「加 key」**。`remember(tree) { … }` 也能修好这个 bug，
+但树一刷新就会把用户的浏览位置重置掉。**存「输入」比给「输出」挑 key 更稳**。
+
+代价是派生值每次重组都重算。够便宜就直接算；真的贵才上 `derivedStateOf`
+（它自己会做相等性比对，值没变就不触发下游重组）。
+
 ### `remember` 和 `rememberSaveable` 的区别 ★
 
 | | 活多久 |

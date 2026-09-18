@@ -35,7 +35,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
      * 当前的分类条件。
      *
      * **初值 `0` 就是「全部分類」** —— 服务端把 `{id: 0, name: "全部分類"}` 放在
-     * `category_tree` 的树顶（见 `docs/api.md`），`cate=0` 也是首页那些版块用的
+     * `category_tree` 的树顶（见 `docs/api.md`），`cate_id=0` 也是首页那些版块用的
      * `cate_id`。所以不需要任何「加载完树再自动选一个」的动作。
      *
      * ⚠️ 以前这里加载完树会 `selectTop(tree.first())` —— 既多余（结果就是 0，
