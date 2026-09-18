@@ -59,4 +59,4 @@
 | 2026-09-18 | [detail-tag-overflow-indicator](detail-tag-overflow-indicator.md) | 标签末行加「+N」胶囊填掉右边的大块空白并给出隐藏数量；`fitInLines` 加「只扣最后一行」的保留量 |
 | 2026-09-18 | [download-queue-redesign](download-queue-redesign.md) | 下载拆成「详情页开关 / 下载队列页 / 已缓存」三处；加入队列不再等于立刻下载；应用层并发准入与取消竞态 |
 | 2026-09-18 | [reader-redesign](reader-redesign.md) | 阅读界面重做：修好一直是死控件的进度滑块（上报与请求分成两条路）；阅读方式加「双页」（首屏独占）；顶栏加标题/收藏/下载；新增画面调节（灰度/饱和度/亮度/对比度）；阅读器改全屏 |
-| 2026-09-18 | [favorite-groups](favorite-groups.md) | 收藏分组：虚拟「默认」+ 长按多选分组；DB v2→v3 两张新表；修好「取消收藏后再收藏会复活分组归属」；弹层返工成胶囊堆 |
+| 2026-09-18 | [favorite-groups](favorite-groups.md) | 收藏分组：虚拟「默认」+ 常驻胶囊条快切 + 带搜索的弹层找/管 + 长按多选；DB v2→v3；修好「取消收藏后再收藏会复活分组归属」 |

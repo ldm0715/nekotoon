@@ -205,7 +205,8 @@ wnacgReader/
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab）
         │           │                      ShelfViewModel · CachedTab
-        │           │                      FavoriteGroupSheet ★（收藏 tab 的筛选 + 分组管理）
+        │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条）
+        │           │                      FavoriteGroupSheet ★（⌕ 打开的找/管弹层）
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
         │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表）
@@ -443,10 +444,10 @@ GET {base}/?ctl=api&act={action}
 **后续追加**（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md)）：
 收藏 tab 支持**分组**。DB 升到 v3，加 `favorite_groups` / `favorite_group_members` 两张表
 （靠手写 `MIGRATION_2_3`，没有 `fallbackToDestructiveMigration`）。
-「默认」是**虚拟分组**（= 全部收藏，不落表），筛选按钮默认停在它上面且**不持久化**；
-长按作品、或详情页 / 阅读器长按 ♥，可以把它加进任意多个分组。
-两个分组弹层用的都是**可换行的胶囊堆**（同搜索历史、详情页标签的那套几何），
-分组名长则独占一行、短则一行挤下好几个。
+「默认」是**虚拟分组**（= 全部收藏，不落表），筛选**不持久化**。
+界面按动作分三种形态（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md) §二）：
+书架顶部一条**常驻胶囊条**负责快切，`⌕` 打开**带搜索的行列表弹层**负责找与管，
+长按作品 / 详情页 ♥ / 阅读器 ♥ 打开**勾选行弹层**负责多选。
 
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 

@@ -1,15 +1,18 @@
 package com.wnacgreader.app.ui.shelf
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,45 +25,52 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.ui.common.GROUP_SEARCH_THRESHOLD
-import com.wnacgreader.app.ui.common.GroupChip
+import com.wnacgreader.app.ui.common.GroupCard
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.GroupScroll
 import com.wnacgreader.app.ui.common.GroupSearchField
+import com.wnacgreader.app.ui.common.GroupSelectRow
 import com.wnacgreader.app.ui.common.GroupSheetBody
 import com.wnacgreader.app.ui.common.GroupSheetDivider
 import com.wnacgreader.app.ui.common.GroupSheetEmpty
 import com.wnacgreader.app.ui.common.GroupSheetTitle
-import com.wnacgreader.app.ui.common.NewGroupChip
-import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.common.NewGroupRow
 
 /**
- * 分组筛选 + 管理弹层。书架「收藏」tab 左上角那个按钮点开。
+ * 「找分组」弹层。书架顶部那个 `⌕` 打开的，**不是**换分组的常规路径。
  *
  * ```
  * ┌────────────────────────────────────┐
  * │ 收藏分组                            │
  * ├────────────────────────────────────┤
- * │ [ 默认 12 ✓] [ 本子 5 ] [ 待读 3 ]   │
- * │ [ 空分组 ] [ ＋ 新建分组 ]           │
+ * │ [⌕ 搜索分组]                        │
+ * │ ╭────────────────────────────────╮ │
+ * │ │ 默认                    12   ✓ │ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ 本子                     5 ✓ ⋯│ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ 待读                     3   ⋯│ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ ＋ 新建分组                     │ │
+ * │ ╰────────────────────────────────╯ │
  * └────────────────────────────────────┘
  * ```
  *
- * ## 交互
+ * ## 它存在的理由只有一个：**分组多到条里扫不完**
  *
- * **点胶囊 = 筛到那个分组并关闭**（同 `RankingBoardSheet` 的「选中即关闭」）。
- * **长按用户胶囊 = 重命名 / 删除菜单**；「默认」和「新建」长按没有反应。
+ * 顶部那条常驻胶囊条是 O(n) 的 —— 三五个分组一步就切完，三十个就得横着滚七屏。
+ * 所以这里提供的是**打字定位**：搜索框 + 一条纵向扫描路径。
+ * 顺带把低频的管理动作（新建 / 重命名 / 删除）也收在这儿，条上就不用再占固定宽度。
  *
- * 长按是照 `SearchHistoryBlock` 的惯例来的（那边是「点重搜、长按删单条」）：
- * 弹层里就只有一排干净的胶囊。给每个胶囊尾巴挂个 `⋯` 会让它宽一截，
- * 而且紧挨着「点一下 = 选中」的触达区，手指一偏就从筛选变成管理。
+ * 因此这里**没有**「选中」以外的任何按钮 —— 点一行 = 筛到那个分组并关闭，
+ * 同 `RankingBoardSheet` 的读法。
  *
- * ## 为什么「默认」也在胶囊堆里
+ * ## 行装进卡片
  *
- * 它在这里是**筛选项**（= 不筛），和其他胶囊是同一个动作，所以长得一样。
- * 差别只在于它没有可管理的东西 —— 于是它长按弹不出菜单，也不用传 `onLongClick`。
- * （多选弹层里的「默认」是另一回事，那边它当不成选项，见 `FavoriteGroupPickerSheet`。）
+ * ⚠️ 行**必须**装进 [GroupCard]。第一版把行裸铺在弹层底色上，文字飘着像没写完的
+ * HTML 列表 —— `SettingsCard` 的 KDoc 早就记过这个坑，只是当时没意识到它也适用于弹层。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoriteGroupSheet(
     groups: List<FavoriteGroupItem>,
@@ -105,31 +115,43 @@ fun FavoriteGroupSheet(
                 )
 
                 GroupScroll {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        // 搜索时藏起「默认」—— 它不是用户分组，不该出现在搜索结果里
-                        if (query.isBlank() && defaultItem != null) {
-                            GroupChip(
-                                label = defaultItem.name,
+                    GroupCard {
+                        // 搜索时藏起「默认」—— 它是筛选项不是用户分组，不该出现在搜索结果里
+                        val showDefault = query.isBlank() && defaultItem != null
+                        if (showDefault) {
+                            GroupSelectRow(
+                                label = defaultItem!!.name,
                                 count = defaultItem.count,
                                 selected = selectedId == null,
                                 onClick = { onSelect(null) },
+                                showDivider = true,
                             )
                         }
 
                         visible.forEach { item ->
-                            ManageableGroupChip(
-                                item = item,
+                            GroupSelectRow(
+                                label = item.name,
+                                count = item.count,
                                 selected = item.id == selectedId,
                                 onClick = { onSelect(item.id) },
-                                onRename = { renaming = item },
-                                onDelete = { deleting = item },
+                                // 每一行都画分隔线；紧跟其后的「新建」行不画，
+                                // 所以卡片底边不会多出一条
+                                showDivider = true,
+                                trailing = {
+                                    ManageMenu(
+                                        name = item.name,
+                                        onRename = { renaming = item },
+                                        onDelete = { deleting = item },
+                                    )
+                                },
                             )
                         }
 
-                        NewGroupChip(draftName = query.takeIf { it.isNotBlank() }) { naming = true }
+                        NewGroupRow(
+                            draftName = query.takeIf { it.isNotBlank() },
+                            showDivider = false,
+                            onClick = { naming = true },
+                        )
                     }
 
                     if (query.isNotBlank() && visible.isEmpty()) {
@@ -191,32 +213,29 @@ fun FavoriteGroupSheet(
 }
 
 /**
- * 一个用户分组胶囊 + 它的长按菜单。
+ * 行尾的 `⋯` 菜单。
  *
- * ⚠️ 菜单必须**贴着**触发它的那个胶囊弹出，所以每个胶囊各包一层 `Box` 当锚点。
- * 整堆共用一个锚点的话，20 个胶囊时菜单会飘在离手指很远的地方。
+ * ⚠️ 菜单必须**贴着**触发它的那一行弹出，所以每行各包一层 `Box` 当锚点 ——
+ * 整张卡片共用一个锚点的话，几十行时菜单会飘在离手指很远的地方。
  *
- * 菜单用 `DropdownMenu`（全 App 第一个）而不是弹一个 `AlertDialog` 选操作：
- * 「重命名 / 删除」两个动作再套一层「你选了哪个分组」的对话框，等于要点三次。
+ * 用 `DropdownMenu`（全 App 第一个）而不是再套一层「你选了哪个分组」的对话框：
+ * 两个动作而已，套对话框等于要点三次。
  */
 @Composable
-private fun ManageableGroupChip(
-    item: FavoriteGroupItem,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun ManageMenu(
+    name: String,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-
     Box {
-        GroupChip(
-            label = item.name,
-            count = item.count,
-            selected = selected,
-            onClick = onClick,
-            onLongClick = { menuOpen = true },
-        )
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = "管理「$name」",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
                 text = { Text("重命名") },
@@ -231,6 +250,7 @@ private fun ManageableGroupChip(
                     menuOpen = false
                     onDelete()
                 },
+                colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
             )
         }
     }

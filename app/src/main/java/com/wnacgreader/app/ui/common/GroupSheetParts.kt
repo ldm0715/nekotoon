@@ -1,36 +1,30 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,72 +33,72 @@ import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 两个分组弹层（筛选 / 长按多选）的共用零件。
+ * 分组相关的共用零件。
  *
- * ## 为什么是胶囊而不是列表行
+ * ## 三个界面，三种形态，各有各的理由
  *
- * 分组名是一两个词的东西（「本子」「待读」「还没看」），**一行摆一个太浪费**：
- * 20 个分组要滚三屏，而且名字短、行又宽，视觉上全是空。换成可换行的胶囊堆之后，
- * 一屏能扫完，也和 App 里另外两处胶囊堆（搜索历史、详情页标签）是同一副长相。
+ * | 界面 | 形态 | 为什么 |
+ * |---|---|---|
+ * | 书架顶部的筛选 | **常驻胶囊条** | 切换频繁，值不得开弹层；只有一行，不会「铺成一片找不到」 |
+ * | 「找分组」弹层 | **卡片里的行**（单选 + 搜索） | 一行一条纵向扫描路径，几十个也能靠搜索定位 |
+ * | 长按作品后的多选 | **卡片里的行**（勾选框） | 一次要在 N 个里挑几个，整行点击区最稳 |
  *
- * 胶囊的几何直接沿用 [ListToolbar] 的 `ChipButton`：视觉 32dp（[FILTER_HEIGHT]）、
- * 触达 48dp（`minimumInteractiveComponentSize`）、`AppShapes.Chip` 圆角、`labelLarge` 字。
+ * 后两者长得像但**不是同一个东西**：一个是单选（点完就关）、一个是多选（有保存键），
+ * 所以行首的指示物不同（尾部 `Check` vs 头部 `Checkbox`）。
+ * 共同点只有「装着分组的圆角卡片」这一层。
+ *
+ * （第一版把筛选和多选都做成弹层里的胶囊堆，两边都不好用 —— 胶囊适合「少数、快切」，
+ * 不适合「几十个里找一个」或「在 N 个里挑几个」。）
  */
-
-/**
- * 胶囊宽度上限。**240dp 是从 `GroupNameDialog.MAX_GROUP_NAME`（12 个字）倒推的**：
- * 12 个汉字在 `labelLarge` 下约 168dp，加上选中勾 16dp、计数、左右各 12dp 内边距
- * 刚好 230dp 出头。再小的话合法的分组名会被省略号吃掉。
- *
- * 上限之外就是换行 —— 长名字占满一整行是对的，不该为了塞下第二个而把它截断。
- */
-private val CHIP_MAX_WIDTH = 240.dp
 
 /** 弹层左右内边距。和 `RankingBoardSheet` / `CategoryPickerSheet` 的 20dp 对齐。 */
-private val SHEET_PADDING = 20.dp
+internal val SHEET_PADDING = 20.dp
 
-/** 胶囊堆的高度上限（占屏幕比例）。 */
-private const val GROUP_MAX_RATIO = 0.4f
+/** 多选弹层里可滚动区的高度上限（占屏幕比例）。 */
+private const val GROUP_MAX_RATIO = 0.5f
 
 /**
  * 分组数到多少才在弹层顶部摆搜索框。
  *
- * 胶囊堆一屏约放得下 20 个（0.4 屏 ≈ 320dp ÷ 每行 48dp ≈ 6 行 × 每行 3～4 个），
- * 但胶囊是乱序铺开的，**「扫」的成本随数量涨得比「滚」快** ——
- * 12 个大约是 3 行，还是一眼能扫完；再多就该给输入框了。
+ * 从高度倒推的：可滚动区上限 [GROUP_MAX_RATIO] 屏（本机 0.5 × 800dp ≈ 400dp），
+ * 一行约 52dp → **一屏放得下约 8 行**。也就是说从第 8 个分组开始列表才需要滚，
+ * 在那之前扫一眼比打字快。
  */
-internal const val GROUP_SEARCH_THRESHOLD = 12
+internal const val GROUP_SEARCH_THRESHOLD = 8
 
-/** 胶囊堆的高度上限。**两个分组弹层都必须带上它**，理由见 [GroupSheetBody] 的 KDoc。 */
+/** 行的最小高度。比设置页的行高一点 —— 这里是勾选，手指要落在整行上。 */
+private val ROW_MIN_HEIGHT = 52.dp
+
+/** 分割线的左缩进：和文字对齐（16dp 行内边距 + 40dp 勾选框）。 */
+private val DIVIDER_INSET = 56.dp
+
+/** 可滚动区的高度上限。**弹层里的滚动区都必须带上它**，理由见 [GroupScroll]。 */
 @Composable
 internal fun groupScrollMaxHeight() =
     (LocalConfiguration.current.screenHeightDp * GROUP_MAX_RATIO).dp
 
-/** 弹层标题。和 `RankingBoardSheet` 同参，两个弹层在全 App 里必须是同一副长相。 */
+/** 弹层标题。和 `RankingBoardSheet` 同参，同一个 App 里的弹层必须是同一副长相。 */
 @Composable
 internal fun GroupSheetTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(start = SHEET_PADDING, end = SHEET_PADDING, top = 4.dp, bottom = 12.dp),
+        modifier = Modifier.padding(
+            start = SHEET_PADDING,
+            end = SHEET_PADDING,
+            top = 4.dp,
+            bottom = 12.dp,
+        ),
     )
 }
 
-/** 弹层里的分割线。 */
+/** 弹层里的分割线（标题下方那条通栏的）。 */
 @Composable
 internal fun GroupSheetDivider() {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
-/**
- * 弹层正文：统一的左右边距 + 子项之间统一留白。
- *
- * ⚠️ **胶囊堆自己必须再套一层 `heightIn` + `verticalScroll`**（见 [GroupScroll]）。
- * 本 App 的 `ModalBottomSheet` 给内容的是**无限高约束**，而 `verticalScroll` 和
- * `LazyColumn` 走的是同一个 `checkScrollableContainerConstraints`
- * （`require(maxHeight != Infinity)`），两者都会崩 —— `RankingBoardSheet` 的注释
- * 把锅算在 `LazyColumn` 头上，其实是约束的锅。
- */
+/** 弹层正文：统一的左右边距 + 子项之间统一留白。 */
 @Composable
 internal fun GroupSheetBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -116,7 +110,32 @@ internal fun GroupSheetBody(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** 限高的可滚动区。**`heightIn` 必须在 `verticalScroll` 之前**，反过来约束仍是无限的。 */
+/**
+ * 装一组行的卡片。**照抄 `SettingsCard` 的做法**（它自带的页面边距由 [GroupSheetBody]
+ * 提供，这里只负责圆角底与裁剪）。
+ *
+ * ⚠️ 行**必须**装进容器。第一版把行裸铺在弹层底色上，文字飘着像没写完的 HTML 列表 ——
+ * `SettingsCard` 的 KDoc 早就记过这个坑，只是当时没意识到它也适用于弹层。
+ */
+@Composable
+internal fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AppShapes.Card,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(content = content)
+    }
+}
+
+/**
+ * 限高的可滚动区。
+ *
+ * ⚠️ `heightIn` **必须在 `verticalScroll` 之前**。本 App 的 `ModalBottomSheet` 给内容的
+ * 是**无限高约束**，而 `verticalScroll` 和 `LazyColumn` 走的是同一个
+ * `checkScrollableContainerConstraints`（`require(maxHeight != Infinity)`），两者都会崩。
+ * 调用方的 modifier 在链最外层，先于内部的可滚动节点测量，所以写在这儿正好。
+ */
 @Composable
 internal fun GroupScroll(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -129,115 +148,165 @@ internal fun GroupScroll(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * 分组胶囊。选中态用 `secondaryContainer` —— 正是 `Colors.kt` 里标注
- * 「FilterChip 选中态与 NavigationBar indicator 取的就是这个」的那个 token，
- * 和 `ListToolbar.ChipButton` 保持同一套「条件生效中」的视觉语言。
+ * 多选弹层里的一行：勾选框 + 分组名，**整行都是点击区**。
  *
- * ⚠️ 用**没有 `onClick` 的 `Surface`** 再自己挂 `combinedClickable` ——
- * M3 `Surface` 的 `onClick` 重载没有长按槽位。`clip` 必须在 `combinedClickable`
- * **之前**，否则方角水波纹会盖在圆角外面（同 `SearchHistoryBlock.HistoryChip`）。
- *
- * @param count 尾部那个灰色的数量。**只有筛选弹层传** —— 在多选弹层里，
- *   勾一下这个数字就过期了，而它又不是选择时需要的信息。
- * @param onLongClick `null` = 这个胶囊没有可管理的东西（「默认」和「新建」都是）。
+ * 整行可点（`Checkbox(onCheckedChange = null)`，同下载页的多选行）是这一版相对
+ * 胶囊堆的主要改动：胶囊视觉高只有 32dp、相邻又近，点歪一个就加错分组，
+ * 而且看不出来。整行 52dp 高、通栏宽，没有这个余地。
  */
 @Composable
-internal fun GroupChip(
+internal fun GroupPickRow(
     label: String,
-    selected: Boolean,
+    checked: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    count: Int? = null,
-    onLongClick: (() -> Unit)? = null,
+    /** 最后一行的 [showDivider] 传 false，否则会跟卡片自己的下边缘叠成两条。 */
+    showDivider: Boolean,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier
-            .height(FILTER_HEIGHT)
-            .minimumInteractiveComponentSize()
-            .widthIn(max = CHIP_MAX_WIDTH)
-            .clip(AppShapes.Chip)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClickLabel = onLongClick?.let { "管理分组" },
-                onLongClick = onLongClick,
-            ),
-        shape = AppShapes.Chip,
-        color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-    ) {
-        // 文字色不写死：Surface 会把 contentColor 解析成对应的 on* 色
-        // （secondaryContainer → onSecondaryContainer），从这里透下去即可。
-        val tint = LocalContentColor.current
-
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .heightIn(min = ROW_MIN_HEIGHT)
+                .padding(end = Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
+            Checkbox(checked = checked, onCheckedChange = null)
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (checked) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            if (count != null) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    // 比分组名淡一档：它是附注，不是内容
-                    color = tint.copy(alpha = 0.65f),
-                )
+            if (trailing != null) {
+                trailing()
             }
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(start = DIVIDER_INSET),
+            )
         }
     }
 }
 
 /**
- * 「＋ 新建分组」胶囊，摆在胶囊堆的最后。
+ * 「找分组」弹层里的一行：**单选**，尾部一个 `Check` 表示当前生效的那个。
  *
- * [draftName] 非空时（搜索框里有词）标签变成「新建「xxx」」—— 搜不到就一步建出来，
- * 省掉「先清搜索、再点新建、再把刚打的字重打一遍」。
+ * 和 [GroupPickRow] 的差别只在指示物：那个是行首勾选框（多选、要保存），
+ * 这个是行尾对勾（点了就走）—— 同 `RankingBoardSheet` / `CategoryPickerSheet` 的读法。
+ *
+ * @param trailing 行尾的管理入口（`⋯`）。「默认」不传 —— 它没有一个能被改的实体，
+ *   这个不对称正好说明它动不了。
  */
 @Composable
-internal fun NewGroupChip(draftName: String?, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .height(FILTER_HEIGHT)
-            .minimumInteractiveComponentSize()
-            .clip(AppShapes.Chip)
-            .clickable(onClick = onClick),
-        shape = AppShapes.Chip,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
+internal fun GroupSelectRow(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    showDivider: Boolean,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .heightIn(min = ROW_MIN_HEIGHT)
+                .padding(start = Spacing.lg, end = if (trailing == null) Spacing.lg else Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Spacing.sm),
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "已选中",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(start = Spacing.md, end = if (trailing == null) 0.dp else Spacing.xs)
+                        .size(18.dp),
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(start = Spacing.lg),
+            )
+        }
+    }
+}
+
+/**
+ * 「＋ 新建分组」——卡片里的最后一行。
+ *
+ * 用行而不是按钮：它和上面的分组是同一层的动作（都在往这张卡片里加东西），
+ * 摆成按钮就会和底部的「保存」抢主次。
+ */
+@Composable
+internal fun NewGroupRow(draftName: String?, showDivider: Boolean, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .heightIn(min = ROW_MIN_HEIGHT)
+                .padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(20.dp),
             )
             Text(
                 text = if (draftName.isNullOrBlank()) "新建分组" else "新建「$draftName」",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(start = DIVIDER_INSET),
             )
         }
     }
@@ -245,14 +314,10 @@ internal fun NewGroupChip(draftName: String?, onClick: () -> Unit) {
 
 /**
  * 弹层顶部的搜索框。**只在分组数达到 [GROUP_SEARCH_THRESHOLD] 时才渲染** ——
- * 调用方负责判数量，这里只判 [show]。自带高度与内边距，外边不用再补。
+ * 调用方负责判数量，这里只判 [show]。
  */
 @Composable
-internal fun GroupSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    show: Boolean,
-) {
+internal fun GroupSearchField(query: String, onQueryChange: (String) -> Unit, show: Boolean) {
     if (!show) return
     OutlinedTextField(
         value = query,
@@ -288,11 +353,8 @@ internal fun GroupSheetEmpty(text: String) {
 }
 
 /**
- * 弹层底部那对按钮。
- *
- * ⚠️ 两个都 `weight(1f)`。之前只给「保存」加权重，结果是一个通栏大按钮旁边
- * 挤着一个文字小按钮 —— 一个是「主操作」、一个是「取消」，尺寸差这么远读不出层级，
- * 只像没做完。`DownloadsScreen.SelectionActions` 也是这么摆的。
+ * 弹层底部那对按钮。两个都 `weight(1f)` —— 只给一个加权重会做出「通栏大按钮旁边
+ * 挤着一个小字按钮」，读不出层级，只像没做完。
  */
 @Composable
 internal fun GroupSheetActions(

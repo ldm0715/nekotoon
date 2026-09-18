@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +29,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.prefs.AlbumViewMode
-import com.wnacgreader.app.data.repo.DEFAULT_GROUP_NAME
+import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
 import com.wnacgreader.app.ui.common.AlbumList
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
+import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -65,6 +68,17 @@ private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
  * （页面底色），不传就会在头部块中间横切出一条异色带。
  * `divider = {}` 则是去掉它默认那条通栏分割线。
  *
+ * ## 三个 tab 顶上那条不叫「页头」
+ *
+ * 分割线**下面**才是内容这一侧的控件，坐在页面底色上：
+ *
+ * - 「收藏」：`FavoriteGroupBar` —— 换分组是这里的最高频动作，摊成一条常驻的
+ *   分组条，一步就切，而且当前在哪个分组一直看得见。左边的 `⌕` 是给分组多到
+ *   条里扫不完时用的（带搜索的完整列表）。
+ * - 「浏览记录」：通用 `ListToolbar`，只有右边的视图切换 —— 这一列没有可筛的维度。
+ * - 「已缓存」：什么都不给。那一列每条只有封面、标题和一排文字按钮，
+ *   网格形态装不下。
+ *
  * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
  * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
  */
@@ -88,6 +102,13 @@ fun ShelfScreen(
     // 弹层的可见性归屏幕本地状态，不进 ViewModel —— 全 App 惯例（见 `DownloadsScreen` 的删除确认）
     var groupSheetOpen by rememberSaveable { mutableStateOf(false) }
     var groupTarget by remember { mutableStateOf<AlbumBrief?>(null) }
+    var renaming by remember { mutableStateOf<FavoriteGroupItem?>(null) }
+    var deleting by remember { mutableStateOf<FavoriteGroupItem?>(null) }
+
+    // 查重按全量算；重命名时把分组自己原来的名字排掉，否则「不改名直接确定」会被判重
+    val existingGroupNames = remember(groups, renaming) {
+        groups.map { it.name }.filter { it != renaming?.name }
+    }
 
     Column(modifier.fillMaxSize()) {
         Column(
@@ -134,25 +155,29 @@ fun ShelfScreen(
         // (#101112) 只差一点，光靠明度差不够，补一条细线把边界钉住。
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // 视图切换键。放在分割线**下面**（内容这一侧，页面底色上）——
-        // 上面那块是「页头」，坐在 `surfaceContainerLow` 上，工具栏不属于页头。
+        // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
+        // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。
         //
-        // 「已缓存」不给：那一列每条只有封面、标题和一排文字按钮，
-        // 网格形态装不下、摆一个只有单向的切换键是假的。
-        if (tab < 2) {
-            ListToolbar(
+        // 浏览记录 tab：只有右边的视图切换，用通用工具栏 —— 那一列没有可筛的维度，
+        // 摆一个点了没用的筛选按钮是假的（同 `SearchScreen`）。
+        //
+        // 「已缓存」不给任何工具条：那一列每条只有封面、标题和一排文字按钮，
+        // 网格形态装不下。
+        when (tab) {
+            0 -> FavoriteGroupBar(
+                groups = groups,
+                selectedId = selectedGroupId,
+                viewMode = viewMode,
+                onSelect = viewModel::selectGroup,
+                onOpenSheet = { groupSheetOpen = true },
+                onRename = { renaming = it },
+                onDelete = { deleting = it },
+                onViewModeChange = viewModel::setViewMode,
+            )
+
+            1 -> ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
-                // 只有「收藏」有可筛的维度。浏览记录传 null = 不摆一个点了没用的按钮
-                // （同 `SearchScreen`，见 `ListToolbar` 的 KDoc）。
-                filterLabel = if (tab == 0) {
-                    groups.firstOrNull { it.id == selectedGroupId }?.name ?: DEFAULT_GROUP_NAME
-                } else {
-                    null
-                },
-                // 「默认」是默认条件，不高亮 —— 沿用分类页那条规矩
-                filterActive = tab == 0 && selectedGroupId != null,
-                onFilterClick = { groupSheetOpen = true },
             )
         }
 
@@ -203,6 +228,42 @@ fun ShelfScreen(
             onCreate = viewModel::createGroup,
             onRename = viewModel::renameGroup,
             onDelete = viewModel::deleteGroup,
+        )
+    }
+
+    // 条上的长按菜单 → 这两个对话框。和弹层里的 `⋯` 走同一套。
+    renaming?.let { item ->
+        GroupNameDialog(
+            title = "重命名分组",
+            existing = existingGroupNames,
+            initial = item.name,
+            onConfirm = { name ->
+                viewModel.renameGroup(item.id!!, name)
+                renaming = null
+            },
+            onDismiss = { renaming = null },
+        )
+    }
+
+    deleting?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除分组「${item.name}」？") },
+            text = {
+                Text(
+                    "只是解散这个分组，里面的 ${item.count} 本作品不会取消收藏，" +
+                        "它们仍然留在「默认」里。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteGroup(item.id!!)
+                        deleting = null
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
         )
     }
 

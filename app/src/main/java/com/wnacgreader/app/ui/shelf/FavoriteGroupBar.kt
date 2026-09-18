@@ -1,0 +1,257 @@
+package com.wnacgreader.app.ui.shelf
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.data.repo.FavoriteGroupItem
+import com.wnacgreader.app.ui.common.FILTER_HEIGHT
+import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
+import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Spacing
+
+/**
+ * 书架「收藏」tab 顶部**常驻**的分组条。
+ *
+ * ```
+ * ┌──────────────────────────────────────────────┐
+ * │ ⌕  [默认 12] [本子 5] [待读 3] … ＞     ▦    │
+ * └──────────────────────────────────────────────┘
+ * ```
+ *
+ * ## 为什么常驻，而不是收进弹层
+ *
+ * 换分组是这个页面最高频的动作。收进弹层意味着每次都要「点开 → 找 → 点 → 弹层关闭」
+ * 四步，还得先接受一次全屏遮罩。摊在顶上是一步，而且**当前在哪个分组一直看得见**。
+ *
+ * ## 分组太多时怎么办 ★
+ *
+ * 横向滚动是 O(n) 的，几十个分组靠滚是找不到的。所以左边那个 `⌕` 不是装饰：
+ * 它打开 [FavoriteGroupSheet] —— 一张**带搜索的完整列表**。
+ * 两者的分工是：
+ *
+ * - **常驻条**：在常用的三五个之间快切，不开任何东西
+ * - **弹层**：分组多到条里扫不完时，打字定位；顺带承担新建 / 重命名 / 删除
+ *
+ * 另外，条会**自动滚到当前选中的分组**上（见下面的 `LaunchedEffect`），
+ * 所以从弹层里选完回来，条上停在的位置本身就是上下文。
+ *
+ * ## 顺序按创建时间，不按使用频率
+ *
+ * 「最近用过的排前面」看起来更贴心，但会让胶囊**每次切换都重排** ——
+ * 手指刚记住的位置下一次就变了。稳定顺序配自动滚动更可靠。
+ *
+ * ## 长按 = 重命名 / 删除
+ *
+ * 照 `SearchHistoryBlock`「点重搜、长按删单条」的惯例。管理是低频动作，
+ * 不值得在条上多占一块固定宽度；而点错了的代价很小（只是换个分组）。
+ */
+@Composable
+fun FavoriteGroupBar(
+    groups: List<FavoriteGroupItem>,
+    selectedId: Long?,
+    viewMode: AlbumViewMode,
+    onSelect: (Long?) -> Unit,
+    onOpenSheet: () -> Unit,
+    onRename: (FavoriteGroupItem) -> Unit,
+    onDelete: (FavoriteGroupItem) -> Unit,
+    onViewModeChange: (AlbumViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+
+    // 选中项自动滚进视野。key 只挂 selectedId —— 挂上 groups 的话，
+    // 建一个新分组就会把条拽走一次。
+    LaunchedEffect(selectedId) {
+        val index = groups.indexOfFirst { it.id == selectedId }
+        if (index >= 0) listState.animateScrollToItem(index)
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth().height(TOOLBAR_HEIGHT),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onOpenSheet) {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = "搜索 / 管理分组",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        LazyRow(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            items(groups, key = { it.id ?: DEFAULT_KEY }) { item ->
+                Box {
+                    var menuOpen by remember { mutableStateOf(false) }
+
+                    GroupFilterChip(
+                        label = item.name,
+                        count = item.count,
+                        selected = item.id == selectedId,
+                        onClick = { onSelect(item.id) },
+                        // 「默认」没有可管理的东西，长按不弹菜单
+                        onLongClick = if (item.id == null) null else ({ menuOpen = true }),
+                    )
+
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        // 胶囊只有 32dp 高，菜单默认从锚点左上角展开会盖住手指
+                        offset = DpOffset(0.dp, -Spacing.sm),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("重命名") },
+                            onClick = {
+                                menuOpen = false
+                                onRename(item)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除") },
+                            onClick = {
+                                menuOpen = false
+                                onDelete(item)
+                            },
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 图标显示的是**点下去会变成什么**，不是当前状态 —— 同 `ListToolbar`
+        val toList = viewMode == AlbumViewMode.GRID
+        IconButton(
+            onClick = {
+                onViewModeChange(if (toList) AlbumViewMode.LIST else AlbumViewMode.GRID)
+            },
+        ) {
+            Icon(
+                imageVector = if (toList) {
+                    Icons.AutoMirrored.Filled.ViewList
+                } else {
+                    Icons.Filled.GridView
+                },
+                contentDescription = if (toList) "切换到列表视图" else "切换到网格视图",
+            )
+        }
+    }
+}
+
+/** `LazyRow` 的稳定 key。「默认」是合成的，没有 id。 */
+private const val DEFAULT_KEY = "__default__"
+
+/**
+ * 条上的分组胶囊。几何和 `ListToolbar.ChipButton` 一致（视觉 32dp / 触达 48dp /
+ * `AppShapes.Chip` / `labelLarge`）—— 全 App 的「条件生效中」是同一副长相。
+ *
+ * 条上只有一行，左右相邻之间有 8dp 间隙，所以触达区不会互相叠 —— 这一点和弹层里
+ * 铺成一片的胶囊堆不同，那边上下两行的触达带是真会叠的。
+ */
+@Composable
+private fun GroupFilterChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    Surface(
+        modifier = Modifier
+            .height(FILTER_HEIGHT)
+            .minimumInteractiveComponentSize()
+            .widthIn(max = CHIP_MAX_WIDTH)
+            .clip(AppShapes.Chip)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = onLongClick?.let { "管理分组" },
+                onLongClick = onLongClick,
+            ),
+        shape = AppShapes.Chip,
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+    ) {
+        val tint = LocalContentColor.current
+        Row(
+            modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = tint.copy(alpha = 0.65f),
+            )
+        }
+    }
+}
+
+/**
+ * 条上胶囊的宽度上限。**从 `GroupNameDialog.MAX_GROUP_NAME`（12 个字）倒推**：
+ * 12 个汉字在 `labelLarge` 下约 168dp，加上勾、计数和左右内边距刚好 230dp 出头。
+ * 再小的话合法的分组名会被省略号吃掉。
+ */
+private val CHIP_MAX_WIDTH = 240.dp

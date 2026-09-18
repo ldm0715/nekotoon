@@ -1,13 +1,11 @@
 package com.wnacgreader.app.ui.common
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.wnacgreader.app.data.repo.FavoriteGroupItem
-import com.wnacgreader.app.ui.theme.Spacing
 
 /**
  * 长按作品后的分组选择弹层：**多选**，一本书可以同时进多个分组。
@@ -29,34 +26,44 @@ import com.wnacgreader.app.ui.theme.Spacing
  * │ 加入分组                            │
  * ├────────────────────────────────────┤
  * │ 「默认」= 全部收藏，这本已经在里面。  │
- * │ [ 本子 ✓ ] [ 同人志 ] [ 待读 ]       │
- * │ [ ＋ 新建分组 ]                      │
+ * │ ╭────────────────────────────────╮ │
+ * │ │ ☑ 本子                          │ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ ☐ 同人志                        │ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ ＋ 新建分组                     │ │
+ * │ ╰────────────────────────────────╯ │
  * ├────────────────────────────────────┤
  * │      [ 取消 ]      [ 保存 ]         │
  * └────────────────────────────────────┘
  * ```
  *
- * ## 「默认」只是一行说明，不是一个胶囊
+ * ## 为什么是行，不是胶囊
  *
- * 它是虚拟分组（= 全部收藏），勾不动也不该被勾。摆成胶囊的话会在一排可点选的
- * 分组里混一个点不下去的，而且它的「选中」含义和别的分组根本不同。所以拆成一句
- * 说明，胶囊区就是纯粹的可选分组。
+ * 这里要在 N 个分组里挑几个。胶囊视觉高只有 32dp、相邻又近，点歪一个就加错分组，
+ * 而且**看不出来**（分组名往往只差一两个字）；长短不一的名字铺下来还会参差不齐。
+ * 整行 52dp 高、通栏宽，两个问题一起消失。
+ *
+ * ## 「默认」只是一行说明，不是一个可勾的行
+ *
+ * 它是虚拟分组（= 全部收藏），勾不动也不该被勾。摆成勾选行会在一排可勾的选项里
+ * 混一个点不下去的，而且它的「选中」含义和别的分组根本不同。所以拆成一句说明，
+ * 卡片里就是纯粹的可选分组。
  *
  * 勾选非空时 `setGroups` 会顺手把这本一起收藏（不变式：在分组里 ⇒ 一定在收藏里），
  * 所以未收藏的作品勾一个分组再保存，等于同时完成收藏 —— 说明文字照实写。
  *
  * ## 保存才落库
  *
- * 「＋新建分组」建的是**待落库**的名字：新胶囊立刻出现，点「保存」时才和勾选
- * **同一个事务**一起写（见 `LibraryDao.setGroups`）。所以点「取消」不会留下半个空分组 ——
- * 这也正是为什么这里不像筛选弹层那样建完就写。
+ * 「＋新建分组」建的是**待落库**的名字：新行立刻出现，点「保存」时才和勾选
+ * **同一个事务**一起写（见 `LibraryDao.setGroups`）。所以点「取消」不会留下半个空分组。
  *
  * ## ⚠️ 这里不渲染任何作品标题
  *
  * 长按的那张卡片就在眼前，标题是冗余的。顺带也让 `WorkSafeGuardTest`
  * （源码扫描，禁止直接渲染 `*.title`）不会因为这个新文件变红。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoriteGroupPickerSheet(
     groups: List<FavoriteGroupItem>,
@@ -106,17 +113,11 @@ fun FavoriteGroupPickerSheet(
                 )
 
                 GroupScroll {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        // 8dp 是**视觉**行距：胶囊自己还带 minimumInteractiveComponentSize
-                        // 的上下各 8dp 透明触达区，两行实际相隔 24dp ——
-                        // 和 `SearchHistoryBlock` 的胶囊堆同参。
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
+                    GroupCard {
                         visible.forEach { item ->
-                            GroupChip(
+                            GroupPickRow(
                                 label = item.name,
-                                selected = item.id in checkedIds,
+                                checked = item.id in checkedIds,
                                 onClick = {
                                     checkedIds = if (item.id in checkedIds) {
                                         checkedIds - item.id!!
@@ -124,17 +125,31 @@ fun FavoriteGroupPickerSheet(
                                         checkedIds + item.id!!
                                     }
                                 },
+                                showDivider = true,
                             )
                         }
+
                         pending.forEach { name ->
-                            // 刚打的名字一律先选中 —— 用户打了它就是想加进去
-                            GroupChip(
+                            GroupPickRow(
+                                // 刚打的名字一律先勾上 —— 用户打了它就是想加进去
                                 label = name,
-                                selected = true,
+                                checked = true,
                                 onClick = { pending = pending - name },
+                                showDivider = true,
+                                trailing = {
+                                    Text(
+                                        text = "待新建",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
                             )
                         }
-                        NewGroupChip(draftName = query.takeIf { it.isNotBlank() }) {
+
+                        NewGroupRow(
+                            draftName = query.takeIf { it.isNotBlank() },
+                            showDivider = false,
+                        ) {
                             draft = query.trim()
                             naming = true
                         }
