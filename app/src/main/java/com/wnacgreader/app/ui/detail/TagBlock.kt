@@ -1,0 +1,255 @@
+package com.wnacgreader.app.ui.detail
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.common.AppTextButton
+import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Spacing
+import kotlin.math.min
+
+/**
+ * 胶囊的**视觉**高度。与 `SearchHistoryBlock.CHIP_HEIGHT`、
+ * `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的可点胶囊都是这个高度。
+ *
+ * 这里曾经是 24dp（标签还不可点、纯展示的时候）。改成「点标签去搜」之后必须
+ * 换回来：24dp 点不准，而且触达区要 48dp，32dp 视觉 + 上下各 8dp 透明边正好。
+ */
+private val TAG_HEIGHT = 32.dp
+
+/** 单个胶囊的宽度上限。超过就省略号收尾，理由同 `SearchHistoryBlock.CHIP_MAX_WIDTH`。 */
+private val TAG_MAX_WIDTH = 200.dp
+
+/** 折叠时最多显示几行。 */
+private const val TAG_LINES = 2
+
+/**
+ * 详情页的标签区块：标题 + 最多 [TAG_LINES] 行胶囊 + 「展开」。
+ *
+ * ```
+ * 标签                                     展开
+ * [榎本ひでひら] [全彩] [FullColor]
+ * [空気系☆漢化] [中文] [巨乳] [短篇]
+ * ```
+ *
+ * 点任一胶囊 = 用这个词去搜。
+ *
+ * ## 尺寸与行距：为什么是 32dp 胶囊 + 4dp 行距
+ *
+ * 胶囊可点，所以必须背 M3 的 `minimumInteractiveComponentSize()`：
+ * 视觉高 32dp、**触达区 48dp，上下各 8dp 是透明的**。摆在 `FlowRow` 里，
+ * 两行之间的**视觉**间距就是 8(触达) + [Spacing.xs](4) + 8(触达) = **20dp**，
+ * 每行实际占 52dp。
+ *
+ * 这就是 `SearchHistoryBlock` 里那条注释记的现象 —— 那边 `spacedBy` 用
+ * `Spacing.sm`，视觉间距 24dp。这里用 `Spacing.xs` 压到 20dp。再小就得动触达区，
+ * 而 48dp 是「点得准不准」的下限，不能动。
+ *
+ * ⚠️ 别再把 [TAG_HEIGHT] 改回 24dp。那样触达区跟着缩到 24dp 就点不准；
+ * 而如果想「24dp 视觉 + 48dp 触达」，行距反而还是 20dp（8+4+8），
+ * 白白把胶囊做小一圈、可读性更差。
+ *
+ * ## 为什么要自己算换行
+ *
+ * 「前两行放得下几个」是折叠的前提。`FlowRow` 自己不肯说：它的 `overflow` 参数
+ * 在 1.7 引入后**已经被官方弃用**（compose-ui 发布说明原话："The use of this
+ * parameter has been deprecated"），只用 `maxLines` 则是悄悄裁掉，调用方无从知道
+ * 有没有被裁 —— 那「展开」按钮就没法判断该不该出现。
+ *
+ * 所以这里用 `TextMeasurer` 量出每个标签的宽度，交给 [fitInLines] 自己算。
+ * 那个函数是纯的，有单测。
+ *
+ * ## 右侧参差不齐是换行布局的固有形态
+ *
+ * 每行末尾的剩余空间填不平 —— 标签宽度不一，这是贪心换行的性质，不是 bug。
+ *
+ * @param onTagClick 点标签。调用方负责导航 —— 这个组件不碰 `NavController`。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TagBlock(
+    tags: List<String>,
+    onTagClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 空数组整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则
+    if (tags.isEmpty()) return
+
+    // 换一本作品要收起 —— 同一个 composable 实例会被复用，不 key 的话
+    // 从标签多的那本划到标签少的这本会带着「已展开」的状态过来。
+    var expanded by remember(tags) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        BoxWithConstraints {
+            // 父 `Column` 已经有 Spacing.lg 的左右页面边距，这里拿到的就是真实可用宽
+            val density = LocalDensity.current
+            val availablePx = with(density) { maxWidth.toPx() }
+            val gapPx = with(density) { Spacing.sm.toPx() }
+            val paddingPx = with(density) { Spacing.md.toPx() }
+            val maxChipPx = with(density) { TAG_MAX_WIDTH.toPx() }
+            val labelStyle = MaterialTheme.typography.labelLarge
+            val measurer = rememberTextMeasurer()
+
+            val widths = remember(tags, labelStyle, availablePx) {
+                tags.map { tag ->
+                    val text = measurer.measure(
+                        text = AnnotatedString(tag),
+                        style = labelStyle,
+                        maxLines = 1,
+                    )
+                    min(text.size.width + paddingPx * 2, maxChipPx)
+                }
+            }
+
+            val fitCount = remember(widths, availablePx, gapPx) {
+                fitInLines(widths, gapPx, availablePx, TAG_LINES)
+            }
+
+            // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块
+            val visible = if (expanded) tags else tags.take(maxOf(fitCount, 1))
+            val hasOverflow = fitCount < tags.size
+
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "标签",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
+                    if (hasOverflow) {
+                        AppTextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "收起" else "展开")
+                        }
+                    }
+                }
+
+                FlowRow(
+                    // 8dp 是 M3 规定的 chip 之间最小间距
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    visible.forEach { tag ->
+                        TagChip(tag = tag, onClick = { onTagClick(tag) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 单个标签胶囊。外壳照抄 `SearchHistoryBlock.HistoryChip`：
+ * `surfaceContainerLow` 底 + `AppShapes.Chip` 圆角 + `labelLarge` 文字 +
+ * 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区。
+ *
+ * ⚠️ 用**没有 `onClick` 的 `Surface`** 再自己挂 `clickable` —— 保持和
+ * `HistoryChip` 同一副骨架，那边是为了拿长按槽位才没用 `Surface(onClick)`，
+ * 这里跟着走是为了两处胶囊的几何完全一致，将来改一处就知道要改另一处。
+ *
+ * ⚠️ `clip` 必须在 `clickable` **之前**：`Surface` 的 `shape` 只画自己的底色，
+ * 水波纹是 `clickable` 的 indication 节点画在**自己的**节点边界内的 ——
+ * 不先裁的话，一个方角波纹会盖在圆角上。
+ */
+@Composable
+private fun TagChip(
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .height(TAG_HEIGHT)
+            // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
+            .minimumInteractiveComponentSize()
+            .widthIn(max = TAG_MAX_WIDTH)
+            .clip(AppShapes.Chip)
+            .clickable(onClick = onClick),
+        shape = AppShapes.Chip,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = tag,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 在一行宽 [available] 内按 [gap] 贪心排列宽度为 [widths] 的元素，
+ * 返回**前 [maxLines] 行能放下的元素个数**。
+ *
+ * 贪心规则就是 `FlowRow` 的规则：每行的第一个元素不看 [gap]，
+ * 放不下就换行。单个元素比整行还宽时仍然独占一行（返回 1 而不是 0）——
+ * 返回 0 会让调用方渲染出一个空的标签块。
+ *
+ * 单独抽成纯函数是为了能单测：Compose 侧拿不到「这一行还能不能塞下下一个」，
+ * 而 `FlowRow` 的 `overflow` 参数已被官方弃用，自己算反而可控。
+ *
+ * @param widths 元素宽度，单位与 [available] / [gap] 一致（px）
+ * @return 能放下的元素个数，范围 `0..widths.size`
+ */
+internal fun fitInLines(
+    widths: List<Float>,
+    gap: Float,
+    available: Float,
+    maxLines: Int,
+): Int {
+    if (maxLines <= 0 || available <= 0f) return 0
+
+    var line = 1
+    var used = 0f
+    var count = 0
+
+    for (w in widths) {
+        when {
+            // 每行的第一个元素不看 gap，也不因为「比整行还宽」而换行 ——
+            // 换行也解决不了它超宽，只会白白多占一行（`maxLines = 1` 时甚至会把
+            // 唯一的元素挤掉，返回 0）。
+            used == 0f -> used = w
+            used + gap + w <= available -> used += gap + w
+            else -> {
+                line++
+                if (line > maxLines) return count
+                used = w
+            }
+        }
+        count++
+    }
+    return count
+}

@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.nav
 
+import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -58,7 +59,7 @@ object Routes {
     const val SETTINGS = "settings"
 
     /** 二级页 —— 带返回，不显示底栏 */
-    const val SEARCH = "search"
+    const val SEARCH = "search?kw={kw}"
     const val DETAIL = "detail/{aid}"
     const val READER = "reader/{aid}?page={page}"
 
@@ -84,9 +85,21 @@ object Routes {
     fun reader(aid: Long, page: Int? = null) =
         if (page == null) "reader/$aid" else "reader/$aid?page=$page"
 
+    /**
+     * 带关键词进搜索页。不传 [kw] 就是首页搜索框那条路径 —— 进去是空输入框。
+     *
+     * ⚠️ **必须 [Uri.encode]**。标签里会出现 `/`、空格、`&`、`#`
+     * （实测有「空気系☆漢化」「[中国翻訳]」这类），
+     * 不编码的话 `&` 会被当成参数分隔符、`/` 会被当成路径分隔符，
+     * 导航要么匹配不上、要么把关键词截断。
+     */
+    fun search(kw: String? = null) =
+        if (kw.isNullOrBlank()) "search" else "search?kw=${Uri.encode(kw)}"
+
     const val ARG_AID = "aid"
     const val ARG_PAGE = "page"
     const val ARG_SECTION = "section"
+    const val ARG_KW = "kw"
 
     /** [ARG_PAGE] 的默认值，表示「没有指定起始页」。页下标从 0 起，所以负数可以当哨兵。 */
     const val NO_START_PAGE = -1
@@ -253,10 +266,21 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     )
                 }
 
-                composable(Routes.SEARCH) {
+                composable(
+                    route = Routes.SEARCH,
+                    arguments = listOf(
+                        // 可选参数，形状同 READER 的 page：不带 kw 也能进（首页搜索框那条路径）
+                        navArgument(Routes.ARG_KW) {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
                     SearchScreen(
                         viewModel = viewModel(factory = SearchViewModel.factory(container)),
                         imgDomains = imgDomains,
+                        // NavController 自己会解码，这里拿到的是原文
+                        initialQuery = entry.arguments?.getString(Routes.ARG_KW).orEmpty(),
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
                         onBack = { navController.popBackStack() },
                     )
@@ -274,6 +298,9 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         imgDomains = imgDomains,
                         onBack = { navController.popBackStack() },
                         onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
+                        // 点标签 = 搜这个词。push 而不是 popUpTo ——
+                        // 系统返回键应该回到这本作品的详情页。
+                        onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
                     )
                 }
 

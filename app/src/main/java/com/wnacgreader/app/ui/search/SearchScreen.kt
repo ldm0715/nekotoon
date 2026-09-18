@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,13 @@ import kotlinx.coroutines.launch
  * ⚠️ 提交时参数名必须是 **`kw`**（见 `BrowseRepo.search`），
  * 用 `q` 会拿到 openresty 的 HTTP 404。
  *
+ * ## 从别处带词进来
+ *
+ * [initialQuery] 由路由参数 `search?kw=` 传入（详情页点标签走的就是这条），
+ * 非空时**自动搜一次**。走的是 [SearchViewModel.search] 而不是 `onKeywordChange`：
+ * 只有前者会真的发请求，也顺带把这个词记进搜索历史 —— 点标签就是一次真实的搜索，
+ * 记下来和点历史胶囊的行为是一致的。
+ *
  * ## 四个分支的优先级
  *
  * 联想词 → **历史** → 空态 → 结果。历史排在 `submitted` 那条**之前**是有意的：
@@ -53,6 +61,8 @@ import kotlinx.coroutines.launch
  * 而「输入框为空时盖住结果区」正是这个功能本身。
  *
  * 历史为空时（首次安装 / 刚清空）行为与加这个功能之前**完全一致**。
+ *
+ * @param initialQuery 进页时就要搜的词。空串 = 跟以前一样，停在空输入框。
  */
 @Composable
 fun SearchScreen(
@@ -61,6 +71,7 @@ fun SearchScreen(
     onAlbumClick: (AlbumBrief) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    initialQuery: String = "",
 ) {
     val keyword by viewModel.keyword.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
@@ -68,6 +79,13 @@ fun SearchScreen(
     val page by viewModel.pager.state.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+
+    // 每个搜索页都是独立的返回栈条目，ViewModel 也是新实例，所以这个 effect
+    // 一次进页只跑一次。key 用 initialQuery 而不是 Unit：万一将来不 push 新条目了
+    // （比如改成 launchSingleTop），换词仍能重新触发。
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) viewModel.search(initialQuery)
+    }
 
     // ⚠️ 这两个声明在**顶层、Column 之外**：历史分支一旦被清空就不再组合，
     // 状态留在分支里会跟着一起没（弹窗会自己关掉、Snackbar 会断在半路）。

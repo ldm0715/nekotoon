@@ -2,8 +2,6 @@ package com.wnacgreader.app.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,6 +82,8 @@ fun DetailScreen(
     onBack: () -> Unit,
     /** `startPage` 为 null 表示按保存的进度继续；给了值就落到那一页（从预览缩略图进来）。 */
     onRead: (startPage: Int?) -> Unit,
+    /** 点标签 = 用这个词去搜。 */
+    onTagClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -133,12 +132,12 @@ fun DetailScreen(
                 onPauseDownload = viewModel::pauseDownload,
                 onCancelDownload = viewModel::cancelDownload,
                 onRead = onRead,
+                onTagClick = onTagClick,
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailContent(
     detail: AlbumDetail,
@@ -152,6 +151,7 @@ private fun DetailContent(
     onPauseDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
+    onTagClick: (String) -> Unit,
 ) {
     // 大本子先问一句：495 页 ≈ 280MB，写进内部存储前该让用户知道
     var confirmBig by remember { mutableStateOf(false) }
@@ -256,18 +256,9 @@ private fun DetailContent(
             }
         }
 
-        // tags 可能为空数组，也可能有值 —— 两种都要能正常显示
-        if (detail.tags.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text("标签", style = MaterialTheme.typography.titleMedium)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    detail.tags.forEach { tag -> AssistChip(onClick = {}, label = { Text(tag) }) }
-                }
-            }
-        }
+        // tags 可能为空数组，也可能有值 —— 两种都要能正常显示，
+        // 空值整块不出现那条判断在 `TagBlock` 里
+        TagBlock(tags = detail.tags, onTagClick = onTagClick)
 
         // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
         // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。

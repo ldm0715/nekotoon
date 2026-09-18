@@ -54,3 +54,5 @@
 | 2026-09-18 | [search-history](search-history.md) | 搜索页加历史胶囊：点重搜、长按删单条、清空二次确认；输入框为空时盖住结果区 |
 | 2026-09-18 | [hide-recents-content](hide-recents-content.md) | 设置新增「隐私」页：默认在最近任务里隐藏内容（Android 13+ 的 `setRecentsScreenshotEnabled`），不碰 `FLAG_SECURE` |
 | 2026-09-18 | [detail-desc-section](detail-desc-section.md) | 详情页简介从最底部提到标签上方并加小标题；空值整块隐藏；隐蔽模式下连同简介一起收起 |
+| 2026-09-18 | [detail-tag-block](detail-tag-block.md) | 详情页标签从 `AssistChip` 换成 24dp 自绘胶囊（行距 24→4dp），限两行 + 「展开」；换行数自己算，不用已弃用的 `FlowRow.overflow` |
+| 2026-09-18 | [detail-tag-click-to-search](detail-tag-click-to-search.md) | 点标签跳搜索页并自动搜这个词；胶囊换回 32dp + 48dp 触达区（行距 4→20dp）；`search?kw=` 用查询参数并 `Uri.encode` |

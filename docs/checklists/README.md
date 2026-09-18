@@ -18,3 +18,5 @@
 | 2026-09-18 | [search-history](search-history.md) | 搜索历史胶囊：显示时机 / 长按删除 / 清空确认 / 上限与排序 / 滚动与触达区 |
 | 2026-09-18 | [hide-recents-content](hide-recents-content.md) | 最近任务隐藏内容：卡片是素的 / 主动截屏不受影响 / 开关能关 / 冷启动那一小段 |
 | 2026-09-18 | [detail-desc-section](detail-desc-section.md) | 详情页简介块：位置在标签上方 / 空值整块消失 / 隐蔽模式一并收起 / 相邻块没被挪坏 |
+| 2026-09-18 | [detail-tag-block](detail-tag-block.md) | 详情页标签块：行距 4dp / 胶囊 24dp / 两行截断与展开收起 / 换作品自动收起 / 超长标签省略 |
+| 2026-09-18 | [detail-tag-click-to-search](detail-tag-click-to-search.md) | 点标签去搜：跳转与预填 / 特殊字符标签 / 首页搜索框回归 / 搜索历史 / 触达区实测 |
