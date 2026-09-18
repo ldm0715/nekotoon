@@ -13,7 +13,7 @@ import org.junit.Test
  *
  * 这两个函数把「哪些作品属于哪个分组」和「弹层上显示几个」都变成了可测的纯逻辑 ——
  * 换句话说，这个功能里唯一有分支的部分。DB 那边（Room 的真实行为）本项目没有测试基建，
- * 只能真机验；见 `docs/checklists/favorite-groups.md`。
+ * 只能真机验；见 `docs/changes/favorite-groups.md` 末尾的「验收清单」。
  */
 class FavoriteGroupsTest {
 

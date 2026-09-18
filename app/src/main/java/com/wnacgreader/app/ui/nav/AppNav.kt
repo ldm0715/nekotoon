@@ -1,8 +1,20 @@
 package com.wnacgreader.app.ui.nav
 
 import android.net.Uri
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
@@ -22,10 +34,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,6 +54,7 @@ import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.WorkModeDialog
+import com.wnacgreader.app.ui.common.switchTo
 import com.wnacgreader.app.ui.detail.DetailScreen
 import com.wnacgreader.app.ui.detail.DetailViewModel
 import com.wnacgreader.app.ui.downloads.DownloadsScreen
@@ -54,14 +70,22 @@ import com.wnacgreader.app.ui.settings.SettingsSection
 import com.wnacgreader.app.ui.settings.SettingsViewModel
 import com.wnacgreader.app.ui.shelf.ShelfScreen
 import com.wnacgreader.app.ui.shelf.ShelfViewModel
+import com.wnacgreader.app.ui.theme.Motion
 import kotlinx.coroutines.launch
 
 object Routes {
-    /** 底部导航四个 tab */
-    const val HOME = "home"
-    const val SHELF = "shelf"
-    const val DOWNLOADS = "downloads"
-    const val SETTINGS = "settings"
+    /**
+     * NavHost 的根：一个**全屏透明、不渲染任何内容**的空壳。
+     *
+     * 四个 tab 归 `HorizontalPager` 管、在 NavHost **之下**；导航层只剩二级页。
+     * 但 `NavHost` 必须有个 `startDestination`，于是留这个空壳占位 ——
+     * 它同时兼任「当前没有二级页」的判据（`currentRoute == SHELL` 就是 tab 层），
+     * 比 `previousBackStackEntry == null` 可靠。
+     *
+     * ⚠️ 它刻意**不消费触摸**：Compose 的命中测试只收集带 pointer input 的节点，
+     * 空 Box 不在其中，所以事件会穿透到下面的 pager 和底栏。
+     */
+    const val SHELL = "shell"
 
     /** 二级页 —— 带返回，不显示底栏 */
     const val SEARCH = "search?kw={kw}"
@@ -71,15 +95,27 @@ object Routes {
     /**
      * 设置的二级页。`{section}` 是 [com.wnacgreader.app.ui.settings.SettingsSection.id]。
      *
-     * 不用嵌套导航图：那样能天然共享 ViewModel，但要改底栏 tab 的路由结构。
-     * 这里改用 `getBackStackEntry(SETTINGS)` 复用同一层 ViewModel，见下面的调用点。
+     * 它的 `SettingsViewModel` 由 `AppNavHost` 在**这一层**建一次、两处共用
+     * （见那里的注释）—— 不再用 `getBackStackEntry`，因为 `settings` 已经不是路由了。
      */
     const val SETTINGS_SECTION = "settings/{section}"
 
+    /**
+     * 「下载」的**影子路由**。
+     *
+     * 底栏那个「下载」tab 归 pager 了，但详情页那行下载状态仍然需要
+     * **压在详情之上** push 一个下载页 —— 返回时该回到详情，而不是退回 tab 层。
+     * 所以另开一条只被 push 的路由，复用同一个 [DownloadsScreen]。
+     *
+     * ⚠️ 它会与 pager 里那一页**共用同一个 `DownloadsViewModel` 实例**
+     * （两处都走 `viewModel(factory = …)`，作用域是 Activity，按类名做 key）。
+     * 这是**收益不是 bug** —— 多选态两边天然一致。别"修"成两个实例。
+     */
+    const val DOWNLOADS_PAGE = "downloads_page"
+
     fun detail(aid: Long) = "detail/$aid"
 
-    fun settingsSection(section: com.wnacgreader.app.ui.settings.SettingsSection) =
-        "settings/${section.id}"
+    fun settingsSection(section: SettingsSection) = "settings/${section.id}"
 
     /**
      * [page] 是**目标页下标**（从 0 起），null 表示按保存的进度继续。
@@ -111,14 +147,18 @@ object Routes {
 }
 
 /**
- * 底部导航的一项。
+ * 底部导航的一项，同时是 `HorizontalPager` 的一页。
+ *
+ * [key] **不再是路由**（tab 早就不在 NavHost 里了），只剩两个用途：
+ * 给 pager 当 `key`（决定 `SaveableStateHolder` 按什么恢复滚动位置），
+ * 以及日志/调试时认人。改它等于清掉那一页保存的状态。
  *
  * [icon] / [iconSelected] 成对：未选中用描边、选中用填充 —— 这是 Material 的标准做法，
  * 比「换个颜色」更能一眼看出选了哪个，而且四个图标风格统一
  * （之前「书架」用的是 `Icons.Filled.List`，一个纯列表图形，和 Home / Settings 不是一套）。
  */
 private data class Tab(
-    val route: String,
+    val key: String,
     val label: String,
     val icon: ImageVector,
     val iconSelected: ImageVector,
@@ -127,21 +167,87 @@ private data class Tab(
 // 图标来自 material-icons-extended。core 只有 49 个图标，
 // 没有 CollectionsBookmark 这类书架语义的图形，见 libs.versions.toml 的说明。
 private val TABS = listOf(
-    Tab(Routes.HOME, "首页", Icons.Outlined.Home, Icons.Filled.Home),
+    Tab("home", "首页", Icons.Outlined.Home, Icons.Filled.Home),
     Tab(
-        Routes.SHELF,
+        "shelf",
         "书架",
         Icons.Outlined.CollectionsBookmark,
         Icons.Filled.CollectionsBookmark,
     ),
-    Tab(Routes.DOWNLOADS, "下载", Icons.Outlined.Download, Icons.Filled.Download),
-    Tab(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
+    Tab("downloads", "下载", Icons.Outlined.Download, Icons.Filled.Download),
+    Tab("settings", "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
-private val TAB_ROUTES = TABS.map { it.route }.toSet()
+/** [TABS] 里「首页」那一页的下标，返回键要回到它。 */
+private const val HOME_PAGE = 0
+
+/**
+ * 二级页的转场：**从右侧短距离推入**。
+ *
+ * 位移量只有 `it / 8` 而不是整屏 —— 整屏滑动在 240ms 内走完会显得很赶，
+ * 而且被盖住的那一层反向移 1/8 形成的**视差**已经足够表达层级。
+ *
+ * ## 为什么必须配这四个参数 ★
+ *
+ * Navigation Compose 的默认值是 `fadeIn(tween(700))` / `fadeOut(tween(700))`，
+ * 而且**四个方向完全一样** —— 前进和返回看起来没区别，用户无法从动画判断
+ * 自己是「深入一层」还是「退回上一层」。700ms 也远超 M3 的推荐上限（500ms）。
+ *
+ * ⚠️ **tab 层在 NavHost 之外，所以它不参与这里任何一个转场** ——
+ * 详情页从这里推入时，下面的列表是**原地不动**的。这正是设计要的效果：
+ * 返回时列表原样露出、滚动位置一字不差，不需要任何"禁用动画"的代码。
+ */
+private val PageEnter: EnterTransition =
+    slideInHorizontally(Motion.pageOffset) { it / 8 } + fadeIn(Motion.fade())
+
+private val PageExit: ExitTransition =
+    slideOutHorizontally(Motion.pageOffset) { -it / 8 } + fadeOut(Motion.fade())
+
+private val PagePopEnter: EnterTransition =
+    slideInHorizontally(Motion.pageOffset) { -it / 8 } + fadeIn(Motion.fade())
+
+private val PagePopExit: ExitTransition =
+    slideOutHorizontally(Motion.pageOffset) { it / 8 } + fadeOut(Motion.fade())
+
+/**
+ * 阅读器：**进场瞬时铺满，出场淡出**。
+ *
+ * ## 进场为什么是 `None` ★
+ *
+ * 下面压着的是 **tab 层**，而 tab 层不在 NavHost 里、**不参与任何转场** —— 它原地不动。
+ * 所以任何「从 0 淡入」都会让上一屏在头 100ms 里**原样露出来**；从「浏览记录」
+ * 「已缓存」直接点进阅读器时最明显，因为下面就是那个列表。
+ *
+ * 一度用「把起点抬到 `initialAlpha = 0.85`」盖住它 —— 那等于没有动画，
+ * 点进去就是「啪」一下全黑。
+ *
+ * 正解是分工：**黑底第一帧就到位**（不淡入，就不可能闪过上一屏），
+ * **动效交给内容** —— `ReaderScreen` 内部做 0.94 → 1.0 缩放 + 淡入。
+ *
+ * ## 出场方向相反
+ *
+ * pop 是"揭开"而不是"盖住"—— 淡出时露出的是**没动过的**列表，本来就是想要的效果，
+ * 没有要藏的东西。
+ */
+private val ReaderEnter: EnterTransition = EnterTransition.None
+
+private val ReaderExit: ExitTransition = fadeOut(Motion.fade(Motion.Duration.Fast))
+
+/**
+ * 「再返回一次退出」的判定窗口。
+ *
+ * 2 秒是 Android 自己的默认量级（`Toast.LENGTH_SHORT` 也是这个数），
+ * 用户不需要重新学习节奏。
+ */
+private const val EXIT_WINDOW_MS = 2000L
 
 @Composable
-fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
+fun AppNavHost(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    /** 首页按第二次返回时调用。由宿主 Activity 传入 `finish()`。 */
+    onExit: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val lineState by container.lineManager.state.collectAsStateWithLifecycle()
     // 用户在设置页选的那条排第一（见 LinesUiState.orderedImgDomains）。
@@ -155,21 +261,74 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
         .collectAsStateWithLifecycle(initialValue = true)
     val scope = rememberCoroutineScope()
 
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = currentRoute in TAB_ROUTES
+    /**
+     * ⚠️ **必须提升到这一层建**。
+     *
+     * `SettingsViewModel.init` 有真实的副作用（整轮线路探测），所以全 App 只能有一个实例。
+     * 早先靠 `navController.getBackStackEntry(Routes.SETTINGS)` 复用主页那一个 ——
+     * settings 现在不是 destination 了，那么写会**直接抛 `IllegalArgumentException`**。
+     *
+     * 现在 pager 在 NavHost 之外，`viewModel()` 的作用域是 Activity，
+     * 所以在这一层建一次、下面两处共用即可。
+     */
+    val settingsViewModel: SettingsViewModel =
+        viewModel(factory = SettingsViewModel.factory(container))
 
     /**
-     * 阅读器**不加 Scaffold 的内边距**，全屏铺满。
+     * 四个 tab。`userScrollEnabled` 在二级页压上来时要关掉，否则横滑会穿透过去。
      *
-     * 阅读器底色是纯黑，而 `inner` 让出来的那条是 Scaffold 的主题底色 ——
-     * 浅色主题下就是一条白带压在黑阅读器上。它自己用 `statusBarsPadding()` /
-     * `navigationBarsPadding()` 处理系统栏（见 `ReaderChrome`）。
+     * ## 全部常驻（`TABS.size - 1`）
      *
-     * ⚠️ **只对阅读器这一条路由生效**。detail / search / 设置二级页的顶栏都
-     * 依赖现有 padding，一起改会让它们的返回键钻到状态栏底下。
+     * 四个页面从头到尾都在组合里。**不要为了省内存改小** —— 改小之后，点底栏
+     * 切到没预组合的 tab 时，那一屏要在**动画进行中**首次组合，顿挫直接暴露在动画里。
+     *
+     * 代价是每一帧都要背着这几屏的测量与绘制，实测中位帧 9ms。
+     * ⚠️ 这个数字**看着吓人其实是安全的**：这台设备
+     * （`adb shell dumpsys display` 实测）当前跑在 **60Hz**，预算是 16.67ms。
+     * 一度把它当成 120Hz（预算 8.33ms）来推断，绕了一大圈弯路 —— 别再犯。
      */
-    val immersive = currentRoute == Routes.READER
+    val pagerState = rememberPagerState(pageCount = { TABS.size })
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    /**
+     * 当前是不是停在 tab 层（没有二级页压着）。
+     *
+     * ⚠️ `null` 是 `NavHost` 首次组合**之前**那一帧，必须当成 tab 层 ——
+     * 否则首帧底栏不显示，会看到它"弹"出来一下。
+     */
+    val atTabLevel = currentRoute == null || currentRoute == Routes.SHELL
+
+    /**
+     * 返回键。
+     *
+     * - **非首页 tab** → 滑回首页。这里**该有**动画：用户看到的是"滑回首页"，
+     *   而不是屏幕抽换。
+     * - **首页** → 两次确认才退出。在这之前按返回会**直接退出**，没有确认，
+     *   误触的代价是重新冷启动一次。
+     *
+     * ⚠️ `enabled = atTabLevel` 是关键：有二级页时关掉，让 NavController
+     * 自己的回调处理 pop —— 否则会抢掉详情页 / 搜索页 / 阅读器的返回。
+     *
+     * 用 `Toast` 而不是 Snackbar：这一层没有 `SnackbarHost`，加一个会和底栏的
+     * 位置纠缠；而且这条提示是**瞬时**的，不需要操作入口。
+     */
+    var lastBackAt by remember { mutableLongStateOf(0L) }
+    val context = LocalContext.current
+    BackHandler(enabled = atTabLevel) {
+        when {
+            pagerState.currentPage != HOME_PAGE ->
+                scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+
+            SystemClock.elapsedRealtime() - lastBackAt < EXIT_WINDOW_MS -> onExit()
+
+            else -> {
+                lastBackAt = SystemClock.elapsedRealtime()
+                Toast.makeText(context, "再返回一次退出", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // 首次启动先问清楚显示级别 —— 这一步必须在任何图片请求之前
     if (!workModeAsked) {
@@ -181,118 +340,112 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
     ) {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            bottomBar = {
-                if (showBottomBar) {
-                    // ⚠️ `tonalElevation` 必须归零：它默认是 3dp，会把 `surfaceTint`
-                    // （= primary，蓝）叠在底栏上形成一层淡蓝染色。
-                    // 这套主题是靠底色明度差分层的，不用色调叠加。
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        tonalElevation = 0.dp,
-                    ) {
-                        TABS.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (currentRoute != tab.route) {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(Routes.HOME) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.iconSelected else tab.icon,
-                                        contentDescription = tab.label,
-                                    )
-                                },
-                                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    // 选中态用**低饱和的近底色**，而不是默认的 secondaryContainer。
-                                    // 默认值是一整块明显的色块，在只有三个 tab 的底栏上太抢眼，
-                                    // 视觉重点应该留给图标和文字。
-                                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                            )
-                        }
+        // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
+        //   ① Scaffold（tab 层 + 底栏）在下
+        //   ② NavHost（二级页）盖住底栏 —— 这样底栏是"沉到详情页下面"，
+        //      而不是"从详情页上面滑过去"（后者会看到一条栏横穿详情页）
+        //   ③ 共享元素浮层在最上面（下一阶段）
+        Box(modifier.fillMaxSize()) {
+
+            Scaffold(
+                bottomBar = {
+                    // 二级页压上来时底栏退场。这里还是硬切 —— 跟随页面进出的
+                    // 位移动画是下一阶段（要先把底栏高度量出来，
+                    // 否则 Scaffold.inner 会跟着跳、下面整片内容抽动）。
+                    if (atTabLevel) {
+                        TabBar(
+                            selected = pagerState.currentPage,
+                            onSelect = { index ->
+                                scope.launch { pagerState.switchTo(index) }
+                            },
+                        )
+                    }
+                },
+            ) { inner ->
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = atTabLevel,
+                    // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
+                    // 理由见上面 pagerState 的注释（附实测数字）。
+                    beyondViewportPageCount = TABS.size - 1,
+                    key = { TABS[it].key },
+                    modifier = Modifier.fillMaxSize().padding(inner),
+                ) { page ->
+                    when (page) {
+                        0 -> HomeScreen(
+                            container = container,
+                            imgDomains = imgDomains,
+                            onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
+                            onSearchClick = { navController.navigate(Routes.SEARCH) },
+                        )
+
+                        1 -> ShelfScreen(
+                            viewModel = viewModel(factory = ShelfViewModel.factory(container)),
+                            imgDomains = imgDomains,
+                            onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                            // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
+                            onContinueReading = { navController.navigate(Routes.reader(it)) },
+                        )
+
+                        2 -> DownloadsScreen(
+                            viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                            imgDomains = imgDomains,
+                            onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                        )
+
+                        else -> SettingsScreen(
+                            viewModel = settingsViewModel,
+                            onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
+                        )
                     }
                 }
-            },
-        ) { inner ->
+            }
+
+            /**
+             * 二级页层。⚠️ **两个修饰符都不能省**：
+             *
+             * - `.fillMaxSize()` 不带内边距 —— 二级页自己用 `pageChrome()` 吃系统栏，
+             *   阅读器则自己铺纯黑。这正是原来那个 `immersive` 特判的语义，
+             *   现在它被"所有二级页都不吃 Scaffold 内边距"取代了，特判可以删掉。
+             * - `blockTouches()` 见它的 KDoc：不加的话，点二级页顶栏的空白处
+             *   会**点到下面 pager 里的卡片**。
+             */
             NavHost(
                 navController = navController,
-                startDestination = Routes.HOME,
-                modifier = if (immersive) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier.fillMaxSize().padding(inner)
-                },
+                startDestination = Routes.SHELL,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (atTabLevel) Modifier else Modifier.blockTouches()),
+                enterTransition = { PageEnter },
+                exitTransition = { PageExit },
+                popEnterTransition = { PagePopEnter },
+                popExitTransition = { PagePopExit },
             ) {
-                composable(Routes.HOME) {
-                    HomeScreen(
-                        container = container,
-                        imgDomains = imgDomains,
-                        onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                        onSearchClick = { navController.navigate(Routes.SEARCH) },
-                    )
-                }
-
-                composable(Routes.SHELF) {
-                    ShelfScreen(
-                        viewModel = viewModel(factory = ShelfViewModel.factory(container)),
-                        imgDomains = imgDomains,
-                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                        // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
-                        onContinueReading = { navController.navigate(Routes.reader(it)) },
-                    )
-                }
-
-                composable(Routes.DOWNLOADS) {
-                    DownloadsScreen(
-                        viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
-                        imgDomains = imgDomains,
-                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                    )
-                }
-
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        viewModel = viewModel(factory = SettingsViewModel.factory(container)),
-                        onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
-                    )
-                }
+                // 空壳：不渲染任何东西，也**不能**加 pointerInput（会挡住下面的 pager）
+                composable(Routes.SHELL) { }
 
                 composable(
-                    route = Routes.SETTINGS_SECTION,
-                    arguments = listOf(
-                        navArgument(Routes.ARG_SECTION) { type = NavType.StringType },
-                    ),
+                    route = Routes.DETAIL,
+                    arguments = listOf(navArgument(Routes.ARG_AID) { type = NavType.LongType }),
                 ) { entry ->
-                    val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
-                        ?: return@composable
-                    // ★ 复用「设置」那一层的 ViewModel 实例，不要在这里新建。
-                    // SettingsViewModel.init 会探测全部线路（真实的网络开销），
-                    // 每个二级页各建一个实例的话，来回进出就会反复触发整轮探测。
-                    // 用 getBackStackEntry(SETTINGS) 拿到的就是主页已经建好的那一个。
-                    val settingsEntry = remember(entry) {
-                        navController.getBackStackEntry(Routes.SETTINGS)
-                    }
-                    SettingsDetailScreen(
-                        section = section,
+                    val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
+                    DetailScreen(
                         viewModel = viewModel(
-                            settingsEntry,
-                            factory = SettingsViewModel.factory(container),
+                            factory = DetailViewModel.factory(container, aid),
                         ),
+                        imgDomains = imgDomains,
+                        modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
+                        onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
+                        // 点标签 = 搜这个词。push 而不是 popUpTo ——
+                        // 系统返回键应该回到这本作品的详情页。
+                        onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
+                        // 点详情页那行下载状态 = 去下载页。走**影子路由**而不是 pager 的
+                        // 第 3 页：那样 pop 之后会退回 tab 层，用户看完进度想回详情
+                        // 还得重新找一遍。压在上面、返回回到详情才对。
+                        onOpenDownloads = {
+                            navController.navigate(Routes.DOWNLOADS_PAGE) { launchSingleTop = true }
+                        },
                     )
                 }
 
@@ -309,34 +462,37 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     SearchScreen(
                         viewModel = viewModel(factory = SearchViewModel.factory(container)),
                         imgDomains = imgDomains,
+                        modifier = Modifier.pageChrome(),
                         // NavController 自己会解码，这里拿到的是原文
                         initialQuery = entry.arguments?.getString(Routes.ARG_KW).orEmpty(),
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                        onBack = { navController.popBackStack() },
+                        // 没有 onBack —— 这一页刻意不画返回箭头，出口是系统返回手势。
                     )
                 }
 
                 composable(
-                    route = Routes.DETAIL,
-                    arguments = listOf(navArgument(Routes.ARG_AID) { type = NavType.LongType }),
+                    route = Routes.SETTINGS_SECTION,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_SECTION) { type = NavType.StringType },
+                    ),
                 ) { entry ->
-                    val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
-                    DetailScreen(
-                        viewModel = viewModel(
-                            factory = DetailViewModel.factory(container, aid),
-                        ),
-                        imgDomains = imgDomains,
+                    val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
+                        ?: return@composable
+                    SettingsDetailScreen(
+                        section = section,
+                        // 与 pager 第 4 页共用同一个实例，见上面的注释
+                        viewModel = settingsViewModel,
+                        modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
-                        onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
-                        // 点标签 = 搜这个词。push 而不是 popUpTo ——
-                        // 系统返回键应该回到这本作品的详情页。
-                        onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
-                        // 点详情页那行下载状态 = 去下载页。**不加 `popUpTo(HOME)`** ——
-                        // 那是底栏切换用的（会把整条栈弹平），在这里会把详情页一起弹掉，
-                        // 用户看完进度想回详情还得重新找。压在上面、返回回到详情才对。
-                        onOpenDownloads = {
-                            navController.navigate(Routes.DOWNLOADS) { launchSingleTop = true }
-                        },
+                    )
+                }
+
+                composable(Routes.DOWNLOADS_PAGE) {
+                    DownloadsScreen(
+                        viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                        imgDomains = imgDomains,
+                        modifier = Modifier.pageChrome(),
+                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
                     )
                 }
 
@@ -349,11 +505,16 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                             defaultValue = Routes.NO_START_PAGE
                         },
                     ),
+                    enterTransition = { ReaderEnter },
+                    exitTransition = { ReaderExit },
+                    popEnterTransition = { ReaderEnter },
+                    popExitTransition = { ReaderExit },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     val startPage = entry.arguments
                         ?.getInt(Routes.ARG_PAGE)
                         ?.takeIf { it != Routes.NO_START_PAGE }
+                    // ⚠️ 不挂 pageChrome() —— 它自己铺纯黑、自己处理系统栏
                     ReaderScreen(
                         viewModel = viewModel(
                             factory = ReaderViewModel.factory(container, aid, startPage),
@@ -362,6 +523,46 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 底部导航栏。选中态由 [selected]（= pager 的当前页）驱动，不再读路由 ——
+ * 切 tab 早就不是一次导航了。
+ */
+@Composable
+private fun TabBar(selected: Int, onSelect: (Int) -> Unit) {
+    // ⚠️ `tonalElevation` 必须归零：它默认是 3dp，会把 `surfaceTint`
+    // （= primary，蓝）叠在底栏上形成一层淡蓝染色。
+    // 这套主题是靠底色明度差分层的，不用色调叠加。
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+    ) {
+        TABS.forEachIndexed { index, tab ->
+            val isSelected = index == selected
+            NavigationBarItem(
+                selected = isSelected,
+                onClick = { onSelect(index) },
+                icon = {
+                    Icon(
+                        imageVector = if (isSelected) tab.iconSelected else tab.icon,
+                        contentDescription = tab.label,
+                    )
+                },
+                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                colors = NavigationBarItemDefaults.colors(
+                    // 选中态用**低饱和的近底色**，而不是默认的 secondaryContainer。
+                    // 默认值是一整块明显的色块，在只有四个 tab 的底栏上太抢眼，
+                    // 视觉重点应该留给图标和文字。
+                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
         }
     }
 }

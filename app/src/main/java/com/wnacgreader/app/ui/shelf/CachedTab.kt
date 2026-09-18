@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.shelf
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,7 @@ import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.EmptyBox
+import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.formatBytes
 import com.wnacgreader.app.ui.common.maskedTitle
@@ -55,6 +57,8 @@ fun CachedTab(
     items: List<DownloadEntity>,
     imgDomains: List<String>,
     onOpen: (Long) -> Unit,
+    /** 长按 = 看作品详情。点按是离线接着读，两者语义不同，见 [cachedSubtitle]。 */
+    onOpenDetail: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,6 +82,7 @@ fun CachedTab(
                 item = item,
                 imgDomains = imgDomains,
                 onOpen = { onOpen(item.aid) },
+                onOpenDetail = { onOpenDetail(item.aid) },
                 onDelete = { pendingDelete = item },
             )
         }
@@ -112,12 +117,24 @@ private fun CachedRow(
     item: DownloadEntity,
     imgDomains: List<String>,
     onOpen: () -> Unit,
+    onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    // 同 `AlbumCard`：用**没有 `onClick` 的 `Surface`** 自己挂 `combinedClickable` ——
+    // 在可点击的 `Surface` 外面再套一层，内层 `clickable` 会先把事件吃掉。
+    // `clip` 必须在 `combinedClickable` **之前**，否则方形水波纹会盖在圆角外面。
+    val shape = MaterialTheme.shapes.medium
+
     Surface(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClickLabel = LONG_CLICK_LABEL,
+                onLongClick = onOpenDetail,
+            ),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

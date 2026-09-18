@@ -69,8 +69,9 @@ private const val LOAD_MORE_THRESHOLD = 5
  * @param rank 左侧的排名数字。只有排行接口会返回（`null` 就不占位）。
  * @param meta 底部那行元信息。**返回 `null` 或空白串都表示「我不提供」**——
  *   两种都回落到 [defaultAlbumMeta]；回落之后仍为空则整行不渲染。
- * @param onLongClick 同 [AlbumCard]：只有书架「收藏」tab 传。用的是**没有 `onClick`
- *   的 `Surface`** 自己挂 `combinedClickable`，`clip` 必须在它之前。
+ * @param onLongClick 同 [AlbumCard]：**按 tab 变意思**的次要动作，标签取通用的
+ *   [LONG_CLICK_LABEL]。用的是**没有 `onClick` 的 `Surface`** 自己挂
+ *   `combinedClickable`，`clip` 必须在它之前。
  */
 @Composable
 fun AlbumRow(
@@ -96,7 +97,7 @@ fun AlbumRow(
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClickLabel = onLongClick?.let { "选择分组" },
+                onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
                 onLongClick = onLongClick,
             ),
         shape = shape,

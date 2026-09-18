@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -50,6 +51,12 @@ fun RecommendPane(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
+    // ⚠️ **声明在分支之外**。`LazyColumn` 不传 `state` 时会自己 `rememberLazyListState()`，
+    // 但那个调用落在下面的 `else ->` 分支里 —— 而外层 pager 切走时这一整页会被销毁，
+    // 位置只能靠 `SaveableStateHolder` 恢复，那条路要求所有 `remember*`
+    // 每次组合都以相同顺序执行。放在这里就没有这个前提了。
+    val listState = rememberLazyListState()
+
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
@@ -69,6 +76,7 @@ fun RecommendPane(
             }
 
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = Spacing.sm, bottom = Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xl),

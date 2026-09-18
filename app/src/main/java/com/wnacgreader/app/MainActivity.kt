@@ -71,7 +71,9 @@ class MainActivity : ComponentActivity() {
             }
 
             WnacgReaderTheme(darkTheme = dark) {
-                AppNavHost(container)
+                // onExit 只在首页的「再返回一次退出」里被调用 —— AppNavHost 不持有
+                // Activity，跳转与退出的意图全部由宿主传进去。
+                AppNavHost(container, onExit = { finish() })
             }
         }
     }

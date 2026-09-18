@@ -1,8 +1,8 @@
 # wnacgReader 实现计划
 
 > 配套文档：[`reader-api.md`](./reader-api.md)（接口） · [`api.md`](./api.md)（逆向汇总） ·
-> [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**） ·
-> [`checklists/`](./checklists/README.md)（**真机验收清单 —— 改动后照着走**） ·
+> [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**；
+> 每篇末尾的「验收清单」是真机要走的项） ·
 > [`learning/`](./learning/README.md)（**Android 开发知识笔记**，面向第一次写 Android 的人）
 >
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
@@ -176,11 +176,17 @@ wnacgReader/
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
         │       └── ui/
-        │           ├── theme/             Colors · Shape · Spacing · Type · Theme
-        │           │                      —— 四类 token 分文件，见 design-tokens-and-work-safe-guard.md
-        │           ├── nav/AppNav.kt      路由 + 底部导航
+        │           ├── theme/             Colors · Shape · Spacing · Type · Motion · Theme
+        │           │                      —— token 分文件，见 design-tokens-and-work-safe-guard.md
+        │           │                      —— Motion 是所有动画时长的唯一来源（spring 为主，
+        │           │                         透明度/颜色用 tween），见 motion-and-back-navigation.md
+        │           ├── nav/AppNav.kt      二级页路由 + tab 层的 pager + 转场参数
+        │           │                      + 「再返回一次退出」
+        │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
+        │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
         │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
+        │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
         │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
         │           │                      StateViews · Errors
@@ -515,7 +521,8 @@ GET {base}/?ctl=api&act={action}
 
 > ⚠️ **Room 的真实行为测不到** —— 没有 instrumented test、没有 Robolectric。
 > 所以表结构 / 迁移 / 跨表不变式（例如「取消收藏要一起清掉分组归属」）
-> 一律写进 `docs/checklists/` 靠真机手测。新加表或改迁移时**必须**补一条清单项。
+> 只能真机手测，写进对应那篇 `changes/` 末尾的「验收清单」。
+> 新加表或改迁移时**必须**补一条。
 
 **限流参数全部来自官方 APK 的提取**，不是估的：见 [`rate-limit.md`](./rate-limit.md)
 与 [`changes/rate-limit-alignment.md`](./changes/rate-limit-alignment.md)。

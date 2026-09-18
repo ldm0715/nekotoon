@@ -67,11 +67,16 @@ internal const val DEFAULT_COLUMNS = 3
  * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
  * 工作场合模式靠它们生效。
  *
- * [onLongClick] 只有书架「收藏」tab 传（长按 = 选分组）。**不能**在可点击的 `Surface`
+ * [onLongClick] 是**按 tab 变意思**的次要动作：书架「收藏」里是"选分组"，
+ * 「浏览记录」里是"看详情"（那里点按是直接接着读）。所以无障碍标签取通用的
+ * [LONG_CLICK_LABEL] 而不是写死某一个 —— 写死了在另外两个 tab 上就是错的。
+ * **不能**在可点击的 `Surface`
  * 外面再套 `combinedClickable` —— 内层 `clickable` 会先吃掉事件。所以这里用的是
  * **没有 `onClick` 的 `Surface`** 自己挂手势，`clip` 必须在 `combinedClickable` 之前
  * （否则方形水波纹会盖在圆角外面，同 `SearchHistoryBlock.HistoryChip`）。
  */
+internal const val LONG_CLICK_LABEL = "更多操作"
+
 @Composable
 fun AlbumCard(
     album: AlbumBrief,
@@ -90,7 +95,7 @@ fun AlbumCard(
             .clip(shape)
             .combinedClickable(
                 onClick = onClick,
-                onLongClickLabel = onLongClick?.let { "选择分组" },
+                onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
                 onLongClick = onLongClick,
             ),
         shape = shape,

@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.reader
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,6 +34,7 @@ import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.LoadingBox
+import com.wnacgreader.app.ui.theme.Motion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -155,46 +158,89 @@ private fun ReaderContent(
 
     val pages = state.pages
 
+    /**
+     * 进场动画：**黑底瞬时铺满，内容自己缩放 + 淡入**。
+     *
+     * ## 为什么不整页淡入 ★
+     *
+     * 阅读器下面压着的是 **tab 层**，而 tab 层不在 NavHost 里、**不参与任何转场** ——
+     * 它是原地不动的。所以「整页从 0 淡入」就等于：头 100ms 里上一屏 **100% 原样**
+     * 露在底下。从「浏览记录」「已缓存」直接点进来时最明显，因为下面就是那个列表。
+     *
+     * 一度用「把淡入起点抬到 `initialAlpha = 0.85`」来盖住它 —— 那等于没有动画，
+     * 点进去就是「啪」一下全黑。
+     *
+     * 正解是分工：**黑底不淡入**（路由那边 `enterTransition = None`，所以第一帧
+     * 就已经是纯黑，不可能闪过上一屏），**动效交给内容**（0.94 → 1.0 缩放 + 淡入）。
+     * 读起来是「画面沉入黑底」。
+     *
+     * 用两个 `animateFloatAsState` 而不是一个：缩放要弹簧（`Motion.Floor`），
+     * 透明度不能用弹簧 —— 过冲会让 alpha 越过 1。
+     */
+    var arrived by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { arrived = true }
+
+    val enterScale by animateFloatAsState(
+        targetValue = if (arrived) 1f else 0.94f,
+        animationSpec = Motion.Floor,
+        label = "reader-enter-scale",
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (arrived) 1f else 0f,
+        animationSpec = Motion.fade(Motion.Duration.Medium),
+        label = "reader-enter-alpha",
+    )
+
     Box(modifier.fillMaxSize().background(Color.Black)) {
-        when (state.mode) {
-            ReaderMode.VERTICAL -> VerticalReader(
-                pages = pages,
-                highSpeed = state.highSpeed,
-                initialIndex = pageIndex,
-                seek = seek,
-                colorFilter = colorFilter,
-                scrollEnabled = !zoomed,
-                onPageChanged = onPageChanged,
-                onToggleChrome = { chromeVisible = !chromeVisible },
-                onZoomChanged = { zoomed = it },
-                onReload = onReload,
-            )
+        // ⚠️ 缩放只包**内容**，不包下面的控制层 —— 顶栏和底部面板跟着一起缩会显得
+        // 整页在晃，而它们是「贴在屏幕边上」的东西。
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = enterScale
+                scaleY = enterScale
+                alpha = enterAlpha
+            },
+        ) {
+            when (state.mode) {
+                ReaderMode.VERTICAL -> VerticalReader(
+                    pages = pages,
+                    highSpeed = state.highSpeed,
+                    initialIndex = pageIndex,
+                    seek = seek,
+                    colorFilter = colorFilter,
+                    scrollEnabled = !zoomed,
+                    onPageChanged = onPageChanged,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onZoomChanged = { zoomed = it },
+                    onReload = onReload,
+                )
 
-            ReaderMode.SINGLE -> PagedReader(
-                pages = pages,
-                highSpeed = state.highSpeed,
-                initialIndex = pageIndex,
-                seek = seek,
-                colorFilter = colorFilter,
-                scrollEnabled = !zoomed,
-                onPageChanged = onPageChanged,
-                onToggleChrome = { chromeVisible = !chromeVisible },
-                onZoomChanged = { zoomed = it },
-                onReload = onReload,
-            )
+                ReaderMode.SINGLE -> PagedReader(
+                    pages = pages,
+                    highSpeed = state.highSpeed,
+                    initialIndex = pageIndex,
+                    seek = seek,
+                    colorFilter = colorFilter,
+                    scrollEnabled = !zoomed,
+                    onPageChanged = onPageChanged,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onZoomChanged = { zoomed = it },
+                    onReload = onReload,
+                )
 
-            ReaderMode.DOUBLE -> DoubleReader(
-                pages = pages,
-                highSpeed = state.highSpeed,
-                initialIndex = pageIndex,
-                seek = seek,
-                colorFilter = colorFilter,
-                scrollEnabled = !zoomed,
-                onPageChanged = onPageChanged,
-                onToggleChrome = { chromeVisible = !chromeVisible },
-                onZoomChanged = { zoomed = it },
-                onReload = onReload,
-            )
+                ReaderMode.DOUBLE -> DoubleReader(
+                    pages = pages,
+                    highSpeed = state.highSpeed,
+                    initialIndex = pageIndex,
+                    seek = seek,
+                    colorFilter = colorFilter,
+                    scrollEnabled = !zoomed,
+                    onPageChanged = onPageChanged,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onZoomChanged = { zoomed = it },
+                    onReload = onReload,
+                )
+            }
         }
 
         if (chromeVisible) {

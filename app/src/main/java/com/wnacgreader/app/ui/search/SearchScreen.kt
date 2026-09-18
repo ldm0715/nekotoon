@@ -3,16 +3,19 @@ package com.wnacgreader.app.ui.search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -42,7 +45,11 @@ import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 /**
- * 搜索页。从首页顶部的搜索栏进入，所以带返回。
+ * 搜索页。从首页顶部的搜索栏进入。
+ *
+ * ⚠️ **刻意没有返回箭头**。这一页的出口是系统返回手势 / 返回键 ——
+ * 布局是「输入框在最顶、结果占满下面」，左上角再摆一个箭头既和输入框抢横向空间，
+ * 又是纯冗余的（Android 上返回手势本来就覆盖了这一页的全部退出路径）。
  *
  * ⚠️ 提交时参数名必须是 **`kw`**（见 `BrowseRepo.search`），
  * 用 `q` 会拿到 openresty 的 HTTP 404。
@@ -69,7 +76,6 @@ fun SearchScreen(
     viewModel: SearchViewModel,
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
 ) {
@@ -95,31 +101,37 @@ fun SearchScreen(
 
     // ⚠️ 必须 fillMaxSize：否则 Box 是 wrap-content（高度 = Column 的高度），
     // 底部对齐的 Snackbar 会飘在**内容**底部而不是屏幕底部 —— 历史只有一两条时最明显。
-    Box(modifier.fillMaxSize()) {
+    //
+    // ⚠️ 键盘 insets 必须自己吃。`enableEdgeToEdge()` 之后窗口不再被系统 resize，
+    // 不处理的话键盘会直接盖住结果列表。用 `exclude(navigationBars)` 扣掉导航栏那一段 ——
+    // 外层 Scaffold 已经给过导航栏的内边距了，直接 `imePadding()` 会叠成两倍。
+    Box(
+        modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
+    ) {
         Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                }
-                OutlinedTextField(
-                    value = keyword,
-                    onValueChange = viewModel::onKeywordChange,
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text("搜索作品") },
-                    trailingIcon = {
-                        IconButton(onClick = { viewModel.search() }) {
-                            Icon(Icons.Filled.Search, contentDescription = "搜索")
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
-                )
-            }
+            OutlinedTextField(
+                value = keyword,
+                onValueChange = viewModel::onKeywordChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = Spacing.lg,
+                        end = Spacing.lg,
+                        top = Spacing.sm,
+                        bottom = Spacing.sm,
+                    ),
+                singleLine = true,
+                placeholder = { Text("搜索作品") },
+                trailingIcon = {
+                    IconButton(onClick = { viewModel.search() }) {
+                        Icon(Icons.Filled.Search, contentDescription = "搜索")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
+            )
 
             if (suggestions.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxWidth()) {

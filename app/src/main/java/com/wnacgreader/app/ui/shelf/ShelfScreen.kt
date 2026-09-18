@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +40,7 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
+import com.wnacgreader.app.ui.common.switchTo
 import com.wnacgreader.app.ui.theme.Spacing
 
 private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
@@ -91,6 +95,19 @@ fun ShelfScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    // 内部三个 tab 的载体。`tab` 仍是唯一的事实来源，pager 只是它的呈现方式 ——
+    // 双向不同步会把「点 tab」和「划页面」变成两条会打架的路径。
+    //
+    // 三页全部常驻 + 未访问过的只渲染空 Box（`visited` 门禁）。
+    // 完整理由见 `HomeScreen` 里那段长注释，两边是同一套。
+    val innerPager = rememberPagerState(pageCount = { SHELF_TABS.size })
+    val visited = remember { mutableStateListOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab !in visited) visited += tab
+        innerPager.switchTo(tab)
+    }
+
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val cached by viewModel.cached.collectAsStateWithLifecycle()
@@ -182,36 +199,56 @@ fun ShelfScreen(
         }
 
         Box(Modifier.weight(1f)) {
-            when (tab) {
-                0 -> ShelfTab(
-                    rows = favorites,
-                    imgDomains = imgDomains,
-                    viewMode = viewMode,
-                    emptyText = if (selectedGroupId == null) {
-                        "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
-                    } else {
-                        "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
-                    },
-                    onClick = onOpenDetail,
-                    onAlbumLongClick = { groupTarget = it },
-                    // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
-                    scrollKey = selectedGroupId,
-                )
+            // 三个内部 tab 用**禁用了拖拽的 pager**，不是裸 `when` —— 理由同
+            // `HomeScreen` 里那段注释：`when` 切走会销毁整棵子树、而且外面没有
+            // `SaveableStateProvider` 接着，滚动位置必然丢；而可拖拽的 pager
+            // 会和底栏那层抢横向手势。
+            HorizontalPager(
+                state = innerPager,
+                userScrollEnabled = false,
+                beyondViewportPageCount = SHELF_TABS.size - 1,
+                key = { SHELF_TABS[it] },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                if (page !in visited) {
+                    Box(Modifier.fillMaxSize())
+                    return@HorizontalPager
+                }
+                when (page) {
+                    0 -> ShelfTab(
+                        rows = favorites,
+                        imgDomains = imgDomains,
+                        viewMode = viewMode,
+                        emptyText = if (selectedGroupId == null) {
+                            "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
+                        } else {
+                            "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
+                        },
+                        onClick = onOpenDetail,
+                        onAlbumLongClick = { groupTarget = it },
+                        // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
+                        scrollKey = selectedGroupId,
+                    )
 
-                1 -> ShelfTab(
-                    rows = history,
-                    imgDomains = imgDomains,
-                    viewMode = viewMode,
-                    emptyText = "还没有浏览记录。\n\n看过的作品会自动出现在这里。",
-                    onClick = onContinueReading,
-                )
+                    1 -> ShelfTab(
+                        rows = history,
+                        imgDomains = imgDomains,
+                        viewMode = viewMode,
+                        emptyText = "还没有浏览记录。\n\n看过的作品会自动出现在这里。",
+                        onClick = onContinueReading,
+                        // 点按 = 接着读（这一页的主语义），长按 = 去看作品详情
+                        onAlbumLongClick = { onOpenDetail(it.id) },
+                    )
 
-                else -> CachedTab(
-                    items = cached,
-                    imgDomains = imgDomains,
-                    onOpen = onContinueReading,
-                    onDelete = viewModel::deleteDownload,
-                )
+                    else -> CachedTab(
+                        items = cached,
+                        imgDomains = imgDomains,
+                        onOpen = onContinueReading,
+                        // 同上：点按离线接着读，长按看详情
+                        onOpenDetail = onOpenDetail,
+                        onDelete = viewModel::deleteDownload,
+                    )
+                }
             }
         }
     }
@@ -300,6 +337,31 @@ private fun ShelfTab(
      */
     scrollKey: Any? = null,
 ) {
+    // ⚠️ **这两个 state 必须在任何提前返回之前**。
+    //
+    // Compose 的位置记忆靠「同一个函数里所有 `remember*` 每次都以相同顺序执行」。
+    // 下面的 `if (rows.isEmpty()) { …; return }` 一旦生效，这两个槽位就整段消失，
+    // 恢复出来的滚动位置被直接丢掉 —— 表现就是「切回来永远回到顶部」。
+    // 书架在数据到达之前 `rows` 恰好是空列表（`ShelfViewModel` 用的是
+    // `WhileSubscribed(5_000)` + `initialValue = emptyList()`），所以这条路径必然走到。
+    //
+    // 两个滚动 state 挂在**这一层**：换 viewMode 会把下面分支的整棵子树销毁重建，
+    // state 若留在组件内部就一起没了，翻到后面再切一下会被丢回第一条。
+    //
+    // ⚠️ 和 `AlbumListPane` 同一套做法，同一套局限：**只是 index 近似对齐**，
+    // 网格一行 ≈ 列表三条，行高差三倍，做不到像素级一致。取舍的理由见那边。
+    //
+    // `rememberSaveable(inputs)` 的语义恰好就是这里要的「换 `scrollKey` = 换分组 = 重建」：
+    // inputs 变了就不恢复旧值，和原来 `remember(scrollKey)` 一模一样。
+    val gridState = rememberSaveable(scrollKey, saver = LazyGridState.Saver) { LazyGridState() }
+    val listState = rememberSaveable(scrollKey, saver = LazyListState.Saver) { LazyListState() }
+    LaunchedEffect(viewMode) {
+        when (viewMode) {
+            AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
+            AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)
+        }
+    }
+
     if (rows.isEmpty()) {
         EmptyBox(emptyText)
         return
@@ -315,20 +377,6 @@ private fun ShelfTab(
     }
 
     val albums = rows.map { it.album.toBrief() }
-
-    // 两个滚动 state 挂在**这里**：换 viewMode 会把下面分支的整棵子树销毁重建，
-    // state 若留在组件内部就一起没了，翻到后面再切一下会被丢回第一条。
-    //
-    // ⚠️ 和 `AlbumListPane` 同一套做法，同一套局限：**只是 index 近似对齐**，
-    // 网格一行 ≈ 列表三条，行高差三倍，做不到像素级一致。取舍的理由见那边。
-    val gridState = remember(scrollKey) { LazyGridState() }
-    val listState = remember(scrollKey) { LazyListState() }
-    LaunchedEffect(viewMode) {
-        when (viewMode) {
-            AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
-            AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)
-        }
-    }
 
     if (viewMode == AlbumViewMode.LIST) {
         AlbumList(
