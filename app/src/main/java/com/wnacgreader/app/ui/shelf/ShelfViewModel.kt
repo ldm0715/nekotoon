@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.prefs.AlbumViewMode
@@ -43,8 +44,11 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * 「已缓存」tab。**只列下完的** —— 下载的任务管理全在底部那个「下载」tab，
      * 这里只回答「本机上有哪些能断网读」。
+     *
+     * 类型是 `DoneRow` 而不是 `DownloadEntity`：那一行还要画阅读进度条，
+     * 进度在 `reading_progress` 表里，见 `DownloadDao.observeDone`。
      */
-    val cached: StateFlow<List<DownloadEntity>> = container.downloadRepo.observeDone()
+    val cached: StateFlow<List<DoneRow>> = container.downloadRepo.observeDone()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** aid → 所属分组。筛选和长按弹层的预勾选都读这一份。 */
@@ -78,8 +82,9 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * 收藏 / 浏览记录共用**一个**设置 —— 它们在同一个页面里，只是两个 tab。
-     * 「缓存下载」不参与：那一列有进度条和操作按钮，网格形态根本装不下。
+     * 收藏 / 浏览记录 / 已缓存共用**一个**设置 —— 三个 tab 在同一个页面里。
+     * 「已缓存」早期不参与（那一列当时只有一排文字按钮、网格装不下），
+     * 现在它和另外两列是同一套行 / 卡片了，见 `CachedTab`。
      *
      * ⚠️ 不调 `pager.refresh()` 之类 —— 视图模式是纯展示态。
      * `Eagerly` 是有意的取舍 —— 代价与「为什么不改 `WhileSubscribed`」

@@ -75,3 +75,5 @@
 | 2026-09-18 | [download-row-actions](download-row-actions.md) | 下载行重排：进度条和按钮收进封面右边那一列；`TextButton` 换成填充 / 描边两套真按钮 + 状态图标；缩略图 72→88dp（**封面尺寸跟着这一列的内容走**，不是全局常量） |
 | 2026-09-18 | [settings-row-icons](settings-row-icons.md) | 设置主页 7 行入口各加一个行首图标；`icon` 参数**必填**（漏配 = 编译错误）；取 `onSurfaceVariant` 不用主色；二级页的单选 / 开关行不加 |
 | 2026-09-18 | [shelf-time-and-card-meta](shelf-time-and-card-meta.md) | 书架显示收藏时间 / 最后观看时间；新增 `ShelfRow.addedAt` 与 `lastSeenAt`（**必须和 ORDER BY 同表达式**）；`AlbumCard` 的 meta 改成一项一行（网格卡片塞不下并排）；新增 `formatDate` |
+| 2026-09-18 | [download-status-and-size](download-status-and-size.md) | 下载页状态行加状态图标 + 体积（**已下过的报真实字节、没下过的报估算值**，靠「约」字区分）；点「开始」的换位改 `animateItem()`；估算值抽成 `estimatedBytes()` 与体积确认框共用 |
+| 2026-09-18 | [cached-tab-rework](cached-tab-rework.md) | 书架「已缓存」照搬下载页的行 / 按钮；加视图切换与网格卡片（**网格塞不下两个按钮，删除走长按菜单**）；加阅读进度条（`observeDone` 改 LEFT JOIN `reading_progress`）；收藏 / 浏览记录里没读过的行补上页码 |

@@ -1,6 +1,7 @@
 package com.wnacgreader.app.data.repo
 
 import com.wnacgreader.app.data.db.DownloadDao
+import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.repo.DownloadRepo
 import java.io.File
@@ -39,7 +40,7 @@ class DownloadRepoTest {
         override suspend fun upsert(download: DownloadEntity) = error("不该被调用")
         override fun observe(aid: Long): Flow<DownloadEntity?> = error("不该被调用")
         override fun observeQueue(): Flow<List<DownloadEntity>> = error("不该被调用")
-        override fun observeDone(): Flow<List<DownloadEntity>> = error("不该被调用")
+        override fun observeDone(): Flow<List<DoneRow>> = error("不该被调用")
         override fun observeDoneIds(): Flow<List<Long>> = error("不该被调用")
         override suspend fun get(aid: Long): DownloadEntity? = null
         override suspend fun delete(aid: Long) = error("不该被调用")

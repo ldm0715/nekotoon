@@ -1,5 +1,6 @@
 package com.wnacgreader.app.data.db
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -72,4 +73,31 @@ data class DownloadEntity(
 ) {
     val progress: Float
         get() = if (pageCount <= 0) 0f else (doneCount.toFloat() / pageCount).coerceIn(0f, 1f)
+}
+
+/**
+ * 书架「已缓存」的一行 = 下载记录 + 可选的阅读进度。
+ *
+ * 只取 `reading_progress.pageIndex` 一项，**不取它那张表的 `pageCount`** ——
+ * 那一列和 [DownloadEntity.pageCount] 同名，一起 `SELECT *` 过来会在 Room
+ * 的列名映射上撞车。总页数用下载记录里那份就够了（下完时它等于实际页数）。
+ */
+data class DoneRow(
+    @Embedded val download: DownloadEntity,
+    /** 阅读进度里的页索引。**下完但从没打开过就是 `null`**（LEFT JOIN 的产物）。 */
+    val readPageIndex: Int? = null,
+) {
+    /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事，同 `ShelfRow`。 */
+    val hasProgress: Boolean get() = (readPageIndex ?: 0) > 0
+
+    /**
+     * 进度条用的 `0f..1f`。没读过就是 `null` ——
+     * 一条几乎没动过的进度条只会让每一行都多出一道横线。
+     */
+    val progress: Float?
+        get() = if (!hasProgress || download.pageCount <= 0) {
+            null
+        } else {
+            ((readPageIndex ?: 0) + 1).toFloat() / download.pageCount
+        }
 }

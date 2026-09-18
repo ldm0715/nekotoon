@@ -178,7 +178,7 @@ private fun ConfirmAddDownload(
         text = {
             Text(
                 "这本有 $pageCount 页，按每页平均 0.5 MB 估算约 " +
-                    "${pageCount / 2} MB，会存进应用私有目录。",
+                    "${formatBytes(estimatedBytes(pageCount))}，会存进应用私有目录。",
             )
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("加入队列") } },

@@ -2,21 +2,33 @@ package com.wnacgreader.app.ui.shelf
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,17 +44,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.coverUrl
+import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.ui.common.AlbumCover
+import com.wnacgreader.app.ui.common.AlbumMeta
 import com.wnacgreader.app.ui.common.COVER_ASPECT
+import com.wnacgreader.app.ui.common.DEFAULT_COLUMNS
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
 import com.wnacgreader.app.ui.common.LocalWorkMode
-import com.wnacgreader.app.ui.common.THUMB_WIDTH
+import com.wnacgreader.app.ui.common.MetaInline
+import com.wnacgreader.app.ui.common.PrimaryButton
+import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.THUMB_WIDTH_TALL
 import com.wnacgreader.app.ui.common.formatBytes
+import com.wnacgreader.app.ui.common.formatDate
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
+
+/** 行内按钮上那个图标的边长。和下载页同一档，见 `DownloadsScreen.BUTTON_ICON_SIZE`。 */
+private val BUTTON_ICON_SIZE = 16.dp
+
+/** 网格卡片上信息的图标边长。和 `AlbumRow` 的元信息图标同一档。 */
+private val CARD_ICON_SIZE = 14.dp
 
 /**
  * 书架「已缓存」tab。
@@ -56,15 +82,31 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 列表里，同一屏上既有「下到 37% 的」又有「下完的」，点一下的行为还不一样。
  * 拆开之后这里只有一个动作：点开读，或者删掉。
  *
- * 不用 `AlbumGrid` —— 网格卡片塞不下「N 页 · X MB」这行信息。
- * 封面仍然走 `AlbumCover` + `maskedTitle`，和别处保持同一套工作场合策略。
+ * ## 和下载页长成一个样子
+ *
+ * 列表行的形状**照抄 `DownloadsScreen.DownloadRow`**：缩略图在左，右边一列
+ * 从上到下是「标题 → 信息 → 操作按钮」。同一件事（一本本机的书 + 它占多大 +
+ * 能对它做什么）在两个页面表现成两样，用户就该怀疑它们是不是同一件事了。
+ *
+ * 差别只有两处，都是有理由的：
+ * - **信息行**：下载页说进度（排队中 / 下载中 37/495），这里说**结果**
+ *   （多少页 / 多大 / 什么时候下完的）。
+ * - **主按钮是「阅读」而不是「暂停 / 开始」**：这一列里没有任务可管。
+ *
+ * ## 网格为什么不放按钮
+ *
+ * 卡片只有约 115.7dp 宽，扣掉内边距剩 99.7dp。M3 按钮自带的左右内边距就有 48dp，
+ * 一个「阅读」按钮连图标要 96dp —— 两个并排就是 200dp，**三列网格里物理上放不下**。
+ *
+ * 所以网格卡片只放信息，删除走**长按菜单**。列表视图有位置，仍然是两个按钮。
  */
 @Composable
 fun CachedTab(
-    items: List<DownloadEntity>,
+    items: List<DoneRow>,
     imgDomains: List<String>,
+    viewMode: AlbumViewMode,
     onOpen: (Long) -> Unit,
-    /** 长按 = 看作品详情。点按是离线接着读，两者语义不同，见 [cachedSubtitle]。 */
+    /** 列表视图里长按 = 看作品详情。点按是离线接着读，两者语义不同。 */
     onOpenDetail: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -77,25 +119,48 @@ fun CachedTab(
         return
     }
 
+    // 删除不可逆 —— 这可能是用户唯一留存的一份内容
     var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(items, key = { it.aid }) { item ->
-            CachedRow(
-                item = item,
-                imgDomains = imgDomains,
-                onOpen = { onOpen(item.aid) },
-                onOpenDetail = { onOpenDetail(item.aid) },
-                onDelete = { pendingDelete = item },
-            )
+    if (viewMode == AlbumViewMode.LIST) {
+        LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(items, key = { it.download.aid }) { row ->
+                CachedRow(
+                    item = row.download,
+                    progress = row.progress,
+                    imgDomains = imgDomains,
+                    onOpen = { onOpen(row.download.aid) },
+                    onOpenDetail = { onOpenDetail(row.download.aid) },
+                    onDelete = { pendingDelete = row.download },
+                )
+            }
+        }
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(DEFAULT_COLUMNS),
+            modifier = modifier.fillMaxSize(),
+            // 和 `AlbumGrid` 用同一套边距，否则书架这一列会比别的网格胖一圈
+            contentPadding = PaddingValues(Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            items(items, key = { it.download.aid }) { row ->
+                CachedCard(
+                    item = row.download,
+                    progress = row.progress,
+                    imgDomains = imgDomains,
+                    onOpen = { onOpen(row.download.aid) },
+                    onOpenDetail = { onOpenDetail(row.download.aid) },
+                    onDelete = { pendingDelete = row.download },
+                )
+            }
         }
     }
 
-    // 删除不可逆 —— 这可能是用户唯一留存的一份内容
     pendingDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -119,17 +184,23 @@ fun CachedTab(
     }
 }
 
+/**
+ * 列表行。形状和 `DownloadRow` 一致，见 `CachedTab` 的说明。
+ *
+ * ⚠️ 用**没有 `onClick` 的 `Surface`** 自己挂 `combinedClickable` ——
+ * 在可点击的 `Surface` 外面再套一层，内层 `clickable` 会先把事件吃掉。
+ * `clip` 必须在 `combinedClickable` **之前**，否则方形水波纹会盖在圆角外面。
+ */
 @Composable
 private fun CachedRow(
     item: DownloadEntity,
+    /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
+    progress: Float?,
     imgDomains: List<String>,
     onOpen: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    // 同 `AlbumCard`：用**没有 `onClick` 的 `Surface`** 自己挂 `combinedClickable` ——
-    // 在可点击的 `Surface` 外面再套一层，内层 `clickable` 会先把事件吃掉。
-    // `clip` 必须在 `combinedClickable` **之前**，否则方形水波纹会盖在圆角外面。
     val shape = MaterialTheme.shapes.medium
 
     Surface(
@@ -147,7 +218,9 @@ private fun CachedRow(
         Row(
             modifier = Modifier.fillMaxWidth().padding(Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
+            // Top 而不是 Center，同 `DownloadRow`：这一列的高度由文字和按钮决定，
+            // 封面和标题的**上沿**对齐比「封面在行里居中」更重要。
+            verticalAlignment = Alignment.Top,
         ) {
             AlbumCover(
                 coverUrl = coverUrl(item.cover, imgDomains),
@@ -155,50 +228,168 @@ private fun CachedRow(
                 iconSize = 20.dp,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
-                    .width(THUMB_WIDTH)
+                    .width(THUMB_WIDTH_TALL)
                     .aspectRatio(COVER_ASPECT)
                     .clip(AppShapes.Cover),
             )
 
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 Text(
                     text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = cachedSubtitle(item),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                MetaInline(
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    text = "${item.pageCount} 页 · ${formatBytes(item.bytes)} · " +
+                        formatDate(item.updatedAt),
                 )
-            }
 
-            // 删除在**行尾**而不是封面下面独占一行。
-            // 之前那个位置有两个毛病：把行高撑出一截，而且这个破坏性操作
-            // 在视觉上是整行最显眼的元素 —— 打开这一页的人是想读书，不是想删书。
-            //
-            // `IconButton` 自己会吃掉点击，不会和外面 `combinedClickable` 的
-            // 「点按阅读 / 长按详情」打架。
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "删除缓存",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // 阅读进度。和书架的另外两列、以及下载页那条是同一条
+                // `LinearProgressIndicator` —— 「读到哪里了」和「下到哪里了」
+                // 是同一类信息，不该长成三个样子。
+                // 没读过的行**不画**（`progress` 为 null），理由见 `DoneRow.progress`。
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // 和下载页同一对按钮的分工：左边是这一行的主动作（填充主色），
+                // 右边是破坏性动作（描边中性色）。下载页左边是「暂停 / 开始」，
+                // 这里没有任务可管，所以是「阅读」。
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    PrimaryButton(onClick = onOpen, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(BUTTON_ICON_SIZE),
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("阅读")
+                    }
+                    SecondaryButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(BUTTON_ICON_SIZE),
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("删除")
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * 行内的副标题：`12 页 · 3.4 MB`。
+ * 网格卡片。**不放按钮**，理由见 [CachedTab] —— 三列网格里放不下两个按钮，
+ * 删除改走长按菜单。
  *
- * ⚠️ 曾经末尾还有一句「· 点按离线阅读」。去掉有两个理由：
- * 72dp 封面 + 行尾那个 48dp 图标按钮之后，文字列只剩 200dp 出头，这句话
- * 必定换行；而且同一行右边已经有一个明确的操作按钮，再挂一句操作提示是冗余的。
+ * 形状照抄 `AlbumCard`（出血封面 + 文字区 + 卡片底），信息一项一行 ——
+ * 卡片只有 100dp 宽的文字区，几项并排一定会被省略号截。
  */
-private fun cachedSubtitle(item: DownloadEntity): String {
-    val size = if (item.bytes > 0) " · ${formatBytes(item.bytes)}" else ""
-    return "${item.pageCount} 页$size"
+@Composable
+private fun CachedCard(
+    item: DownloadEntity,
+    /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
+    progress: Float?,
+    imgDomains: List<String>,
+    onOpen: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.medium
+    var menuOpen by remember { mutableStateOf(false) }
+
+    // 菜单要有锚点才挂在卡片旁边而不是屏幕角落
+    Box {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(
+                    onClick = onOpen,
+                    onLongClickLabel = LONG_CLICK_LABEL,
+                    onLongClick = { menuOpen = true },
+                ),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column {
+                AlbumCover(
+                    coverUrl = coverUrl(item.cover, imgDomains),
+                    albumId = item.aid,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
+                )
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = Spacing.sm,
+                        vertical = Spacing.sm,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Text(
+                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    cardMeta(item).forEach { meta ->
+                        MetaInline(icon = meta.icon, text = meta.text)
+                    }
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("阅读") },
+                onClick = {
+                    menuOpen = false
+                    onOpen()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("查看详情") },
+                onClick = {
+                    menuOpen = false
+                    onOpenDetail()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("删除") },
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+            )
+        }
+    }
 }
+
+/**
+ * 卡片上的信息，一项一行。
+ *
+ * 列表行那种「页数 · 大小 · 日期」拼成一条在这里不行：卡片文字区只有约 100dp，
+ * 那一条要 190dp 出头，日期必定被省略号吃掉。
+ */
+private fun cardMeta(item: DownloadEntity): List<AlbumMeta> = listOf(
+    AlbumMeta("${item.pageCount} 页", Icons.AutoMirrored.Outlined.MenuBook),
+    AlbumMeta(formatBytes(item.bytes), Icons.Outlined.Storage),
+    // `updatedAt` 对 DONE 就是下完那一刻（`DownloadRepo.markDone` 写的），
+    // 所以它就是下载日期
+    AlbumMeta(formatDate(item.updatedAt), Icons.Outlined.DownloadDone),
+)

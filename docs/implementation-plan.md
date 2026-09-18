@@ -8,7 +8,7 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（87 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（163 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
@@ -187,7 +187,9 @@ wnacgReader/
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
         │           │                      ⚠️ AlbumGrid.metaOf 与 AlbumList.metaOf 同名不同义：
         │           │                      网格**一项一行**、列表**并排一行**（见 shelf-time-and-card-meta.md）
-        │           │                      DateFormat（时间戳 → ISO 日期，纯函数有单测）
+        │           │                      ⚠️ 缩略图两档：THUMB_WIDTH(72dp) / THUMB_WIDTH_TALL(88dp)
+        │           │                      —— 依据是「右边那一列有没有按钮行」，不是页面（见 download-row-actions.md）
+        │           │                      DateFormat · DownloadFormat（statusText/statusIcon/sizeText/estimatedBytes）
         │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
         │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
@@ -214,11 +216,13 @@ wnacgReader/
         │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
-        │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab）
-        │           │                      ShelfViewModel · CachedTab
+        │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab，**三列共用视图模式**）
+        │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条）
         │           │                      FavoriteGroupSheet ★（⌕ 打开的找/管弹层）
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
+        │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
+        │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表）
         │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）

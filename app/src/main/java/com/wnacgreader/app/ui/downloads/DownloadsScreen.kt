@@ -53,26 +53,14 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.THUMB_WIDTH_TALL
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
+import com.wnacgreader.app.ui.common.sizeText
+import com.wnacgreader.app.ui.common.statusIcon
 import com.wnacgreader.app.ui.common.statusText
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/**
- * 下载行的缩略图宽度。**比 `THUMB_WIDTH`(72dp) 大一档，是有意的。**
- *
- * 那一行右边比别处多两样东西（进度条 + 一对按钮），文字列加起来约 124dp，
- * 而 72dp 的缩略图只有 100dp 高 —— 封面反而比右边那一列矮一截，
- * 一眼看过去「信息比图重」，封面像是贴上去的小图标而不是这一行的配图。
- *
- * 88dp 配 `COVER_ASPECT` 得到 122dp，和右边那一列基本等高，两边重新平衡。
- *
- * ⚠️ 这个值**跟着这一列的内容走**（标题 2 行 + 状态 + 进度条 + 40dp 的按钮行），
- * 不是「封面一律 88dp」。别处不要抄这个数 —— 书架那两种行没有按钮，
- * 文字列只有 60~88dp，用 88dp 会反过来把封面撑得过大。
- */
-private val DOWNLOAD_THUMB_WIDTH = 88.dp
 
 /**
  * 行内按钮上那个图标的边长。
@@ -82,6 +70,14 @@ private val DOWNLOAD_THUMB_WIDTH = 88.dp
  * 只剩 50dp 出头。图标再大就要把「暂停」两个字挤断行了。
  */
 private val BUTTON_ICON_SIZE = 16.dp
+
+/**
+ * 状态行那个图标的边长。
+ *
+ * 16dp，和 `labelSmall`（11sp）配着看不会喧宾夺主 —— 它是给「扫一眼」用的，
+ * 不需要和按钮图标一样重。
+ */
+private val STATUS_ICON_SIZE = 16.dp
 
 /**
  * 下载页。底部导航的第三个 tab。
@@ -145,6 +141,12 @@ fun DownloadsScreen(
                             imgDomains = imgDomains,
                             selecting = state.selecting,
                             selected = item.aid in state.selected,
+                            // ⚠️ `animateItem()` 不是装饰。
+                            // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
+                            // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
+                            // 闪走、上面几行凭空挪位，用户会以为点错了或者列表乱了。
+                            // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
+                            modifier = Modifier.animateItem(),
                             onClick = {
                                 // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
                                 // 但下完的已经不在这一页了，所以这里统一去详情页
@@ -300,10 +302,11 @@ private fun DownloadRow(
     onStart: () -> Unit,
     onPause: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         // 多选态给选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
         color = if (selected) {
@@ -339,7 +342,7 @@ private fun DownloadRow(
                 iconSize = 20.dp,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
-                    .width(DOWNLOAD_THUMB_WIDTH)
+                    .width(THUMB_WIDTH_TALL)
                     .aspectRatio(COVER_ASPECT)
                     .clip(AppShapes.Cover),
             )
@@ -354,15 +357,39 @@ private fun DownloadRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = item.statusText(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (item.status == DownloadStatus.FAILED) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                // 状态行：**图标 + 文案 + 体积**。
+                //
+                // 图标随状态变（见 `DownloadEntity.statusIcon`）—— 光靠文字的话
+                // 「排队中 / 等待下载 / 下载中」三个词扫过去是一片，而这一页最常见的
+                // 动作恰恰是「扫一眼看哪本在跑」。
+                //
+                // 体积跟在后面而不是单开一行：这一列再加一行就又要回头放大封面
+                // （见 `THUMB_WIDTH_TALL` 的说明），而这里右边本来就有富余。
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = item.statusIcon(),
+                        contentDescription = null,
+                        tint = if (item.status == DownloadStatus.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(end = Spacing.xs)
+                            .size(STATUS_ICON_SIZE),
+                    )
+                    Text(
+                        text = "${item.statusText()} · ${item.sizeText()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.status == DownloadStatus.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
                 // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
                 // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。

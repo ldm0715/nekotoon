@@ -38,9 +38,27 @@ abstract class DownloadDao {
     )
     abstract fun observeQueue(): Flow<List<DownloadEntity>>
 
-    /** 书架「已缓存」tab：只列下完的。 */
-    @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY updatedAt DESC, aid DESC")
-    abstract fun observeDone(): Flow<List<DownloadEntity>>
+    /**
+     * 书架「已缓存」tab：只列下完的，**带上阅读进度**。
+     *
+     * `reading_progress` 是 LEFT JOIN —— 下完但从来没打开过的书 `pageIndex` 是 `NULL`，
+     * 那一行不画进度条（见 [DoneRow.progress]）。
+     *
+     * ⚠️ **因此这条 Flow 会跟着翻页重发。** 这在这里是**要的行为**：
+     * 从阅读器退回书架，进度条就该是新的。但如果哪天有别的地方要「只列下完的」，
+     * 别顺手复用这条 —— 它拖着 `reading_progress` 的依赖，
+     * 和 `observeDoneIds` 上写的那条坑是同一类。
+     */
+    @Query(
+        """
+        SELECT d.*, p.pageIndex AS readPageIndex
+        FROM downloads d
+        LEFT JOIN reading_progress p ON p.aid = d.aid
+        WHERE d.status = 'DONE'
+        ORDER BY d.updatedAt DESC, d.aid DESC
+        """,
+    )
+    abstract fun observeDone(): Flow<List<DoneRow>>
 
     /**
      * 全部下完的 aid —— 给列表页的封面角标用。

@@ -282,9 +282,11 @@ internal fun MetaInline(icon: ImageVector?, text: String) {
  *
  * 放进 `AnnotatedString` 之后，占位符在排版里算一个字符，`Text` 的
  * `maxLines` / `overflow` 覆盖整行 —— 只有真的放不下时，才从末尾开始省略。
+ *
+ * `internal` 而不是 `private`：书架「已缓存」那一行也用它，见 `CachedTab.kt`。
  */
 @Composable
-private fun MetaLine(items: List<AlbumMeta>) {
+internal fun MetaLine(items: List<AlbumMeta>) {
     val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
     val iconSize = with(LocalDensity.current) { META_ICON_SIZE.toDp() }
 

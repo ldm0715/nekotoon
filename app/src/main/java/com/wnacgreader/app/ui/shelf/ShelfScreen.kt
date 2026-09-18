@@ -86,8 +86,8 @@ private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
  *   分组条，一步就切，而且当前在哪个分组一直看得见。左边的 `⌕` 是给分组多到
  *   条里扫不完时用的（带搜索的完整列表）。
  * - 「浏览记录」：通用 `ListToolbar`，只有右边的视图切换 —— 这一列没有可筛的维度。
- * - 「已缓存」：什么都不给。那一列每条只有封面、标题和一排文字按钮，
- *   网格形态装不下。
+ * - 「已缓存」：通用 `ListToolbar`，也只有右边的视图切换。它现在是和另外两列
+ *   同一套行 / 卡片了（见 `CachedTab`），网格形态装得下。
  *
  * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
  * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
@@ -184,8 +184,8 @@ fun ShelfScreen(
         // 浏览记录 tab：只有右边的视图切换，用通用工具栏 —— 那一列没有可筛的维度，
         // 摆一个点了没用的筛选按钮是假的（同 `SearchScreen`）。
         //
-        // 「已缓存」不给任何工具条：那一列每条只有封面、标题和一排文字按钮，
-        // 网格形态装不下。
+        // 「已缓存」也用通用工具栏（只有右边的视图切换）：它现在是和另外两列同一套
+        // 行/卡片了，网格形态装得下。
         when (tab) {
             0 -> FavoriteGroupBar(
                 groups = groups,
@@ -198,7 +198,7 @@ fun ShelfScreen(
                 onViewModeChange = viewModel::setViewMode,
             )
 
-            1 -> ListToolbar(
+            else -> ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
             )
@@ -266,8 +266,9 @@ fun ShelfScreen(
                     else -> CachedTab(
                         items = cached,
                         imgDomains = imgDomains,
+                        viewMode = viewMode,
                         onOpen = onContinueReading,
-                        // 同上：点按离线接着读，长按看详情
+                        // 同上：点按离线接着读，长按看详情（网格视图里长按是操作菜单）
                         onOpenDetail = onOpenDetail,
                         onDelete = viewModel::deleteDownload,
                     )
@@ -408,13 +409,21 @@ private fun ShelfTab(
         return
     }
 
-    // 「读到 12/67」。AlbumGrid / AlbumList 只吃 AlbumBrief，进度得靠 aid 反查。
-    // 建一次 map，别在每张卡片里线性扫。
+    // 「读到 12 / 67」。
+    //
+    // **没读过的那种给「67 页」**：读过的行下面有一条进度条、上面有「读到 12/67」，
+    // 总页数已经在里面了；没读过的什么都没有，只有一行时间 —— 那时候告诉用户
+    // 「这本有多少页」才是他唯一想知道的事。
     val rowByAid = remember(rows) { rows.associateBy { it.album.aid } }
     val progressTextOf: (AlbumBrief) -> String? = { brief ->
-        rowByAid[brief.id]
-            ?.takeIf { it.hasProgress }
-            ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
+        rowByAid[brief.id]?.let { row ->
+            val total = row.pageCount ?: row.album.pages
+            if (row.hasProgress) {
+                "读到 ${(row.pageIndex ?: 0) + 1} / $total"
+            } else {
+                total.takeIf { it > 0 }?.let { "$it 页" }
+            }
+        }
     }
     val progressOf: (AlbumBrief) -> List<AlbumMeta>? = { brief ->
         progressTextOf(brief)?.let { listOf(AlbumMeta(it, Icons.AutoMirrored.Outlined.MenuBook)) }
