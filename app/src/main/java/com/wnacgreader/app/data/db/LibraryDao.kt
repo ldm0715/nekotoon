@@ -175,6 +175,25 @@ abstract class LibraryDao {
     abstract suspend fun renameGroup(id: Long, name: String)
 
     /**
+     * 钉住 / 取消钉住。钉住的才会出现在书架顶部的胶囊条上。
+     *
+     * 「默认」不在这张表里（它是合成的），所以这一列只对用户自己建的分组有意义。
+     */
+    @Query("UPDATE favorite_groups SET pinned = :pinned WHERE id = :id")
+    abstract suspend fun setGroupPinned(id: Long, pinned: Boolean)
+
+    /**
+     * 把这几本从**某一个**分组里移出。
+     *
+     * 只删成员行 —— **不动 `favorites`，也不碰别的分组**。
+     * 和 `deleteFavorite` 是两件事：那个是「取消收藏」，这个是「从这个分组里拿出来」。
+     *
+     * ⚠️ `aids` 必须非空：Room 对空 `List` 会生成 `IN ()`，SQLite 直接语法错。
+     */
+    @Query("DELETE FROM favorite_group_members WHERE groupId = :groupId AND aid IN (:aids)")
+    abstract suspend fun removeMembers(groupId: Long, aids: List<Long>)
+
+    /**
      * 解散分组：先清成员再删行。
      *
      * ⚠️ **不碰 `favorites`** —— 里面的作品原样退回「默认」，删分组不是取消收藏。

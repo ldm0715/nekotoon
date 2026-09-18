@@ -1,5 +1,6 @@
 package com.wnacgreader.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -45,6 +46,23 @@ data class FavoriteGroupEntity(
     val name: String,
     /** 决定弹层里的顺序（升序）。不按名字排 —— 用户建分组的顺序就是他脑子里的顺序。 */
     val createdAt: Long,
+    /**
+     * 是否钉在书架顶部的胶囊条上。
+     *
+     * **默认为 `true`**：新建一个分组是用户的主动动作，建完就该在条上看得见。
+     * 不想让它占位再去弹层里取消钉住 —— 「建完就凭空消失」比「多占一格」难理解得多。
+     *
+     * ⚠️ **`@ColumnInfo(defaultValue = "1")` 不能删。** Room 的 schema 校验会把
+     * `PRAGMA table_info` 里的 `dflt_value` 和导出的 schema 逐项比对 ——
+     * 这里不声明 SQL 默认值，导出的 `createSql` 就是 `` `pinned` INTEGER NOT NULL ``（无默认），
+     * 而 `MIGRATION_3_4` 那条 `ADD COLUMN ... NOT NULL DEFAULT 1` 建出来的列**有**默认值，
+     * 两者对不上 → 首次打开数据库时抛 `Migration didn't properly handle ...`。
+     * 编译期完全发现不了，装机才崩。
+     *
+     * 而 `DEFAULT` 本身也是必须的：SQLite 不允许往非空表上加 `NOT NULL` 且无默认值的列。
+     */
+    @ColumnInfo(defaultValue = "1")
+    val pinned: Boolean = true,
 )
 
 /**

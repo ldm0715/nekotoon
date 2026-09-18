@@ -165,7 +165,7 @@ wnacgReader/
         │       │   ├── net/               DohDns ★ · LineManager ★
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
         │       │   │                      HttpClients（api / image / download / probe 四个 client）
-        │       │   ├── db/                LibraryDatabase ★（v3，靠手写 Migration 升级）
+        │       │   ├── db/                LibraryDatabase ★（v4，靠手写 Migration 升级）
         │       │   │                      LibraryDao · DownloadDao
         │       │   │                      LibraryEntities · DownloadEntities
         │       │   │                      —— 表：albums / favorites / favorite_groups
@@ -219,10 +219,12 @@ wnacgReader/
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab，**三列共用视图模式**）
-        │           │                      ⚠️ 后两列有搜索 + 多选批量删除（见 shelf-search-and-multiselect.md）
+        │           │                      ⚠️ 三列都有搜索 + 多选批量删除；收藏那份**仅限当前分组**
+        │           │                      （见 shelf-search-and-multiselect.md / favorites-pin-and-multiselect.md）
         │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
-        │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条）
+        │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条：
+        │           │                      **只显示钉住的** + 搜索 / 多选，见 favorites-pin-and-multiselect.md）
         │           │                      FavoriteGroupSheet ★（⌕ 打开的找/管弹层）
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
@@ -232,7 +234,7 @@ wnacgReader/
         │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）
         │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
-        ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v3）
+        ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v4）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiBodyCodeTest.kt
             ├── data/api/ApiUrlsTest.kt
@@ -467,6 +469,12 @@ GET {base}/?ctl=api&act={action}
 界面按动作分三种形态（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md) §二）：
 书架顶部一条**常驻胶囊条**负责快切，`⌕` 打开**带搜索的行列表弹层**负责找与管，
 长按作品 / 详情页 ♥ / 阅读器 ♥ 打开**勾选行弹层**负责多选。
+
+**再后续**（见 [`changes/favorites-pin-and-multiselect.md`](./changes/favorites-pin-and-multiselect.md)）：
+DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）。
+胶囊条改成**只显示钉住的分组**（外加 `默认` 和当前选中项），`⌕` 从行首挪到最右；
+收藏列也补上了搜索与多选（**作用范围仅限当前分组**），
+底部批量动作为「移出分组」+「取消收藏」两个。
 
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 

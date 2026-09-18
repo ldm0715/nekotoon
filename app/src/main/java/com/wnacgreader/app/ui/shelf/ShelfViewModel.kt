@@ -148,6 +148,32 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { runCatching { container.downloadRepo.deleteLocal(aid) } }
     }
 
+    /** 钉住 / 取消钉住。钉住的才出现在顶部胶囊条上。 */
+    fun setGroupPinned(id: Long, pinned: Boolean) {
+        viewModelScope.launch { runCatching { library.setGroupPinned(id, pinned) } }
+    }
+
+    /**
+     * 把这几本从**当前分组**里移出。**不动收藏本身，也不碰别的分组。**
+     *
+     * 和 [unfavorite] 是两件事，别混 —— 这个只是解除归属。
+     */
+    fun removeFromGroup(groupId: Long, aids: List<Long>) {
+        if (aids.isEmpty()) return
+        viewModelScope.launch { runCatching { library.removeFromGroup(groupId, aids) } }
+    }
+
+    /**
+     * 批量取消收藏。**所有分组里都会消失。**
+     *
+     * ⚠️ 走 `LibraryRepo.unfavorite`，它逐个复用 `setFavorite` 那条带级联清理的路径 ——
+     * 直接 DELETE `favorites` 会留下孤儿成员行，「再收藏」时作品会回到原来的分组。
+     */
+    fun unfavorite(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        viewModelScope.launch { runCatching { library.unfavorite(aids) } }
+    }
+
     /** 批量删除已缓存。逐条走 [deleteDownload] 那条路径（删目录 + 删行）。 */
     fun deleteDownloads(aids: List<Long>) {
         if (aids.isEmpty()) return

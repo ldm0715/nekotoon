@@ -80,6 +80,8 @@ fun FavoriteGroupSheet(
     onCreate: (String) -> Unit,
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
+    /** 钉住 / 取消钉住。钉住的才出现在顶部胶囊条上。 */
+    onSetPinned: (Long, Boolean) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -140,6 +142,8 @@ fun FavoriteGroupSheet(
                                 trailing = {
                                     ManageMenu(
                                         name = item.name,
+                                        pinned = item.pinned,
+                                        onTogglePinned = { onSetPinned(item.id!!, !item.pinned) },
                                         onRename = { renaming = item },
                                         onDelete = { deleting = item },
                                     )
@@ -224,6 +228,8 @@ fun FavoriteGroupSheet(
 @Composable
 private fun ManageMenu(
     name: String,
+    pinned: Boolean,
+    onTogglePinned: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -237,6 +243,15 @@ private fun ManageMenu(
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            // 文案写的是**点下去会变成什么**（同工具条那两个切换键）——
+            // 写当前状态的话，用户分不清这一行是在描述现状还是可以按
+            DropdownMenuItem(
+                text = { Text(if (pinned) "取消钉住" else "钉住") },
+                onClick = {
+                    menuOpen = false
+                    onTogglePinned()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("重命名") },
                 onClick = {

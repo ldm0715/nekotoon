@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HistoryEntity::class,
         DownloadEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -89,6 +89,26 @@ abstract class LibraryDatabase : RoomDatabase() {
                         "`groupId` INTEGER NOT NULL, " +
                         "`aid` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`groupId`, `aid`))",
+                )
+            }
+        }
+
+        /**
+         * v3 → v4：`favorite_groups` 加 `pinned`（是否钉在顶部胶囊条上）。
+         *
+         * ⚠️ **`DEFAULT 1` 不是随手写的。** 已有分组升级后必须全部保持可见 ——
+         * 给 0 的话用户升一次版本，分组条会瞬间空掉、只剩「默认」，
+         * 看起来就是「我的分组没了」。新增默认为 `true` 也是同一个理由
+         * （见 `FavoriteGroupEntity.pinned`）。
+         *
+         * `ALTER TABLE ... ADD COLUMN` 的形状（含 `NOT NULL DEFAULT`）要与
+         * v4 schema 的 `createSql` 对得上，同 `MIGRATION_1_2` / `MIGRATION_2_3`
+         * 顶部那条警告。
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `favorite_groups` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 1",
                 )
             }
         }

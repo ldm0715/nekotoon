@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,26 +55,35 @@ import com.wnacgreader.app.ui.theme.Spacing
  *
  * ```
  * ┌──────────────────────────────────────────────┐
- * │ ⌕  [默认 12] [本子 5] [待读 3] … ＞     ▦    │
+ * │ [默认 12] [本子 5] [待读 3] … ＞  ⌕ 🔍 ☑ ▦  │
  * └──────────────────────────────────────────────┘
  * ```
+ *
+ * ⚠️ 右边固定四个图标就是 192dp，留给胶囊的只剩 200dp 出头（约两个）。
+ * 钉住之后胶囊数量由用户自己控制，加上自动滚动，够用；真机上觉得挤的话，
+ * 备选是把 `⌕` 做成条尾跟着内容滚的「⋯ 全部」胶囊。
  *
  * ## 为什么常驻，而不是收进弹层
  *
  * 换分组是这个页面最高频的动作。收进弹层意味着每次都要「点开 → 找 → 点 → 弹层关闭」
  * 四步，还得先接受一次全屏遮罩。摊在顶上是一步，而且**当前在哪个分组一直看得见**。
  *
- * ## 分组太多时怎么办 ★
+ * ## 条上只放**钉住**的分组 ★
  *
- * 横向滚动是 O(n) 的，几十个分组靠滚是找不到的。所以左边那个 `⌕` 不是装饰：
- * 它打开 [FavoriteGroupSheet] —— 一张**带搜索的完整列表**。
- * 两者的分工是：
+ * 横向滚动是 O(n) 的，几十个分组靠滚是找不到的。现在的分工是：
  *
- * - **常驻条**：在常用的三五个之间快切，不开任何东西
- * - **弹层**：分组多到条里扫不完时，打字定位；顺带承担新建 / 重命名 / 删除
+ * - **常驻条**：只显示**钉住的**那些（外加合成的「默认」），在常用的三五个之间快切
+ * - **弹层**（右边那个 `⌕`）：全部分组 + 打字定位，顺带承担钉住 / 新建 / 重命名 / 删除
+ *
+ * 所以「分组太多」不再靠滚，而是**用户自己决定哪几个值得占位置**。
+ * 新建的分组默认钉住（见 `FavoriteGroupEntity.pinned`）—— 建完就凭空消失更难理解。
+ *
+ * ⚠️ **当前选中的分组即使没钉住也要显示。** 在弹层里选了一个没钉住的分组之后，
+ * 条上如果没有它，就没有任何胶囊是高亮的 —— 用户会以为自己停在「默认」上，
+ * 而列表其实是筛过的。所以可见列表 = `默认` + 钉住的 + **当前选中项**。
  *
  * 另外，条会**自动滚到当前选中的分组**上（见下面的 `LaunchedEffect`），
- * 所以从弹层里选完回来，条上停在的位置本身就是上下文。
+ * 从弹层里选完回来，条上停在的位置本身就是上下文。
  *
  * ## 顺序按创建时间，不按使用频率
  *
@@ -95,13 +106,23 @@ fun FavoriteGroupBar(
     onDelete: (FavoriteGroupItem) -> Unit,
     onViewModeChange: (AlbumViewMode) -> Unit,
     modifier: Modifier = Modifier,
+    /** 搜索作品标题。和 `⌕`（搜分组名）是两件事。 */
+    onSearchClick: (() -> Unit)? = null,
+    /** 多选。作用范围仅限当前分组。 */
+    onSelectClick: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
 
+    // 条上只放钉住的 + 当前选中项（理由见文件头）。
+    // 「默认」恒在：它是「全部收藏」，去掉就没地方退回全量了。
+    val visible = remember(groups, selectedId) {
+        groups.filter { it.id == null || it.pinned || it.id == selectedId }
+    }
+
     // 选中项自动滚进视野。key 只挂 selectedId —— 挂上 groups 的话，
     // 建一个新分组就会把条拽走一次。
-    LaunchedEffect(selectedId) {
-        val index = groups.indexOfFirst { it.id == selectedId }
+    LaunchedEffect(selectedId, visible) {
+        val index = visible.indexOfFirst { it.id == selectedId }
         if (index >= 0) listState.animateScrollToItem(index)
     }
 
@@ -109,21 +130,13 @@ fun FavoriteGroupBar(
         modifier = modifier.fillMaxWidth().height(TOOLBAR_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onOpenSheet) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = "搜索 / 管理分组",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
         LazyRow(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(start = Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            items(groups, key = { it.id ?: DEFAULT_KEY }) { item ->
+            items(visible, key = { it.id ?: DEFAULT_KEY }) { item ->
                 Box {
                     var menuOpen by remember { mutableStateOf(false) }
 
@@ -161,6 +174,30 @@ fun FavoriteGroupBar(
                         )
                     }
                 }
+            }
+        }
+
+        // ⌕ 在**最右**、紧挨视图切换键。
+        //
+        // 它在行首时占的是固定宽度，而且把胶囊整体右推；挪到右边之后，
+        // 「左边是内容、右边是操作」这条和 `ListToolbar` 一致了。
+        IconButton(onClick = onOpenSheet) {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = "搜索 / 管理分组",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (onSearchClick != null) {
+            IconButton(onClick = onSearchClick) {
+                Icon(Icons.Filled.ManageSearch, contentDescription = "搜索作品")
+            }
+        }
+
+        if (onSelectClick != null) {
+            IconButton(onClick = onSelectClick) {
+                Icon(Icons.Filled.Checklist, contentDescription = "多选")
             }
         }
 

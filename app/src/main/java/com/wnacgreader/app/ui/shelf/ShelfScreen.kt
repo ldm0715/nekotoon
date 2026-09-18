@@ -17,7 +17,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -62,13 +64,28 @@ import com.wnacgreader.app.ui.theme.Spacing
 private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
 
 /**
- * 待确认的批量删除。
+ * 待确认的批量操作。
  *
- * 带上 `cached` 是因为**两列的确认文案不一样**：已缓存删的是本机文件，
- * 浏览记录删的是「记录 + 阅读进度」。同一个对话框按它分岔，
- * 比开两个对话框少一半重复。
+ * 三种动作的确认文案差别很大（一个是删本机文件、一个是删记录 + 进度、
+ * 一个是移出分组、一个是取消收藏），所以带上是哪一种。
+ * **共用一个对话框**，按 `kind` 分岔 —— 比开四个对话框少四分之三的重复。
  */
-private data class PendingDelete(val cached: Boolean, val aids: List<Long>)
+private enum class DeleteKind { HISTORY, CACHED, REMOVE_FROM_GROUP, UNFAVORITE }
+
+private fun DeleteKind.title(count: Int): String = when (this) {
+    DeleteKind.REMOVE_FROM_GROUP -> if (count == 1) "移出这一条？" else "移出这 $count 条？"
+    DeleteKind.UNFAVORITE -> if (count == 1) "取消收藏这一条？" else "取消这 $count 条的收藏？"
+    else -> if (count == 1) "删除这一条？" else "删除这 $count 条？"
+}
+
+/** 确认键上写的是**动作**，不是笼统的「确定」—— 四个动作差别很大，写清楚才防误触。 */
+private fun DeleteKind.confirmLabel(): String = when (this) {
+    DeleteKind.CACHED, DeleteKind.HISTORY -> "删除"
+    DeleteKind.REMOVE_FROM_GROUP -> "移出"
+    DeleteKind.UNFAVORITE -> "取消收藏"
+}
+
+private data class PendingDelete(val kind: DeleteKind, val aids: List<Long>)
 
 /**
  * 书架。
@@ -161,7 +178,11 @@ fun ShelfScreen(
     /** 待确认的批量删除。带上「哪一列」—— 两列的确认文案不一样。 */
     var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
 
-    // 过滤逻辑在 `ShelfFilter.kt` —— 那里解释了为什么不写在这个文件里
+    // 过滤逻辑在 `ShelfFilter.kt` —— 那里解释了为什么不写在这个文件里。
+    //
+    // ⚠️ 收藏那份喂进去的是 `favorites`（**已经按分组筛过**），所以搜索天然只作用于
+    // 当前分组。喂全量的话，在某个分组里搜索会冒出别的分组的作品。
+    val favoritesShown = remember(favorites, query) { filterFavorites(favorites, query) }
     val historyShown = remember(history, query) { filterHistory(history, query) }
     val cachedShown = remember(cached, query) { filterCached(cached, query) }
 
@@ -174,12 +195,15 @@ fun ShelfScreen(
     //
     // 两个 `remember` 都**无条件执行**（不用 `when (tab)` 分支）：
     // 分支会让 remember 槽位错位，那是这套代码库里已经踩过的坑（见 `ShelfTab` 的注释）。
+    val favoritesIds = remember(favoritesShown) { favoritesShown.mapTo(HashSet()) { it.album.aid } }
     val historyIds = remember(historyShown) { historyShown.mapTo(HashSet()) { it.album.aid } }
     val cachedIds = remember(cachedShown) { cachedShown.mapTo(HashSet()) { it.download.aid } }
     val visibleIds: Set<Long> = when (tab) {
+        // 收藏那份是「当前分组 + 当前查询」的交集，所以「全选」选的正是当前分组
+        // 里筛出来的那些 —— 用户要的「作用仅限当前分组」
+        0 -> favoritesIds
         1 -> historyIds
-        2 -> cachedIds
-        else -> emptySet()
+        else -> cachedIds
     }
     // 已经满足时复用原实例，否则每次组合都产出新 Set，下游白白重组（同 DownloadsViewModel）
     val effectiveSelected = remember(selected, visibleIds) {
@@ -256,8 +280,34 @@ fun ShelfScreen(
         //
         // 「已缓存」也用通用工具栏（只有右边的视图切换）：它现在是和另外两列同一套
         // 行/卡片了，网格形态装得下。
-        when (tab) {
-            0 -> FavoriteGroupBar(
+        // 三列各自三种形态，占的是同一个位置：平时 / 搜索中 / 多选中。
+        //
+        // **搜索态和多选态互斥** —— 进多选时先关掉搜索，否则「全选」选的是
+        // 筛完的那一部分，而用户以为是全部，这笔账说不清。
+        when {
+            selecting -> SelectionToolbar(
+                selectedCount = effectiveSelected.size,
+                allSelected = allSelected,
+                onToggleSelectAll = {
+                    // 同一个按钮点两下：全选 / 取消全选。
+                    // 选的是**当前可见**的那些（分组 + 查询筛完之后的那份）。
+                    selected = if (allSelected) emptySet() else visibleIds
+                },
+                onExit = { exitSelection() },
+            )
+
+            searching -> SearchBar(
+                query = query,
+                onQueryChange = { query = it },
+                onClose = {
+                    searching = false
+                    query = ""
+                },
+                placeholder = "搜索标题",
+            )
+
+            // 收藏列平时是分组条（它自带 `⌕` + 视图切换，这一轮又多了搜索和多选）
+            tab == 0 -> FavoriteGroupBar(
                 groups = groups,
                 selectedId = selectedGroupId,
                 viewMode = viewMode,
@@ -266,40 +316,16 @@ fun ShelfScreen(
                 onRename = { renaming = it },
                 onDelete = { deleting = it },
                 onViewModeChange = viewModel::setViewMode,
+                onSearchClick = { searching = true },
+                onSelectClick = { selecting = true },
             )
 
-            // 三种形态占同一个位置：平时 / 搜索中 / 多选中。
-            // **搜索态和多选态互斥** —— 进多选时先关掉搜索，否则「全选」选的是
-            // 筛完的那一部分，而用户以为是全部，这笔账说不清。
-            else -> when {
-                selecting -> SelectionToolbar(
-                    selectedCount = effectiveSelected.size,
-                    allSelected = allSelected,
-                    onToggleSelectAll = {
-                        // 同一个按钮点两下：全选 / 取消全选。
-                        // 选的是**当前可见**的那些（搜索过滤后就是筛出来的那些）。
-                        selected = if (allSelected) emptySet() else visibleIds
-                    },
-                    onExit = { exitSelection() },
-                )
-
-                searching -> SearchBar(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onClose = {
-                        searching = false
-                        query = ""
-                    },
-                    placeholder = "搜索标题",
-                )
-
-                else -> ListToolbar(
-                    viewMode = viewMode,
-                    onViewModeChange = viewModel::setViewMode,
-                    onSearchClick = { searching = true },
-                    onSelectClick = { selecting = true },
-                )
-            }
+            else -> ListToolbar(
+                viewMode = viewMode,
+                onViewModeChange = viewModel::setViewMode,
+                onSearchClick = { searching = true },
+                onSelectClick = { selecting = true },
+            )
         }
 
         Box(Modifier.weight(1f)) {
@@ -320,15 +346,22 @@ fun ShelfScreen(
                 }
                 when (page) {
                     0 -> ShelfTab(
-                        rows = favorites,
+                        rows = favoritesShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
-                        emptyText = if (selectedGroupId == null) {
-                            "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
-                        } else {
-                            "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
+                        // 搜不到时不要说「还没有收藏」—— 那句会让用户以为收藏丢了
+                        emptyText = when {
+                            query.isNotBlank() -> "没有匹配的作品。"
+                            selectedGroupId == null ->
+                                "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
+                            else ->
+                                "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
                         },
-                        onClick = onOpenDetail,
+                        // 多选态下点一下是**勾选**，不是进详情
+                        onClick = { id -> if (selecting) toggleSelect(id) else onOpenDetail(id) },
+                        selectedOf = { brief ->
+                            if (selecting) brief.id in effectiveSelected else null
+                        },
                         onAlbumLongClick = { groupTarget = it },
                         // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
                         showFavoriteBadge = false,
@@ -386,7 +419,9 @@ fun ShelfScreen(
                         },
                         // 单条删除（行内按钮 / 网格长按菜单）和批量删除走**同一个确认框**，
                         // 所以这里只是把「要删哪几个」交给上面
-                        onRequestDelete = { aids -> pendingDelete = PendingDelete(cached = true, aids = aids) },
+                        onRequestDelete = { aids ->
+                            pendingDelete = PendingDelete(DeleteKind.CACHED, aids)
+                        },
                         onOpenDetail = onOpenDetail,
                     )
                 }
@@ -395,12 +430,49 @@ fun ShelfScreen(
 
         // 批量操作条：只在多选态出现，放在列表**之外**
         // （`Column` 里 `Box(weight(1f))` 的兄弟位置），否则会跟着列表一起滚
-        if (selecting && tab != 0) {
+        if (selecting) {
             SelectionActionBar {
+                // 「移出分组」只在**选中了具体分组**时才有意义 ——
+                // 「默认」是「全部收藏」这个虚拟集合，没有「移出去」可言，
+                // 摆一个点了没用的按钮是假的。
+                if (tab == 0 && selectedGroupId != null) {
+                    SecondaryButton(
+                        onClick = {
+                            pendingDelete = PendingDelete(
+                                kind = DeleteKind.REMOVE_FROM_GROUP,
+                                aids = effectiveSelected.toList(),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = effectiveSelected.isNotEmpty(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.RemoveCircleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("移出分组")
+                    }
+                }
+
+                val (label, icon) = if (tab == 0) {
+                    // 收藏列剩下那个是「取消收藏」——比「删除」重，
+                    // 因为它连别的分组里的归属一起拿掉
+                    "取消收藏" to Icons.Filled.FavoriteBorder
+                } else {
+                    "删除" to Icons.Outlined.DeleteOutline
+                }
+                val kind = when {
+                    tab == 0 -> DeleteKind.UNFAVORITE
+                    tab == 2 -> DeleteKind.CACHED
+                    else -> DeleteKind.HISTORY
+                }
+
                 SecondaryButton(
                     onClick = {
                         pendingDelete = PendingDelete(
-                            cached = tab == 2,
+                            kind = kind,
                             aids = effectiveSelected.toList(),
                         )
                     },
@@ -409,12 +481,12 @@ fun ShelfScreen(
                     enabled = effectiveSelected.isNotEmpty(),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = icon,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(Spacing.xs))
-                    Text("删除")
+                    Text(label)
                 }
             }
         }
@@ -422,35 +494,57 @@ fun ShelfScreen(
 
     pendingDelete?.let { pending ->
         val count = pending.aids.size
+        // 分组名进确认文案 —— 「移出分组」不点名的话用户不知道移出的是哪个
+        val groupName = groups.firstOrNull { it.id == selectedGroupId }?.name.orEmpty()
+
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(if (count == 1) "删除这一条？" else "删除这 $count 条？") },
+            title = { Text(pending.kind.title(count)) },
             text = {
                 Text(
-                    if (pending.cached) {
+                    when (pending.kind) {
                         // 已缓存删的是本机文件 —— 这可能是用户唯一留存的一份内容
-                        "会删掉这 $count 本本机上的全部页图，删了要重新下。"
-                    } else {
+                        DeleteKind.CACHED ->
+                            "会删掉这 $count 本本机上的全部页图，删了要重新下。"
+
                         // ⚠️ 「阅读进度也一起清掉」必须写出来。用户确认的就是这件事，
                         // 含糊成「从浏览记录里删掉」等于骗人 —— 详情页那句
                         // 「继续阅读（第 13 / 67 页）」会跟着消失。
-                        "会把这 $count 本从浏览记录里删掉，阅读进度也一起清掉，" +
-                            "下次打开从第 1 页开始。"
+                        DeleteKind.HISTORY ->
+                            "会把这 $count 本从浏览记录里删掉，阅读进度也一起清掉，" +
+                                "下次打开从第 1 页开始。"
+
+                        // 说清楚「只是移出」，否则用户会以为连收藏一起没了
+                        DeleteKind.REMOVE_FROM_GROUP ->
+                            "会把这 $count 本从「$groupName」里移出，" +
+                                "收藏和其他分组都不受影响。"
+
+                        // ⚠️ 最后半句是用户真正在赌的东西：他可能只是想清空分组，
+                        // 以为再收一次就回来了，而实际上分组归属已经被一起清掉了。
+                        DeleteKind.UNFAVORITE ->
+                            "会取消这 $count 本的收藏，所有分组里都会消失，" +
+                                "重新收藏不会回到原来的分组。"
                     },
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     val aids = pending.aids
+                    val kind = pending.kind
+                    val groupId = selectedGroupId
                     pendingDelete = null
-                    // 删完退出多选态：列表已经变了，留着一堆勾选没有意义
+                    // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
                     exitSelection()
-                    if (pending.cached) {
-                        viewModel.deleteDownloads(aids)
-                    } else {
-                        viewModel.forgetHistory(aids)
+                    when (kind) {
+                        DeleteKind.CACHED -> viewModel.deleteDownloads(aids)
+                        DeleteKind.HISTORY -> viewModel.forgetHistory(aids)
+                        // 「移出分组」只有在选中了具体分组时才会被发起，这里再兜一次
+                        DeleteKind.REMOVE_FROM_GROUP ->
+                            groupId?.let { viewModel.removeFromGroup(it, aids) }
+
+                        DeleteKind.UNFAVORITE -> viewModel.unfavorite(aids)
                     }
-                }) { Text("删除") }
+                }) { Text(pending.kind.confirmLabel()) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
@@ -470,6 +564,7 @@ fun ShelfScreen(
             onCreate = viewModel::createGroup,
             onRename = viewModel::renameGroup,
             onDelete = viewModel::deleteGroup,
+            onSetPinned = viewModel::setGroupPinned,
         )
     }
 

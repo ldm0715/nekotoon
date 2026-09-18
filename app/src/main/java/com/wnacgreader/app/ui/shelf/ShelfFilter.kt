@@ -25,6 +25,15 @@ import com.wnacgreader.app.ui.common.titleMatches
 internal fun filterHistory(rows: List<ShelfRow>, query: String): List<ShelfRow> =
     if (query.isBlank()) rows else rows.filter { titleMatches(it.album.title, query) }
 
+/**
+ * 按标题过滤「收藏」。
+ *
+ * ⚠️ 传进来的必须是**已经按分组筛过**的那份（`ShelfViewModel.favorites`）——
+ * 用户要的是「搜索仅限当前分组」。喂全量收藏的话，在某个分组里搜索会冒出别的分组的作品。
+ */
+internal fun filterFavorites(rows: List<ShelfRow>, query: String): List<ShelfRow> =
+    if (query.isBlank()) rows else rows.filter { titleMatches(it.album.title, query) }
+
 /** 同 [filterHistory]，数据源是「已缓存」那一列。 */
 internal fun filterCached(rows: List<DoneRow>, query: String): List<DoneRow> =
     if (query.isBlank()) rows else rows.filter { titleMatches(it.download.title, query) }
