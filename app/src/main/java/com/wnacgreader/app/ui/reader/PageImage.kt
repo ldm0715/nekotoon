@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import com.wnacgreader.app.data.repo.ReaderPage
@@ -38,11 +39,14 @@ fun PageImage(
     /** 重拉 `act=pages`。签名过期时这是唯一有效的动作。 */
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 画面调节滤镜。调用方要 `remember` 住，见 `ImageAdjust.toColorFilter`。 */
+    colorFilter: ColorFilter? = null,
 ) {
     ReaderPageImage(
         page = page,
         highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
+        colorFilter = colorFilter,
         // 开等待提示：加了逐页退避之后，重试到顶最长要 14 秒才轮到下面的 onExhausted，
         // 中途不给反馈用户只能盯着空白页。见 ReaderPageImage 的说明。
         waitHint = true,

@@ -1,0 +1,187 @@
+package com.wnacgreader.app.ui.common
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.DownloadStatus
+
+/**
+ * 作品级操作的顶栏开关：收藏与下载。
+ *
+ * **详情页和阅读器共用同一对** —— 同一件事在两个页面表现成两样（图标不一样、
+ * 点了以后行为不一样、删缓存的措辞不一样），用户就该怀疑它们是不是同一件事了。
+ * 这和 `DownloadFormat.statusText` 抽出下载状态文案是同一条原则。
+ *
+ * 两个开关都是**纯开关**：只负责「加了没有 / 点了就加」，进度和控制全在下载页。
+ * 阅读器和详情页都只留一行只读状态，不在顶栏做控制。
+ */
+
+/**
+ * 收藏开关。状态由调用方从 `LibraryRepo.observeFavorite(aid)` 推过来。
+ *
+ * ⚠️ 调用方负责**乐观更新**（先翻本地状态再落库），见 `DetailViewModel.toggleFavorite`。
+ */
+@Composable
+fun FavoriteToggle(
+    favorite: Boolean,
+    onToggle: () -> Unit,
+) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            contentDescription = if (favorite) "取消收藏" else "收藏",
+            tint = if (favorite) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+/** 超过这个页数就先弹体积确认。495 页的样本实测约 280MB。 */
+private const val BIG_ALBUM_PAGES = 200
+
+/**
+ * 下载开关，**连同它需要的两个确认框**。
+ *
+ * 按下时的分支：
+ * - 还没有条目 → 页数超阈值先确认体积，否则直接入队
+ * - 刚入队、一个字节都没下 → **直接移除**，不弹框。没有东西可删，
+ *   拿「会删掉全部页图」的破坏性弹窗吓人是不诚实的
+ * - 其余 → 弹「移除 / 删除缓存」确认
+ *
+ * ⚠️ 入队**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。所以「加入队列」
+ * 之后必须给反馈（详情页是那一行只读状态），否则用户会以为点了没反应。
+ *
+ * @param pageCount 作品总页数。详情没读出来时传 0，此时按钮也不该被渲染。
+ */
+@Composable
+fun DownloadToggle(
+    download: DownloadEntity?,
+    pageCount: Int,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var confirmBig by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
+
+    IconButton(
+        onClick = {
+            when {
+                download == null ->
+                    if (pageCount > BIG_ALBUM_PAGES) confirmBig = true else onAdd()
+
+                // 一个字节都还没下 —— 没什么可删的，直接移除更顺手
+                download.status == DownloadStatus.PAUSED && download.doneCount == 0 -> onRemove()
+
+                else -> pendingRemove = download
+            }
+        },
+    ) {
+        Icon(
+            imageVector = if (download == null) {
+                Icons.Outlined.Download
+            } else {
+                Icons.Filled.DownloadDone
+            },
+            contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
+            tint = if (download == null) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        )
+    }
+
+    if (confirmBig) {
+        ConfirmAddDownload(
+            pageCount = pageCount,
+            onConfirm = {
+                confirmBig = false
+                onAdd()
+            },
+            onDismiss = { confirmBig = false },
+        )
+    }
+
+    pendingRemove?.let { item ->
+        ConfirmRemoveDownload(
+            item = item,
+            onConfirm = {
+                onRemove()
+                pendingRemove = null
+            },
+            onDismiss = { pendingRemove = null },
+        )
+    }
+}
+
+/**
+ * 加入下载队列前的体积确认。
+ *
+ * 495 页的样本实测约 280MB，写进应用私有目录之前该让用户知道自己在干什么。
+ */
+@Composable
+private fun ConfirmAddDownload(
+    pageCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("加入下载队列？") },
+        text = {
+            Text(
+                "这本有 $pageCount 页，按每页平均 0.5 MB 估算约 " +
+                    "${pageCount / 2} MB，会存进应用私有目录。",
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("加入队列") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+/**
+ * 移除下载条目 / 删除本地缓存的二次确认。
+ *
+ * ⚠️ 文案按「有没有东西可删」分两种：对一个刚加入队列、一个字节都还没下的本
+ * 说「会删掉 N 页」是假话。
+ */
+@Composable
+private fun ConfirmRemoveDownload(
+    item: DownloadEntity,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val downloaded = item.status == DownloadStatus.DONE
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (downloaded) "删除已下载的缓存？" else "从下载队列移除？") },
+        text = {
+            Text(
+                if (downloaded) {
+                    "这本的 ${item.pageCount} 页会从本机删掉，删了要重新下。"
+                } else {
+                    "已下载的 ${item.doneCount} 页缓存会一起删掉，删了要重新下。"
+                },
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("删除") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}

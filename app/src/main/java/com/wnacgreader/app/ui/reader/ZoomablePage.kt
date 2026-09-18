@@ -8,7 +8,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,37 +58,29 @@ class ZoomState {
 }
 
 /**
- * 单页图片：按 [ReaderPage.width] / [ReaderPage.height] 预分配占位（避免加载完布局跳动），
- * 支持双指缩放、双击缩放、放大后拖动。
+ * 一屏内容的**手势与缩放容器**：双指缩放、双击缩放、放大后拖动，以及左 / 中 / 右三个点击区。
  *
- * [onTapLeft] / [onTapRight] / [onTapCenter] 对应三个点击区域。
- * 放大状态下**不响应点击翻页** —— 那时候用户的意图是看细节，不是翻页。
+ * 抽出来是因为一屏不一定是一页 —— 双页模式下是并排的两页。
+ * 「一屏一个 [ZoomState]、一层 `graphicsLayer`、一次 [ZoomState.clampOffset]」
+ * 这件事必须发生在**整体**上：两页各自缩放的话，夹取范围会按半屏算，
+ * 放大后图像会互相错位。所以容器只认 `modifier` 给的尺寸，内容由 `content` 决定。
+ *
+ * [modifier] 负责占位尺寸：
+ * - 上下滚动模式传 `aspectRatio(w/h)` —— 图片没到之前就有正确高度，列表不跳
+ * - 左右翻页 / 双页模式传 `fillMaxSize()` —— 一屏一单元，页图在里面 `Fit`
  */
 @Composable
-fun ZoomablePage(
-    page: ReaderPage,
-    highSpeed: Boolean,
+fun ZoomableBox(
     zoom: ZoomState,
     onClickLeft: () -> Unit,
     onClickRight: () -> Unit,
     onClickCenter: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
-    /** 重拉 `act=pages`。一页的所有图片域名都失败时由用户触发。 */
-    onReload: () -> Unit,
     modifier: Modifier = Modifier,
-    fillHeight: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val aspect = if (page.width > 0 && page.height > 0) {
-        page.width.toFloat() / page.height.toFloat()
-    } else {
-        0.72f
-    }
-
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect))
-            .background(Color.Black),
+        modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
@@ -120,24 +116,135 @@ fun ZoomablePage(
                         },
                     )
                 },
-        ) {
-            // 工作场合模式下「不出图」—— 完全不发请求，只给页码占位
-            if (imagesSuppressed(LocalWorkMode.current)) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "第 ${page.displayNumber} 页",
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
-                }
-            } else {
-                // 失败重试 + 等待提示都在里面；**不换图片域名**（域名由设置页决定）
-                PageImage(
-                    page = page,
+            content = content,
+        )
+    }
+}
+
+/**
+ * 单页：按 [ReaderPage.width] / [ReaderPage.height] 预分配占位（避免加载完布局跳动）。
+ *
+ * [onClickLeft] / [onClickRight] / [onClickCenter] 对应三个点击区域。
+ * 放大状态下**不响应点击翻页** —— 那时候用户的意图是看细节，不是翻页。
+ */
+@Composable
+fun ZoomablePage(
+    page: ReaderPage,
+    highSpeed: Boolean,
+    zoom: ZoomState,
+    onClickLeft: () -> Unit,
+    onClickRight: () -> Unit,
+    onClickCenter: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+    /** 重拉 `act=pages`。一页的所有图片域名都失败时由用户触发。 */
+    onReload: () -> Unit,
+    modifier: Modifier = Modifier,
+    fillHeight: Boolean = false,
+    colorFilter: ColorFilter? = null,
+) {
+    val aspect = if (page.width > 0 && page.height > 0) {
+        page.width.toFloat() / page.height.toFloat()
+    } else {
+        0.72f
+    }
+
+    ZoomableBox(
+        zoom = zoom,
+        onClickLeft = onClickLeft,
+        onClickRight = onClickRight,
+        onClickCenter = onClickCenter,
+        onZoomChanged = onZoomChanged,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect)),
+    ) {
+        PageSlot(page = page, highSpeed = highSpeed, onReload = onReload, colorFilter = colorFilter)
+    }
+}
+
+/**
+ * 双页：一屏并排两页，**共用同一个 [ZoomState]**，缩放 / 拖动作用在整个跨页上。
+ *
+ * [right] 为 null 时（首屏独占、或页数为奇数的末屏）右半边放等宽 `Spacer`，
+ * 让单独那一页保持**半宽左对齐** —— 与成对时的版面一致，翻页时图像不会突然变大。
+ * 居中的话单页会比相邻屏大一倍，翻页时很跳。
+ */
+@Composable
+fun ZoomableSpread(
+    left: ReaderPage,
+    right: ReaderPage?,
+    highSpeed: Boolean,
+    zoom: ZoomState,
+    onClickLeft: () -> Unit,
+    onClickRight: () -> Unit,
+    onClickCenter: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+    onReload: () -> Unit,
+    modifier: Modifier = Modifier,
+    colorFilter: ColorFilter? = null,
+) {
+    ZoomableBox(
+        zoom = zoom,
+        onClickLeft = onClickLeft,
+        onClickRight = onClickRight,
+        onClickCenter = onClickCenter,
+        onZoomChanged = onZoomChanged,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            PageSlot(
+                page = left,
+                highSpeed = highSpeed,
+                onReload = onReload,
+                colorFilter = colorFilter,
+                modifier = Modifier.weight(1f).fillMaxSize(),
+            )
+            if (right != null) {
+                PageSlot(
+                    page = right,
                     highSpeed = highSpeed,
                     onReload = onReload,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
                 )
+            } else {
+                Spacer(Modifier.weight(1f).fillMaxSize())
             }
         }
+    }
+}
+
+/**
+ * 一页的内容本身 —— 页码占位或真正的页图。
+ *
+ * 占位分支在这里而不是在 [ZoomableBox] 里：双页模式下**左右各判各的**，
+ * 两半都走同一段逻辑，不需要在外面复制一遍。
+ */
+@Composable
+private fun PageSlot(
+    page: ReaderPage,
+    highSpeed: Boolean,
+    onReload: () -> Unit,
+    colorFilter: ColorFilter?,
+    modifier: Modifier = Modifier,
+) {
+    if (imagesSuppressed(LocalWorkMode.current)) {
+        // 工作场合模式下「不出图」—— 完全不发请求，只给页码占位
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "第 ${page.displayNumber} 页",
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        }
+    } else {
+        // 失败重试 + 等待提示都在里面；**不换图片域名**（域名由设置页决定）
+        PageImage(
+            page = page,
+            highSpeed = highSpeed,
+            onReload = onReload,
+            colorFilter = colorFilter,
+            modifier = modifier,
+        )
     }
 }
 

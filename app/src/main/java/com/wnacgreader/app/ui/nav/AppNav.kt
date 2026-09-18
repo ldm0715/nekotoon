@@ -159,6 +159,18 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in TAB_ROUTES
 
+    /**
+     * 阅读器**不加 Scaffold 的内边距**，全屏铺满。
+     *
+     * 阅读器底色是纯黑，而 `inner` 让出来的那条是 Scaffold 的主题底色 ——
+     * 浅色主题下就是一条白带压在黑阅读器上。它自己用 `statusBarsPadding()` /
+     * `navigationBarsPadding()` 处理系统栏（见 `ReaderChrome`）。
+     *
+     * ⚠️ **只对阅读器这一条路由生效**。detail / search / 设置二级页的顶栏都
+     * 依赖现有 padding，一起改会让它们的返回键钻到状态栏底下。
+     */
+    val immersive = currentRoute == Routes.READER
+
     // 首次启动先问清楚显示级别 —— 这一步必须在任何图片请求之前
     if (!workModeAsked) {
         WorkModeDialog(
@@ -219,7 +231,11 @@ fun AppNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             NavHost(
                 navController = navController,
                 startDestination = Routes.HOME,
-                modifier = Modifier.fillMaxSize().padding(inner),
+                modifier = if (immersive) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxSize().padding(inner)
+                },
             ) {
                 composable(Routes.HOME) {
                     HomeScreen(

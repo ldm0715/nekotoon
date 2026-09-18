@@ -1,16 +1,23 @@
 package com.wnacgreader.app.ui.reader
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.wnacgreader.app.data.db.AlbumEntity
+import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.download.DownloadScheduler
+import com.wnacgreader.app.data.prefs.ImageAdjust
 import com.wnacgreader.app.data.prefs.ReaderMode
 import com.wnacgreader.app.data.prefs.SettingsStore
+import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.data.repo.ReaderRepo
+import com.wnacgreader.app.data.repo.toEntity
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.friendlyMessage
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +44,14 @@ enum class PageSource {
     LOCAL,
 }
 
+/**
+ * 一次「跳到某一页」的请求。
+ *
+ * [id] 单调递增，消费端用它做 `LaunchedEffect` 的 key。光靠 [pageIndex] 当 key 不行 ——
+ * 「先拖到第 100 页、又拖回第 100 页」应该再跳一次，值相同但意图不同。
+ */
+data class SeekRequest(val id: Long, val pageIndex: Int)
+
 data class ReaderUiState(
     val pages: List<ReaderPage> = emptyList(),
     /**
@@ -53,13 +68,27 @@ data class ReaderUiState(
     val mode: ReaderMode = ReaderMode.VERTICAL,
     /** 高速模式：用 `lq` 低画质图代替原图 */
     val highSpeed: Boolean = false,
+    /** 画面调节：灰度 / 饱和度 / 亮度 / 对比度。全局共用一套。 */
+    val imageAdjust: ImageAdjust = ImageAdjust(),
+    /**
+     * 本作的元数据，**只从本地库读**（见 [albumMeta]）。
+     *
+     * 顶栏标题、收藏、下载都要用它。`null` = 库里没有（还没进过详情页）。
+     */
+    val album: AlbumEntity? = null,
+    /** 本地收藏状态。**不能用服务端字段** —— 匿名访问恒为 0。 */
+    val favorite: Boolean = false,
+    val download: DownloadEntity? = null,
 )
 
 class ReaderViewModel(
     private val repo: ReaderRepo,
+    private val detailRepo: DetailRepo,
     private val library: LibraryRepo,
     private val downloads: DownloadRepo,
     private val settings: SettingsStore,
+    /** 只是转发给 `DownloadScheduler`（它要 Context 去拿 WorkManager）。**是 application context**。 */
+    private val appContext: Context,
     /** 不随 VM 销毁的作用域，见 [flushProgress] */
     private val appScope: CoroutineScope,
     private val aid: Long,
@@ -87,6 +116,23 @@ class ReaderViewModel(
     val pageIndex: StateFlow<Int> = _pageIndex.asStateFlow()
 
     /**
+     * 最新一次「跳到某一页」的请求。**只在用户拖进度滑块松手时产生。**
+     *
+     * 为什么是 `StateFlow` 而不是 `SharedFlow`：`StateFlow` 可重放，
+     * 所以「发出请求时 reader 刚好在切模式 / 重组、没人在收集」不会把请求丢掉 ——
+     * 新组合出来的 reader 一订阅就能收到。重放会不会导致重复滚动？
+     * 会，但目标是同一个页下标，而新 reader 的 `initialIndex` 恰好就是它，等于空操作。
+     */
+    private val _seek = MutableStateFlow<SeekRequest?>(null)
+    val seek: StateFlow<SeekRequest?> = _seek.asStateFlow()
+
+    /** [_seek] 的单调递增号。见 [SeekRequest.id]。 */
+    private var seekId = 0L
+
+    /** [albumMeta] 的一次性缓存。**只缓存成功读到的值**，失败不缓存，下次还会再试。 */
+    private var albumCache: AlbumEntity? = null
+
+    /**
      * 进度写入的汇点。
      *
      * 不直接对 [_pageIndex] 做 `debounce().drop(1)`：初始值 0 与恢复值（比如 42）
@@ -102,7 +148,19 @@ class ReaderViewModel(
             _state.update { it.copy(
                 mode = settings.readerMode.first(),
                 highSpeed = settings.highSpeed.first(),
+                imageAdjust = settings.imageAdjust.first(),
             ) }
+        }
+        // 收藏与下载都是纯本地的订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
+        viewModelScope.launch {
+            library.observeFavorite(aid).collect { faved ->
+                _state.update { it.copy(favorite = faved) }
+            }
+        }
+        viewModelScope.launch {
+            downloads.observe(aid).collect { item ->
+                _state.update { it.copy(download = item) }
+            }
         }
         viewModelScope.launch {
             progressSink
@@ -181,6 +239,9 @@ class ReaderViewModel(
 
             // 补一条进度行（「继续阅读」要 JOIN 它），不覆盖刚恢复出来的值
             runCatching { library.recordRead(aid, meta = null, pageCount = pages.size) }
+
+            // 顶栏标题要用元数据。这里**只读本地库**，绝不在加载路径上发请求。
+            localAlbum()?.let { meta -> _state.update { it.copy(album = meta) } }
         }
     }
 
@@ -189,15 +250,25 @@ class ReaderViewModel(
         viewModelScope.launch { settings.setReaderMode(mode) }
     }
 
-    fun toggleMode() {
-        setMode(
-            if (_state.value.mode == ReaderMode.VERTICAL) ReaderMode.HORIZONTAL else ReaderMode.VERTICAL,
-        )
-    }
-
     fun setHighSpeed(enabled: Boolean) {
         _state.update { it.copy(highSpeed = enabled) }
         viewModelScope.launch { settings.setHighSpeed(enabled) }
+    }
+
+    /**
+     * 画面调节的**实时预览**：只改内存状态，**不落盘**。
+     *
+     * 拖滑杆时每一帧都写 DataStore 是没必要的磁盘写入，而且 DataStore 的写入是串行的，
+     * 拖着拖着会积压。松手（或关面板）时才走 [commitImageAdjust]。
+     */
+    fun previewImageAdjust(adjust: ImageAdjust) {
+        _state.update { it.copy(imageAdjust = adjust) }
+    }
+
+    /** 把当前画面调节落盘。滑杆松手、关面板、点重置时各调一次。 */
+    fun commitImageAdjust() {
+        val adjust = _state.value.imageAdjust
+        viewModelScope.launch { settings.setImageAdjust(adjust) }
     }
 
     fun onPageChanged(index: Int) {
@@ -207,7 +278,107 @@ class ReaderViewModel(
         progressSink.tryEmit(index)
     }
 
-    fun goTo(index: Int) = onPageChanged(index)
+    /**
+     * 跳到某一页 —— 进度滑块松手时调用。
+     *
+     * ⚠️ 这里**不是** [onPageChanged] 的别名。`onPageChanged` 是「画面已经滚到了第 N 页」的
+     * 上报；本方法是反过来的「请把画面滚到第 N 页」，必须由 reader 侧消费 [seek] 才会真的动。
+     * 两者以前被接成同一条（`Slider.onSeek = ::onPageChanged`），结果滑块成了死控件：
+     * 页码变了、进度存了，画面纹丝不动，下一次真实滚动又把它覆盖回去。
+     *
+     * 立刻写 [_pageIndex] 是有意的：滑块松手到滚动真正落地之间，页码不该回跳；
+     * 顺带触发 `ReaderContent` 里 `LaunchedEffect(pageIndex) { zoomed = false }`，
+     * 放大状态下跳页会自动复位缩放，符合直觉。
+     */
+    fun seekTo(index: Int) {
+        if (index !in _state.value.pages.indices) return
+        _seek.value = SeekRequest(++seekId, index)
+        _pageIndex.value = index
+        progressSink.tryEmit(index)
+    }
+
+    /**
+     * 收藏开关。乐观更新 —— `observeFavorite` 的 Flow 很快会推回权威值，
+     * 这里只是让按钮立刻响应（同 `DetailViewModel.toggleFavorite`）。
+     *
+     * ⚠️ 必须带上元数据。`LibraryDao.observeFavorites()` 是 `favorites JOIN albums`
+     * 的**内连接**，`album = null` 会造出一条**在书架里看不见的收藏** —— 用户点了收藏、
+     * 去书架却找不到，而且没有任何报错。
+     */
+    fun toggleFavorite() {
+        val next = !_state.value.favorite
+        _state.update { it.copy(favorite = next) }
+        viewModelScope.launch {
+            val meta = albumMeta()
+            if (meta != null && _state.value.album == null) {
+                _state.update { it.copy(album = meta) }
+            }
+            if (meta == null) {
+                // 元数据拿不到就**别写收藏**，否则就是那条看不见的记录。把状态退回去。
+                _state.update { it.copy(favorite = !next) }
+                return@launch
+            }
+            runCatching { library.setFavorite(aid = aid, album = meta, favorite = next) }
+        }
+    }
+
+    /**
+     * 加入下载队列。**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。
+     *
+     * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底）。
+     */
+    fun addToQueue() {
+        val pages = _state.value.pages
+        if (pages.isEmpty()) return
+        viewModelScope.launch {
+            val meta = albumMeta() ?: return@launch
+            DownloadScheduler.addToQueue(
+                repo = downloads,
+                scope = appScope,
+                aid = aid,
+                title = meta.title,
+                cover = meta.cover,
+                pageCount = pages.size,
+            )
+        }
+    }
+
+    /**
+     * 从队列移除，并把已下好的页一起删掉。
+     *
+     * ⚠️ 不可逆，调用方必须先弹二次确认（`DownloadToggle` 里已经处理）。
+     */
+    fun removeFromQueue() =
+        DownloadScheduler.remove(appContext, downloads, appScope, aid)
+
+    /**
+     * 元数据的**本地那一份**。详情页 `recordViewed` 写进库的就是它。
+     *
+     * 常规路径（详情页 → 阅读器、书架「继续阅读」→ 阅读器）两份来源都已经写过库，
+     * 所以这里几乎不会返回 null，也就意味着**一个网络请求都不会多发**。
+     * 阅读器**刻意不在加载路径上联网** —— 见 `docs/rate-limit.md`。
+     */
+    private suspend fun localAlbum(): AlbumEntity? {
+        albumCache?.let { return it }
+        return runCatching { library.albumOf(aid) }.getOrNull()?.also { albumCache = it }
+    }
+
+    /**
+     * 元数据：先本地，缺了才**按需**联网拉一次详情。
+     *
+     * 只在用户真的点了收藏 / 下载时才走到联网那一步。拉不到就返回 `null`，
+     * 由调用方决定降级动作（收藏放弃写入、顶栏不显示标题）——
+     * **绝不用空元数据硬写**。
+     *
+     * ⚠️ 收藏这条路尤其不能降级成写空元数据：`LibraryDao.observeFavorites()`
+     * 是 `favorites JOIN albums` 的**内连接**，`album = null` 会造出一条
+     * 在书架里根本看不见的收藏 —— 用户点了收藏、去书架找不到，还不报错。
+     */
+    private suspend fun albumMeta(): AlbumEntity? {
+        localAlbum()?.let { return it }
+        val detail = runCatching { detailRepo.detail(aid) }.getOrNull() ?: return null
+        return detail.toEntity(System.currentTimeMillis()).also { albumCache = it }
+    }
 
     /**
      * 立刻落盘，跳过防抖。
@@ -237,9 +408,11 @@ class ReaderViewModel(
             initializer {
                 ReaderViewModel(
                     repo = container.readerRepo,
+                    detailRepo = container.detailRepo,
                     library = container.libraryRepo,
                     downloads = container.downloadRepo,
                     settings = container.settings,
+                    appContext = container.appContext,
                     appScope = container.appScope,
                     aid = aid,
                     startPage = startPage,

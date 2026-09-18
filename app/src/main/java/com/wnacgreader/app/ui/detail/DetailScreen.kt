@@ -12,22 +12,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +34,9 @@ import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.COVER_ASPECT
+import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.ErrorBox
+import com.wnacgreader.app.ui.common.FavoriteToggle
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
@@ -51,9 +44,6 @@ import com.wnacgreader.app.ui.common.freeTextSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/** 超过这个页数就先弹体积确认。495 页的样本实测约 280MB。 */
-private const val BIG_ALBUM_PAGES = 200
 
 /** 首屏封面的宽度。竖版，配合 [COVER_ASPECT] 定高。 */
 private val COVER_WIDTH = 126.dp
@@ -98,12 +88,6 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    // 大本子先问一句：495 页 ≈ 280MB，写进内部存储前该让用户知道。
-    // ⚠️ 这两个 state 必须在**这一层**：触发器在顶栏的 actions 里，
-    // 对话框要盖住整页，放进 DetailContent 就跨了 composition 层级。
-    var confirmBig by remember { mutableStateOf(false) }
-    var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
-
     Column(modifier.fillMaxSize()) {
         // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
         // 没有它用户只能靠系统返回手势，而这个页面本来就是从列表点进来的，
@@ -114,58 +98,17 @@ fun DetailScreen(
             actions = {
                 // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
                 // 详情没读出来之前这些都没有，所以加载完再显示。
-                val detail = state.detail
-                if (detail != null) {
-                    val download = state.download
-                    IconButton(
-                        onClick = {
-                            when {
-                                download == null ->
-                                    if (detail.pages > BIG_ALBUM_PAGES) {
-                                        confirmBig = true
-                                    } else {
-                                        viewModel.addToQueue()
-                                    }
-
-                                // 一个字节都还没下 —— 没什么可删的，
-                                // 拿「会删掉全部页图」的破坏性弹窗吓人是不诚实的
-                                download.status == DownloadStatus.PAUSED && download.doneCount == 0 ->
-                                    viewModel.removeFromQueue()
-
-                                else -> pendingRemove = download
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = if (download == null) {
-                                Icons.Outlined.Download
-                            } else {
-                                Icons.Filled.DownloadDone
-                            },
-                            contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
-                            tint = if (download == null) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
-                    }
-
-                    IconButton(onClick = viewModel::toggleFavorite) {
-                        Icon(
-                            imageVector = if (state.favorite) {
-                                Icons.Filled.Favorite
-                            } else {
-                                Icons.Filled.FavoriteBorder
-                            },
-                            contentDescription = if (state.favorite) "取消收藏" else "收藏",
-                            tint = if (state.favorite) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
+                state.detail?.let { detail ->
+                    DownloadToggle(
+                        download = state.download,
+                        pageCount = detail.pages,
+                        onAdd = viewModel::addToQueue,
+                        onRemove = viewModel::removeFromQueue,
+                    )
+                    FavoriteToggle(
+                        favorite = state.favorite,
+                        onToggle = viewModel::toggleFavorite,
+                    )
                 }
             },
         )
@@ -186,58 +129,6 @@ fun DetailScreen(
                 onTagClick = onTagClick,
             )
         }
-    }
-
-    if (confirmBig) {
-        state.detail?.let { detail ->
-            AlertDialog(
-                onDismissRequest = { confirmBig = false },
-                title = { Text("加入下载队列？") },
-                text = {
-                    Text(
-                        "这本有 ${detail.pages} 页，按每页平均 0.5 MB 估算约 " +
-                            "${detail.pages / 2} MB，会存进应用私有目录。",
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmBig = false
-                        viewModel.addToQueue()
-                    }) { Text("加入队列") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmBig = false }) { Text("取消") }
-                },
-            )
-        }
-    }
-
-    // 移除是不可逆的 —— 已下好的页会一起删掉。文案按「有没有东西可删」分两种：
-    // 对一个刚加入队列、一个字节都没下的本说「会删掉 N 页」是假话。
-    pendingRemove?.let { item ->
-        val downloaded = item.status == DownloadStatus.DONE
-        AlertDialog(
-            onDismissRequest = { pendingRemove = null },
-            title = { Text(if (downloaded) "删除已下载的缓存？" else "从下载队列移除？") },
-            text = {
-                Text(
-                    if (downloaded) {
-                        "这本的 ${item.pageCount} 页会从本机删掉，删了要重新下。"
-                    } else {
-                        "已下载的 ${item.doneCount} 页缓存会一起删掉，删了要重新下。"
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.removeFromQueue()
-                    pendingRemove = null
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRemove = null }) { Text("取消") }
-            },
-        )
     }
 }
 

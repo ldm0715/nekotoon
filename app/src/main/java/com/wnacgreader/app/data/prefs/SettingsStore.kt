@@ -15,8 +15,45 @@ import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-/** 阅读模式。两种模式共享同一个页索引，切换时位置保持。 */
-enum class ReaderMode { VERTICAL, HORIZONTAL }
+/**
+ * 阅读模式。三种模式**共享同一个页索引**，切换时位置保持。
+ *
+ * 三段和官方一致 —— 它的分段控件就是
+ * `['vertical','下拉'] ['single','單頁'] ['double','雙頁']`。
+ */
+enum class ReaderMode {
+    /** 上下连续滚动。 */
+    VERTICAL,
+
+    /** 左右翻页，一屏一页。 */
+    SINGLE,
+
+    /**
+     * 左右翻页，一屏两页（跨页）。
+     *
+     * ⚠️ **首屏独占**：第 1 页单独一屏（当封面用），之后才是 2-3、4-5…
+     * 换算见 `ui/reader/PageSpread.kt`。
+     */
+    DOUBLE,
+}
+
+/**
+ * 存量的模式字符串 → [ReaderMode]。
+ *
+ * ⚠️ `HORIZONTAL` 是**旧名字**（那时只有上下滚动 / 左右翻页两态）。改名成 `SINGLE`
+ * 之后，直接 `runCatching { valueOf(raw) }.getOrDefault(VERTICAL)` 会把老用户的
+ * 偏好**静默重置成上下滚动** —— 用户没动过设置，阅读方式却变了。所以显式迁移。
+ *
+ * 抽成纯函数是为了能在 JVM 单测里钉住这条迁移（`SettingsStore` 本身要 Context，测不了）。
+ */
+fun parseReaderMode(raw: String?): ReaderMode = when (raw) {
+    ReaderMode.VERTICAL.name -> ReaderMode.VERTICAL
+    ReaderMode.SINGLE.name -> ReaderMode.SINGLE
+    ReaderMode.DOUBLE.name -> ReaderMode.DOUBLE
+    // 旧值。**不要删** —— 存量设备上就是这个字符串。
+    "HORIZONTAL" -> ReaderMode.SINGLE
+    else -> ReaderMode.VERTICAL
+}
 
 /**
  * 作品列表的呈现方式。
@@ -69,6 +106,7 @@ class SettingsStore(
         val LAST_COVER_SAMPLE = stringPreferencesKey("last_cover_sample")
         val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
         val READER_MODE = stringPreferencesKey("reader_mode")
+        val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val WORK_MODE = stringPreferencesKey("work_mode")
@@ -141,9 +179,20 @@ class SettingsStore(
         }
 
     val readerMode: Flow<ReaderMode> =
+        context.dataStore.data.map { prefs -> parseReaderMode(prefs[Keys.READER_MODE]) }
+
+    /**
+     * 阅读器的画面调节（灰度 / 饱和度 / 亮度 / 对比度）。
+     *
+     * 一条 JSON 而不是四个 `floatPreferencesKey`：「重置」是一次整体回到默认，
+     * 存成一个整体才不会有「改了灰度、重置时漏掉饱和度」这类状态。
+     * 解码失败退回默认值 —— 默认值是不施加任何滤镜，安全的一侧。
+     */
+    val imageAdjust: Flow<ImageAdjust> =
         context.dataStore.data.map { prefs ->
-            runCatching { ReaderMode.valueOf(prefs[Keys.READER_MODE].orEmpty()) }
-                .getOrDefault(ReaderMode.VERTICAL)
+            prefs[Keys.IMAGE_ADJUST]
+                ?.let { raw -> runCatching { json.decodeFromString<ImageAdjust>(raw) }.getOrNull() }
+                ?: ImageAdjust()
         }
 
     /** 配色模式，默认跟随系统。 */
@@ -223,6 +272,19 @@ class SettingsStore(
     }
 
     suspend fun setReaderMode(mode: ReaderMode) = edit { it[Keys.READER_MODE] = mode.name }
+
+    /**
+     * ⚠️ 默认值 = **删 key**，不是写一份默认 JSON。
+     * 和 [clearSearchHistory] 同一条原则：「没存过」和「存了个默认值」不该是两种状态，
+     * 否则以后改默认值时，老设备上会永远停在旧默认值。
+     */
+    suspend fun setImageAdjust(adjust: ImageAdjust) = edit { prefs ->
+        if (adjust.isDefault) {
+            prefs.remove(Keys.IMAGE_ADJUST)
+        } else {
+            prefs[Keys.IMAGE_ADJUST] = json.encodeToString(adjust)
+        }
+    }
 
     suspend fun setHighSpeed(enabled: Boolean) = edit { it[Keys.HIGH_SPEED] = enabled }
 

@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import coil3.compose.AsyncImage
@@ -62,6 +63,8 @@ import kotlinx.coroutines.launch
  *   以及**把重试计数清零**的动作 ——「重试」按钮就是这个。
  * @param waitHint 是否显示等待提示。**阅读器开，九宫格缩略图关** ——
  *   一百多 dp 的小格子里塞不下，而且那里失败就画页码，本来就不需要进度。
+ * @param colorFilter 阅读器的画面调节滤镜（灰度/饱和度/亮度/对比度）。默认 null = 不处理。
+ *   ⚠️ 调用方要 `remember` 住这个值，见 `ImageAdjust.toColorFilter`。
  */
 @Composable
 fun ReaderPageImage(
@@ -71,6 +74,7 @@ fun ReaderPageImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
     waitHint: Boolean = false,
+    colorFilter: ColorFilter? = null,
 ) {
     // 换了页或换了画质就从头试。调用方重新拉页列表时通常会整块离开组合，
     // 所以这里不需要额外的 generation 计数。
@@ -108,6 +112,7 @@ fun ReaderPageImage(
             model = workSafeImageModel(page.dataFor(highSpeed)),
             contentDescription = null,
             contentScale = contentScale,
+            colorFilter = colorFilter,
             onSuccess = { loaded = true },
             onError = {
                 if (!backingOff) {

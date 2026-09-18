@@ -1,28 +1,14 @@
 package com.wnacgreader.app.ui.reader
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +21,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.prefs.ImageAdjust
 import com.wnacgreader.app.data.prefs.ReaderMode
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ErrorBox
@@ -55,7 +42,7 @@ private const val BEYOND_VIEWPORT_PAGES = 1
 /**
  * 阅读器。
  *
- * 两种模式（上下滚动 / 左右翻页）**共享同一个页索引**，切换时位置保持。
+ * 三种模式（上下滚动 / 单页 / 双页）**共享同一个页索引**，切换时位置保持。
  *
  * ## 懒加载
  *
@@ -81,6 +68,7 @@ fun ReaderScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
+    val seek by viewModel.seek.collectAsStateWithLifecycle()
 
     // 切后台 / 被系统杀掉之前再落一次盘。防抖窗口是 500ms，光靠 onCleared 不够稳。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -101,9 +89,16 @@ fun ReaderScreen(
         else -> ReaderContent(
             state = state,
             pageIndex = pageIndex,
+            seek = seek,
             onPageChanged = viewModel::onPageChanged,
-            onToggleMode = viewModel::toggleMode,
+            onSeek = viewModel::seekTo,
+            onModeChange = viewModel::setMode,
             onToggleHighSpeed = { viewModel.setHighSpeed(!state.highSpeed) },
+            onPreviewAdjust = viewModel::previewImageAdjust,
+            onCommitAdjust = viewModel::commitImageAdjust,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onAddDownload = viewModel::addToQueue,
+            onRemoveDownload = viewModel::removeFromQueue,
             // 重载是为了换一份新鲜签名，位置要保住
             onReload = { viewModel.load(keepCurrentIndex = true) },
             onBack = onBack,
@@ -116,18 +111,30 @@ fun ReaderScreen(
 private fun ReaderContent(
     state: ReaderUiState,
     pageIndex: Int,
+    seek: SeekRequest?,
     onPageChanged: (Int) -> Unit,
-    onToggleMode: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onModeChange: (ReaderMode) -> Unit,
     onToggleHighSpeed: () -> Unit,
+    onPreviewAdjust: (ImageAdjust) -> Unit,
+    onCommitAdjust: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
     onReload: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
+    var showAdjust by remember { mutableStateOf(false) }
 
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(pageIndex) { zoomed = false }
+
+    // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
+    // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
+    val colorFilter = remember(state.imageAdjust) { state.imageAdjust.toColorFilter() }
 
     val pages = state.pages
 
@@ -137,6 +144,8 @@ private fun ReaderContent(
                 pages = pages,
                 highSpeed = state.highSpeed,
                 initialIndex = pageIndex,
+                seek = seek,
+                colorFilter = colorFilter,
                 scrollEnabled = !zoomed,
                 onPageChanged = onPageChanged,
                 onToggleChrome = { chromeVisible = !chromeVisible },
@@ -144,10 +153,25 @@ private fun ReaderContent(
                 onReload = onReload,
             )
 
-            ReaderMode.HORIZONTAL -> HorizontalReader(
+            ReaderMode.SINGLE -> PagedReader(
                 pages = pages,
                 highSpeed = state.highSpeed,
                 initialIndex = pageIndex,
+                seek = seek,
+                colorFilter = colorFilter,
+                scrollEnabled = !zoomed,
+                onPageChanged = onPageChanged,
+                onToggleChrome = { chromeVisible = !chromeVisible },
+                onZoomChanged = { zoomed = it },
+                onReload = onReload,
+            )
+
+            ReaderMode.DOUBLE -> DoubleReader(
+                pages = pages,
+                highSpeed = state.highSpeed,
+                initialIndex = pageIndex,
+                seek = seek,
+                colorFilter = colorFilter,
                 scrollEnabled = !zoomed,
                 onPageChanged = onPageChanged,
                 onToggleChrome = { chromeVisible = !chromeVisible },
@@ -157,26 +181,56 @@ private fun ReaderContent(
         }
 
         if (chromeVisible) {
-            ReaderChrome(
+            ReaderTopBar(
+                title = state.album?.title.orEmpty(),
+                albumId = state.album?.aid ?: 0L,
+                favorite = state.favorite,
+                download = state.download,
+                pageCount = pages.size,
+                onBack = onBack,
+                onToggleFavorite = onToggleFavorite,
+                onAddDownload = onAddDownload,
+                onRemoveDownload = onRemoveDownload,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+            ReaderBottomPanel(
                 pageIndex = pageIndex,
                 total = pages.size,
-                highSpeed = state.highSpeed,
                 offline = state.source == PageSource.LOCAL,
-                onSeek = onPageChanged,
+                mode = state.mode,
+                highSpeed = state.highSpeed,
+                onSeek = onSeek,
+                onModeChange = onModeChange,
                 onToggleHighSpeed = onToggleHighSpeed,
-                onToggleMode = onToggleMode,
-                onBack = onBack,
-                modifier = Modifier.align(Alignment.TopCenter),
+                onOpenAdjust = { showAdjust = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
+
+    if (showAdjust) {
+        ImageAdjustSheet(
+            adjust = state.imageAdjust,
+            onPreview = onPreviewAdjust,
+            onCommit = onCommitAdjust,
+            onDismiss = { showAdjust = false },
+        )
+    }
 }
 
+/**
+ * 上下连续滚动。
+ *
+ * ⚠️ `initialIndex` 自己夹紧：`LazyListState` 不像 `PagerState` 那样会纠正越界初值，
+ * 传一个 > lastIndex 的索引会得到一片空白。
+ */
 @Composable
 private fun VerticalReader(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
     initialIndex: Int,
+    seek: SeekRequest?,
+    colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
@@ -184,8 +238,6 @@ private fun VerticalReader(
     onReload: () -> Unit,
 ) {
     // initialIndex 只在首次组合时生效 —— 正好是切模式重建列表时需要的语义。
-    // ⚠️ 这里**必须**自己夹紧：LazyListState 不像 PagerState 那样会纠正越界初值，
-    // 传一个 > lastIndex 的索引会得到一片空白。
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
     )
@@ -194,6 +246,11 @@ private fun VerticalReader(
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect(onPageChanged)
+    }
+    LaunchedEffect(listState, seek?.id) {
+        val target = seek?.pageIndex ?: return@LaunchedEffect
+        // 纵向列表用**瞬移**：跨几百项做一个滚动动画既慢又没意义
+        listState.scrollToItem(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
     }
 
     LazyColumn(
@@ -211,6 +268,7 @@ private fun VerticalReader(
                 page = page,
                 highSpeed = highSpeed,
                 zoom = zoom,
+                colorFilter = colorFilter,
                 // 上下滚动模式下翻页靠滚动，左右两侧点击不翻页
                 onClickLeft = {},
                 onClickRight = {},
@@ -222,11 +280,14 @@ private fun VerticalReader(
     }
 }
 
+/** 左右翻页，一屏一页。 */
 @Composable
-private fun HorizontalReader(
+private fun PagedReader(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
     initialIndex: Int,
+    seek: SeekRequest?,
+    colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
@@ -244,6 +305,10 @@ private fun HorizontalReader(
             .distinctUntilChanged()
             .collect(onPageChanged)
     }
+    LaunchedEffect(pagerState, seek?.id) {
+        val target = seek?.pageIndex ?: return@LaunchedEffect
+        pagerState.animateScrollToPage(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
+    }
 
     HorizontalPager(
         state = pagerState,
@@ -260,8 +325,71 @@ private fun HorizontalReader(
             highSpeed = highSpeed,
             zoom = zoom,
             fillHeight = true,
+            colorFilter = colorFilter,
             onClickLeft = { pagerState.step(scope, -1, pages.lastIndex) },
             onClickRight = { pagerState.step(scope, +1, pages.lastIndex) },
+            onClickCenter = onToggleChrome,
+            onZoomChanged = onZoomChanged,
+            onReload = onReload,
+        )
+    }
+}
+
+/**
+ * 双页：一屏并排两页，**首屏独占**（第 1 页单独一屏，之后 2-3、4-5…）。
+ *
+ * ⚠️ `pageIndex` 依然是**页下标**，跨页号只在这一层换算。翻页时回报
+ * [firstPageOfSpread]，所以从双页切到单页会落在刚才那屏的**左半页**上，
+ * 而不是跳到别的页。换算本身在 `PageSpread.kt`（纯函数，有单测）。
+ */
+@Composable
+private fun DoubleReader(
+    pages: List<ReaderPage>,
+    highSpeed: Boolean,
+    initialIndex: Int,
+    seek: SeekRequest?,
+    colorFilter: ColorFilter?,
+    scrollEnabled: Boolean,
+    onPageChanged: (Int) -> Unit,
+    onToggleChrome: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+    onReload: () -> Unit,
+) {
+    val spreads = spreadCount(pages.size)
+    val pagerState = rememberPagerState(
+        initialPage = spreadOf(initialIndex).coerceIn(0, (spreads - 1).coerceAtLeast(0)),
+        pageCount = { spreads },
+    )
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { spread -> onPageChanged(firstPageOfSpread(spread)) }
+    }
+    LaunchedEffect(pagerState, seek?.id) {
+        val target = seek?.pageIndex ?: return@LaunchedEffect
+        pagerState.animateScrollToPage(spreadOf(target).coerceIn(0, (spreads - 1).coerceAtLeast(0)))
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = scrollEnabled,
+        beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
+    ) { spread ->
+        val left = pages[firstPageOfSpread(spread)]
+        val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+        // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
+        val zoom = remember { ZoomState() }
+        ZoomableSpread(
+            left = left,
+            right = right,
+            highSpeed = highSpeed,
+            zoom = zoom,
+            colorFilter = colorFilter,
+            onClickLeft = { pagerState.step(scope, -1, spreads - 1) },
+            onClickRight = { pagerState.step(scope, +1, spreads - 1) },
             onClickCenter = onToggleChrome,
             onZoomChanged = onZoomChanged,
             onReload = onReload,
@@ -277,61 +405,4 @@ private fun PagerState.step(
 ) {
     val target = currentPage + delta
     if (target in 0..lastIndex) scope.launch { animateScrollToPage(target) }
-}
-
-@Composable
-private fun ReaderChrome(
-    pageIndex: Int,
-    total: Int,
-    highSpeed: Boolean,
-    /** 本地已下载完整，完全离线在读 */
-    offline: Boolean,
-    onSeek: (Int) -> Unit,
-    onToggleHighSpeed: () -> Unit,
-    onToggleMode: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // 阅读器本身的底是纯黑（看图为主），只有顶部控制条用主题卡片色
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                }
-                Text(
-                    text = if (offline) "${pageIndex + 1} / $total · 离线" else "${pageIndex + 1} / $total",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Row {
-                    TextButton(onClick = onToggleHighSpeed) {
-                        Text(
-                            text = "高速",
-                            color = if (highSpeed) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    TextButton(onClick = onToggleMode) { Text("模式") }
-                }
-            }
-            if (total > 1) {
-                Slider(
-                    value = pageIndex.toFloat(),
-                    onValueChange = { onSeek(it.toInt().coerceIn(0, total - 1)) },
-                    valueRange = 0f..(total - 1).toFloat(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-        }
-    }
 }

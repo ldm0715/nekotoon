@@ -22,3 +22,4 @@
 | 2026-09-18 | [detail-tag-click-to-search](detail-tag-click-to-search.md) | 点标签去搜：跳转与预填 / 特殊字符标签 / 首页搜索框回归 / 搜索历史 / 触达区实测 |
 | 2026-09-18 | [detail-tag-overflow-indicator](detail-tag-overflow-indicator.md) | 标签末行「+N」：空白有没有填上 / 数字对不对 / 点了是展开不是搜「+7」 / 三种状态组合 |
 | 2026-09-18 | [download-queue-redesign](download-queue-redesign.md) | 下载队列：加入≠开始 / 并发真的只有 2 本 / 下完自动排空 / 删了不复活 / 冷启动续跑 |
+| 2026-09-18 | [reader-redesign](reader-redesign.md) | 阅读器：滑块拖完画面真跳 / 三档阅读方式与双页配对 / 顶栏收藏下载 / 画面调节四项与是否遮暗 / 阅读器全屏而别处不变 |

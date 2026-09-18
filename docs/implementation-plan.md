@@ -41,7 +41,7 @@
 **已定决策**：
 
 - 技术栈 **Kotlin 原生**（评估过 RN / Flutter，三者都需要 JDK + Android SDK，换栈不省环境）
-- 阅读器**上下滚动与左右翻页两种都做，可切换**
+- 阅读器**上下滚动 / 单页 / 双页三种都做，可切换**（对齐官方那三段：下拉 · 單頁 · 雙頁）
 - 第一版做四项：**核心浏览阅读 + 本地书架与进度 + 线路切换测速 UI + 下载与离线**
 
 ---
@@ -192,8 +192,11 @@ wnacgReader/
         │           │                      SearchHistoryBlock（胶囊区块）
         │           ├── detail/            DetailScreen · DetailViewModel
         │           │                      PreviewGrid ★（内容预览九宫格）
-        │           ├── reader/            ReaderScreen · PageImage（薄包装）· ZoomablePage ★
-        │           │                      ReaderViewModel（支持指定起始页）
+        │           ├── reader/            ReaderScreen · ReaderChrome（顶栏 + 底部面板）
+        │           │                      ImageAdjustSheet（画面调节）· PageImage（薄包装）
+        │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
+        │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
+        │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab）
         │           │                      ShelfViewModel · CachedTab
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
@@ -387,15 +390,25 @@ GET {base}/?ctl=api&act={action}
 
 > Phase 5/6 之后补充：页图加载改为经 `PageImage`，**失败按官方退避原地重试 + 等待提示**
 > （原来的裸 `AsyncImage` 失败后是永久黑屏且没有重试入口）；
-> 有本地下载时优先用本地文件，顶部显示「离线」。
+> 有本地下载时优先用本地文件，显示「离线」。
+>
+> 2026-09-18 重做（见 [`changes/reader-redesign.md`](./changes/reader-redesign.md)）：
+> **进度滑块原来是死控件**（接了上报用的 `onPageChanged`，从不驱动滚动），已拆成
+> 「上报 / 请求」两条路；阅读方式扩成三种；顶栏加标题 / 收藏 / 下载；新增画面调节；
+> 阅读器改为全屏（不再吃 Scaffold 的内边距）。
 
-- 两种模式：**上下滚动**（`LazyColumn`）与**左右翻页**（`HorizontalPager`），顶部栏可切换
-- 两种模式**共享同一个页索引**，切换时位置保持
+- 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
+  底部面板切换；**共享同一个页索引**，切换时位置保持
+- 双页按**首屏独占**配对（第 1 页单独一屏，之后 2-3、4-5…），换算在
+  `ui/reader/PageSpread.kt`；整个跨页共用一套缩放
 - 双指缩放、双击缩放、放大后拖动；放大时锁住外层滚动
-- 点击区域控制（左 / 中 / 右）—— 左右翻页模式下有效
-- 预加载当前页前后各 2 页
+- 点击区域控制（左 / 中 / 右）—— 翻页模式下有效；中心点击切换控制层显隐
+- 进度滑块：拖动时页码跟手，**松手才真的跳**（`ReaderViewModel.seekTo` → `seek` StateFlow）
 - 原图 / `lq` 低画质切换（高速模式）
+- 画面调节：灰度 / 饱和度 / 亮度 / 对比度，全局生效，经 `ColorMatrix` 作用于页图
+- 顶栏收藏 / 下载，与详情页共用同一对开关（`ui/common/AlbumActions.kt`）
 - 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
+- **不在加载路径上联网**：元数据只读本地库，只有用户点收藏 / 下载且本地缺失时才拉一次详情
 
 ### Phase 4 — 本地书架与进度 ✅ 已完成
 
