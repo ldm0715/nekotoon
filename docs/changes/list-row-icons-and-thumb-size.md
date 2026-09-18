@@ -33,6 +33,11 @@
 `comments == 0` 照显、`favs == null` 不显、缺项直接不出现 —— 这几条语义
 一个都没动，只换了输出类型（`String?` → `List<AlbumMeta>`）。
 
+> ⚠️ 上面说的都是 **`AlbumList.metaOf`（列表行）**：所有项**并排在一行**。
+> `AlbumGrid.metaOf`（网格卡片）名字和类型一样，但**每一项单独占一行** ——
+> 卡片只有 100dp 宽的文字区，并排放不下。这个差异在
+> [shelf-time-and-card-meta](shelf-time-and-card-meta.md) 里，改的时候别混。
+
 ### 元信息行是一条 `Text`，不是拼出来的 `Row`
 
 这是这次唯一一个「不这么写就会坏」的地方，两种直觉写法都试过、都不行：

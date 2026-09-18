@@ -13,6 +13,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,7 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
+import com.wnacgreader.app.ui.common.formatDate
 import com.wnacgreader.app.ui.common.switchTo
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -231,6 +234,12 @@ fun ShelfScreen(
                         onAlbumLongClick = { groupTarget = it },
                         // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
                         showFavoriteBadge = false,
+                        // 收藏列显示「什么时候收进来的」
+                        timeMetaOf = { row ->
+                            row.addedAt?.let {
+                                AlbumMeta(formatDate(it), Icons.Outlined.BookmarkAdded)
+                            }
+                        },
                         // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
                         scrollKey = selectedGroupId,
                     )
@@ -243,6 +252,15 @@ fun ShelfScreen(
                         onClick = onContinueReading,
                         // 点按 = 接着读（这一页的主语义），长按 = 去看作品详情
                         onAlbumLongClick = { onOpenDetail(it.id) },
+                        // 浏览记录列显示「最后一次看是什么时候」。
+                        // ⚠️ 取的是 `lastSeenAt` 而不是 `viewedAt` —— 后者只是「进详情页那一刻」，
+                        // 和这一列的排序表达式（`COALESCE(updatedAt, viewedAt)`）对不上，
+                        // 会出现「排第 1 的写着三天前、排第 2 的写着刚刚」。
+                        timeMetaOf = { row ->
+                            row.lastSeenAt?.let {
+                                AlbumMeta(formatDate(it), Icons.Outlined.History)
+                            }
+                        },
                     )
 
                     else -> CachedTab(
@@ -349,6 +367,16 @@ private fun ShelfTab(
      * 「这本下没下过」在收藏列里仍然是有信息量的。
      */
     showFavoriteBadge: Boolean = true,
+    /**
+     * 行尾那个时间项取哪一个字段。
+     *
+     * **两个 tab 取的不是同一个时间**，所以由调用方给：
+     * - 「收藏」→ `addedAt`（什么时候收进来的）
+     * - 「浏览记录」→ `lastSeenAt`（最后一次看是什么时候）
+     *
+     * 返回 `null` 表示这一行没有时间可显示（比如收藏时间是空的），整项不出现。
+     */
+    timeMetaOf: (ShelfRow) -> AlbumMeta? = { null },
 ) {
     // ⚠️ **这两个 state 必须在任何提前返回之前**。
     //
@@ -382,9 +410,9 @@ private fun ShelfTab(
 
     // 「读到 12/67」。AlbumGrid / AlbumList 只吃 AlbumBrief，进度得靠 aid 反查。
     // 建一次 map，别在每张卡片里线性扫。
-    val progressByAid = remember(rows) { rows.associateBy { it.album.aid } }
+    val rowByAid = remember(rows) { rows.associateBy { it.album.aid } }
     val progressTextOf: (AlbumBrief) -> String? = { brief ->
-        progressByAid[brief.id]
+        rowByAid[brief.id]
             ?.takeIf { it.hasProgress }
             ?.let { "读到 ${(it.pageIndex ?: 0) + 1} / ${it.pageCount ?: it.album.pages}" }
     }
@@ -396,7 +424,7 @@ private fun ShelfTab(
     // `hasProgress` 为假（还停在第 1 页）的行**不画** —— 一条几乎没动过的进度条
     // 只会让每一行都多出一道横线。
     val progressBarOf: (AlbumBrief) -> Float? = { brief ->
-        progressByAid[brief.id]
+        rowByAid[brief.id]
             ?.takeIf { it.hasProgress }
             ?.let { row ->
                 val total = row.pageCount ?: row.album.pages
@@ -404,7 +432,23 @@ private fun ShelfTab(
             }
     }
 
+    // 时间那一项由调用方给：收藏列是「收藏时间」，浏览记录列是「最后一次看的时间」。
+    // 两个 tab 共用这一个 `ShelfTab`，但这两个时间不是一个字段 —— 见 [ShelfRow]。
+    val timeOf: (AlbumBrief) -> AlbumMeta? = { brief ->
+        rowByAid[brief.id]?.let { timeMetaOf(it) }
+    }
+
     val albums = rows.map { it.album.toBrief() }
+
+    // 同一个列表，两种渲染：列表行**并排在同一行**（`AlbumRow`），
+    // 网格卡片**一项一行**（`AlbumCard`）—— 卡片只有 100dp 宽的文字区，
+    // 「读到 12/67」和日期并排一定会把日期截掉。
+    //
+    // **不带类别**：书架的卡片以前显示的就是进度而不是类别（见 `AlbumCard` 的回退规则），
+    // 这里保持一致。两项都没有时返回空列表，`AlbumCard` 会回落到类别。
+    val metaOf: (AlbumBrief) -> List<AlbumMeta>? = { brief ->
+        (progressOf(brief).orEmpty() + listOfNotNull(timeOf(brief))).takeIf { it.isNotEmpty() }
+    }
 
     if (viewMode == AlbumViewMode.LIST) {
         AlbumList(
@@ -412,7 +456,7 @@ private fun ShelfTab(
             imgDomains = imgDomains,
             onAlbumClick = { onClick(it.id) },
             state = listState,
-            metaOf = progressOf,
+            metaOf = metaOf,
             progressOf = progressBarOf,
             showFavoriteBadge = showFavoriteBadge,
             onAlbumLongClick = onAlbumLongClick,
@@ -423,7 +467,7 @@ private fun ShelfTab(
             imgDomains = imgDomains,
             onAlbumClick = { onClick(it.id) },
             state = gridState,
-            subtitleOf = progressTextOf,
+            metaOf = metaOf,
             progressOf = progressBarOf,
             showFavoriteBadge = showFavoriteBadge,
             onAlbumLongClick = onAlbumLongClick,

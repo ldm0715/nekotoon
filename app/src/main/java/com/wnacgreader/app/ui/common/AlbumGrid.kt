@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -102,8 +104,8 @@ fun AlbumCard(
     imgDomains: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 卡片底部那行小字。默认显示类别；书架传「读到 12/67」这类进度文案。 */
-    subtitle: String? = null,
+    /** 卡片底部的小字。默认只有类别；书架会多给一行「读到 12/67」和一行时间。 */
+    meta: List<AlbumMeta>? = null,
     /** 阅读进度 0f..1f。非 null 就在副标题下面补一条进度条，null 则整块不出现。 */
     progress: Float? = null,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
@@ -112,6 +114,7 @@ fun AlbumCard(
 ) {
     val shape = MaterialTheme.shapes.medium
     val ids = LocalLibraryIds.current
+    val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultCardMeta(album)
 
     Surface(
         modifier = modifier
@@ -138,6 +141,7 @@ fun AlbumCard(
                     horizontal = Spacing.sm,
                     vertical = Spacing.sm,
                 ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 Text(
                     text = maskedTitle(album.title, album.id, LocalWorkMode.current),
@@ -145,30 +149,35 @@ fun AlbumCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 只留类别（如「同人誌／漢化」）—— 页数这类噪声不放卡片上，
-                // 详情页有完整信息
-                Text(
-                    text = subtitle ?: album.category.ifBlank { "未分类" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                // 一项一行。**和 `AlbumRow` 不同** —— 那边几项并排在同一行，
+                // 这里塞不下：卡片只有约 116dp 宽，扣掉内边距剩 100dp，
+                // 「读到 12/67 · 2024-09-17」这种组合一定会被省略号截掉后半段。
+                // 网格的卡片高度本来就是参差的，多一行不会更乱。
+                metaItems.forEach { item ->
+                    MetaInline(icon = item.icon, text = item.text)
+                }
                 // 阅读进度。和下载行同一条 LinearProgressIndicator ——
                 // 「读到哪里了」和「下到哪里了」是同一类信息，不该长成两个样子。
                 if (progress != null) {
                     LinearProgressIndicator(
                         progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = Spacing.sm),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         }
     }
 }
+
+/**
+ * 网格卡片的默认元信息：只有类别。
+ *
+ * 页数 / 评论 / 收藏 / 日期这类噪声**不放卡片上**（详情页有完整信息，
+ * 列表视图那一行也全都有）。这和 [AlbumRow] 的默认值刻意不同 ——
+ * 卡片只有 100dp 宽的文字区，塞不下那么多段。
+ */
+private fun defaultCardMeta(album: AlbumBrief): List<AlbumMeta> =
+    listOf(AlbumMeta(album.category.ifBlank { "未分类" }, Icons.Outlined.Category))
 
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
@@ -191,8 +200,13 @@ fun AlbumGrid(
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
-    /** 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。 */
-    subtitleOf: (AlbumBrief) -> String? = { null },
+    /**
+     * 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。
+     *
+     * ⚠️ **返回的每一项渲染成一行**（[AlbumCard] 里），不是并排在同一行 ——
+     * 卡片宽度塞不下并排。这和 [AlbumList.metaOf] 的语义不一样，别混。
+     */
+    metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
     /** 每张卡片的阅读进度 0f..1f。默认 null → 不画进度条。只有书架会传。 */
     progressOf: (AlbumBrief) -> Float? = { null },
     /**
@@ -235,8 +249,7 @@ fun AlbumGrid(
                 album = album,
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
-                subtitle = subtitleOf(album),
-                progress = progressOf(album),
+                meta = metaOf(album),                progress = progressOf(album),
                 showFavoriteBadge = showFavoriteBadge,
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
                 // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。

@@ -20,11 +20,23 @@ data class ShelfRow(
     val pageCount: Int? = null,
     /** 进度最后更新时间 */
     val readAt: Long? = null,
-    /** 浏览记录时间 */
+    /** 浏览记录时间（进详情页那一刻） */
     val viewedAt: Long? = null,
+    /** 收藏时间。**只有 [observeFavorites] 会取**，浏览记录那条查询给的是 `NULL`。 */
+    val addedAt: Long? = null,
 ) {
     /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事。 */
     val hasProgress: Boolean get() = (pageIndex ?: 0) > 0
+
+    /**
+     * 「最后一次看这本是什么时候」。
+     *
+     * 读过的按进度更新时间，没读过的才回落到进详情页的时间 ——
+     * **和 [observeHistory] 的 `ORDER BY COALESCE(p.updatedAt, h.viewedAt)` 是同一个表达式**。
+     * 不这么取的话，列表里显示的时间会和它自己的排序位置对不上
+     * （排在第 1 位的那本写着三天前，排第 2 位的写着刚刚）。
+     */
+    val lastSeenAt: Long? get() = readAt ?: viewedAt
 }
 
 /**
@@ -199,7 +211,8 @@ abstract class LibraryDao {
     @Query(
         """
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
-               p.updatedAt AS readAt, h.viewedAt AS viewedAt
+               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
+               NULL AS addedAt
         FROM browse_history h
         JOIN albums a ON a.aid = h.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
@@ -208,10 +221,18 @@ abstract class LibraryDao {
     )
     abstract fun observeHistory(): Flow<List<ShelfRow>>
 
+    /**
+     * 收藏列表。**取 `f.addedAt`** —— 这一列是 [ShelfRow.addedAt] 唯一的来源
+     * （浏览记录那条查询给的是 `NULL`，它要的是 `lastSeenAt`）。
+     *
+     * ⚠️ 加这一列会让「收藏」这条 Flow 多依赖 `favorites` 表，但那条查询本来就
+     * JOIN 着它，没有新增依赖。
+     */
     @Query(
         """
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
-               p.updatedAt AS readAt, h.viewedAt AS viewedAt
+               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
+               f.addedAt AS addedAt
         FROM favorites f
         JOIN albums a ON a.aid = f.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid

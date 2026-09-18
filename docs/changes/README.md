@@ -74,3 +74,4 @@
 | 2026-09-18 | [cover-status-badges](cover-status-badges.md) | 列表封面右上角加「已收藏 / 已缓存」角标；新增 `LocalLibraryIds` + 两条只读单表查询（**不能**复用 `observeFavorites` / `observeDone`）；书架「收藏」tab 关掉 ♥ 角标 |
 | 2026-09-18 | [download-row-actions](download-row-actions.md) | 下载行重排：进度条和按钮收进封面右边那一列；`TextButton` 换成填充 / 描边两套真按钮 + 状态图标；缩略图 72→88dp（**封面尺寸跟着这一列的内容走**，不是全局常量） |
 | 2026-09-18 | [settings-row-icons](settings-row-icons.md) | 设置主页 7 行入口各加一个行首图标；`icon` 参数**必填**（漏配 = 编译错误）；取 `onSurfaceVariant` 不用主色；二级页的单选 / 开关行不加 |
+| 2026-09-18 | [shelf-time-and-card-meta](shelf-time-and-card-meta.md) | 书架显示收藏时间 / 最后观看时间；新增 `ShelfRow.addedAt` 与 `lastSeenAt`（**必须和 ORDER BY 同表达式**）；`AlbumCard` 的 meta 改成一项一行（网格卡片塞不下并排）；新增 `formatDate` |

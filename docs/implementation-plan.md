@@ -185,6 +185,9 @@ wnacgReader/
         │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
+        │           │                      ⚠️ AlbumGrid.metaOf 与 AlbumList.metaOf 同名不同义：
+        │           │                      网格**一项一行**、列表**并排一行**（见 shelf-time-and-card-meta.md）
+        │           │                      DateFormat（时间戳 → ISO 日期，纯函数有单测）
         │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
         │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★

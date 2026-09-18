@@ -240,9 +240,13 @@ fun AlbumRow(
     }
 }
 
-/** 图标 + 文字的单行组合，样式固定为 `labelSmall`。图标为 `null` 时只渲染文字。 */
+/**
+ * 图标 + 文字的单行组合，样式固定为 `labelSmall`。图标为 `null` 时只渲染文字。
+ *
+ * `internal` 而不是 `private`：网格卡片的 `AlbumCard` 也用它，见 `AlbumGrid.kt`。
+ */
 @Composable
-private fun MetaInline(icon: ImageVector?, text: String) {
+internal fun MetaInline(icon: ImageVector?, text: String) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val iconSize = with(LocalDensity.current) { META_ICON_SIZE.toDp() }
     Row(verticalAlignment = Alignment.CenterVertically) {
