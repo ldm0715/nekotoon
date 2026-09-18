@@ -3,6 +3,8 @@ package com.wnacgreader.app.data.repo
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.db.AlbumEntity
+import com.wnacgreader.app.data.db.FavoriteGroupEntity
+import com.wnacgreader.app.data.db.FavoriteGroupMemberEntity
 import com.wnacgreader.app.data.db.LibraryDao
 import com.wnacgreader.app.data.db.ProgressEntity
 import com.wnacgreader.app.data.db.ShelfRow
@@ -29,6 +31,64 @@ fun AlbumEntity.toBrief() = AlbumBrief(
 )
 
 /**
+ * 虚拟分组的名字。**只用来显示** —— 判据永远是 `FavoriteGroupItem.id == null`，
+ * 不要在任何地方拿这个字符串做匹配。
+ */
+const val DEFAULT_GROUP_NAME = "默认"
+
+/**
+ * 分组弹层的一行。
+ *
+ * [id] 为 `null` 表示虚拟的「默认」分组（= 全部收藏）：它不是 `favorite_groups` 里的一行，
+ * **永远排第一**，也永远不可能被取消 —— 离开它的唯一方式是取消收藏。
+ */
+data class FavoriteGroupItem(
+    val id: Long?,
+    val name: String,
+    val count: Int = 0,
+)
+
+/**
+ * 合成弹层的行：`「默认」+ 用户分组`。
+ *
+ * ⚠️ 数量按**收藏集**反着算，不按成员表算。`favorite_group_members` 里可能残留指向
+ * 已取消收藏作品的孤儿行（正是 `LibraryDao.setFavorite` 里那条级联清理要防的东西），
+ * 那些行在列表里根本不会出现，算进来就会出现「弹层说 5 本、点进去 4 本」。
+ * 反着遍历收藏集，顺带把孤儿行自然滤掉。
+ *
+ * @param memberships aid → 它所属的分组 id
+ * @param favoriteAids 当前收藏的全集
+ */
+fun buildGroupItems(
+    groups: List<FavoriteGroupEntity>,
+    memberships: Map<Long, Set<Long>>,
+    favoriteAids: Set<Long>,
+): List<FavoriteGroupItem> {
+    val counts = HashMap<Long, Int>()
+    favoriteAids.forEach { aid ->
+        memberships[aid]?.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
+    }
+    return buildList {
+        add(FavoriteGroupItem(id = null, name = DEFAULT_GROUP_NAME, count = favoriteAids.size))
+        groups.forEach { add(FavoriteGroupItem(it.id, it.name, counts[it.id] ?: 0)) }
+    }
+}
+
+/**
+ * 收藏页的分组筛选。
+ *
+ * [groupId] 为 `null` = 「默认」= 不筛，直接返回原列表。
+ * 其余情况只保留属于该分组的行，**顺序沿用收藏列表的顺序**（`favorites.addedAt` 倒序）——
+ * 同一本作品在「默认」和各个分组里的相对位置因此是一致的。
+ */
+fun favoritesInGroup(
+    rows: List<ShelfRow>,
+    memberships: Map<Long, Set<Long>>,
+    groupId: Long?,
+): List<ShelfRow> =
+    if (groupId == null) rows else rows.filter { groupId in memberships[it.album.aid].orEmpty() }
+
+/**
  * 书架的读写入口。把 DAO 的实体翻成 UI 友好的模型，并**把时间源做成可注入的**，
  * 这样这些逻辑能在 JVM 单测里跑，不需要设备。
  */
@@ -42,6 +102,35 @@ class LibraryRepo(
     fun observeFavorites(): Flow<List<ShelfRow>> = dao.observeFavorites()
 
     fun observeFavorite(aid: Long): Flow<Boolean> = dao.observeFavorite(aid)
+
+    fun observeGroups(): Flow<List<FavoriteGroupEntity>> = dao.observeGroups()
+
+    fun observeMemberships(): Flow<List<FavoriteGroupMemberEntity>> = dao.observeMemberships()
+
+    fun observeGroupIdsOf(aid: Long): Flow<List<Long>> = dao.observeGroupIdsOf(aid)
+
+    suspend fun createGroup(name: String) =
+        dao.insertGroup(FavoriteGroupEntity(name = name.trim(), createdAt = now()))
+
+    suspend fun renameGroup(id: Long, name: String) = dao.renameGroup(id, name.trim())
+
+    /** 解散分组。里面的作品退回「默认」，**不动收藏本身**。 */
+    suspend fun deleteGroup(id: Long) = dao.deleteGroup(id)
+
+    /**
+     * 保存某本作品的分组归属。
+     *
+     * [album] 传 `null` 是合法的：书架那条路径上，作品能出现在收藏列表里就说明
+     * `albums` 表里已经有它了。
+     *
+     * [newNames] 是这次顺带新建的分组名 —— 与勾选同一个事务落库（见 `LibraryDao.setGroups`）。
+     */
+    suspend fun setGroups(
+        aid: Long,
+        album: AlbumEntity?,
+        ids: Set<Long>,
+        newNames: List<String> = emptyList(),
+    ) = dao.setGroups(album, aid, ids, newNames.map { it.trim() }, now())
 
     suspend fun progressOf(aid: Long): ProgressEntity? = dao.progressOf(aid)
 

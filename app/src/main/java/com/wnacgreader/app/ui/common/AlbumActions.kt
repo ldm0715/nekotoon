@@ -1,5 +1,9 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
@@ -16,6 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
 
@@ -34,13 +42,35 @@ import com.wnacgreader.app.data.db.DownloadStatus
  * 收藏开关。状态由调用方从 `LibraryRepo.observeFavorite(aid)` 推过来。
  *
  * ⚠️ 调用方负责**乐观更新**（先翻本地状态再落库），见 `DetailViewModel.toggleFavorite`。
+ *
+ * [onLongClick] = 打开分组选择弹层，**详情页 / 阅读器 / 书架三处都传**，
+ * 因为它们共用同一个 `FavoriteGroupPickerSheet`：
+ * 同一件事在不同页面表现成两样，用户就该怀疑它们是不是同一件事了。
+ *
+ * ⚠️ 实现**不能**在 `IconButton` 外面再套一个 `combinedClickable` ——
+ * 内层 `clickable` 会先把事件吃掉，长按要么不触发、要么和点击一起触发两次。
+ * 换成没有 `onClick` 的 `Box` + 自己挂 `combinedClickable` 才可靠；
+ * `clip` 必须在 `combinedClickable` **之前**，否则方形水波纹会盖在圆形外面
+ * （同 `SearchHistoryBlock.HistoryChip`，那条路径已真机验过）。
  */
 @Composable
 fun FavoriteToggle(
     favorite: Boolean,
     onToggle: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    IconButton(onClick = onToggle) {
+    Box(
+        modifier = Modifier
+            // 48dp = `IconButton` 的默认触达尺寸，和旁边的 `DownloadToggle` 对齐
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onToggle,
+                onLongClickLabel = onLongClick?.let { "选择分组" },
+                onLongClick = onLongClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(
             imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             contentDescription = if (favorite) "取消收藏" else "收藏",

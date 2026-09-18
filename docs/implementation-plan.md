@@ -84,7 +84,7 @@
 | 语言 | Kotlin 2.x | — |
 | 网络 | **OkHttp + Retrofit + kotlinx.serialization** | OkHttp 可插自定义 `Dns`，是本项目刚需（见 §DoH） |
 | 图片 | **Coil 3** | Compose 原生支持，可传自定义 OkHttpClient（复用 DoH 与线路逻辑） |
-| 本地存储 | **Room** | 书架、进度、历史、下载记录 |
+| 本地存储 | **Room** | 书架、进度、历史、下载记录、收藏分组 |
 | 设置 | **DataStore (Preferences)** | 线路偏好、阅读器设置 |
 | 导航 | **Navigation Compose** | — |
 | 下载 | **WorkManager** | 后台 / 断点续传 |
@@ -165,8 +165,12 @@ wnacgReader/
         │       │   ├── net/               DohDns ★ · LineManager ★
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
         │       │   │                      HttpClients（api / image / download / probe 四个 client）
-        │       │   ├── db/                LibraryDatabase · LibraryDao · DownloadDao
+        │       │   ├── db/                LibraryDatabase ★（v3，靠手写 Migration 升级）
+        │       │   │                      LibraryDao · DownloadDao
         │       │   │                      LibraryEntities · DownloadEntities
+        │       │   │                      —— 表：albums / favorites / favorite_groups
+        │       │   │                      / favorite_group_members / reading_progress
+        │       │   │                      / browse_history / downloads
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
         │       │   ├── prefs/             SettingsStore（DataStore）· SearchHistory ★（历史合并的纯函数）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
@@ -177,6 +181,8 @@ wnacgReader/
         │           ├── nav/AppNav.kt      路由 + 底部导航
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
         │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
+        │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
+        │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
         │           │                      StateViews · Errors
         │           │                      AlbumCover ★（封面唯一入口，含占位三态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
@@ -196,28 +202,37 @@ wnacgReader/
         │           │                      ImageAdjustSheet（画面调节）· PageImage（薄包装）
         │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
-        │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载）
+        │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab）
         │           │                      ShelfViewModel · CachedTab
+        │           │                      FavoriteGroupSheet ★（收藏 tab 的筛选 + 分组管理）
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
         │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表）
         │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）
         │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
-        ├── schemas/                       Room 导出的 schema JSON（**进 git**）
+        ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v3）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiBodyCodeTest.kt
             ├── data/api/ApiUrlsTest.kt
+            ├── data/db/DownloadStatusTest.kt
+            ├── data/download/DownloadQueueTest.kt
             ├── data/net/ImageCacheKeyTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
             ├── data/net/RetryBackoffTest.kt
+            ├── data/prefs/ReaderModeParseTest.kt
             ├── data/prefs/SearchHistoryTest.kt
             ├── data/repo/DownloadRepoTest.kt
+            ├── data/repo/FavoriteGroupsTest.kt    收藏分组的两个纯函数
             ├── data/repo/ReaderPageTest.kt
             ├── ui/common/AlbumsPagerTest.kt
             ├── ui/common/ErrorsTest.kt
+            ├── ui/common/GroupNameValidationTest.kt
+            ├── ui/detail/TagBlockTest.kt
+            ├── ui/reader/ImageAdjustMatrixTest.kt
+            ├── ui/reader/PageSpreadTest.kt
             └── ui/WorkSafeGuardTest.kt    ★ 源码扫描：防绕过工作场合模式
 ```
 
@@ -425,6 +440,14 @@ GET {base}/?ctl=api&act={action}
 - 浏览记录 tab 点卡片**直接进阅读器**，收藏 tab 点卡片进详情页
 - 进度保存用 `MutableSharedFlow` + `debounce(500ms)`，`onCleared` 时再刷一次盘
 
+**后续追加**（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md)）：
+收藏 tab 支持**分组**。DB 升到 v3，加 `favorite_groups` / `favorite_group_members` 两张表
+（靠手写 `MIGRATION_2_3`，没有 `fallbackToDestructiveMigration`）。
+「默认」是**虚拟分组**（= 全部收藏，不落表），筛选按钮默认停在它上面且**不持久化**；
+长按作品、或详情页 / 阅读器长按 ♥，可以把它加进任意多个分组。
+两个分组弹层用的都是**可换行的胶囊堆**（同搜索历史、详情页标签的那套几何），
+分组名长则独占一行、短则一行挤下好几个。
+
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 
 - 线路列表、手动测速、手动选择、显示当前线路
@@ -486,8 +509,12 @@ GET {base}/?ctl=api&act={action}
 
 **JVM 单测能覆盖的**（已落地，`app/src/test/`）：
 图片域名替换的全部边界、图片缓存 key 的稳定性、退避时刻表、`kw` 参数不被写成 `q`、
-信封 `code != 0` 抛 `ApiException`。
+信封 `code != 0` 抛 `ApiException`、收藏分组的计数与筛选、分组名校验。
 这些是**不需要设备**就能验证的部分，优先写。
+
+> ⚠️ **Room 的真实行为测不到** —— 没有 instrumented test、没有 Robolectric。
+> 所以表结构 / 迁移 / 跨表不变式（例如「取消收藏要一起清掉分组归属」）
+> 一律写进 `docs/checklists/` 靠真机手测。新加表或改迁移时**必须**补一条清单项。
 
 **限流参数全部来自官方 APK 的提取**，不是估的：见 [`rate-limit.md`](./rate-limit.md)
 与 [`changes/rate-limit-alignment.md`](./changes/rate-limit-alignment.md)。

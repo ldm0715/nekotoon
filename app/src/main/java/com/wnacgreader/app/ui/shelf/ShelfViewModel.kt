@@ -8,10 +8,17 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.LibraryRepo
+import com.wnacgreader.app.data.repo.buildGroupItems
+import com.wnacgreader.app.data.repo.favoritesInGroup
 import com.wnacgreader.app.di.AppContainer
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,10 +27,14 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     private val library: LibraryRepo = container.libraryRepo
 
     /**
+     * 收藏**全集**。分组筛选是它上面的一层内存过滤（见 [favorites]），不另开查询 ——
+     * 这个列表本来就是全量加载的（`ShelfScreen` 把全部 `ShelfRow` 映射成 `AlbumBrief`）。
+     * 少三条 SQL、少一个索引，也顺带没有「换分组时重新订阅、先闪一帧上一组」的问题。
+     *
      * ⚠️ 用 `WhileSubscribed` 而不是 `Eagerly`：Room 的 Flow 是**激活的查询**，
      * 用 Eagerly 的话即使用户停在别的 tab，这几条查询也会一直跟着库变化重跑。
      */
-    val favorites: StateFlow<List<ShelfRow>> = library.observeFavorites()
+    private val allFavorites: StateFlow<List<ShelfRow>> = library.observeFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val history: StateFlow<List<ShelfRow>> = library.observeHistory()
@@ -35,6 +46,36 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
      */
     val cached: StateFlow<List<DownloadEntity>> = container.downloadRepo.observeDone()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** aid → 所属分组。筛选和长按弹层的预勾选都读这一份。 */
+    val memberships: StateFlow<Map<Long, Set<Long>>> = library.observeMemberships()
+        .map { rows -> rows.groupBy({ it.aid }, { it.groupId }).mapValues { (_, v) -> v.toSet() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** 弹层的行，已含合成的「默认」。 */
+    val groups: StateFlow<List<FavoriteGroupItem>> =
+        combine(library.observeGroups(), memberships, allFavorites) { groups, member, favs ->
+            buildGroupItems(groups, member, favs.mapTo(HashSet(favs.size)) { it.album.aid })
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 当前筛选的分组。`null` = 「默认」= 全部收藏。
+     *
+     * ⚠️ **刻意不持久化** —— 每次进书架、每次切 tab 回来都是从「默认」开始。
+     * （视图模式是另一回事，那个进 DataStore，见 [viewMode]。）
+     */
+    private val _selectedGroupId = MutableStateFlow<Long?>(null)
+    val selectedGroupId: StateFlow<Long?> = _selectedGroupId.asStateFlow()
+
+    /**
+     * ⚠️ 用 `combine` 而不是 `flatMapLatest`：换分组只是换一个谓词，
+     * 不重新订阅查询，也就不会先闪一帧上一组的列表。
+     * 上游三条 Room 查询仍然是 `WhileSubscribed`，`Eagerly` 的代价没有被引进来。
+     */
+    val favorites: StateFlow<List<ShelfRow>> =
+        combine(allFavorites, memberships, _selectedGroupId) { rows, member, groupId ->
+            favoritesInGroup(rows, member, groupId)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * 收藏 / 浏览记录共用**一个**设置 —— 它们在同一个页面里，只是两个 tab。
@@ -50,6 +91,45 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setViewMode(mode: AlbumViewMode) {
         viewModelScope.launch { container.settings.setShelfViewMode(mode) }
+    }
+
+    fun selectGroup(id: Long?) {
+        _selectedGroupId.value = id
+    }
+
+    fun createGroup(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { runCatching { library.createGroup(trimmed) } }
+    }
+
+    fun renameGroup(id: Long, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch { runCatching { library.renameGroup(id, trimmed) } }
+    }
+
+    /**
+     * 解散分组：里面的作品退回「默认」，**不动收藏本身**。
+     *
+     * ⚠️ 删的正是当前筛选的那个分组时，必须先把筛选退回「默认」——
+     * 否则列表会一直空着，筛选按钮上还挂着一个已经不存在的名字。
+     */
+    fun deleteGroup(id: Long) {
+        if (_selectedGroupId.value == id) _selectedGroupId.value = null
+        viewModelScope.launch { runCatching { library.deleteGroup(id) } }
+    }
+
+    /**
+     * 长按弹层保存的分组归属。
+     *
+     * `album` 传 `null`：能出现在收藏列表里，就说明 `albums` 表里已经有它了。
+     * [newNames] 是这次顺带新建的分组名 —— 与勾选同一个事务落库。
+     */
+    fun setGroups(aid: Long, ids: Set<Long>, newNames: List<String> = emptyList()) {
+        viewModelScope.launch {
+            runCatching { library.setGroups(aid = aid, album = null, ids = ids, newNames = newNames) }
+        }
     }
 
     /**

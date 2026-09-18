@@ -30,6 +30,7 @@ import com.wnacgreader.app.data.prefs.ImageAdjust
 import com.wnacgreader.app.data.prefs.ReaderMode
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ErrorBox
+import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.LoadingBox
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -69,6 +70,7 @@ fun ReaderScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
     val seek by viewModel.seek.collectAsStateWithLifecycle()
+    var groupPickerOpen by remember { mutableStateOf(false) }
 
     // 切后台 / 被系统杀掉之前再落一次盘。防抖窗口是 500ms，光靠 onCleared 不够稳。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -97,12 +99,26 @@ fun ReaderScreen(
             onPreviewAdjust = viewModel::previewImageAdjust,
             onCommitAdjust = viewModel::commitImageAdjust,
             onToggleFavorite = viewModel::toggleFavorite,
+            onLongClickFavorite = { groupPickerOpen = true },
             onAddDownload = viewModel::addToQueue,
             onRemoveDownload = viewModel::removeFromQueue,
             // 重载是为了换一份新鲜签名，位置要保住
             onReload = { viewModel.load(keepCurrentIndex = true) },
             onBack = onBack,
             modifier = modifier,
+        )
+    }
+
+    if (groupPickerOpen) {
+        FavoriteGroupPickerSheet(
+            groups = state.groups,
+            checked = state.memberGroupIds,
+            favorited = state.favorite,
+            onDismiss = { groupPickerOpen = false },
+            onConfirm = { ids, newNames ->
+                viewModel.setGroups(ids, newNames)
+                groupPickerOpen = false
+            },
         )
     }
 }
@@ -119,6 +135,7 @@ private fun ReaderContent(
     onPreviewAdjust: (ImageAdjust) -> Unit,
     onCommitAdjust: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onLongClickFavorite: () -> Unit,
     onAddDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     onReload: () -> Unit,
@@ -189,6 +206,7 @@ private fun ReaderContent(
                 pageCount = pages.size,
                 onBack = onBack,
                 onToggleFavorite = onToggleFavorite,
+                onLongClickFavorite = onLongClickFavorite,
                 onAddDownload = onAddDownload,
                 onRemoveDownload = onRemoveDownload,
                 modifier = Modifier.align(Alignment.TopCenter),

@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,8 @@ private const val LOAD_MORE_THRESHOLD = 5
  * @param rank 左侧的排名数字。只有排行接口会返回（`null` 就不占位）。
  * @param meta 底部那行元信息。**返回 `null` 或空白串都表示「我不提供」**——
  *   两种都回落到 [defaultAlbumMeta]；回落之后仍为空则整行不渲染。
+ * @param onLongClick 同 [AlbumCard]：只有书架「收藏」tab 传。用的是**没有 `onClick`
+ *   的 `Surface`** 自己挂 `combinedClickable`，`clip` 必须在它之前。
  */
 @Composable
 fun AlbumRow(
@@ -77,6 +80,7 @@ fun AlbumRow(
     modifier: Modifier = Modifier,
     rank: Int? = null,
     meta: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     // ⚠️ 空白串必须先归一化成 `null` 再走 `?:`。
     // `meta ?: defaultAlbumMeta(album)` 是不够的 —— `?:` 只认 `null`，
@@ -84,10 +88,18 @@ fun AlbumRow(
     // 书架的进度文案（`metaOf`）在边界上就可能给空串。
     val metaText = meta?.takeIf { it.isNotBlank() } ?: defaultAlbumMeta(album)
 
+    val shape = MaterialTheme.shapes.medium
+
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = onLongClick?.let { "选择分组" },
+                onLongClick = onLongClick,
+            ),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
@@ -173,6 +185,8 @@ fun AlbumList(
      * 它和 `null` 是同一个语义。
      */
     metaOf: (AlbumBrief) -> String? = { null },
+    /** 长按某一行。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
+    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
     if (onLoadMore != null) {
         val shouldLoadMore by remember {
@@ -203,6 +217,8 @@ fun AlbumList(
                 onClick = { onAlbumClick(album) },
                 rank = album.rank,
                 meta = metaOf(album),
+                // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
+                onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
             )
         }
         if (footer != null) {

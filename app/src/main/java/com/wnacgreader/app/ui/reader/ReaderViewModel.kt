@@ -14,6 +14,7 @@ import com.wnacgreader.app.data.prefs.ReaderMode
 import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
+import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.data.repo.ReaderRepo
@@ -79,6 +80,10 @@ data class ReaderUiState(
     /** 本地收藏状态。**不能用服务端字段** —— 匿名访问恒为 0。 */
     val favorite: Boolean = false,
     val download: DownloadEntity? = null,
+    /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画胶囊，不显示计数。 */
+    val groups: List<FavoriteGroupItem> = emptyList(),
+    /** 这本已经在的分组。弹层打开时的预选。 */
+    val memberGroupIds: Set<Long> = emptySet(),
 )
 
 class ReaderViewModel(
@@ -160,6 +165,16 @@ class ReaderViewModel(
         viewModelScope.launch {
             downloads.observe(aid).collect { item ->
                 _state.update { it.copy(download = item) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeGroups().collect { groups ->
+                _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(g.id, g.name) }) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeGroupIdsOf(aid).collect { ids ->
+                _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
         viewModelScope.launch {
@@ -323,11 +338,29 @@ class ReaderViewModel(
     }
 
     /**
+     * 保存分组归属（长按 ♥ 弹层的确认）。
+     *
+     * ⚠️ 和 [toggleFavorite] 同一个守卫：勾选了分组就意味着要**写收藏**，
+     * 而 `observeFavorites()` 是内连接，元数据缺失会造出一条书架里看不见的收藏。
+     * 拿不到元数据就整个不写（连分组一起）—— 半写一半比不写更难查。
+     *
+     * 勾选为空时只清成员、不碰收藏，所以那条路径不需要元数据。
+     */
+    fun setGroups(ids: Set<Long>, newNames: List<String>) {
+        viewModelScope.launch {
+            val meta = albumMeta() ?: _state.value.album
+            if (meta == null && (ids.isNotEmpty() || newNames.isNotEmpty())) return@launch
+            runCatching {
+                library.setGroups(aid = aid, album = meta, ids = ids, newNames = newNames)
+            }
+        }
+    }
+
+    /**
      * 加入下载队列。**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。
      *
      * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底）。
-     */
-    fun addToQueue() {
+     */    fun addToQueue() {
         val pages = _state.value.pages
         if (pages.isEmpty()) return
         viewModelScope.launch {

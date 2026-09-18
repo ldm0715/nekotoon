@@ -18,11 +18,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         AlbumEntity::class,
         FavoriteEntity::class,
+        FavoriteGroupEntity::class,
+        FavoriteGroupMemberEntity::class,
         ProgressEntity::class,
         HistoryEntity::class,
         DownloadEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -54,6 +56,39 @@ abstract class LibraryDatabase : RoomDatabase() {
                         "`bytes` INTEGER NOT NULL, " +
                         "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`aid`))",
+                )
+            }
+        }
+
+        /**
+         * v2 → v3：加 `favorite_groups` + `favorite_group_members`。
+         *
+         * ⚠️ 两条建表语句必须与 Room 生成的 v3 schema **逐字一致**
+         * （`app/schemas/com.wnacgreader.app.data.db.LibraryDatabase/3.json` 的 `createSql`），
+         * 否则**首次打开数据库时**就抛 `Migration didn't properly handle ...` ——
+         * 编译期发现不了，装机才崩。
+         *
+         * ⚠️ 注意 `favorite_groups.id` 是 `autoGenerate`，Room 会把
+         * `PRIMARY KEY AUTOINCREMENT` **内联进列定义**且不再输出独立的 `PRIMARY KEY(...)`
+         * 子句 —— 上面 `MIGRATION_1_2` 的 `downloads` 是另一种形状（独立子句、无 AUTOINCREMENT），
+         * 因为 `downloads.aid` 不是自增的。**别照抄那一条。**
+         *
+         * 两张都是**新表，不需要搬任何数据** —— 这正是把「默认」做成虚拟分组换来的：
+         * 没有「默认分组」那一行要补。
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_groups` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_group_members` (" +
+                        "`groupId` INTEGER NOT NULL, " +
+                        "`aid` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`groupId`, `aid`))",
                 )
             }
         }

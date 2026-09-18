@@ -11,6 +11,7 @@ import com.wnacgreader.app.data.db.ProgressEntity
 import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
+import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.data.repo.ReaderRepo
@@ -38,6 +39,10 @@ data class DetailUiState(
     val previewPages: List<ReaderPage> = emptyList(),
     val previewLoading: Boolean = false,
     val previewError: String? = null,
+    /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画勾选框，不显示计数。 */
+    val groups: List<FavoriteGroupItem> = emptyList(),
+    /** 这本已经在的分组。弹层打开时的预勾选。 */
+    val memberGroupIds: Set<Long> = emptySet(),
 ) {
     /** 读过至少一页才算「继续阅读」。读到第 0 页和根本没读过是两回事。 */
     val resumePage: Int? get() = progress?.pageIndex?.takeIf { it > 0 }
@@ -70,6 +75,16 @@ class DetailViewModel(
         viewModelScope.launch {
             val saved = runCatching { library.progressOf(aid) }.getOrNull()
             _state.update { it.copy(progress = saved) }
+        }
+        viewModelScope.launch {
+            library.observeGroups().collect { groups ->
+                _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(g.id, g.name) }) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeGroupIdsOf(aid).collect { ids ->
+                _state.update { it.copy(memberGroupIds = ids.toSet()) }
+            }
         }
         load()
     }
@@ -135,6 +150,29 @@ class DetailViewModel(
         viewModelScope.launch {
             runCatching {
                 library.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
+            }
+        }
+    }
+
+    /**
+     * 保存分组归属。**长按弹层的确认是唯一入口。**
+     *
+     * 这里**不需要**先调一次 [toggleFavorite]：勾选非空时 `setGroups` 本来就会顺手把收藏
+     * 补上（不变式：在分组里 ⇒ 一定在收藏里）。先收藏再开弹层的话，
+     * 「打开弹层又点取消」会留下一次用户没要的收藏副作用。
+     *
+     * 勾选为空时 `setGroups` 只清成员、不动收藏 —— 取消收藏仍然归那个 ♥ 管。
+     */
+    fun setGroups(ids: Set<Long>, newNames: List<String>) {
+        val detail = _state.value.detail ?: return
+        viewModelScope.launch {
+            runCatching {
+                library.setGroups(
+                    aid = aid,
+                    album = detail.toEntity(System.currentTimeMillis()),
+                    ids = ids,
+                    newNames = newNames,
+                )
             }
         }
     }

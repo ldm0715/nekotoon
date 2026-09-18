@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +39,7 @@ import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.ErrorBox
+import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.FavoriteToggle
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
@@ -87,6 +91,7 @@ fun DetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var groupPickerOpen by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
         // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
@@ -108,6 +113,9 @@ fun DetailScreen(
                     FavoriteToggle(
                         favorite = state.favorite,
                         onToggle = viewModel::toggleFavorite,
+                        // 长按 = 组织到分组。**不在这里写收藏** —— 写入统一在弹层确认时完成，
+                        // 否则「打开弹层又点取消」会留下一次用户没要的收藏。
+                        onLongClick = { groupPickerOpen = true },
                     )
                 }
             },
@@ -129,6 +137,21 @@ fun DetailScreen(
                 onTagClick = onTagClick,
             )
         }
+    }
+
+    if (groupPickerOpen) {
+        FavoriteGroupPickerSheet(
+            groups = state.groups,
+            checked = state.memberGroupIds,
+            // 还没收藏时「默认」那行**不勾** —— 这里不能为了好看撒谎。
+            // 勾上任意分组再保存，`setGroups` 会顺手把这本一起收藏。
+            favorited = state.favorite,
+            onDismiss = { groupPickerOpen = false },
+            onConfirm = { ids, newNames ->
+                viewModel.setGroups(ids, newNames)
+                groupPickerOpen = false
+            },
+        )
     }
 }
 

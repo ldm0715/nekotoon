@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.coverUrl
@@ -64,6 +66,11 @@ internal const val DEFAULT_COLUMNS = 3
  *
  * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
  * 工作场合模式靠它们生效。
+ *
+ * [onLongClick] 只有书架「收藏」tab 传（长按 = 选分组）。**不能**在可点击的 `Surface`
+ * 外面再套 `combinedClickable` —— 内层 `clickable` 会先吃掉事件。所以这里用的是
+ * **没有 `onClick` 的 `Surface`** 自己挂手势，`clip` 必须在 `combinedClickable` 之前
+ * （否则方形水波纹会盖在圆角外面，同 `SearchHistoryBlock.HistoryChip`）。
  */
 @Composable
 fun AlbumCard(
@@ -73,11 +80,20 @@ fun AlbumCard(
     modifier: Modifier = Modifier,
     /** 卡片底部那行小字。默认显示类别；书架传「读到 12/67」这类进度文案。 */
     subtitle: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
+    val shape = MaterialTheme.shapes.medium
+
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = onLongClick?.let { "选择分组" },
+                onLongClick = onLongClick,
+            ),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column {
@@ -136,6 +152,8 @@ fun AlbumGrid(
     onLoadMore: (() -> Unit)? = null,
     /** 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。 */
     subtitleOf: (AlbumBrief) -> String? = { null },
+    /** 长按卡片。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
+    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
     val gridState = state
 
@@ -168,6 +186,9 @@ fun AlbumGrid(
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
                 subtitle = subtitleOf(album),
+                // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
+                // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
+                onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
             )
         }
         if (footer != null) {

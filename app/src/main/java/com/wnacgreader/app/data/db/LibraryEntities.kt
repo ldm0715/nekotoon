@@ -25,11 +25,43 @@ data class AlbumEntity(
     val updatedAt: Long = 0,
 )
 
-/** 收藏。写入者只有详情页的收藏按钮。 */
+/** 收藏。写入者只有详情页 / 阅读器的收藏按钮，以及 `setGroups` 的补写。 */
 @Entity(tableName = "favorites")
 data class FavoriteEntity(
     @PrimaryKey val aid: Long,
     val addedAt: Long,
+)
+
+/**
+ * 收藏分组。**只有用户自己建的那些** ——
+ * 「默认」是虚拟的（= 全部收藏），不在这张表里，也就没有「默认被删掉」这个状态。
+ *
+ * ⚠️ **不加 `name` 唯一索引**：查重放在 UI 层做（要给出「重名了」的行内提示），
+ * 加了 DB 唯一约束反而会在竞态时抛未捕获的 `SQLiteConstraintException`。
+ */
+@Entity(tableName = "favorite_groups")
+data class FavoriteGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** 决定弹层里的顺序（升序）。不按名字排 —— 用户建分组的顺序就是他脑子里的顺序。 */
+    val createdAt: Long,
+)
+
+/**
+ * 作品 ↔ 分组。一本作品可以进多个分组。
+ *
+ * ⚠️ 刻意**不加外键**：级联要靠 `PRAGMA foreign_keys = ON` 才生效，那是 Room 的
+ * 隐式运行时行为，而本项目单测是纯 JVM、没有 Room / Robolectric 基建 ——
+ * 级联哪天失效没有任何测试会发现。改由 `LibraryDao` 里两个显式的 `@Transaction`
+ * 方法维护（`setFavorite` / `setGroups`）。
+ *
+ * ⚠️ 刻意**不存 `addedAt`**：分组列表是收藏列表的子集，排序统一走 `favorites.addedAt`，
+ * 同一本作品在「默认」和各个分组里的相对位置一致 —— 加个分组不会让列表重排。
+ */
+@Entity(tableName = "favorite_group_members", primaryKeys = ["groupId", "aid"])
+data class FavoriteGroupMemberEntity(
+    val groupId: Long,
+    val aid: Long,
 )
 
 /**

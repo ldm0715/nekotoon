@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -26,10 +27,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.data.repo.DEFAULT_GROUP_NAME
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
 import com.wnacgreader.app.ui.common.AlbumList
 import com.wnacgreader.app.ui.common.EmptyBox
+import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -78,6 +81,13 @@ fun ShelfScreen(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val cached by viewModel.cached.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val selectedGroupId by viewModel.selectedGroupId.collectAsStateWithLifecycle()
+    val memberships by viewModel.memberships.collectAsStateWithLifecycle()
+
+    // 弹层的可见性归屏幕本地状态，不进 ViewModel —— 全 App 惯例（见 `DownloadsScreen` 的删除确认）
+    var groupSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var groupTarget by remember { mutableStateOf<AlbumBrief?>(null) }
 
     Column(modifier.fillMaxSize()) {
         Column(
@@ -133,6 +143,16 @@ fun ShelfScreen(
             ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
+                // 只有「收藏」有可筛的维度。浏览记录传 null = 不摆一个点了没用的按钮
+                // （同 `SearchScreen`，见 `ListToolbar` 的 KDoc）。
+                filterLabel = if (tab == 0) {
+                    groups.firstOrNull { it.id == selectedGroupId }?.name ?: DEFAULT_GROUP_NAME
+                } else {
+                    null
+                },
+                // 「默认」是默认条件，不高亮 —— 沿用分类页那条规矩
+                filterActive = tab == 0 && selectedGroupId != null,
+                onFilterClick = { groupSheetOpen = true },
             )
         }
 
@@ -142,8 +162,15 @@ fun ShelfScreen(
                     rows = favorites,
                     imgDomains = imgDomains,
                     viewMode = viewMode,
-                    emptyText = "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。",
+                    emptyText = if (selectedGroupId == null) {
+                        "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
+                    } else {
+                        "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
+                    },
                     onClick = onOpenDetail,
+                    onAlbumLongClick = { groupTarget = it },
+                    // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
+                    scrollKey = selectedGroupId,
                 )
 
                 1 -> ShelfTab(
@@ -163,6 +190,35 @@ fun ShelfScreen(
             }
         }
     }
+
+    if (groupSheetOpen) {
+        FavoriteGroupSheet(
+            groups = groups,
+            selectedId = selectedGroupId,
+            onDismiss = { groupSheetOpen = false },
+            onSelect = { id ->
+                viewModel.selectGroup(id)
+                groupSheetOpen = false
+            },
+            onCreate = viewModel::createGroup,
+            onRename = viewModel::renameGroup,
+            onDelete = viewModel::deleteGroup,
+        )
+    }
+
+    groupTarget?.let { album ->
+        FavoriteGroupPickerSheet(
+            groups = groups,
+            checked = memberships[album.id].orEmpty(),
+            // 「收藏」tab 里的每一行都是收藏过的，所以「默认」那行恒为已勾选
+            favorited = true,
+            onDismiss = { groupTarget = null },
+            onConfirm = { ids, newNames ->
+                viewModel.setGroups(album.id, ids, newNames)
+                groupTarget = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -172,6 +228,16 @@ private fun ShelfTab(
     viewMode: AlbumViewMode,
     emptyText: String,
     onClick: (Long) -> Unit,
+    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
+    /**
+     * 变这个值表示「换了筛选条件」，两个滚动 state 会跟着重建。
+     *
+     * ⚠️ 不重建的话，从「默认」（可能几百条）切到某个只有 3 条的分组时，
+     * `firstVisibleItemIndex` 还是旧分组的 —— 新列表一进去就被顶到中段甚至直接触发加载更多。
+     * 同一件事在 `AlbumListPane` 里也是显式回顶处理的。传 `null`（浏览记录）则不重建，
+     * 换视图模式时的位置保持不受影响。
+     */
+    scrollKey: Any? = null,
 ) {
     if (rows.isEmpty()) {
         EmptyBox(emptyText)
@@ -194,8 +260,8 @@ private fun ShelfTab(
     //
     // ⚠️ 和 `AlbumListPane` 同一套做法，同一套局限：**只是 index 近似对齐**，
     // 网格一行 ≈ 列表三条，行高差三倍，做不到像素级一致。取舍的理由见那边。
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
+    val gridState = remember(scrollKey) { LazyGridState() }
+    val listState = remember(scrollKey) { LazyListState() }
     LaunchedEffect(viewMode) {
         when (viewMode) {
             AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
@@ -210,6 +276,7 @@ private fun ShelfTab(
             onAlbumClick = { onClick(it.id) },
             state = listState,
             metaOf = progressOf,
+            onAlbumLongClick = onAlbumLongClick,
         )
     } else {
         AlbumGrid(
@@ -218,6 +285,7 @@ private fun ShelfTab(
             onAlbumClick = { onClick(it.id) },
             state = gridState,
             subtitleOf = progressOf,
+            onAlbumLongClick = onAlbumLongClick,
         )
     }
 }

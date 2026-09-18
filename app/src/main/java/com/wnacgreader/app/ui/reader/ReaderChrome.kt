@@ -70,6 +70,9 @@ private val MODE_LABELS = listOf(
  *
  * ⚠️ 标题**必须过 [maskedTitle]**。工作场合模式下只糊图不糊标题等于没做：
  * 一行大字卡在顶上，比图还显眼。
+ *
+ * [onLongClickFavorite] = 组织到分组。三个页面（详情 / 阅读器 / 书架）共用同一个弹层，
+ * 也就是同一个 `FavoriteGroupPickerSheet`。
  */
 @Composable
 fun ReaderTopBar(
@@ -80,6 +83,7 @@ fun ReaderTopBar(
     pageCount: Int,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onLongClickFavorite: () -> Unit,
     onAddDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -105,7 +109,11 @@ fun ReaderTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
             )
-            FavoriteToggle(favorite = favorite, onToggle = onToggleFavorite)
+            FavoriteToggle(
+                favorite = favorite,
+                onToggle = onToggleFavorite,
+                onLongClick = onLongClickFavorite,
+            )
             DownloadToggle(
                 download = download,
                 pageCount = pageCount,

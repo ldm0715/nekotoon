@@ -88,7 +88,94 @@ abstract class LibraryDao {
             insertFavorite(FavoriteEntity(aid, at))
         } else {
             deleteFavorite(aid)
+            // ⚠️ 必须**同事务**一起清掉分组归属。否则「取消收藏 → 再收藏」会把这本
+            // 悄悄放回它原来所有的分组里，而用户以为早就退出了。
+            deleteMembershipsOfAlbum(aid)
         }
+    }
+
+    // ---- 分组 ----
+    //
+    // 「默认」不是这张表里的一行 —— 它是「全部收藏」这个虚拟分组，由
+    // `LibraryRepo.buildGroupItems` 合成、永远排第一。所以没有「新建分组时补一行默认」
+    // 的迁移负担，也不存在「默认分组被删掉」这个状态。
+
+    @Query("SELECT * FROM favorite_groups ORDER BY createdAt ASC, id ASC")
+    abstract fun observeGroups(): Flow<List<FavoriteGroupEntity>>
+
+    /**
+     * 全部成员关系。表很小（≈ 收藏数 × 平均分组数），一次取回在内存里过滤 ——
+     * 见 `ShelfViewModel`，那边有为什么不单开一条「按分组查收藏」的说明。
+     */
+    @Query("SELECT * FROM favorite_group_members")
+    abstract fun observeMemberships(): Flow<List<FavoriteGroupMemberEntity>>
+
+    /** 某一本已在的分组 id。详情页长按弹层的预勾选。 */
+    @Query("SELECT groupId FROM favorite_group_members WHERE aid = :aid")
+    abstract fun observeGroupIdsOf(aid: Long): Flow<List<Long>>
+
+    /** 返回新分组的 id。 */
+    @Insert
+    abstract suspend fun insertGroup(group: FavoriteGroupEntity): Long
+
+    @Query("UPDATE favorite_groups SET name = :name WHERE id = :id")
+    abstract suspend fun renameGroup(id: Long, name: String)
+
+    /**
+     * 解散分组：先清成员再删行。
+     *
+     * ⚠️ **不碰 `favorites`** —— 里面的作品原样退回「默认」，删分组不是取消收藏。
+     */
+    @Transaction
+    open suspend fun deleteGroup(id: Long) {
+        deleteMembershipsOfGroup(id)
+        deleteGroupRow(id)
+    }
+
+    @Query("DELETE FROM favorite_groups WHERE id = :id")
+    abstract suspend fun deleteGroupRow(id: Long)
+
+    @Query("DELETE FROM favorite_group_members WHERE groupId = :groupId")
+    abstract suspend fun deleteMembershipsOfGroup(groupId: Long)
+
+    @Query("DELETE FROM favorite_group_members WHERE aid = :aid")
+    abstract suspend fun deleteMembershipsOfAlbum(aid: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertMemberships(rows: List<FavoriteGroupMemberEntity>)
+
+    /**
+     * 保存某本作品的分组归属（长按弹层那一次保存）。
+     *
+     * ⚠️ 不变式：**在分组里 ⇒ 一定在收藏里**。所以 `all` 非空时顺手把收藏补上 ——
+     * 长按一本还没收藏的作品、勾上分组再保存，等于同时完成收藏。
+     * 顺序不能反：`observeFavorites()` 是内连接，先写成员会有一瞬间出现
+     * 「有分组但书架里看不见」的行。
+     *
+     * ⚠️ `ids` 与 `newNames` 都空 = 「保存成只留在默认」，这里**不删收藏** ——
+     * 取消收藏是 [setFavorite] 的事，两件事别混。
+     *
+     * ⚠️ 新建与勾选**同一个事务**：弹层上「＋新建分组」是一次动作，半途失败留下一个
+     * 空分组而作品没进去，用户会以为加失败了。
+     */
+    @Transaction
+    open suspend fun setGroups(
+        album: AlbumEntity?,
+        aid: Long,
+        ids: Set<Long>,
+        newNames: List<String>,
+        at: Long,
+    ) {
+        if (album != null) upsertAlbum(album)
+        val all = ids.toMutableSet()
+        newNames.forEach { all += insertGroup(FavoriteGroupEntity(name = it, createdAt = at)) }
+        // `insertFavorite` 是 IGNORE：本来就在收藏里的话不会刷新 `addedAt`，
+        // 所以这次保存不会把书顶到「默认」的最前面。
+        if (all.isNotEmpty()) insertFavorite(FavoriteEntity(aid, at))
+        // 先清后插，顺序不能反 —— 反了会把刚插进去的成员又删掉。
+        // `insertMemberships(emptyList())` 是空操作，没有 `IN ()` 那个坑。
+        deleteMembershipsOfAlbum(aid)
+        insertMemberships(all.map { FavoriteGroupMemberEntity(groupId = it, aid = aid) })
     }
 
     // ---- 三条列表 ----

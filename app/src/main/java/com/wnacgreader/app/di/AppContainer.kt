@@ -132,7 +132,7 @@ class AppContainer(context: Context) {
     /** 书架数据库。升版本要写 `Migration`，**不要 `fallbackToDestructiveMigration()`**。 */
     private val database: LibraryDatabase = Room
         .databaseBuilder(appContext, LibraryDatabase::class.java, LibraryDatabase.NAME)
-        .addMigrations(LibraryDatabase.MIGRATION_1_2)
+        .addMigrations(LibraryDatabase.MIGRATION_1_2, LibraryDatabase.MIGRATION_2_3)
         .build()
 
     val libraryRepo = LibraryRepo(database.libraryDao())
