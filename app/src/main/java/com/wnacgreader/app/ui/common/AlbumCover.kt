@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,7 +75,9 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  * @param cached 已下完就画一个 ⬇ 角标（**`DONE` 才算**，下载中的不算 ——
  *   见 `DownloadRepo.observeDoneIds`）。
  * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 115dp 宽）；
- *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。
+ *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。**多选标记也用它** ——
+ *   同一张封面上两个叠加物得一样大。
+ * @param selected 多选态。**`null` = 不在多选态**；否则左上角画一个选中标记。
  */
 @Composable
 fun AlbumCover(
@@ -85,6 +89,7 @@ fun AlbumCover(
     favorite: Boolean = false,
     cached: Boolean = false,
     badgeSize: Dp = 22.dp,
+    selected: Boolean? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -123,6 +128,19 @@ fun AlbumCover(
             )
         }
 
+        // 多选标记在**左上角**：右上角被收藏 / 缓存角标占了。
+        //
+        // ⚠️ 和角标一样放在这个 `Box` 里，**不要**让调用方在外面叠 ——
+        // 列表行和网格卡片都试过自己叠一个，结果是两处各写一遍、还得各自处理
+        // 「用什么形状」「要不要垫底色」。收进来之后两边天然一致。
+        if (selected != null) {
+            CoverCheckMark(
+                checked = selected,
+                size = badgeSize,
+                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.xs),
+            )
+        }
+
         // 本地状态角标。**放在这个 Box 里**（而不是让调用方在外面再包一层）：
         // 只有在这里才能保证它永远在封面的裁剪区内、永远压在图上。
         //
@@ -143,6 +161,37 @@ fun AlbumCover(
                 }
             }
         }
+    }
+}
+
+/**
+ * 封面左上角的选中标记。
+ *
+ * **不用 M3 的 `Checkbox`**：它自带 48dp 的触达热区，压在一张 72dp 宽的缩略图
+ * （或 115dp 宽的卡片）上会占掉一大块。这里要的只是一个**状态显示** ——
+ * 点击是整行 / 整张卡片的事，所以自己画个小圆，和 [CoverBadge] 同一套做法。
+ *
+ * 那层半透明黑底同样不能省：封面是任意图片，纯白图形压在浅色封面上会消失。
+ */
+@Composable
+private fun CoverCheckMark(checked: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (checked) {
+                Icons.Filled.CheckCircle
+            } else {
+                Icons.Outlined.RadioButtonUnchecked
+            },
+            contentDescription = if (checked) "已选中" else "未选中",
+            tint = Color.White,
+            modifier = Modifier.size(size),
+        )
     }
 }
 

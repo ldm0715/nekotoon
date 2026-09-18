@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -82,6 +84,15 @@ fun ListToolbar(
     filterActive: Boolean = false,
     leadingIcon: ImageVector? = null,
     onFilterClick: () -> Unit = {},
+    /**
+     * 搜索按钮。`null` = 这一列不提供搜索（收藏列就是这样，它有分组条）。
+     *
+     * 位置在视图切换键**左边** —— 右边一组固定的三个：`[🔍] [☑] [▦]`。
+     * 视图切换永远在最右，因为它在**所有**列表页都存在，是这一组的锚点。
+     */
+    onSearchClick: (() -> Unit)? = null,
+    /** 多选按钮。`null` = 这一列不提供多选。 */
+    onSelectClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -99,6 +110,18 @@ fun ListToolbar(
                     showArrow = true,
                     onClick = onFilterClick,
                 )
+            }
+        }
+
+        if (onSearchClick != null) {
+            IconButton(onClick = onSearchClick) {
+                Icon(Icons.Filled.Search, contentDescription = "搜索")
+            }
+        }
+
+        if (onSelectClick != null) {
+            IconButton(onClick = onSelectClick) {
+                Icon(Icons.Filled.Checklist, contentDescription = "多选")
             }
         }
 

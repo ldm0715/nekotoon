@@ -53,6 +53,8 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.SelectionActionBar
+import com.wnacgreader.app.ui.common.SelectionToolbar
 import com.wnacgreader.app.ui.common.THUMB_WIDTH_TALL
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
@@ -226,6 +228,18 @@ private fun DownloadsToolbar(
     onToggleSelecting: () -> Unit,
     onToggleSelectAll: () -> Unit,
 ) {
+    // 多选态整条换成共享件 —— 书架两列用的是同一个，
+    // 「已选 N 项 · 全选 · ✕」在全 App 只有一副长相。
+    if (selecting) {
+        SelectionToolbar(
+            selectedCount = selectedCount,
+            allSelected = allSelected,
+            onToggleSelectAll = onToggleSelectAll,
+            onExit = onToggleSelecting,
+        )
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -234,29 +248,16 @@ private fun DownloadsToolbar(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selecting) {
-            Text(
-                text = "已选 $selectedCount 项",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onToggleSelectAll) {
-                Text(if (allSelected) "取消全选" else "全选")
-            }
-        } else {
-            // 和别处的 chip 同款：这里借的是形状和触达高度，不是「选中态」语义，
-            // 所以 selected 恒为 false（动作按钮没有开/关）
-            ChipButton(label = "全部开始", selected = false, onClick = onStartAll)
-            ChipButton(label = "全部暂停", selected = false, onClick = onPauseAll)
-            Spacer(Modifier.weight(1f))
-        }
+        // 和别处的 chip 同款：这里借的是形状和触达高度，不是「选中态」语义，
+        // 所以 selected 恒为 false（动作按钮没有开/关）
+        ChipButton(label = "全部开始", selected = false, onClick = onStartAll)
+        ChipButton(label = "全部暂停", selected = false, onClick = onPauseAll)
+        Spacer(Modifier.weight(1f))
 
         IconButton(onClick = onToggleSelecting) {
             Icon(
-                // 图标显示的是**点下去会变成什么**，见 ListToolbar 里的同一约定
-                imageVector = if (selecting) Icons.Filled.Close else Icons.Filled.Checklist,
-                contentDescription = if (selecting) "退出多选" else "多选",
+                imageVector = Icons.Filled.Checklist,
+                contentDescription = "多选",
             )
         }
     }
@@ -269,26 +270,20 @@ private fun SelectionActions(
     onStart: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            // 选中的都是已经在排队 / 正在下的时它没东西可做 —— 禁用比点了没反应诚实
-            PrimaryButton(
-                onClick = onStart,
-                modifier = Modifier.weight(1f),
-                enabled = startableCount > 0,
-            ) { Text("开始下载") }
+    // 容器和书架两列共用 `SelectionActionBar`，差别只在里面放哪几个按钮
+    SelectionActionBar {
+        // 选中的都是已经在排队 / 正在下的时它没东西可做 —— 禁用比点了没反应诚实
+        PrimaryButton(
+            onClick = onStart,
+            modifier = Modifier.weight(1f),
+            enabled = startableCount > 0,
+        ) { Text("开始下载") }
 
-            SecondaryButton(
-                onClick = onDelete,
-                modifier = Modifier.weight(1f),
-                enabled = selectedCount > 0,
-            ) { Text("删除") }
-        }
+        SecondaryButton(
+            onClick = onDelete,
+            modifier = Modifier.weight(1f),
+            enabled = selectedCount > 0,
+        ) { Text("删除") }
     }
 }
 

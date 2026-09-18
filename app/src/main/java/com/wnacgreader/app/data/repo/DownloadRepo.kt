@@ -177,6 +177,16 @@ class DownloadRepo(
         dao.delete(aid)
     }
 
+    /**
+     * 批量删除。逐条走 [deleteLocal] —— 那条路径（删目录 + 删行）已经有单测覆盖，
+     * 另写一条 `DELETE ... IN (...)` 就等于多一份要维护的删除语义。
+     *
+     * 一条失败不影响后面的（`deleteLocal` 内部对目录删除失败只记日志）。
+     */
+    suspend fun deleteLocalMany(aids: List<Long>) {
+        aids.forEach { deleteLocal(it) }
+    }
+
     // ---- 网络取页 ----
 
     /**

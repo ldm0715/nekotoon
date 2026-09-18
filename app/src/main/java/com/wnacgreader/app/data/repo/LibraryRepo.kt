@@ -121,6 +121,17 @@ class LibraryRepo(
 
     fun observeGroupIdsOf(aid: Long): Flow<List<Long>> = dao.observeGroupIdsOf(aid)
 
+    /**
+     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
+     * 不可逆，调用方必须先做二次确认。
+     *
+     * ⚠️ `aids` 必须非空 —— 理由见 `LibraryDao.forgetAlbums`。
+     */
+    suspend fun forget(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        dao.forgetAlbums(aids)
+    }
+
     suspend fun createGroup(name: String) =
         dao.insertGroup(FavoriteGroupEntity(name = name.trim(), createdAt = now()))
 

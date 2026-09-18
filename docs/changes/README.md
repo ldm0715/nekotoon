@@ -77,3 +77,4 @@
 | 2026-09-18 | [shelf-time-and-card-meta](shelf-time-and-card-meta.md) | 书架显示收藏时间 / 最后观看时间；新增 `ShelfRow.addedAt` 与 `lastSeenAt`（**必须和 ORDER BY 同表达式**）；`AlbumCard` 的 meta 改成一项一行（网格卡片塞不下并排）；新增 `formatDate` |
 | 2026-09-18 | [download-status-and-size](download-status-and-size.md) | 下载页状态行加状态图标 + 体积（**已下过的报真实字节、没下过的报估算值**，靠「约」字区分）；点「开始」的换位改 `animateItem()`；估算值抽成 `estimatedBytes()` 与体积确认框共用 |
 | 2026-09-18 | [cached-tab-rework](cached-tab-rework.md) | 书架「已缓存」照搬下载页的行 / 按钮；加视图切换与网格卡片（**网格塞不下两个按钮，删除走长按菜单**）；加阅读进度条（`observeDone` 改 LEFT JOIN `reading_progress`）；收藏 / 浏览记录里没读过的行补上页码 |
+| 2026-09-18 | [shelf-search-and-multiselect](shelf-search-and-multiselect.md) | 书架「浏览记录 / 已缓存」加搜索（按标题）与多选批量删除；**选中集必须与可见集求交**；删除浏览记录连阅读进度一起删（`@Transaction`）；选中标记收进 `AlbumCover`，不再另开一列；`SelectionToolbar` / `SelectionActionBar` 抽成共享件 |

@@ -190,7 +190,9 @@ wnacgReader/
         │           │                      ⚠️ 缩略图两档：THUMB_WIDTH(72dp) / THUMB_WIDTH_TALL(88dp)
         │           │                      —— 依据是「右边那一列有没有按钮行」，不是页面（见 download-row-actions.md）
         │           │                      DateFormat · DownloadFormat（statusText/statusIcon/sizeText/estimatedBytes）
-        │           │                      AlbumsPager · ListToolbar（筛选 + 视图切换）
+        │           │                      AlbumsPager · ListToolbar（筛选 + 搜索 + 多选 + 视图切换）
+        │           │                      SearchBar · SelectionToolbar · SelectionActionBar
+        │           │                      TitleFilter（标题匹配，纯函数有单测）
         │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
         │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
@@ -217,6 +219,8 @@ wnacgReader/
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab，**三列共用视图模式**）
+        │           │                      ⚠️ 后两列有搜索 + 多选批量删除（见 shelf-search-and-multiselect.md）
+        │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条）
         │           │                      FavoriteGroupSheet ★（⌕ 打开的找/管弹层）

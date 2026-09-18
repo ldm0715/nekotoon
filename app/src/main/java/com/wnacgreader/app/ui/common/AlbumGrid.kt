@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -123,6 +125,11 @@ fun AlbumCard(
     progress: Float? = null,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
     showFavoriteBadge: Boolean = true,
+    /**
+     * 多选态。**`null` = 不在多选态**；否则封面左上角出现一个选中标记
+     * （标记本身画在 `AlbumCover` 里，见那边的说明）。
+     */
+    selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.medium
@@ -139,7 +146,12 @@ fun AlbumCard(
                 onLongClick = onLongClick,
             ),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）
+        color = if (selected == true) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ) {
         Column {
             AlbumCover(
@@ -147,6 +159,7 @@ fun AlbumCard(
                 albumId = album.id,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
                 cached = album.id in ids.cached,
+                selected = selected,
                 modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
             )
             Column(
@@ -229,6 +242,8 @@ fun AlbumGrid(
      * 是纯噪声。其余调用点保持默认。
      */
     showFavoriteBadge: Boolean = true,
+    /** 多选态。**`null` = 不在多选态**；否则每张卡片封面左上角出现一个勾选框。 */
+    selectedOf: (AlbumBrief) -> Boolean? = { null },
     /** 长按卡片。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
@@ -264,6 +279,7 @@ fun AlbumGrid(
                 onClick = { onAlbumClick(album) },
                 meta = metaOf(album),                progress = progressOf(album),
                 showFavoriteBadge = showFavoriteBadge,
+                selected = selectedOf(album),
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
                 // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },

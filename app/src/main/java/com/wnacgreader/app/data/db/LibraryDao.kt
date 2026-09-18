@@ -81,6 +81,35 @@ abstract class LibraryDao {
     @Query("SELECT * FROM reading_progress WHERE aid = :aid")
     abstract suspend fun progressOf(aid: Long): ProgressEntity?
 
+    // ---- 批量遗忘（书架「浏览记录」的多选删除）----
+
+    @Query("DELETE FROM browse_history WHERE aid IN (:aids)")
+    abstract suspend fun deleteHistory(aids: List<Long>)
+
+    @Query("DELETE FROM reading_progress WHERE aid IN (:aids)")
+    abstract suspend fun deleteProgress(aids: List<Long>)
+
+    /**
+     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
+     *
+     * 用户确认的就是这件事（「下次打开从第 1 页开始」）。只删 [deleteHistory] 的话，
+     * 那一行会从列表里消失，但详情页仍然写着「继续阅读（第 13 / 67 页）」——
+     * 用户以为删干净了，其实没删。
+     *
+     * ⚠️ **两步必须同事务**：只删了一半的话，表现的正是上面那种「看着删了其实没删」。
+     * 同 `setFavorite` / `setGroups`。
+     *
+     * ⚠️ **`aids` 必须非空**：Room 对空 `List` 会生成 `IN ()`，SQLite 直接语法错。
+     * 调用方（`ShelfScreen`）在选中集为空时根本不会走到这里，但别的地方要复用的话记住这条。
+     *
+     * 不动 `favorites` —— 「收藏」和「浏览记录」是两件事，删记录不该顺带取消收藏。
+     */
+    @Transaction
+    open suspend fun forgetAlbums(aids: List<Long>) {
+        deleteHistory(aids)
+        deleteProgress(aids)
+    }
+
     // ---- 收藏 ----
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

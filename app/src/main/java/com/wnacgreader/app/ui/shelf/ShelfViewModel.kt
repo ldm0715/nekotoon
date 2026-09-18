@@ -148,6 +148,25 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { runCatching { container.downloadRepo.deleteLocal(aid) } }
     }
 
+    /** 批量删除已缓存。逐条走 [deleteDownload] 那条路径（删目录 + 删行）。 */
+    fun deleteDownloads(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        viewModelScope.launch { runCatching { container.downloadRepo.deleteLocalMany(aids) } }
+    }
+
+    /**
+     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
+     *
+     * ⚠️ 不可逆，调用方必须先弹二次确认，而且**确认文案里要写明阅读进度也没了** ——
+     * 用户以为只是「从列表里去掉」，回头发现「继续阅读」的页数归零就是被骗了。
+     *
+     * 不动收藏：「收藏」和「浏览记录」是两件事。
+     */
+    fun forgetHistory(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        viewModelScope.launch { runCatching { library.forget(aids) } }
+    }
+
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer { ShelfViewModel(container) }

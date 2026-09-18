@@ -159,6 +159,19 @@ fun AlbumRow(
     progress: Float? = null,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumList] 的同名参数。 */
     showFavoriteBadge: Boolean = true,
+    /**
+     * 多选态。**`null` = 不在多选态**（平时那个样子）；
+     * `true` / `false` = 在多选态，且这一项选中 / 未选中。
+     *
+     * 用可空布尔而不是「`selecting` + `selected` 两个参数」：两件事本质是一件事
+     * （「这一项现在有没有选中标记」和「选上了没有」），拆开会出现
+     * `selecting = false, selected = true` 这种没有意义的组合。
+     *
+     * 标记本身画在 `AlbumCover` 里的**封面左上角**，不在这行另开一列 ——
+     * 单独占一列会把封面和标题整体右推，而列表 / 网格两种形态下的选中标记
+     * 本来就该长在同一个位置（收藏 / 缓存那两个角标也是这么办的）。
+     */
+    selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultAlbumMeta(album)
@@ -176,7 +189,13 @@ fun AlbumRow(
                 onLongClick = onLongClick,
             ),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // 多选态下选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
+        // （同 `DownloadRow`）
+        color = if (selected == true) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(Spacing.md),
@@ -191,8 +210,10 @@ fun AlbumRow(
                 iconSize = 20.dp,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
                 cached = album.id in ids.cached,
-                // 缩略图只有 72dp 宽：默认的 22dp 角标两个并排会占掉六成宽度
+                // 缩略图只有 72dp 宽：默认的 22dp 角标两个并排会占掉六成宽度。
+                // 选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
                 badgeSize = THUMB_BADGE_SIZE,
+                selected = selected,
                 modifier = Modifier
                     .width(THUMB_WIDTH)
                     .aspectRatio(COVER_ASPECT)
@@ -375,6 +396,11 @@ fun AlbumList(
      * 是纯噪声。其余调用点保持默认。
      */
     showFavoriteBadge: Boolean = true,
+    /**
+     * 多选态。**`null` = 不在多选态**；否则这一项前面会出现一个勾选框。
+     * 见 [AlbumRow] 的同名参数。
+     */
+    selectedOf: (AlbumBrief) -> Boolean? = { null },
     /** 长按某一行。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
@@ -408,6 +434,7 @@ fun AlbumList(
                 meta = metaOf(album),
                 progress = progressOf(album),
                 showFavoriteBadge = showFavoriteBadge,
+                selected = selectedOf(album),
                 // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
             )

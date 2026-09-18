@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -14,9 +17,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
@@ -32,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
@@ -45,11 +51,24 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
+import com.wnacgreader.app.ui.common.SearchBar
+import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.SelectionActionBar
+import com.wnacgreader.app.ui.common.SelectionToolbar
 import com.wnacgreader.app.ui.common.formatDate
 import com.wnacgreader.app.ui.common.switchTo
 import com.wnacgreader.app.ui.theme.Spacing
 
 private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
+
+/**
+ * 待确认的批量删除。
+ *
+ * 带上 `cached` 是因为**两列的确认文案不一样**：已缓存删的是本机文件，
+ * 浏览记录删的是「记录 + 阅读进度」。同一个对话框按它分岔，
+ * 比开两个对话框少一半重复。
+ */
+private data class PendingDelete(val cached: Boolean, val aids: List<Long>)
 
 /**
  * 书架。
@@ -128,6 +147,57 @@ fun ShelfScreen(
     var renaming by remember { mutableStateOf<FavoriteGroupItem?>(null) }
     var deleting by remember { mutableStateOf<FavoriteGroupItem?>(null) }
 
+    // ---- 搜索 / 多选 ----
+    //
+    // 全部挂在 `remember(tab)` 上：**换 tab 自动重置**。搜索词和勾选是「对着当前
+    // 这一列」的临时状态，带到另一列去只会让人以为筛选失效了。
+    //
+    // 不进 ViewModel —— 同「弹层的可见性归屏幕本地状态」那条惯例。
+    var searching by remember(tab) { mutableStateOf(false) }
+    var query by remember(tab) { mutableStateOf("") }
+    var selecting by remember(tab) { mutableStateOf(false) }
+    var selected by remember(tab) { mutableStateOf(emptySet<Long>()) }
+
+    /** 待确认的批量删除。带上「哪一列」—— 两列的确认文案不一样。 */
+    var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
+
+    // 过滤逻辑在 `ShelfFilter.kt` —— 那里解释了为什么不写在这个文件里
+    val historyShown = remember(history, query) { filterHistory(history, query) }
+    val cachedShown = remember(cached, query) { filterCached(cached, query) }
+
+    // 「选中集 ⊆ 可见集」。
+    //
+    // ⚠️ **必须显式求交，而且每次组合都要**：按查询词过滤掉的行如果还留在 selected 里，
+    // 「删除」就会删掉**屏幕外**的东西 —— 这是这类界面最容易出的事故。
+    // `DownloadsViewModel` 里是同一套，那边写在 Flow 里，这里没有 Flow 可用，
+    // 所以在组合期求交。
+    //
+    // 两个 `remember` 都**无条件执行**（不用 `when (tab)` 分支）：
+    // 分支会让 remember 槽位错位，那是这套代码库里已经踩过的坑（见 `ShelfTab` 的注释）。
+    val historyIds = remember(historyShown) { historyShown.mapTo(HashSet()) { it.album.aid } }
+    val cachedIds = remember(cachedShown) { cachedShown.mapTo(HashSet()) { it.download.aid } }
+    val visibleIds: Set<Long> = when (tab) {
+        1 -> historyIds
+        2 -> cachedIds
+        else -> emptySet()
+    }
+    // 已经满足时复用原实例，否则每次组合都产出新 Set，下游白白重组（同 DownloadsViewModel）
+    val effectiveSelected = remember(selected, visibleIds) {
+        if (visibleIds.containsAll(selected)) selected else selected intersect visibleIds
+    }
+    val allSelected = visibleIds.isNotEmpty() && effectiveSelected.size == visibleIds.size
+
+    fun toggleSelect(aid: Long) {
+        // 以 effectiveSelected 为基准：被查询词过滤掉的那些顺手丢掉，
+        // 不然它们会以「看不见但被选中」的形式活到删除那一步
+        selected = if (aid in effectiveSelected) effectiveSelected - aid else effectiveSelected + aid
+    }
+
+    fun exitSelection() {
+        selecting = false
+        selected = emptySet()
+    }
+
     // 查重按全量算；重命名时把分组自己原来的名字排掉，否则「不改名直接确定」会被判重
     val existingGroupNames = remember(groups, renaming) {
         groups.map { it.name }.filter { it != renaming?.name }
@@ -198,10 +268,38 @@ fun ShelfScreen(
                 onViewModeChange = viewModel::setViewMode,
             )
 
-            else -> ListToolbar(
-                viewMode = viewMode,
-                onViewModeChange = viewModel::setViewMode,
-            )
+            // 三种形态占同一个位置：平时 / 搜索中 / 多选中。
+            // **搜索态和多选态互斥** —— 进多选时先关掉搜索，否则「全选」选的是
+            // 筛完的那一部分，而用户以为是全部，这笔账说不清。
+            else -> when {
+                selecting -> SelectionToolbar(
+                    selectedCount = effectiveSelected.size,
+                    allSelected = allSelected,
+                    onToggleSelectAll = {
+                        // 同一个按钮点两下：全选 / 取消全选。
+                        // 选的是**当前可见**的那些（搜索过滤后就是筛出来的那些）。
+                        selected = if (allSelected) emptySet() else visibleIds
+                    },
+                    onExit = { exitSelection() },
+                )
+
+                searching -> SearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onClose = {
+                        searching = false
+                        query = ""
+                    },
+                    placeholder = "搜索标题",
+                )
+
+                else -> ListToolbar(
+                    viewMode = viewMode,
+                    onViewModeChange = viewModel::setViewMode,
+                    onSearchClick = { searching = true },
+                    onSelectClick = { selecting = true },
+                )
+            }
         }
 
         Box(Modifier.weight(1f)) {
@@ -245,11 +343,21 @@ fun ShelfScreen(
                     )
 
                     1 -> ShelfTab(
-                        rows = history,
+                        rows = historyShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
-                        emptyText = "还没有浏览记录。\n\n看过的作品会自动出现在这里。",
-                        onClick = onContinueReading,
+                        // 搜不到时说「没有匹配的作品」，**不能**沿用「还没有浏览记录」——
+                        // 那句会让用户以为记录被清空了
+                        emptyText = if (query.isNotBlank()) {
+                            "没有匹配的作品。"
+                        } else {
+                            "还没有浏览记录。\n\n看过的作品会自动出现在这里。"
+                        },
+                        // 多选态下点一下是**勾选**，不是接着读
+                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
+                        selectedOf = { brief ->
+                            if (selecting) brief.id in effectiveSelected else null
+                        },
                         // 点按 = 接着读（这一页的主语义），长按 = 去看作品详情
                         onAlbumLongClick = { onOpenDetail(it.id) },
                         // 浏览记录列显示「最后一次看是什么时候」。
@@ -264,17 +372,90 @@ fun ShelfScreen(
                     )
 
                     else -> CachedTab(
-                        items = cached,
+                        items = cachedShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
-                        onOpen = onContinueReading,
-                        // 同上：点按离线接着读，长按看详情（网格视图里长按是操作菜单）
+                        emptyText = if (query.isNotBlank()) {
+                            "没有匹配的作品。"
+                        } else {
+                            "还没有下载完成的内容。\n\n在「下载」页把书下完，这里就能断网读。"
+                        },
+                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
+                        selectedOf = { row ->
+                            if (selecting) row.download.aid in effectiveSelected else null
+                        },
+                        // 单条删除（行内按钮 / 网格长按菜单）和批量删除走**同一个确认框**，
+                        // 所以这里只是把「要删哪几个」交给上面
+                        onRequestDelete = { aids -> pendingDelete = PendingDelete(cached = true, aids = aids) },
                         onOpenDetail = onOpenDetail,
-                        onDelete = viewModel::deleteDownload,
                     )
                 }
             }
         }
+
+        // 批量操作条：只在多选态出现，放在列表**之外**
+        // （`Column` 里 `Box(weight(1f))` 的兄弟位置），否则会跟着列表一起滚
+        if (selecting && tab != 0) {
+            SelectionActionBar {
+                SecondaryButton(
+                    onClick = {
+                        pendingDelete = PendingDelete(
+                            cached = tab == 2,
+                            aids = effectiveSelected.toList(),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    // 一个都没选时禁用，比点了没反应诚实
+                    enabled = effectiveSelected.isNotEmpty(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text("删除")
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { pending ->
+        val count = pending.aids.size
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(if (count == 1) "删除这一条？" else "删除这 $count 条？") },
+            text = {
+                Text(
+                    if (pending.cached) {
+                        // 已缓存删的是本机文件 —— 这可能是用户唯一留存的一份内容
+                        "会删掉这 $count 本本机上的全部页图，删了要重新下。"
+                    } else {
+                        // ⚠️ 「阅读进度也一起清掉」必须写出来。用户确认的就是这件事，
+                        // 含糊成「从浏览记录里删掉」等于骗人 —— 详情页那句
+                        // 「继续阅读（第 13 / 67 页）」会跟着消失。
+                        "会把这 $count 本从浏览记录里删掉，阅读进度也一起清掉，" +
+                            "下次打开从第 1 页开始。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val aids = pending.aids
+                    pendingDelete = null
+                    // 删完退出多选态：列表已经变了，留着一堆勾选没有意义
+                    exitSelection()
+                    if (pending.cached) {
+                        viewModel.deleteDownloads(aids)
+                    } else {
+                        viewModel.forgetHistory(aids)
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
+        )
     }
 
     if (groupSheetOpen) {
@@ -378,6 +559,8 @@ private fun ShelfTab(
      * 返回 `null` 表示这一行没有时间可显示（比如收藏时间是空的），整项不出现。
      */
     timeMetaOf: (ShelfRow) -> AlbumMeta? = { null },
+    /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
+    selectedOf: (AlbumBrief) -> Boolean? = { null },
 ) {
     // ⚠️ **这两个 state 必须在任何提前返回之前**。
     //
@@ -468,6 +651,7 @@ private fun ShelfTab(
             metaOf = metaOf,
             progressOf = progressBarOf,
             showFavoriteBadge = showFavoriteBadge,
+            selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,
         )
     } else {
@@ -479,6 +663,7 @@ private fun ShelfTab(
             metaOf = metaOf,
             progressOf = progressBarOf,
             showFavoriteBadge = showFavoriteBadge,
+            selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,
         )
     }

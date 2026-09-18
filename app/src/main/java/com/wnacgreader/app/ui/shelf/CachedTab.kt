@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -102,25 +102,31 @@ private val CARD_ICON_SIZE = 14.dp
  */
 @Composable
 fun CachedTab(
+    /** **已经过滤好的**（搜索在 `ShelfScreen` 做）。这里只负责画。 */
     items: List<DoneRow>,
     imgDomains: List<String>,
     viewMode: AlbumViewMode,
-    onOpen: (Long) -> Unit,
-    /** 列表视图里长按 = 看作品详情。点按是离线接着读，两者语义不同。 */
+    /** 一条都没有时给谁看。搜索命中 0 和「一本都没下」不是同一句话。 */
+    emptyText: String,
+    onClick: (Long) -> Unit,
+    /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
+    selectedOf: (DoneRow) -> Boolean?,
+    /**
+     * 请求删除（单条或批量都走这里）。
+     *
+     * **确认对话框在 `ShelfScreen`**，不在这里 —— 批量删除的入口（底部操作条）
+     * 在那边，单条删除的入口（行内按钮 / 网格长按菜单）在这边。
+     * 两个入口共用一个对话框，比各开一个少一半重复、也不会出现两套措辞。
+     */
+    onRequestDelete: (List<Long>) -> Unit,
+    /** 列表视图里长按 = 看作品详情（网格视图里长按是操作菜单）。 */
     onOpenDetail: (Long) -> Unit,
-    onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
-        EmptyBox(
-            "还没有下载完成的内容。\n\n在「下载」页把书下完，这里就能断网读。",
-            modifier,
-        )
+        EmptyBox(emptyText, modifier)
         return
     }
-
-    // 删除不可逆 —— 这可能是用户唯一留存的一份内容
-    var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
 
     if (viewMode == AlbumViewMode.LIST) {
         LazyColumn(
@@ -133,9 +139,10 @@ fun CachedTab(
                     item = row.download,
                     progress = row.progress,
                     imgDomains = imgDomains,
-                    onOpen = { onOpen(row.download.aid) },
+                    selected = selectedOf(row),
+                    onOpen = { onClick(row.download.aid) },
                     onOpenDetail = { onOpenDetail(row.download.aid) },
-                    onDelete = { pendingDelete = row.download },
+                    onDelete = { onRequestDelete(listOf(row.download.aid)) },
                 )
             }
         }
@@ -153,34 +160,13 @@ fun CachedTab(
                     item = row.download,
                     progress = row.progress,
                     imgDomains = imgDomains,
-                    onOpen = { onOpen(row.download.aid) },
+                    selected = selectedOf(row),
+                    onOpen = { onClick(row.download.aid) },
                     onOpenDetail = { onOpenDetail(row.download.aid) },
-                    onDelete = { pendingDelete = row.download },
+                    onDelete = { onRequestDelete(listOf(row.download.aid)) },
                 )
             }
         }
-    }
-
-    pendingDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删除缓存？") },
-            text = {
-                Text(
-                    "会删掉《${maskedTitle(item.title, item.aid, LocalWorkMode.current)}》" +
-                        "本机上的全部页图，删了要重新下。",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDelete(item.aid)
-                    pendingDelete = null
-                }) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            },
-        )
     }
 }
 
@@ -197,6 +183,8 @@ private fun CachedRow(
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
     progress: Float?,
     imgDomains: List<String>,
+    /** 多选态。**`null` = 不在多选态**。 */
+    selected: Boolean?,
     onOpen: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
@@ -213,7 +201,12 @@ private fun CachedRow(
                 onLongClick = onOpenDetail,
             ),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）
+        color = if (selected == true) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(Spacing.md),
@@ -226,6 +219,8 @@ private fun CachedRow(
                 coverUrl = coverUrl(item.cover, imgDomains),
                 albumId = item.aid,
                 iconSize = 20.dp,
+                // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
+                selected = selected,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
                     .width(THUMB_WIDTH_TALL)
@@ -301,6 +296,8 @@ private fun CachedCard(
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
     progress: Float?,
     imgDomains: List<String>,
+    /** 多选态。**`null` = 不在多选态**。 */
+    selected: Boolean?,
     onOpen: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
@@ -320,12 +317,19 @@ private fun CachedCard(
                     onLongClick = { menuOpen = true },
                 ),
             shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = if (selected == true) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
         ) {
             Column {
                 AlbumCover(
                     coverUrl = coverUrl(item.cover, imgDomains),
                     albumId = item.aid,
+                    // 选中标记画在封面左上角 —— 同 `AlbumCard`，
+                    // 具体形状在 `AlbumCover.CoverCheckMark`
+                    selected = selected,
                     modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
                 )
                 Column(
