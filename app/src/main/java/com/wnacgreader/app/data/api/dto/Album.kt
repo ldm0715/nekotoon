@@ -7,6 +7,17 @@ import kotlinx.serialization.Serializable
  *
  * ⚠️ [cover] 的 host 是 `*.wnacg.download`，**不可达**，必须过 `ImageHostMapper` 替换。
  * ⚠️ `ranking` 的元素会多出 [favs] 和 [rank] 两个字段，其余接口不返回。
+ *
+ * ## 可空字段 = 「不知道」，不是 0
+ *
+ * [comments] / [favs] / [rank] 都是可空的，三者的「没值」含义**各不相同**，别混：
+ *
+ * | 字段 | 列表接口 | 书架（`toBrief()`） |
+ * |---|---|---|
+ * | [comments] | 真实值，**0 就是没人评论** | `null` —— 本地库里根本没这一列 |
+ * | [favs] / [rank] | 只有 `ranking` 有；`albums` / `search` 是 `null` | `null` |
+ *
+ * 所以渲染端**不能**用 `?: 0` 兜底：`0` 会被读成事实，而它只是「不知道」。
  */
 @Serializable
 data class AlbumBrief(
@@ -16,9 +27,14 @@ data class AlbumBrief(
     val cate_id: Int = 0,
     val category: String = "",
     val pages: Int = 0,
-    val comments: Int = 0,
+    /**
+     * 评论数。列表接口都会返回 —— **真实的 0 也照常显示**「0 评论」。
+     * 书架那两页是本地库喂的（[com.wnacgreader.app.data.repo.AlbumEntity.toBrief]），
+     * 没有这一列，落在 `null` 上，于是不显示。
+     */
+    val comments: Int? = null,
     val time: String = "",
-    /** 仅 `ranking` 返回 */
+    /** 仅 `ranking` 返回。分类 / 搜索拿到的是 `null` = 服务端没给，**不是 0 收藏**。 */
     val favs: Int? = null,
     /** 仅 `ranking` 返回 */
     val rank: Int? = null,

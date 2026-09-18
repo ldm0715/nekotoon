@@ -214,17 +214,24 @@ fun AlbumList(
 }
 
 /**
- * 列表行的默认元信息：`24P · 3 评论 · 收藏 2734 · 2024-09-17`。
+ * 列表行的默认元信息：`24P · 0 评论 · 收藏 2734 · 2024-09-17`。
  *
  * 缺项直接不出现 —— 和 `DetailScreen.detailMeta` 同一条规则。
  * 硬凑成固定几段的话，非排行页每一行都会挂一串「0 评论」这种噪声。
  *
- * ⚠️ `favs` / `rank` 只有排行接口会返回（见 `docs/api.md` §2.10.4），
- * 分类 / 搜索拿到的恒为 `null`。字段全空时返回 `null`，由 [AlbumRow] 整行略过。
+ * ⚠️ **「0」和「没有」是两回事**，这里靠可空类型区分，具体见 `AlbumBrief` 的说明：
+ *
+ * - `comments` 为 `0` 时**照样显示**「0 评论」—— 那是真实的 0（没人评论）。
+ * - `favs` 为 `null` 时**不显示**。分类 / 搜索页拿到的就是 `null`（服务端不返回这个字段），
+ *   写成 `?: 0` 会在每一行上陈述一个我们并不掌握的数字。排行页的 `favs` 是真实值，
+ *   且榜单作品最低也几百，所以那样兜底**只会在分类页制造一整屏假的「0 收藏」**。
+ * - 书架那两页 `comments` 也是 `null`（本地库没有这一列），自然不显示。
+ *
+ * 字段全空时返回 `null`，由 [AlbumRow] 整行略过。
  */
 private fun defaultAlbumMeta(album: AlbumBrief): String? = listOfNotNull(
     "${album.pages}P".takeIf { album.pages > 0 },
-    "${album.comments} 评论".takeIf { album.comments > 0 },
-    "${album.favs} 收藏".takeIf { album.favs != null },
+    album.comments?.let { "$it 评论" },
+    album.favs?.let { "$it 收藏" },
     album.time.takeIf { it.isNotBlank() },
 ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
