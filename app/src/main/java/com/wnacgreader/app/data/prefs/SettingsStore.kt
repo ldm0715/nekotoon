@@ -77,6 +77,7 @@ class SettingsStore(
         val RANKING_VIEW_MODE = stringPreferencesKey("ranking_view_mode")
         val SEARCH_VIEW_MODE = stringPreferencesKey("search_view_mode")
         val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
+        val SEARCH_HISTORY = stringPreferencesKey("search_history")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -235,6 +236,50 @@ class SettingsStore(
             runCatching { AlbumViewMode.valueOf(prefs[key].orEmpty()) }
                 .getOrDefault(AlbumViewMode.GRID)
         }
+
+    // ---------- 搜索历史 ----------
+    //
+    // **存 JSON 列表，不用逗号拼接**（`imgDomains` 那种做法）。
+    // 搜索词里带逗号是常态（「護士, 制服」），拼起来再 split 会把一条撕成两条 ——
+    // 这是硬伤不是风格问题，`SearchHistoryTest` 里有一条专门的用例钉着它。
+    //
+    // 也**不存带时间戳的 record**：顺序已经由列表顺序表达（index 0 最新），
+    // 界面上不显示时间。`LineRecord` 之所以是 record 是因为 `rttMs` 是真实数据，
+    // 历史没有对应的东西。
+
+    /** 搜索历史，index 0 最新，最多 [SEARCH_HISTORY_CAP] 条。解码失败退回空列表。 */
+    val searchHistory: Flow<List<String>> =
+        context.dataStore.data.map { decodeSearchHistory(json, it[Keys.SEARCH_HISTORY]) }
+
+    /**
+     * ⚠️ 合并必须在 [edit] 的 lambda **内部**基于最新快照算。
+     *
+     * 先读后写会丢更新：调用方读到的 `searchHistory` 是 `stateIn` 出来的，
+     * 比 DataStore 的落盘状态晚一个收集周期。「长按删 A」和「搜 B」挨得够近时，
+     * B 的那次写入会被 A 的删除结果整个盖掉 —— 表现为刚搜过的词没进历史，
+     * 且只在快机器上偶发。和 `docs/changes/stateflow-stale-snapshot-clobber.md`
+     * 是同一类味道。
+     *
+     * ⚠️ 反过来也不能在一个 `edit {}` 里调任何 store 方法（包括 `.first()`）——
+     * DataStore 的 actor 不可重入，会死锁。这里调的 `decodeSearchHistory` /
+     * `mergeSearchHistory` 都是纯函数，安全。
+     */
+    suspend fun addSearchHistory(term: String) = edit { prefs ->
+        prefs[Keys.SEARCH_HISTORY] = encodeSearchHistory(
+            json,
+            mergeSearchHistory(decodeSearchHistory(json, prefs[Keys.SEARCH_HISTORY]), term),
+        )
+    }
+
+    suspend fun removeSearchHistory(term: String) = edit { prefs ->
+        prefs[Keys.SEARCH_HISTORY] = encodeSearchHistory(
+            json,
+            removeFromSearchHistory(decodeSearchHistory(json, prefs[Keys.SEARCH_HISTORY]), term),
+        )
+    }
+
+    /** 清空 = **删 key**，不是写 `"[]"` ——「没存过」和「存了个空列表」不该是两种状态。 */
+    suspend fun clearSearchHistory() = edit { it.remove(Keys.SEARCH_HISTORY) }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit(block)

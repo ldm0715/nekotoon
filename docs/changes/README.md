@@ -51,3 +51,4 @@
 | 2026-09-18 | [category-picker-refresh](category-picker-refresh.md) | 分类页换条件被 `if (loading) return` 静默丢掉（四个列表页共用）；点一级分类不再改筛选条件 |
 | 2026-09-18 | [grid-list-toggle](grid-list-toggle.md) | 四个列表页加列表视图；排行榜单与分类选择器收成左上角筛选按钮，右上角视图切换；滚动静默状态与换条件回顶 |
 | 2026-09-18 | [category-filter-cate-id-and-all-option](category-filter-cate-id-and-all-option.md) | 分类筛选从来没生效：参数名是 `cate_id` 不是 `cate`（服务端静默忽略）；选择器右栏加「全部」统一「更多」跳转 |
+| 2026-09-18 | [search-history](search-history.md) | 搜索页加历史胶囊：点重搜、长按删单条、清空二次确认；输入框为空时盖住结果区 |

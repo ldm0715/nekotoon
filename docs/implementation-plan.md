@@ -168,7 +168,7 @@ wnacgReader/
         │       │   ├── db/                LibraryDatabase · LibraryDao · DownloadDao
         │       │   │                      LibraryEntities · DownloadEntities
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
-        │       │   ├── prefs/             SettingsStore（DataStore）
+        │       │   ├── prefs/             SettingsStore（DataStore）· SearchHistory ★（历史合并的纯函数）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
         │       └── ui/
@@ -188,7 +188,8 @@ wnacgReader/
         │           ├── browse/            BrowseScreen · CategoryPickerSheet ★
         │           ├── ranking/           RankingScreen · RankingBoardSheet ★
         │           │                      RankingViewModel
-        │           ├── search/            SearchScreen · SearchViewModel
+        │           ├── search/            SearchScreen（历史胶囊 + 清空确认）· SearchViewModel
+        │           │                      SearchHistoryBlock（胶囊区块）
         │           ├── detail/            DetailScreen · DetailViewModel
         │           │                      PreviewGrid ★（内容预览九宫格）
         │           ├── reader/            ReaderScreen · PageImage（薄包装）· ZoomablePage ★
@@ -204,6 +205,7 @@ wnacgReader/
             ├── data/api/ApiUrlsTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
+            ├── data/prefs/SearchHistoryTest.kt
             ├── data/repo/ReaderPageTest.kt
             ├── data/repo/DownloadRepoTest.kt
             └── ui/WorkSafeGuardTest.kt    ★ 源码扫描：防绕过工作场合模式

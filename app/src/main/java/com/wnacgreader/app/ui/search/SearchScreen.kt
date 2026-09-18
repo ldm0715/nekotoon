@@ -1,8 +1,10 @@
 package com.wnacgreader.app.ui.search
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,12 +14,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
@@ -25,14 +34,25 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.common.AlbumListPane
+import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.ListToolbar
+import com.wnacgreader.app.ui.theme.Spacing
+import kotlinx.coroutines.launch
 
 /**
  * 搜索页。从首页顶部的搜索栏进入，所以带返回。
  *
  * ⚠️ 提交时参数名必须是 **`kw`**（见 `BrowseRepo.search`），
  * 用 `q` 会拿到 openresty 的 HTTP 404。
+ *
+ * ## 四个分支的优先级
+ *
+ * 联想词 → **历史** → 空态 → 结果。历史排在 `submitted` 那条**之前**是有意的：
+ * 搜完「護士」再清空输入框时 `submitted` 仍是「護士」，历史排在后面就永远看不见 ——
+ * 而「输入框为空时盖住结果区」正是这个功能本身。
+ *
+ * 历史为空时（首次安装 / 刚清空）行为与加这个功能之前**完全一致**。
  */
 @Composable
 fun SearchScreen(
@@ -47,65 +67,115 @@ fun SearchScreen(
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
     val page by viewModel.pager.state.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
 
-    Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            OutlinedTextField(
-                value = keyword,
-                onValueChange = viewModel::onKeywordChange,
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text("搜索作品") },
-                trailingIcon = {
-                    IconButton(onClick = { viewModel.search() }) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
-            )
-        }
+    // ⚠️ 这两个声明在**顶层、Column 之外**：历史分支一旦被清空就不再组合，
+    // 状态留在分支里会跟着一起没（弹窗会自己关掉、Snackbar 会断在半路）。
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showClearDialog by remember { mutableStateOf(false) }
 
-        if (suggestions.isNotEmpty()) {
-            LazyColumn(Modifier.fillMaxWidth()) {
-                items(suggestions) { word ->
-                    Text(
-                        text = word,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.applySuggestion(word) }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                    )
+    // ⚠️ 必须 fillMaxSize：否则 Box 是 wrap-content（高度 = Column 的高度），
+    // 底部对齐的 Snackbar 会飘在**内容**底部而不是屏幕底部 —— 历史只有一两条时最明显。
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                 }
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = viewModel::onKeywordChange,
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("搜索作品") },
+                    trailingIcon = {
+                        IconButton(onClick = { viewModel.search() }) {
+                            Icon(Icons.Filled.Search, contentDescription = "搜索")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
+                )
             }
-        } else if (submitted.isBlank()) {
-            EmptyBox("输入关键词开始搜索")
-        } else {
-            // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
-            // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
-            //
-            // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：
-            // 外层 Column 的高度是 wrap-content，嵌套后内层拿不到有界约束。
-            ListToolbar(
-                viewMode = viewMode,
-                onViewModeChange = viewModel::setViewMode,
-            )
-            AlbumListPane(
-                page = page,
-                imgDomains = imgDomains,
-                onAlbumClick = onAlbumClick,
-                onRetry = viewModel.pager::retry,
-                onLoadMore = viewModel.pager::loadMore,
-                onRefresh = viewModel.pager::pullRefresh,
-                viewMode = viewMode,
-                emptyText = "没有搜到「$submitted」",
-            )
+
+            if (suggestions.isNotEmpty()) {
+                LazyColumn(Modifier.fillMaxWidth()) {
+                    items(suggestions) { word ->
+                        Text(
+                            text = word,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.applySuggestion(word) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            } else if (keyword.isBlank() && history.isNotEmpty()) {
+                // 只看 keyword 不看 submitted —— 一打字就立刻让位，
+                // 哪怕联想词还没回来（那个请求有 300ms 防抖）。
+                SearchHistoryBlock(
+                    history = history,
+                    onPick = viewModel::search,
+                    onRemove = { term ->
+                        viewModel.removeHistory(term)
+                        scope.launch { snackbarHostState.showSnackbar("已删除") }
+                    },
+                    onClearAll = { showClearDialog = true },
+                )
+            } else if (submitted.isBlank()) {
+                EmptyBox("输入关键词开始搜索")
+            } else {
+                // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
+                // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
+                //
+                // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：
+                // 外层 Column 的高度是 wrap-content，嵌套后内层拿不到有界约束。
+                ListToolbar(
+                    viewMode = viewMode,
+                    onViewModeChange = viewModel::setViewMode,
+                )
+                AlbumListPane(
+                    page = page,
+                    imgDomains = imgDomains,
+                    onAlbumClick = onAlbumClick,
+                    onRetry = viewModel.pager::retry,
+                    onLoadMore = viewModel.pager::loadMore,
+                    onRefresh = viewModel.pager::pullRefresh,
+                    viewMode = viewMode,
+                    emptyText = "没有搜到「$submitted」",
+                )
+            }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(Spacing.lg),
+        )
+    }
+
+    // 单条删除不确认、清空要确认 —— 这个不对称是有意的：
+    // 单条误删的代价只是重打一次词，而清空不可逆。同 `DownloadTab` 的删除确认。
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("清空搜索历史？") },
+            text = { Text("会删掉全部 ${history.size} 条记录，删了不能恢复。") },
+            confirmButton = {
+                AppTextButton(onClick = {
+                    viewModel.clearHistory()
+                    showClearDialog = false
+                }) { Text("清空") }
+            },
+            dismissButton = {
+                AppTextButton(onClick = { showClearDialog = false }) { Text("取消") }
+            },
+        )
     }
 }
