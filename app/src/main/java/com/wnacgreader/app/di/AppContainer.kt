@@ -14,6 +14,7 @@ import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
 import com.wnacgreader.app.data.net.ImageDomainProbe
 import com.wnacgreader.app.data.net.LineManager
+import com.wnacgreader.app.data.prefs.LockStore
 import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.repo.BrowseRepo
 import com.wnacgreader.app.data.repo.DetailRepo
@@ -59,6 +60,12 @@ class AppContainer(context: Context) {
     }
 
     val settings = SettingsStore(appContext, json)
+
+    /**
+     * 启动密码。**和 [settings] 是两个独立的 DataStore 文件** ——
+     * 这样备份排除规则才能只排它一个，理由见 `LockStore` 的类注释。
+     */
+    val lockStore = LockStore(appContext, json)
 
     /**
      * 引导客户端用**系统 DNS**，[dohDns] 挂在它下游。

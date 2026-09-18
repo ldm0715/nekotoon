@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   API 31+ 的备份 / 迁移规则。理由同 backup_rules.xml：
-  下载目录体积有几个 GB，进备份会撑爆配额并让备份静默失败。
+  下载目录体积有几个 GB，进备份会撑爆配额并让备份静默失败；
+  启动密码的凭据则是**本地隐私锁**，不该跟着走（换机后旧锁还在、
+  而用户可能已经忘了密码）。见 `LockStore` 的类注释。
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="datastore/app_lock.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="datastore/app_lock.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

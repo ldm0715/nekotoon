@@ -78,6 +78,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    // 启动密码的指纹解锁。会把 androidx.fragment 带进来，MainActivity 因此继承
+    // FragmentActivity（它是 ComponentActivity 的子类，仍然不依赖 appcompat）。
+    implementation(libs.androidx.biometric)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -12,6 +12,14 @@ enum class SettingsSection(val id: String, val title: String) {
     THEME("theme", "配色"),
     WORK_MODE("work-mode", "显示级别"),
     PRIVACY("privacy", "隐私"),
+    /**
+     * 启动密码。
+     *
+     * ⚠️ 它是「隐私」**组**里的一个**一级入口**，和 [PRIVACY] 平级 ——
+     * 不塞在隐私页里面。隐私页现在只有「隐藏内容于最近任务」一项，
+     * 而设置主页那组的语义是「按主题分组」，不是「一个二级页只能有一个成员」。
+     */
+    APP_LOCK("app-lock", "启动密码"),
     API_LINES("api-lines", "接口线路"),
     IMG_LINES("img-lines", "图片线路"),
     DOH("doh", "DoH 端点"),

@@ -4,19 +4,30 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.ThemeMode
+import com.wnacgreader.app.ui.lock.AppLockGate
 import com.wnacgreader.app.ui.nav.AppNavHost
 import com.wnacgreader.app.ui.theme.WnacgReaderTheme
 
-class MainActivity : ComponentActivity() {
+/**
+ * ⚠️ 继承的是 `FragmentActivity` 而**不是** `ComponentActivity`，也不是 `AppCompatActivity`。
+ *
+ * 唯一的理由是启动密码的指纹解锁：`androidx.biometric.BiometricPrompt` 的构造函数
+ * 只接受 `FragmentActivity`，没有别的绕法。`FragmentActivity` 是 `ComponentActivity`
+ * 的子类，所以 `setContent` / `enableEdgeToEdge` / `setRecentsScreenshotEnabled`
+ * 全都照常；而 **appcompat 依旧没有引入**（`themes.xml` 那句「纯 Compose，
+ * 不依赖 appcompat」仍然成立）—— `androidx.fragment` 和 `androidx.appcompat`
+ * 是两个 artifact。
+ */
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -71,9 +82,14 @@ class MainActivity : ComponentActivity() {
             }
 
             WnacgReaderTheme(darkTheme = dark) {
-                // onExit 只在首页的「再返回一次退出」里被调用 —— AppNavHost 不持有
-                // Activity，跳转与退出的意图全部由宿主传进去。
-                AppNavHost(container, onExit = { finish() })
+                // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
+                // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。
+                //
+                // onExit 有两个来源：这里的「输错满 5 次」和下面首页的「再返回一次退出」。
+                // AppNavHost 与这个门都不持有 Activity，退出的意图全部由宿主传进去。
+                AppLockGate(container = container, onExit = { finish() }) {
+                    AppNavHost(container, onExit = { finish() })
+                }
             }
         }
     }

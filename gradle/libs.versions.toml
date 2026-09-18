@@ -11,6 +11,13 @@ lifecycle = "2.10.0"
 navigation = "2.9.8"
 datastore = "1.1.7"
 
+# 1.2.x 只有 alpha。这个库的作用是把各版本/各 ROM 的生物识别 API 抹平，
+# 不稳定版本不值得为它冒险 —— 项目对实验 API 一贯克制。
+# ⚠️ 它依赖 androidx.fragment（`BiometricPrompt` 只接受 `FragmentActivity`），
+# 所以 `MainActivity` 的基类从 `ComponentActivity` 换成了 `FragmentActivity`。
+# 后者是前者的子类，**不**引入 appcompat。
+biometric = "1.1.0"
+
 # 5.5.0 的 minCompileSdk 是 37；5.4.0 是 36
 okhttp = "5.4.0"
 retrofit = "3.0.0"
@@ -40,6 +47,7 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }

@@ -5,7 +5,13 @@
   ⚠️ 必须排除 downloads/ —— 一部 495 页的漫画 ≈ 280MB，
   会被 Auto Backup 扫进去、撑爆 25MB 配额，**导致整个备份静默失败**
   （用户不会收到任何提示，直到换机时才发现什么都没备份上）。
+
+  ⚠️ 也必须排除启动密码那个 DataStore。凭据是**本地隐私锁**，不该被送到
+  别人的服务器上；而且换机之后旧锁还在、用户可能已经忘了密码。
+  排除规则只能按文件排 —— 这正是凭据单独占一个 DataStore 的理由
+  （见 `LockStore` 的类注释）。
 -->
 <full-backup-content>
     <exclude domain="file" path="downloads/" />
+    <exclude domain="file" path="datastore/app_lock.preferences_pb" />
 </full-backup-content>

@@ -159,6 +159,9 @@ wnacgReader/
         │   └── java/com/wnacgreader/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       ├── MainActivity.kt        ★ 主题模式解析 + 状态栏图标手动翻
+        │       │                          ⚠️ 继承 **FragmentActivity**（不是 ComponentActivity）——
+        │       │                             只为 BiometricPrompt，仍然不依赖 appcompat；
+        │       │                             内容包在 `AppLockGate` 里，见 app-lock.md
         │       ├── di/AppContainer.kt     手写依赖容器（不用 Hilt）
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
@@ -173,6 +176,8 @@ wnacgReader/
         │       │   │                      / browse_history / downloads
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
         │       │   ├── prefs/             SettingsStore（DataStore）· SearchHistory ★（历史合并的纯函数）
+        │       │   │                      AppLock ★（密码/手势的规则与 PBKDF2，**纯函数有单测**）
+        │       │   │                      LockStore ★（**独立 DataStore**，见 app-lock.md）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
         │       └── ui/

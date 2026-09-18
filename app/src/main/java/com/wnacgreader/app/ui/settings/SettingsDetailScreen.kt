@@ -28,10 +28,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.lock.LockSetupScreen
+import com.wnacgreader.app.ui.lock.rememberBiometricUnlock
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -52,6 +56,7 @@ fun SettingsDetailScreen(
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
             SettingsSection.WORK_MODE -> WorkModeSection(viewModel, onBack)
             SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
+            SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.API_LINES -> ApiLinesSection(viewModel, onBack)
             SettingsSection.IMG_LINES -> ImgLinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)
@@ -127,6 +132,10 @@ private fun WorkModeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
  * 低版本用户不知道有这回事，也没法判断是自己没找到还是系统不支持。
  *
  * 不用 `FLAG_SECURE` 兜底：它会连**用户主动截屏**一起禁掉，副作用远大于收益。
+ *
+ * > 「启动密码」**不在这里** —— 它是「隐私」组里的另一个一级入口
+ * > （`SettingsSection.APP_LOCK`）。设置主页那一组是按**主题**分的，
+ * > 不是「一个二级页只能有一个成员」。
  */
 @Composable
 private fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
@@ -150,6 +159,44 @@ private fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 onCheckedChange = viewModel::setHideRecents,
             )
         }
+    }
+}
+
+// ---------------- 启动密码 ----------------
+
+/**
+ * 启动密码。整页就是 `LockSetupScreen` —— 它自带顶栏，所以这里不再套一层。
+ *
+ * 凭据还没读回来时只画一个空顶栏：`LockSetupScreen` 要拿 `current` 决定
+ * 「先验旧的」还是「直接设新的」，拿不准就先别进去。
+ */
+@Composable
+private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
+    val lockState by viewModel.lockState.collectAsStateWithLifecycle()
+    val lockBiometric by viewModel.lockBiometric.collectAsStateWithLifecycle()
+    val biometric = rememberBiometricUnlock()
+
+    if (lockState == AppLockState.Unknown) {
+        Column(Modifier.fillMaxSize()) {
+            AppTopBar(onBack = onBack, title = SettingsSection.APP_LOCK.title)
+        }
+    } else {
+        LockSetupScreen(
+            current = (lockState as? AppLockState.On)?.credential,
+            biometricEnabled = lockBiometric,
+            biometric = biometric,
+            onSave = { method, secret ->
+                viewModel.setAppLock(method, secret)
+                // 设完就退回设置主页 —— 留在这一页没有下一步可做
+                onBack()
+            },
+            onDisable = {
+                viewModel.clearAppLock()
+                onBack()
+            },
+            onBiometricChange = viewModel::setLockBiometric,
+            onBack = onBack,
+        )
     }
 }
 

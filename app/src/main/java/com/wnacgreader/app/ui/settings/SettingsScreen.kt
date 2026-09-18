@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.ui.common.SettingSection
@@ -59,6 +62,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
+    val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
@@ -107,6 +111,13 @@ fun SettingsScreen(
 
             item("privacy") {
                 SettingSection(title = "隐私") {
+                    SettingsNavRow(
+                        title = "启动密码",
+                        icon = Icons.Outlined.Password,
+                        summary = lockState.summary(),
+                        onClick = { onOpenSection(SettingsSection.APP_LOCK) },
+                        showDivider = true,
+                    )
                     SettingsNavRow(
                         title = "隐藏内容于最近任务",
                         icon = Icons.Outlined.Lock,
@@ -174,6 +185,19 @@ private fun ThemeMode.summary(): String = when (this) {
     ThemeMode.SYSTEM -> "跟随系统"
     ThemeMode.DARK -> "暗色"
     ThemeMode.LIGHT -> "亮色"
+}
+
+/**
+ * ⚠️ [AppLockState.Unknown]（DataStore 还没读回来）不能写成「未设置」——
+ * 会先显示一个错的值再跳一下。用一个不会误读的占位。
+ */
+private fun AppLockState.summary(): String = when (this) {
+    AppLockState.Unknown -> "…"
+    AppLockState.Off -> "未设置"
+    is AppLockState.On -> when (credential.lockMethod) {
+        LockMethod.PATTERN -> "手势密码"
+        LockMethod.PIN -> "数字密码"
+    }
 }
 
 private fun WorkMode.summary(): String = when (this) {

@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      启动密码的指纹解锁。`USE_BIOMETRIC` 在 API 28+ 才有；28 以下由
+      androidx.biometric 回落到 `USE_FINGERPRINT`（它在库里已经声明，
+      这里不用重复写）。两者都是普通权限，运行时不需要弹框申请。
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application
         android:name=".App"
         android:allowBackup="true"

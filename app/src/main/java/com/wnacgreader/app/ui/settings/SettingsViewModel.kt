@@ -7,13 +7,18 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.LinesUiState
+import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
+import com.wnacgreader.app.data.prefs.createCredential
 import com.wnacgreader.app.di.AppContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -30,6 +35,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** 在「最近任务」里隐藏内容。默认 `true`（安全那一侧），仅 Android 13+ 生效。 */
     val hideRecents: StateFlow<Boolean> = container.settings.hideRecents
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /**
+     * 启动密码的凭据。
+     *
+     * ⚠️ 初值取 [AppLockState.Unknown] 而不是 `Off` —— 这里"安全侧"的取法和
+     * [hideRecents] **刚好相反**：那个是宁可先藏起来，这个是宁可先别下结论。
+     * 把"还没读回来"当成"没设锁"，设置页就会先显示成「未设置」再跳成「数字密码」。
+     *
+     * 真正要紧的那一处（别让内容先渲染出来）由 `AppLockGate` 把关，那里同样用 Unknown。
+     */
+    val lockState: StateFlow<AppLockState> = container.lockStore.state
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppLockState.Unknown)
+
+    /** 指纹快捷解锁的开关。 */
+    val lockBiometric: StateFlow<Boolean> = container.lockStore.biometricEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** DoH 端点。系统 DNS 优先，全部失败才用它们。 */
     val dohEndpoints: StateFlow<List<String>> = container.settings.dohEndpoints
@@ -95,6 +116,30 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setHideRecents(enabled: Boolean) {
         viewModelScope.launch { container.settings.setHideRecents(enabled) }
+    }
+
+    // ---- 启动密码 ----
+
+    /**
+     * 设一个新凭据。
+     *
+     * ⚠️ **哈希在这里同步算**（PBKDF2 十万次迭代，几百毫秒）。先把它丢到
+     * `Dispatchers.Default` 上 —— 直接在 `viewModelScope.launch` 里算会阻塞主线程。
+     */
+    fun setAppLock(method: LockMethod, secret: String) {
+        viewModelScope.launch {
+            val credential = withContext(Dispatchers.Default) { createCredential(method, secret) }
+            container.lockStore.setCredential(credential)
+        }
+    }
+
+    /** 关掉启动密码。指纹开关会一起清（见 `LockStore.setCredential`）。 */
+    fun clearAppLock() {
+        viewModelScope.launch { container.lockStore.setCredential(null) }
+    }
+
+    fun setLockBiometric(enabled: Boolean) {
+        viewModelScope.launch { container.lockStore.setBiometricEnabled(enabled) }
     }
 
     /**
