@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +55,12 @@ import com.wnacgreader.app.ui.theme.Spacing
 
 /** 首屏封面的宽度。竖版，配合 [COVER_ASPECT] 定高。 */
 private val COVER_WIDTH = 126.dp
+
+/**
+ * 阅读按钮那个前导图标。18dp 是 Material 对按钮内前导图标的规格，
+ * 视觉上正好和 `labelLarge` 的字高齐平。
+ */
+private val READ_ICON_SIZE = 18.dp
 
 /**
  * 作品详情页。
@@ -223,12 +231,19 @@ private fun DetailContent(
             onClick = { onRead(null) },
             modifier = Modifier.fillMaxWidth(),
         ) {
+            Icon(
+                // 和书架那两处「页数」meta 同一个书形图标，全 App 只有这一个「读书」语义
+                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                modifier = Modifier.size(READ_ICON_SIZE),
+            )
             Text(
-                if (resumePage != null) {
+                text = if (resumePage != null) {
                     "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
                 } else {
                     "开始阅读（${detail.pages} 页）"
                 },
+                modifier = Modifier.padding(start = Spacing.sm),
             )
         }
 

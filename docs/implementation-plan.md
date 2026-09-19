@@ -229,7 +229,7 @@ wnacgReader/
         │           ├── search/            SearchScreen（历史胶囊 + 清空确认）· SearchViewModel
         │           │                      SearchHistoryBlock（胶囊区块）
         │           ├── detail/            DetailScreen · DetailViewModel
-        │           │                      PreviewGrid ★（内容预览九宫格）
+        │           │                      PreviewGrid ★（内容预览九宫格，**默认收起、点标题行展开**）
         │           ├── reader/            ReaderScreen · ReaderChrome（顶栏 + 底部面板）
         │           │                      ImageAdjustSheet（画面调节）· PageImage（薄包装）
         │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
