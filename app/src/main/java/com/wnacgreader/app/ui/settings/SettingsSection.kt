@@ -30,6 +30,8 @@ enum class SettingsSection(val id: String, val title: String) {
     API_LINES("api-lines", "接口线路"),
     IMG_LINES("img-lines", "图片线路"),
     DOH("doh", "DoH 端点"),
+    /** 存储占用、缓存上限、清缓存。归在设置主页的「存储」组里，独占一组。 */
+    STORAGE("storage", "存储管理"),
     ;
 
     companion object {

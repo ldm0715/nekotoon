@@ -540,6 +540,11 @@ fun AppNavHost(
                         viewModel = settingsViewModel,
                         modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
+                        // 存储页那条「去下载页管理」。走影子路由而不是 pager 的第 3 页 ——
+                        // 返回时该回到存储页，同详情页那行的理由。
+                        onOpenDownloads = {
+                            navController.navigate(Routes.DOWNLOADS_PAGE) { launchSingleTop = true }
+                        },
                     )
                 }
 

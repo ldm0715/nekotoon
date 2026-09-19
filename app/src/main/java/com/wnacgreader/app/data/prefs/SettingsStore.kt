@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.wnacgreader.app.data.net.DohDns
@@ -14,6 +15,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+/**
+ * 图片磁盘缓存的默认上限。
+ *
+ * ⚠️ **这个数字不许改**：它等于 [SettingsStore] 之前那个硬编码常量
+ * （`AppContainer.DISK_CACHE_BYTES = 256 MiB`）。改小会让已经在用的人下次启动时
+ * 被无声地砍掉一部分缓存，改大则让所有没动过设置的人凭空多占空间 ——
+ * 两种都不是"改个默认值"该有的效果。要调就加档位，不要动这个默认。
+ */
+internal const val DEFAULT_CACHE_LIMIT_MB = 256
 
 /**
  * 阅读模式。三种模式**共享同一个页索引**，切换时位置保持。
@@ -119,6 +130,7 @@ class SettingsStore(
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
+        val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -270,6 +282,19 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.PROXY_GUARD] ?: false }
 
     suspend fun setProxyGuard(enabled: Boolean) = edit { it[Keys.PROXY_GUARD] = enabled }
+
+    /**
+     * 图片磁盘缓存的上限（MB）。
+     *
+     * ⚠️ **改了下次启动才生效。** Coil 的 `DiskCache.maxSize` 是 `val`、
+     * 底层 `DiskLruCache.maxSize` 是 `private val`，运行时改不了；而 `ImageLoader`
+     * 在 `AppContainer` 构造时就建好了（见那边的 `runBlocking`）。
+     * **界面上必须写明这一点** —— 不写的话用户会以为设了没生效。
+     */
+    val cacheLimitMb: Flow<Int> =
+        context.dataStore.data.map { it[Keys.CACHE_LIMIT_MB] ?: DEFAULT_CACHE_LIMIT_MB }
+
+    suspend fun setCacheLimitMb(mb: Int) = edit { it[Keys.CACHE_LIMIT_MB] = mb }
 
     suspend fun setWorkMode(mode: WorkMode) = edit {
         it[Keys.WORK_MODE] = mode.name

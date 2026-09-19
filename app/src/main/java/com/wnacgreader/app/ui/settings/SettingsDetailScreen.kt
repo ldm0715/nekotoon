@@ -49,6 +49,8 @@ fun SettingsDetailScreen(
     section: SettingsSection,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    /** 存储页那个「去下载页管理」。跳转意图由宿主传进来，同 `AppNavHost` 的惯例。 */
+    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
@@ -61,6 +63,7 @@ fun SettingsDetailScreen(
             SettingsSection.API_LINES -> ApiLinesSection(viewModel, onBack)
             SettingsSection.IMG_LINES -> ImgLinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)
+            SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
         }
     }
 }

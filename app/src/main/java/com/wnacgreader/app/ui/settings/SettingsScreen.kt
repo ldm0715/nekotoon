@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +66,7 @@ fun SettingsScreen(
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
+    val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
@@ -165,6 +167,19 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Security,
                         summary = "${dohEndpoints.size} 个",
                         onClick = { onOpenSection(SettingsSection.DOH) },
+                    )
+                }
+            }
+
+            item("storage") {
+                SettingSection(title = "存储") {
+                    SettingsNavRow(
+                        title = "存储管理",
+                        icon = Icons.Outlined.Storage,
+                        // ⚠️ 这里只报**上限**，不报实际占用：那要递归扫目录，
+                        // 不该每次进设置页都跑一遍。实际占用在二级页里量。
+                        summary = "缓存上限 ${cacheLimitMb} MB",
+                        onClick = { onOpenSection(SettingsSection.STORAGE) },
                     )
                 }
             }

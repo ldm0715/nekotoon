@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
@@ -45,6 +46,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      */
     val proxyGuard: StateFlow<Boolean> = container.settings.proxyGuard
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * 图片磁盘缓存的上限（MB）。
+     *
+     * ⚠️ 初值取 [DEFAULT_CACHE_LIMIT_MB]。这里**不用**「安全侧」那一套 ——
+     * 它不是安全设置，读回来之前显示默认档位就行。
+     */
+    val cacheLimitMb: StateFlow<Int> = container.settings.cacheLimitMb
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_CACHE_LIMIT_MB)
 
     /**
      * 启动密码的凭据。
@@ -136,6 +146,32 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setProxyGuard(enabled: Boolean) {
         viewModelScope.launch { container.settings.setProxyGuard(enabled) }
+    }
+
+    /**
+     * 改图片缓存上限。
+     *
+     * ⚠️ **改了下次启动才生效** —— Coil 的 `DiskCache.maxSize` 是 `val`，
+     * 运行时改不了（见 `AppContainer.cacheLimitMb`）。界面必须写明这一点。
+     */
+    fun setCacheLimitMb(mb: Int) {
+        viewModelScope.launch { container.settings.setCacheLimitMb(mb) }
+    }
+
+    /**
+     * 清空图片磁盘缓存。**唯一会动 Coil 磁盘缓存的地方。**
+     *
+     * - 走 `suspending` 而不是 `viewModelScope.launch`：调用方（存储页）要等它真的清完
+     *   才好重新量一遍占用，否则会量到一个正在被删的目录。
+     * - **只清磁盘，不碰内存缓存**：内存缓存不是磁盘占用，清了只会让当前屏幕上的图
+     *   全部重新解码、看起来闪一下。
+     * - 不碰 `ImageRequest` 那条链（`diskCacheKey` 由 `WorkSafe.kt` 统一设），
+     *   否则会踩到 `WorkSafeGuardTest` 那条源码守卫。
+     */
+    suspend fun clearImageCache() {
+        withContext(Dispatchers.IO) {
+            runCatching { container.imageLoader.diskCache?.clear() }
+        }
     }
 
     // ---- 启动密码 ----

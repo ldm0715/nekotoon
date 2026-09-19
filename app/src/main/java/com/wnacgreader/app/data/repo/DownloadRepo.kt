@@ -467,7 +467,15 @@ class DownloadRepo(
 
     companion object {
         private const val TAG = "DownloadRepo"
-        private const val DIR_NAME = "downloads"
+
+        /**
+         * 所有下载的根目录名（`filesDir` 下）。
+         *
+         * ⚠️ `internal` 而**不是** `private`：存储页要统计它占了多少，
+         * 而它只能靠目录名去拼。两边各写一个 `"downloads"` 的话，改了一处
+         * 存储页就会开始统计一个不存在的目录 —— 显示成 0 B，不报错。
+         */
+        internal const val DIR_NAME = "downloads"
         private const val META_NAME = "meta.json"
         private const val PAGE_PREFIX = "page_"
         private const val PAGE_SUFFIX = ".img"

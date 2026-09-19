@@ -172,6 +172,9 @@ wnacgReader/
         │       │   ├── net/               DohDns ★ · LineManager ★
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
         │       │   │                      HttpClients（api / image / download / probe 四个 client）
+        │       │   ├── storage/           StorageUsage ★（存储页的各目录占用统计）
+        │       │   │                      ⚠️ 图片磁盘缓存的上限来自 DataStore，在
+        │       │   │                         `AppContainer` 构造时用 runBlocking 读（那时的取舍见 storage-management.md）
         │       │   ├── db/                LibraryDatabase ★（v4，靠手写 Migration 升级）
         │       │   │                      LibraryDao · DownloadDao
         │       │   │                      LibraryEntities · DownloadEntities
@@ -251,10 +254,15 @@ wnacgReader/
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState
-        │           └── settings/          SettingsScreen（入口行列表）
-        │                                  SettingsDetailScreen（二级页分发 + 外观 / 隐私）
+        │           └── settings/          SettingsScreen（入口行列表，4 组：
+        │                                  外观 / 隐私 / 网络 / 存储）
+        │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
+        │                                  ProxyGuardScreen（代理检测）· StorageScreen ★（存储管理：
+        │                                  整体堆叠条 + 明细 + 缓存上限 + 清缓存）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
+        │                                  ⚠️ 主页**只放入口行**，就地生效的控件一律进二级页
+        │                                  ⚠️ 二级页用 SettingSection 分区（弱色小标题 + 卡片）
         ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v4）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiBodyCodeTest.kt
@@ -264,12 +272,15 @@ wnacgReader/
             ├── data/net/ImageCacheKeyTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
+            ├── data/net/ProxyStatusTest.kt        ⚠️ 钉死 fail-safe 方向：读不到系统状态＝照常拦
             ├── data/net/RetryBackoffTest.kt
             ├── data/prefs/ReaderModeParseTest.kt
             ├── data/prefs/SearchHistoryTest.kt
             ├── data/repo/DownloadRepoTest.kt
             ├── data/repo/FavoriteGroupsTest.kt    收藏分组的两个纯函数
             ├── data/repo/ReaderPageTest.kt
+            ├── data/storage/StorageUsageTest.kt   ⚠️ 钉死两处：总量为 0 不能算出 NaN、
+            │                                     小于 1% 要显示 `<1%` 而不是 `0%`
             ├── ui/common/AlbumsPagerTest.kt
             ├── ui/common/ErrorsTest.kt
             ├── ui/common/GroupNameValidationTest.kt

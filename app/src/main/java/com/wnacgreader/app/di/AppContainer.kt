@@ -14,6 +14,7 @@ import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
 import com.wnacgreader.app.data.net.ImageDomainProbe
 import com.wnacgreader.app.data.net.LineManager
+import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockStore
 import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.repo.BrowseRepo
@@ -21,12 +22,14 @@ import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderRepo
+import com.wnacgreader.app.data.storage.IMAGE_CACHE_DIR_NAME
 import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -68,6 +71,24 @@ class AppContainer(context: Context) {
     val lockStore = LockStore(appContext, json)
 
     /**
+     * 图片磁盘缓存的上限，来自设置页（「存储管理」里那五个档位）。
+     *
+     * ## ⚠️ 这里 `runBlocking` 是有意的，不是偷懒
+     *
+     * `ImageLoader` 必须在容器构造时就建好（下面 [imageLoader] 是个 `val`），
+     * 而磁盘缓存的上限**只有那一刻用得上** —— Coil 的 `DiskCache.maxSize` 是 `val`、
+     * 底层 `DiskLruCache.maxSize` 是 `private val`，建完就改不了。所以要么在这里同步读出来，
+     * 要么这个设置根本没法实现。
+     *
+     * 代价是可控的：读的是一个几 KB 的 protobuf 文件，只读一次，而且发生在
+     * `App.onCreate` 里 `JankMonitor.start()` **之前**，不会污染掉帧统计。
+     * 读失败（首次安装、文件损坏）回落到 [DEFAULT_CACHE_LIMIT_MB]，不能因此起不来。
+     */
+    private val cacheLimitMb: Int = runCatching {
+        runBlocking { settings.cacheLimitMb.first() }
+    }.getOrDefault(DEFAULT_CACHE_LIMIT_MB)
+
+    /**
      * 引导客户端用**系统 DNS**，[dohDns] 挂在它下游。
      * 反过来的话，解析 DoH 端点自身又要走 DoH —— 死循环。
      */
@@ -96,8 +117,9 @@ class AppContainer(context: Context) {
         }
         .diskCache {
             DiskCache.Builder()
-                .directory(appContext.cacheDir.resolve("image_cache").absolutePath.toPath())
-                .maxSizeBytes(DISK_CACHE_BYTES)
+                // ⚠️ 目录名用常量，存储页统计占用时读的是同一个
+                .directory(appContext.cacheDir.resolve(IMAGE_CACHE_DIR_NAME).absolutePath.toPath())
+                .maxSizeBytes(cacheLimitMb.toLong() * 1024 * 1024)
                 .build()
         }
         // ⚠️ **三个执行上下文一律不指定，用 Coil 自己的默认值。**
@@ -261,7 +283,6 @@ class AppContainer(context: Context) {
 
     private companion object {
         const val MEMORY_CACHE_FRACTION = 0.25
-        const val DISK_CACHE_BYTES = 256L * 1024 * 1024
         const val TAG = "AppContainer"
     }
 }
