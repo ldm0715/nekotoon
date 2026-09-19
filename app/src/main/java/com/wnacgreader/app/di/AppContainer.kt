@@ -100,22 +100,40 @@ class AppContainer(context: Context) {
                 .maxSizeBytes(DISK_CACHE_BYTES)
                 .build()
         }
-        // ⚠️ **三个执行上下文都必须从主线程挪开。**
+        // ⚠️ **三个执行上下文一律不指定，用 Coil 自己的默认值。**
         //
-        // Coil 的默认值是 `Dispatchers.Main.immediate`（反编译 3.5.0 的
-        // `ImageLoader$Builder.build$lambda$0` 确认过，返回的是 `MainCoroutineDispatcher`）。
-        // 对普通列表页无所谓 —— 一屏一两张图。但**阅读器一屏就是三四张、滚动还带
-        // 预取，翻页时同时有若干请求在飞**，于是「只要下一张图在加载，主线程就一直
-        // 被图片这条链路占着」，表现就是图在加载的时候滑不动、图一好就顺了。
+        // 这里曾经把三段全挪到后台线程上（`18cc6a4`），依据是「三段的默认值都是
+        // `Main.immediate`」。**那个依据是错的。** Coil 3.5.0
+        // `coil3/request/ImageRequest.kt` 的 `Defaults` 原文：
         //
-        // 三个各管一段，职责别搞混：
-        // - interceptor：请求编排 + 我们的 `ThrottleInterceptor`（**里面是阻塞的
-        //   `Semaphore.acquire()`**，放主线程上就是直接卡住）
-        // - fetcher：网络下载
-        // - decoder：位图解码
-        .interceptorCoroutineContext(Dispatchers.Default)
-        .fetcherCoroutineContext(Dispatchers.IO)
-        .decoderCoroutineContext(Dispatchers.Default)
+        // ```kotlin
+        // val interceptorCoroutineContext: CoroutineContext = EmptyCoroutineContext,
+        // val fetcherCoroutineContext: CoroutineContext = ioCoroutineDispatcher(),
+        // val decoderCoroutineContext: CoroutineContext = ioCoroutineDispatcher(),
+        // ```
+        //
+        // 也就是说 fetcher / decoder **本来就在 IO 上**，那两行是空操作；真正生效的
+        // 只有 interceptor 那一行，而它恰好是**唯一不能动**的一段：
+        //
+        // `interceptorCoroutineContext` 默认是 `EmptyCoroutineContext`，于是继承
+        // ImageLoader 作用域的 `Main.immediate` —— 这是**刻意**的。`EngineInterceptor`
+        // 里的**内存缓存查询**跑在这一段，只有留在主线程上，内存命中才能在**同一帧
+        // 同步返回**，`AsyncImage` 直接进 `Success`、**不经过 `Loading` 态**。
+        //
+        // 挪到 `Dispatchers.Default` 之后，每个请求（**包括纯内存缓存命中**）都要
+        // Main → Default → Main 两次线程跳转，于是**每一页滚进视口都要先闪一次
+        // Loading 态**。叠上 `ReaderPageImage` 的等待提示，就是「翻回看过的页也要
+        // 重新转一圈」—— 这正是 2026-09-19 那轮「改完反而更卡」的来源。
+        //
+        // ⚠️ 顺带作废 `docs/changes/reader-image-pipeline-off-main.md` 的两条结论：
+        // 1. 「别踩回去 #1：不要把这三个上下文删掉」—— 前提已证伪，就该删掉。
+        // 2. 「最容易致命的是拦截器，因为 `ThrottleInterceptor` 里是阻塞的
+        //    `Semaphore.acquire()`」—— `ThrottleInterceptor` 是 **OkHttp 的
+        //    application interceptor**（`HttpClients` 里的 `addInterceptor`），经
+        //    `Call.enqueue` 跑在 OkHttp 自己的线程池上，**从来没有**跑在 Coil 的
+        //    interceptor 上下文里。
+        //
+        // 真要动图片管线的线程，先确认改的那一段到底跑在哪儿，别再照抄旧结论。
         .crossfade(true)
         .build()
 

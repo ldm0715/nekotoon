@@ -47,8 +47,10 @@ fun PageImage(
         highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
         colorFilter = colorFilter,
-        // 开等待提示：加了逐页退避之后，重试到顶最长要 14 秒才轮到下面的 onExhausted，
-        // 中途不给反馈用户只能盯着空白页。见 ReaderPageImage 的说明。
+        // 开占位与等待提示：图没到之前这一格显示页码（格子尺寸已由 ZoomablePage
+        // 预分配好），等超过 2 秒才额外叠转圈 + 文案。加了逐页退避之后，重试到顶
+        // 最长要 14 秒才轮到下面的 onExhausted，中途不给反馈用户只能盯着空白页。
+        // 见 ReaderPageImage 的说明。
         waitHint = true,
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(

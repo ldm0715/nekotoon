@@ -1,5 +1,32 @@
 # 图片管线挪出主线程（「只要下一张图在加载就滑不动」）
 
+> # ⛔ 已被推翻，正文结论全部作废
+>
+> **2026-09-19：这篇的根因判断是错的，而它的修改本身就是回归的来源。**
+> 请读 [`reader-perf-regression-and-placeholder.md`](reader-perf-regression-and-placeholder.md)。
+>
+> 错在哪：本文声称「拦截器、fetcher、decoder 三段的默认值都是 `Main.immediate`」。
+> Coil 3.5.0 `ImageRequest.Defaults` 的原文是
+> `interceptorCoroutineContext = EmptyCoroutineContext`、
+> `fetcherCoroutineContext = ioCoroutineDispatcher()`、
+> `decoderCoroutineContext = ioCoroutineDispatcher()` ——
+> **fetcher / decoder 本来就在 IO 上**，那两行是空操作。
+>
+> 而唯一真正生效的 `interceptorCoroutineContext(Dispatchers.Default)` **恰恰不能动**：
+> 默认的 `EmptyCoroutineContext` 继承 `Main.immediate`，是 Coil **刻意**的设计 ——
+> 内存缓存查询跑在那一段，只有留在主线程内存命中才能**同一帧同步返回**、
+> `AsyncImage` 才不经过 `Loading` 态。挪走之后**每一页滚进视口都要先闪一次 Loading**，
+> 叠上 `e199c6a` 放进 Loading 态里的转圈（无限动画）和每秒重组一次子树的计时器，
+> 就是用户反馈的「改完反而更糟」。
+>
+> 顺带证伪：本文说「最容易致命的是拦截器，因为 `ThrottleInterceptor` 里是阻塞的
+> `Semaphore.acquire()`」—— `ThrottleInterceptor` 是 **OkHttp 的 application
+> interceptor**，经 `Call.enqueue` 跑在 OkHttp 自己的线程池上，
+> **从来没有**跑在 Coil 的 interceptor 上下文里。
+>
+> ⚠️ 下面「别踩回去 #1：不要为了少一个参数把这三个上下文删掉」**已作废** ——
+> 前提被证伪，那三行就该删。保留本文只为留下踩坑记录。
+
 ## 症状
 
 进阅读器之后**只要下一张图还在加载，就滑不动**；图一出来就顺了。不是"卡一两秒恢复"，

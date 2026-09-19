@@ -1,6 +1,8 @@
 package com.wnacgreader.app.ui.reader
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -38,6 +40,9 @@ import kotlinx.coroutines.withContext
 
 /** 翻页后多久落盘。太短会疯狂写库，太长则退出时容易丢。配合 `flushProgress()` 兜底。 */
 private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
+
+/** 加载阶段耗时日志的 tag。`adb logcat -s ReaderLoad` 就能只看这一条。 */
+private const val TAG = "ReaderLoad"
 
 /** 这一本的页图从哪来。 */
 enum class PageSource {
@@ -219,6 +224,8 @@ class ReaderViewModel(
         _state.update { it.copy(loading = true, error = null, ready = false) }
 
         viewModelScope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+
             // 进度和页列表**并行**取 —— 两者谁也不依赖谁，串行会让 Room 那次查询
             // 整个叠在网络往返后面。
             val progress = async {
@@ -228,7 +235,7 @@ class ReaderViewModel(
             // ⚠️ 下面三件事都是**阻塞**的，一件都不能留在主线程上：
             // `viewModelScope.launch` 没有指定 dispatcher，恢复点就在 Main。
             //
-            // - `localPagesOrNull`：读 `meta.json` + JSON 解析 + `listFiles`（纯磁盘）
+            // - `localPagesOrNull`：读 `meta.json` + JSON 解析 + 目录列举（纯磁盘）
             // - `repo.pages`：网络部分自己会在 IO 上跑，但返回之后的**每页两次
             //   `HttpUrl` 解析**是在恢复的上下文里做的 —— 495 页 ≈ 990 次
             // - `overlayLocal`：每页两次文件系统调用（`isFile` / `length`）
@@ -237,6 +244,8 @@ class ReaderViewModel(
             val local = withContext(Dispatchers.IO) {
                 runCatching { downloads.localPagesOrNull(aid) }.getOrNull()
             }
+            val localScanMs = SystemClock.elapsedRealtime() - startedAt
+
             val loaded: Pair<List<ReaderPage>, PageSource> = if (local != null) {
                 local to PageSource.LOCAL
             } else {
@@ -281,6 +290,25 @@ class ReaderViewModel(
                 loading = false,
                 ready = true,
             ) }
+
+            // ⚠️ **这行日志别删。**
+            //
+            // `ready` 之前界面是 `LoadingBox`，**压根没有东西可滑** —— 用户感知上
+            // 「进阅读器卡了两秒才能滑动」和「这段耗时太长」是同一件事，但**根因完全
+            // 不同**：本地扫描慢、网络慢、还是真的掉帧，三者的修法互不相干。
+            //
+            // 2026-09-19 那两轮返工就是吃了没有这个数的亏：`dumpsys gfxinfo` 证明了
+            // 「最慢一帧 250ms、零条 `Skipped frames`」（也就是**根本没有**主线程阻塞），
+            // 可到底是哪一段在花时间，只能靠猜。理由同 `RequestCounter` 的存在理由 ——
+            // 「改动有没有效果只能靠感觉」是这个项目反复踩的坑。
+            //
+            // 过滤方式：`adb logcat -s ReaderLoad`
+            Log.d(
+                TAG,
+                "aid=$aid 就绪：本地扫描 ${localScanMs}ms、取页共 " +
+                    "${SystemClock.elapsedRealtime() - startedAt}ms、" +
+                    "${pages.size} 页、来源 $source、落在第 ${clamped + 1} 页",
+            )
 
             // 补一条进度行（「继续阅读」要 JOIN 它），不覆盖刚恢复出来的值
             runCatching { library.recordRead(aid, meta = null, pageCount = pages.size) }

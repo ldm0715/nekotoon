@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.imagesSuppressed
@@ -68,6 +66,17 @@ class ZoomState {
  * [modifier] 负责占位尺寸：
  * - 上下滚动模式传 `aspectRatio(w/h)` —— 图片没到之前就有正确高度，列表不跳
  * - 左右翻页 / 双页模式传 `fillMaxSize()` —— 一屏一单元，页图在里面 `Fit`
+ *
+ * ## ⚠️ 这里**不能用 `BoxWithConstraints`**
+ *
+ * 它曾经是 `BoxWithConstraints`，只为了把容器宽高喂给 [ZoomState.clampOffset]。
+ * 但 `BoxWithConstraints` 是 `SubcomposeLayout` —— 在 `LazyColumn` / `HorizontalPager`
+ * 的 item 里，它的**子组合发生在 measure 阶段**，也就是每滚进一页就要在当帧
+ * 同步组合一次整页内容（`AsyncImage`、文本、动画全在里面）。快速滑动时这笔钱
+ * 每页都要付，表现就是「滑快了就卡」。
+ *
+ * 而那两个数根本不用它来取：`PointerInputScope` 自带 [PointerInputScope.size]，
+ * 同文件的 `onTap` 早就在用 `size.width` 分左中右三个点击区了。
  */
 @Composable
 fun ZoomableBox(
@@ -81,14 +90,10 @@ fun ZoomableBox(
     zoomEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
-        val density = LocalDensity.current
-        val containerWidth = with(density) { maxWidth.toPx() }
-        val containerHeight = with(density) { maxHeight.toPx() }
-
         val animatedScale by animateFloatAsState(zoom.scale, label = "scale")
 
         // 关掉缩放时**强行按 1 倍渲染**并把平移归零：`ZoomState` 是每个 item 自己的
@@ -109,9 +114,7 @@ fun ZoomableBox(
                 // 节点仍然是命中测试的候选（同 `blockTouches` 的教训）。
                 .then(
                     if (zoomEnabled) {
-                        Modifier.pointerInput(Unit) {
-                            pinchAndPan(zoom, containerWidth, containerHeight, onZoomChanged)
-                        }
+                        Modifier.pointerInput(Unit) { pinchAndPan(zoom, onZoomChanged) }
                     } else {
                         Modifier
                     },
@@ -289,11 +292,17 @@ private fun PageSlot(
  * - 单指 + 未放大 → **完全不消费**，交给外层滚动 / 翻页
  * - 双指 → 缩放 + 平移，消费
  * - 已放大后的单指 → 拖动图片，消费（此时外层也被 `userScrollEnabled=false` 锁住）
+ *
+ * 夹取范围直接用 [PointerInputScope.size]（这个节点自己的测量尺寸，不受
+ * `graphicsLayer` 的变换影响，正是 [ZoomState.clampOffset] 要的那个坐标系）。
+ * **不要为了拿这两个数再套一层 `BoxWithConstraints`** —— 见 [ZoomableBox] 的说明。
+ *
+ * ⚠️ `size` 必须**在手势里现读**，不能在 `awaitEachGesture` 之前先存成局部变量：
+ * `pointerInput` 的块在节点 attach 时就启动，那时可能还没测量过，`size` 会是 0。
+ * 读在这里则一定是量过的 —— 没有布局就不会有指针事件落到这个节点上。
  */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAndPan(
     zoom: ZoomState,
-    containerWidth: Float,
-    containerHeight: Float,
     onZoomChanged: (Boolean) -> Unit,
 ) {
     awaitEachGesture {
@@ -325,7 +334,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
                 zoom.offset = Offset.Zero
             } else {
                 zoom.offset += panChange
-                zoom.clampOffset(containerWidth, containerHeight)
+                zoom.clampOffset(size.width.toFloat(), size.height.toFloat())
             }
             if (wasZoomed != zoom.isZoomed) onZoomChanged(zoom.isZoomed)
 

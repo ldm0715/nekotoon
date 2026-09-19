@@ -120,15 +120,50 @@ class DownloadRepo(
 
     // ---- 磁盘状态 ----
 
-    /** 磁盘上已有的**非空**页文件数。这是唯一权威的「下了多少」。 */
+    /**
+     * 磁盘上已有的**非空**页文件数。这是唯一权威的「下了多少」——
+     * DB 会撒谎（清缓存 / 备份恢复 / 写入中断），文件不会，见 `DownloadEntity` 的 KDoc。
+     *
+     * ## ⚠️ 用 `FilenameFilter`（两参 lambda），**不要用 `FileFilter`（单参）**
+     *
+     * 两个重载长得几乎一样，代价差一倍：
+     *
+     * | 重载 | 过滤器拿到什么 | 每个条目的 `stat` 次数 |
+     * |---|---|---|
+     * | `listFiles { f -> … }` = `FileFilter` | `File` | `isFile` 1 次 + `length()` 1 次 |
+     * | `listFiles { _, name -> … }` = `FilenameFilter` | 目录 + 名字**字符串** | **0 次** |
+     *
+     * 原来是 `FileFilter`，在过滤器里就调了 `isFile` 和 `length()` —— 于是
+     * **目录下每一个条目**（含 `meta.json`、`.part`、其它杂文件）都要吃两次 `stat`。
+     * 一本 495 页的书约 990 次；dentry 缓存冷的时候（也就是**第一次**打开这本）
+     * 能拖到秒级，而这个函数正压在阅读器 `ready` 门禁的关键路径上
+     * （[localPagesOrNull] → `ReaderViewModel.load()`），表现就是
+     * 「第一次进阅读器要等一会儿才有东西可滑，第二次就快了」。
+     *
+     * 现在按名字先筛（0 次 `stat`），只有活下来的 `page_*.img` 才 `length()` 一次。
+     *
+     * ⚠️ **`length() > 0` 不能省** —— `DownloadRepoTest` 有一条用例钉住了
+     * 「0 字节 = 没下完，不算数」。写入路径（[tryDownload]）确实是先写 `.part`
+     * 再 `renameTo`、且 `bytes <= 0` 时删掉不改名，按理产不出 0 字节的 `.img`；
+     * 但这条检查防的是**写入路径之外**的来源（备份恢复、外部工具、用户手动塞文件），
+     * 那正是「磁盘才是唯一事实来源」这条原则要覆盖的情形。
+     *
+     * ⚠️ 不再显式判 `isDirectory`：`listFiles` 对非目录本来就返回 `null`，
+     * 那句话纯粹是多一次 `stat`。
+     */
     fun localPageCount(aid: Long): Int {
-        val dir = localDir(aid)
-        if (!dir.isDirectory) return 0
-        return dir.listFiles { f ->
-            f.isFile && f.name.startsWith(PAGE_PREFIX) && f.name.endsWith(PAGE_SUFFIX) && f.length() > 0
-        }?.size ?: 0
+        val candidates = localDir(aid).listFiles { _, name ->
+            name.startsWith(PAGE_PREFIX) && name.endsWith(PAGE_SUFFIX)
+        } ?: return 0
+        return candidates.count { it.length() > 0 }
     }
 
+    /**
+     * 整本占用的字节数。
+     *
+     * 这里**确实需要**逐个 `length()`（要的就是大小），所以保留 `listFiles()`。
+     * 它只给下载页显示占用用，不在阅读器的加载路径上 —— 同 [localPageCount] 那段权衡。
+     */
     fun localBytes(aid: Long): Long {
         val dir = localDir(aid)
         if (!dir.isDirectory) return 0

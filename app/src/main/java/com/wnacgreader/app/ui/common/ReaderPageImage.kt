@@ -58,17 +58,21 @@ import kotlinx.coroutines.launch
  * 所以常规做法是调用方先判 `imagesSuppressed(LocalWorkMode.current)`，
  * 自己渲染页码占位（`ZoomablePage` 和详情页预览都是这么做的）。
  *
- * ## 等待提示（官方 Fn #14085）
+ * ## 占位与等待提示
  *
- * 官方阅读器在页面迟迟不出来时按**已等待秒数**给反馈：不到 8 秒显示
- * 「圖片較大請稍候」，等满 8 秒换成「已等待 {s} 秒,較大圖片需要更久」。
+ * 图没到之前这块区域**始终显示页码**（格子的尺寸早就由调用方预分配好了）。
+ * 在那之上，等页超过 [WAIT_HINT_GRACE_SECONDS] 秒才**额外**叠一个转圈 + 官方
+ * Fn #14085 的两段式文案（不到 8 秒「圖片較大請稍候」，满 8 秒换「已等待 {s} 秒」）。
+ *
+ * ⚠️ 「延后到 2 秒」不是观感偏好，是**性能要求** —— 转圈是无限动画、秒数每秒
+ * 重组一次子树，详见渲染段那里的说明。
  *
  * @param highSpeed 优先用低画质版（`lq`）。阅读器的高画质设置直接传它；
  *   详情页的预览缩略图只有一百多 dp，也传 `true` —— 实测 `lq` 版约 136KB，
  *   原图约 572KB，八张预览能省下三兆多流量。
  * @param onExhausted 重试到顶之后画什么。两个参数：页号（从 1 起），
  *   以及**把重试计数清零**的动作 ——「重试」按钮就是这个。
- * @param waitHint 是否显示等待提示。**阅读器开，九宫格缩略图关** ——
+ * @param waitHint 是否显示**页码占位 + 等待提示**。**阅读器开，九宫格缩略图关** ——
  *   一百多 dp 的小格子里塞不下，而且那里失败就画页码，本来就不需要进度。
  * @param colorFilter 阅读器的画面调节滤镜（灰度/饱和度/亮度/对比度）。默认 null = 不处理。
  *   ⚠️ 调用方要 `remember` 住这个值，见 `ImageAdjust.toColorFilter`。
@@ -92,22 +96,30 @@ fun ReaderPageImage(
     var backingOff by remember(page.index, highSpeed) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    // 已等待秒数。**按页累计，不随 attempt 归零** —— 官方那句「已等待 {s} 秒」
-    // 说的是这一页总共等了多久，不是某一次重试等了多久。
+    // 已经拿到图了。拿到之前那块区域显示页码占位（见下面的渲染段）。
     var loaded by remember(page.index, highSpeed) { mutableStateOf(false) }
 
     /**
      * 请求**已经发出去**了。
      *
-     * 和 [loaded] 一起用来分三档占位文案：两者都 false 是「还没轮到这一页」，
-     * `started && !loaded` 是「正在加载」。字面上差一帧的事，但对用户是
-     * 「这里有东西，只是还没轮到」和「它在转」两种完全不同的读法。
+     * 只用来决定「要不要开始计时」—— 页码占位是**无条件**显示的，不看这个。
      */
     var started by remember(page.index, highSpeed) { mutableStateOf(false) }
+
+    /**
+     * 已等待秒数。**按页累计，不随 attempt 归零** —— 官方那句「已等待 {s} 秒」
+     * 说的是这一页总共等了多久，不是某一次重试等了多久。
+     */
     var waitedSeconds by remember(page.index, highSpeed) { mutableIntStateOf(0) }
 
-    LaunchedEffect(page.index, highSpeed, loaded, waitHint) {
-        if (!waitHint || loaded) return@LaunchedEffect
+    // ⚠️ **`started` 必须在 key 里，且 `!started` 时必须直接返回。**
+    //
+    // 这个 `while (true)` 每秒写一次 `waitedSeconds`，而 `waitedSeconds` 是在本
+    // composable 的**函数体内**读的 —— 等于每秒把整棵（含 `AsyncImage` 的）子树
+    // 重组一次。请求还没发出去的那一档只写页码、根本不读它，让它空转就是纯亏：
+    // 快速滚动时每个刚组合出来的格子都会挂上一个这样的常驻协程。
+    LaunchedEffect(page.index, highSpeed, waitHint, started, loaded) {
+        if (!waitHint || !started || loaded) return@LaunchedEffect
         waitedSeconds = 0
         while (true) {
             delay(1_000L)
@@ -157,29 +169,52 @@ fun ReaderPageImage(
             )
         }
 
-        // 还没出图时这块区域写什么。**三级递进**，见 [pendingHint]。
+        // 图没到之前这块区域写什么。**页码是常驻占位，等待提示是叠在它上面的第二层。**
         //
-        // 「还没轮到这一页」那档**不给转圈** —— 转圈的含义是"正在等"，而那一档是
-        // "还没开始等"。给了转圈会让整屏都是转圈，反而分不出哪一页真的在等。
+        // ## 页码那一层
+        //
+        // 格子本身已经按正确尺寸预分配好了（上下滚动是 `ZoomablePage` 的
+        // `aspectRatio(w/h)`，单页 / 双页是整屏），所以图没到的时候那是一块
+        // **尺寸正确的纯黑**，位置不会因为图到了而跳。给它一个页号，用户就知道
+        // 「这里是第几页、只是还没出图」，而不是「这里什么都没有」。
+        // **三种阅读方式共用这一段**，行为一致。
+        //
+        // ⚠️ 这一层是**静态 `Text`**：不挂动画、不读 `waitedSeconds`、不看 `started`。
+        // 组合一次画一次，快速滚动时每个格子的占位成本就是一个 `Text`。
+        //
+        // ## 等待提示那一层
+        //
+        // ⚠️ **必须等过 [WAIT_HINT_GRACE_SECONDS] 才出现。**
+        // `CircularProgressIndicator` 是 M3 的不确定态 = **无限动画**，在场就每帧
+        // 重绘；`waitedSeconds` 又每秒重组一次整棵子树。一上来就挂的话，正常速度
+        // 翻过去的页（尤其是内存缓存命中、只差一帧就出图的那些）全都要白白创建
+        // 再销毁一遍这两样东西 —— 这正是 2026-09-19 那轮「加了等待提示之后反而更卡」
+        // 的来源。延后到 2 秒之后，**只有真的等久了的页**才付这个成本。
         if (waitHint && !loaded) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                if (started) {
+                Text(
+                    text = "第 ${page.displayNumber} 页",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (started && waitedSeconds >= WAIT_HINT_GRACE_SECONDS) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(28.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         strokeWidth = 2.dp,
                     )
+                    Text(
+                        text = slowHint(waitedSeconds),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                Text(
-                    text = pendingHint(page.displayNumber, started, waitedSeconds),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
             }
         }
     }
@@ -213,32 +248,33 @@ private const val MAX_ATTEMPTS = 4
 private const val WAIT_HINT_SLOW_SECONDS = 8
 
 /**
- * 低于这个秒数不显示「图片较大」。
+ * 等待提示（转圈 + 文案）在这个秒数之前**完全不出现**。
  *
- * 官方是从 0 秒就显示那一句的，但本项目没有占位图 —— 照搬会让每一张正常加载的图都
- * 闪一下「图片较大」，快速翻页时尤其乱。
+ * 官方是从 0 秒就显示「圖片較大請稍候」的。照搬有两个问题：
  *
- * ⚠️ 注意这一档**不再意味着"什么都不显示"**：低于它的这段是「正在加载，请稍候」+
- * 转圈（见 [pendingHint]）。「图片较大」只是第二档文案，不是"开始提示"的开关。
+ * 1. 每一张正常加载的图都要闪一下「图片较大」，快速翻页时尤其乱；
+ * 2. 更要命的是**开销** —— 转圈是无限动画、秒数每秒重组一次子树，正常速度翻过去
+ *    的页会白白创建再销毁这两样（详见调用处那段说明）。
+ *
+ * ⚠️ 这一档**不是「什么都不显示」**：页码占位是常驻的，一直都在。
+ * 这个常量只决定「什么时候在页码下面**额外**加上转圈和等待文案」。
  */
 private const val WAIT_HINT_GRACE_SECONDS = 2
 
 /**
- * 还没出图时，那块区域写什么。**三级**：
+ * 等久了之后，页码**下面**那一行补充文案。**两级**：
  *
- * | 阶段 | 文案 | 有转圈吗 |
- * |---|---|---|
- * | 请求还没发出去（`!started`） | `第 N 页` | 否 |
- * | 已经在加载，未满 [WAIT_HINT_GRACE_SECONDS] 秒 | `正在加载，请稍候` | 是 |
- * | 超过 [WAIT_HINT_GRACE_SECONDS] 秒 | `图片较大，请稍候` | 是 |
- * | 超过 [WAIT_HINT_SLOW_SECONDS] 秒 | `已等待 {s} 秒，较大图片需要更久` | 是 |
+ * | 阶段 | 文案 |
+ * |---|---|
+ * | 过了 [WAIT_HINT_GRACE_SECONDS] | `图片较大，请稍候` |
+ * | 过了 [WAIT_HINT_SLOW_SECONDS] | `已等待 {s} 秒，较大图片需要更久` |
  *
- * 第一档写页码而不是留白：那块区域本来就是黑的，给个序号至少让人知道
- * 「这里是第几页、只是还没轮到」，而不是「这里什么都没有」。
+ * 官方 Fn #14085 那套两段式就是这两句。本项目只做了两处调整：**推迟**到
+ * [WAIT_HINT_GRACE_SECONDS] 之后才出现，且始终**和页码一起**显示、不取代页码。
  */
-private fun pendingHint(pageNumber: Int, started: Boolean, waitedSeconds: Int): String = when {
-    !started -> "第 $pageNumber 页"
-    waitedSeconds >= WAIT_HINT_SLOW_SECONDS -> "已等待 $waitedSeconds 秒，较大图片需要更久"
-    waitedSeconds >= WAIT_HINT_GRACE_SECONDS -> "图片较大，请稍候"
-    else -> "正在加载，请稍候"
-}
+private fun slowHint(waitedSeconds: Int): String =
+    if (waitedSeconds >= WAIT_HINT_SLOW_SECONDS) {
+        "已等待 $waitedSeconds 秒，较大图片需要更久"
+    } else {
+        "图片较大，请稍候"
+    }

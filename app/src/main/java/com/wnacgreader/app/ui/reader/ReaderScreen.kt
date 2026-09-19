@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -231,6 +232,14 @@ private fun ReaderContent(
                 scaleX = enterScale
                 scaleY = enterScale
                 alpha = enterAlpha
+                // ⚠️ 默认的 `Auto` 策略在 alpha < 1 时会给**整屏**开一个离屏缓冲，
+                // 而这一层底下压着的正是阅读器的整个列表 —— 那笔开销恰好撞在列表
+                // 首次 measure/layout + 首批解码的那几帧上，也就是「进阅读器那一下」。
+                // `ModulateAlpha` 改成逐绘制指令乘 alpha，省掉那块缓冲。
+                //
+                // 能这么换的前提是**内容互不重叠**：阅读器一屏就是一张（双页模式下是
+                // 并排两张）页图，不存在重叠处叠色的问题。观感与之前完全一致。
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         ) {
             when (state.mode) {
