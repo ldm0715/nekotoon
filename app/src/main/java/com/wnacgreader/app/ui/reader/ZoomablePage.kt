@@ -85,7 +85,7 @@ fun ZoomableBox(
     onClickLeft: () -> Unit,
     onClickRight: () -> Unit,
     onClickCenter: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomChanged: (ZoomState) -> Unit,
     modifier: Modifier = Modifier,
     /** `false` = 这一页不允许手势缩放，只剩滚动 / 翻页。见 `ReaderBottomPanel` 的开关。 */
     zoomEnabled: Boolean = true,
@@ -134,7 +134,7 @@ fun ZoomableBox(
                         onDoubleTap = if (zoomEnabled) {
                             {
                                 if (zoom.isZoomed) zoom.reset() else zoom.scale = 2f
-                                onZoomChanged(zoom.isZoomed)
+                                onZoomChanged(zoom)
                             }
                         } else {
                             null
@@ -169,7 +169,14 @@ fun ZoomablePage(
     onClickLeft: () -> Unit,
     onClickRight: () -> Unit,
     onClickCenter: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    /**
+     * `isZoomed` 变化时回调，**把 [ZoomState] 本身交出去**。
+     *
+     * 交出实例而不是一个布尔，是因为上下滚动模式要「浮起」当前页：浮层是另一个组合出来的
+     * 节点，必须和列表项**共享同一个 [ZoomState]** 才能接着用户正在进行的那次捏合，
+     * 而不是从头开始。见 `ReaderScreen` 里 `floating` 的说明。
+     */
+    onZoomChanged: (ZoomState) -> Unit,
     /** 重拉 `act=pages`。一页的所有图片域名都失败时由用户触发。 */
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -215,7 +222,7 @@ fun ZoomableSpread(
     onClickLeft: () -> Unit,
     onClickRight: () -> Unit,
     onClickCenter: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomChanged: (ZoomState) -> Unit,
     onReload: () -> Unit,
     modifier: Modifier = Modifier,
     colorFilter: ColorFilter? = null,
@@ -289,6 +296,37 @@ private fun PageSlot(
 }
 
 /**
+ * 尾页：纯黑 + 居中一行「已经是最后一张了」。
+ *
+ * ## 它不只是个装饰 ★
+ *
+ * 上下滚动模式用 `listState.firstVisibleItemIndex` 当页码，而它的定义是
+ * 「视口**顶部**落在哪一项」。末页（≈1500px）比视口（≈2400px）矮，于是滚到底时
+ * 视口顶部**还落在倒数第二页里**，进度条最多只能报到 `N-1 / N` —— 永远差一页。
+ *
+ * 加一项垫在后面就能修，但**高度必须够**：设末页高 `H`、视口高 `V`、尾页高 `S`，
+ * 滚到底时视口顶部的位置是 `内容总高 + S − V`，要它落进末页需要 `S ≥ V − H`。
+ * 只按「和图片一样高」做（`S = H`）在宽扁的末页上会失效（`H < V/2` 时 `H < V − H`）。
+ * 所以调用方传的高度是 `max(页高, 视口高)` —— 一定成立。
+ *
+ * 左右翻页的两种模式没有这个问题（`pagerState.currentPage` 是准的），尾页在那里
+ * 纯粹是「到头了」的视觉交代。
+ */
+@Composable
+fun ReaderEndPage(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 颜色与 `PageSlot` 的页码占位一致（黑底上的浅灰）
+        Text(
+            text = "已经是最后一张了",
+            color = Color.White.copy(alpha = 0.6f),
+        )
+    }
+}
+
+/**
  * 缩放 / 拖动，**只在必要时消费事件**。
  *
  * ⚠️ 这里不能直接用 `detectTransformGestures` —— 它把单指拖动也当成 pan，
@@ -310,7 +348,7 @@ private fun PageSlot(
  */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAndPan(
     zoom: ZoomState,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomChanged: (ZoomState) -> Unit,
 ) {
     awaitEachGesture {
         // requireUnconsumed = false：点击手势会先 consume 掉 down，这里仍要能收到
@@ -326,6 +364,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
             // 捏合收尾时 scale 落在 (1, 1.01] 是完全正常的，那会变成
             // 「外层滚动已经解锁（userScrollEnabled = true）、但这一页仍然吃掉所有
             // 单指拖动」：整本划不动，而屏幕上又看不出任何缩放。
+            // 现在两边都直接读 `zoom.isZoomed`，**只此一处判据**。
             val handling = twoFingers || zoom.isZoomed
             if (!handling) continue        // 单指未放大 —— 让事件流过去
 
@@ -343,7 +382,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
                 zoom.offset += panChange
                 zoom.clampOffset(size.width.toFloat(), size.height.toFloat())
             }
-            if (wasZoomed != zoom.isZoomed) onZoomChanged(zoom.isZoomed)
+            if (wasZoomed != zoom.isZoomed) onZoomChanged(zoom)
 
             // 只消费真正动过的指针，别把静止的也吃掉
             event.changes.forEach { if (it.position != it.previousPosition) it.consume() }

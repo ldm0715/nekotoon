@@ -9,8 +9,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -33,9 +35,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import coil3.compose.LocalPlatformContext
-import coil3.imageLoader
-import coil3.size.Size
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,23 +45,18 @@ import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.LoadingBox
-import com.wnacgreader.app.ui.common.LocalWorkMode
-import com.wnacgreader.app.ui.common.buildWorkSafeRequest
-import com.wnacgreader.app.ui.common.imagesSuppressed
 import com.wnacgreader.app.ui.theme.Motion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 /**
  * 左右翻页模式下，左右各提前组合几页。1 足够 —— 再多就是白占内存。
+ *
+ * 注意这与 [rememberPrefetcher] 的**请求级**预热是两回事：这里只是让 pager 提前组合
+ * 相邻页，那页的 `AsyncImage` 会自己发请求；预热是主动 enqueue，两者互补，别互相替代。
  */
 private const val BEYOND_VIEWPORT_PAGES = 1
-
-/**
- * 上下滚动模式往后预热的页数。2 页 × 按显示尺寸解码 ≈ 20MB，一次正常翻页的
- * 间隔（秒级）足够网络把它取完 —— 再多就是白占内存与带宽。
- */
-private const val PREFETCH_PAGES_AHEAD = 2
 
 /**
  * 阅读器。
@@ -77,16 +71,22 @@ private const val PREFETCH_PAGES_AHEAD = 2
  * （实测样本 `1813×2560` ≈ 18MB/张 ARGB_8888），预加载 4 张就 ~74MB；
  * 而且尺寸与显示时不一致，缓存也用不上。**那才是「一次加载过多」的根源。**
  *
- * 2026-09-19 的实测（`docs/changes/reader-prefetch-and-jank-monitor.md`）在此基础上
- * 补了**有界预热**：快速翻页时页图请求实际是串行的（一张 120~300ms），供给追不上
- * 翻页速度，每一页落地都是「刚加载出来」。所以上下滚动模式现在预热**后面 2 页**，
- * 用 [com.wnacgreader.app.ui.common.buildWorkSafeRequest] 按显示尺寸构造与真实
- * 显示**等价**的请求 —— 结果直接命中内存缓存，滚到位时秒出图。
+ * 2026-09-19 补了**有界预热**：快速翻页时页图请求实际是串行的（一张 120~300ms），
+ * 供给追不上翻页速度，每一页落地都是「刚加载出来」。现在三种模式共用
+ * [rememberPrefetcher]，按显示尺寸预热**前后各 2 页**，滚到位时直接命中内存缓存。
+ *
+ * ## 跳页一律瞬移 ★
+ *
+ * 三种模式的 seek 都走 `scrollToItem` / `scrollToPage`（**瞬移**），没有一个是
+ * `animateScrollToPage`。这不是为了快，是为了**别把中间的页全加载一遍**：
+ * pager 做滚动动画时会真的扫过路径上每一页，每页都进视口、被组合、发一次请求 ——
+ * 从第 5 页拖到第 200 页就是 195 个请求。进度条能拖动之后这条是硬约束。
+ * （左右点击翻一页的 `step` 保留动画：只差一页，扫不动多少。）
  *
  * 495 页的长列表仍然靠三件事保证不 OOM：
  * - 只组合可见项，`key` + `contentType` 保证复用
  * - 每页按 `w`/`h` 预分配占位，Coil 拿到精确目标尺寸后做下采样
- * - 预热是**定长有界**的（2 页 × 按显示尺寸 ≈ 20MB），不是当年那种按原图解码的
+ * - 预热是**定长有界**的（前后各 2 页 × 按显示尺寸 ≈ 25MB），不是当年那种按原图解码的
  *   「预加载 4 张 ~74MB」；再往上有 [com.wnacgreader.app.di.AppContainer] 的内存缓存上限兜底
  */
 @Composable
@@ -191,18 +191,46 @@ private fun ReaderContent(
 
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
-    LaunchedEffect(pageIndex) { zoomed = false }
+
+    // 上下滚动模式放大时要**浮起**的那一页（存的是 `pages` 里的**下标**）+ 它的 ZoomState。
+    //
+    // ⚠️ 存下标而不是 `ReaderPage` 本身：`onReload` 会整份换掉 `pages`（换签名），
+    // 攥着一个旧的 `ReaderPage` 会让浮层用过期 URL 去请求。
+    //
+    // 与列表项**共享同一个 `ZoomState` 实例**是这件事的命门：浮层是新组合出来的节点，
+    // 拿不到用户正在进行的那次捏合（Compose 的命中路径在按下那一刻就固定了）。
+    // 如果给浮层另起一个状态，用户捏到一半就会断档、必须抬手重捏。共享实例之后，
+    // 手势仍然由列表项那个节点持有并持续驱动 `zoom.scale`，浮层只是换个容器把它画大。
+    //
+    // 单页 / 双页不会进来：它们本来就是一屏一单元，就地放大就是全屏。
+    var floating by remember { mutableStateOf<Pair<Int, ZoomState>?>(null) }
+
+    // 三个入口（列表项 / 单页 / 双页、以及浮层自己）统一收口到这里。
+    //
+    // ⚠️ `zoomed`（锁）与 `floating`（要浮起谁）是**两份必须同步的状态** —— 同
+    // `reader-zoom-lock-desync.md` 那个「没有缩放却整本划不动」的老坑。下面三个
+    // `LaunchedEffect` 每一处都要把它们一起复位，一个都不能漏。
+    val onZoomChanged: (Int?, ZoomState) -> Unit = { index, zoom ->
+        zoomed = zoom.isZoomed
+        floating = if (zoom.isZoomed && index != null && state.mode == ReaderMode.VERTICAL) {
+            index to zoom
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(pageIndex) { zoomed = false; floating = null }
 
     // ⚠️ 关掉缩放的瞬间必须把外层锁也解开。`zoomed` 只由 `onZoomChanged` 写，
     // 而关掉开关之后那一层压根不挂手势，就再也没有人来把它改回 false 了 ——
     // 留在 true 就是「滚动被永久锁死」。
-    LaunchedEffect(state.zoomEnabled) { if (!state.zoomEnabled) zoomed = false }
+    LaunchedEffect(state.zoomEnabled) { if (!state.zoomEnabled) { zoomed = false; floating = null } }
 
     // ⚠️ 切模式也必须解锁。真正的缩放状态在各 item 自己的 `remember { ZoomState() }`
     // 里，模式一换整棵 item 子树重建、缩放清零，但 `pageIndex` 不变 ——
     // 上面那个 effect 不会重跑，`zoomed = true` 会原样带进新模式：
     // 页面明明是未缩放的，滚动 / 翻页却永久关着。
-    LaunchedEffect(state.mode) { zoomed = false }
+    LaunchedEffect(state.mode) { zoomed = false; floating = null }
 
     // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
@@ -278,7 +306,7 @@ private fun ReaderContent(
                     zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { zoomed = it },
+                    onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
                     onReload = onReload,
                 )
 
@@ -292,7 +320,7 @@ private fun ReaderContent(
                     zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { zoomed = it },
+                    onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
                     onReload = onReload,
                 )
 
@@ -306,9 +334,37 @@ private fun ReaderContent(
                     zoomEnabled = state.zoomEnabled,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { zoomed = it },
+                    onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
                     onReload = onReload,
                 )
+            }
+        }
+
+        // 浮起层：上下滚动模式放大时，把当前页**换个全屏容器**画出来。
+        //
+        // 位置是刻意的 —— 在内容层**之后**、两条控制栏**之前**：浮层盖住列表，
+        // 但底栏仍然点得到（「缩放」开关还得够得着，那是这个模式唯一的出口之一）。
+        //
+        // ⚠️ 这里 `zoom` 是列表项那个实例本身，不是拷贝。见 `floating` 的声明处。
+        floating?.let { (index, zoom) ->
+            // 现取而不是用快照：`onReload` 换过 `pages` 之后这里要拿到新的 URL
+            pages.getOrNull(index)?.let { page ->
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    ZoomablePage(
+                        page = page,
+                        highSpeed = state.highSpeed,
+                        zoom = zoom,
+                        fillHeight = true,
+                        colorFilter = colorFilter,
+                        // 浮层里左右点击不翻页 —— 放大状态下用户的意图是看细节
+                        onClickLeft = {},
+                        onClickRight = {},
+                        onClickCenter = { chromeVisible = !chromeVisible },
+                        onZoomChanged = { z -> onZoomChanged(index, z) },
+                        zoomEnabled = true,
+                        onReload = onReload,
+                    )
+                }
             }
         }
 
@@ -379,21 +435,8 @@ private fun ReaderContent(
  * ⚠️ `initialIndex` 自己夹紧：`LazyListState` 不像 `PagerState` 那样会纠正越界初值，
  * 传一个 > lastIndex 的索引会得到一片空白。
  *
- * ## 后两页预热
- *
- * 实测（见 `reader-prefetch-and-jank-monitor.md`）：这个模式下页图请求是**串行**的
- * —— 下一页要等上一页回来才开始拉，快速翻页时供给永远追不上，每一页落地都是
- * 「刚加载出来」，这正是「翻页因为加载而卡顿」的体感来源。左右翻页 / 双页模式没这个
- * 问题（`beyondViewportPageCount = 1` 已经在组合层面提前了一页）。
- *
- * 预热的请求必须与 [ZoomablePage] 真正显示时的请求**等价**
- * （同一条 [buildWorkSafeRequest]、同样的磁盘 key、extras，以及**同样的解码尺寸**），
- * 否则内存缓存按 `(data, size, extras)` 找不到条目，白预热。解码尺寸按
- * 「屏宽 × 页面宽高比」算 —— `ZoomablePage` 的占位正是 `fillMaxWidth + aspectRatio`，
- * Coil 在组件里解析出的约束尺寸就是这两个数。
- *
- * ⚠️ **定长有界**：只往后看 2 页、按显示尺寸解码。当年「不要手写预加载」否掉的是
- * 没指定尺寸的那版（按原图解码，一张 ~18MB），不是「预加载」这个动作本身。
+ * 预热见 [rememberPrefetcher]（三种模式共用）。尾页见 [ReaderEndPage] ——
+ * **它的高度是本模式进度条能不能报到最后一页的决定因素**，别按「和图片一样高」改。
  */
 @Composable
 private fun VerticalReader(
@@ -407,7 +450,8 @@ private fun VerticalReader(
     zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    /** 带上**列表下标**：[ReaderContent] 靠它知道该把哪一页浮起来。 */
+    onZoomChanged: (Int, ZoomState) -> Unit,
     onReload: () -> Unit,
 ) {
     // initialIndex 只在首次组合时生效 —— 正好是切模式重建列表时需要的语义。
@@ -426,40 +470,26 @@ private fun VerticalReader(
         listState.scrollToItem(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
     }
 
-    // 后两页预热，见本函数 KDoc。
-    //
-    // ⚠️ `screenWidthPx` 必须在这里取（组合期），不能放进 `snapshotFlow` 的循环里
-    // 现算 —— 那样每次滚动都要过一遍 density。它只在转屏 / 分屏时变，用
-    // `LaunchedEffect` 的 key 兜住：key 变了整个 effect 重启，值重新取。
-    val workMode = LocalWorkMode.current
-    val context = LocalPlatformContext.current
-    val imageLoader = context.imageLoader
-    val screenWidthPx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }.toInt()
-    // 已预热集合：snapshotFlow 在滚动中连续发值，没有它同一页会被反复 enqueue。
-    // key 与上面的 effect 一致 —— 换书 / 换画质 / 换工作模式时整个作废重来。
-    val prefetched = remember(pages, highSpeed, workMode) { mutableSetOf<Int>() }
-    LaunchedEffect(pages, highSpeed, workMode) {
+    // 预热：三种模式共用同一个 helper。返回的 lambda 变了（换书 / 换画质 / 换工作模式）
+    // 就整条 effect 重启，已预热集合随之作废。
+    val prefetch = rememberPrefetcher(pages, highSpeed)
+    LaunchedEffect(prefetch, listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { first ->
-                if (imagesSuppressed(workMode)) return@collect
-                val last = minOf(first + PREFETCH_PAGES_AHEAD, pages.lastIndex)
-                for (index in (first + 1)..last) {
-                    if (index in prefetched) continue
-                    val page = pages[index]
-                    prefetched += index
-                    // 本地页解码是瞬时磁盘读，预热只会白占一份内存缓存
-                    if (page.localFile != null) continue
-                    val request = buildWorkSafeRequest(
-                        context = context,
-                        data = page.dataFor(highSpeed),
-                        mode = workMode,
-                        size = Size(screenWidthPx, prefetchHeightPx(page, screenWidthPx)),
-                    ) ?: continue
-                    imageLoader.enqueue(request)
-                }
-            }
+            .distinctUntilChanged()
+            .collect(prefetch)
+    }
+
+    // 尾页高度：`max(按末页宽高比算出的页高, 视口高)`。
+    //
+    // ⚠️ **不能只用「和图片一样高」**。见 [ReaderEndPage] 的推导：滚到底时视口顶部落在
+    // `内容总高 + S − V`，要它落进末页需要 `S ≥ V − H`（H = 末页高，V = 视口高，
+    // S = 尾页高）。宽扁的末页（H 很小）会让「S = H」不成立，进度条就还是差一页。
+    // 取 max 之后 `S ≥ V > V − H` 恒成立。
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }.toInt()
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.toInt()
+    val endPageHeight = with(density) {
+        max(prefetchHeightPx(pages.last(), screenWidthPx), screenHeightPx).toDp()
     }
 
     LazyColumn(
@@ -467,11 +497,13 @@ private fun VerticalReader(
         modifier = Modifier.fillMaxSize(),
         userScrollEnabled = scrollEnabled,
     ) {
-        items(
+        // `itemsIndexed` 而不是 `items`：浮起层要用**列表下标**去 `pages` 里现取那一页，
+        // 而 `ReaderPage.index` 是「页在作品里的序号」这个业务字段，两者不保证恒等。
+        itemsIndexed(
             items = pages,
-            key = { it.index },
-            contentType = { "page" },
-        ) { page ->
+            key = { _, page -> page.index },
+            contentType = { _, _ -> "page" },
+        ) { position, page ->
             val zoom = remember { ZoomState() }
             ZoomablePage(
                 page = page,
@@ -482,28 +514,23 @@ private fun VerticalReader(
                 onClickLeft = {},
                 onClickRight = {},
                 onClickCenter = onToggleChrome,
-                onZoomChanged = onZoomChanged,
-            zoomEnabled = zoomEnabled,
+                onZoomChanged = { onZoomChanged(position, it) },
+                zoomEnabled = zoomEnabled,
                 onReload = onReload,
             )
+        }
+        item(key = END_PAGE_KEY, contentType = "end") {
+            ReaderEndPage(Modifier.fillMaxWidth().height(endPageHeight))
         }
     }
 }
 
 /**
- * 预热解码的目标高。与 `ZoomablePage` 的 `aspectRatio` 占位同一套宽高比
- * （页面缺 `w`/`h` 时同样回落 `0.72f`）—— 两边对不上，内存缓存就不认。
+ * 左右翻页，一屏一页。
+ *
+ * ⚠️ 跳页用 `scrollToPage`（瞬移）而不是 `animateScrollToPage`。见 `ReaderScreen` 顶部
+ * 「跳页一律瞬移」—— 动画会把路径上每一页都组合一遍、各发一次请求。
  */
-private fun prefetchHeightPx(page: ReaderPage, widthPx: Int): Int {
-    val aspect = if (page.width > 0 && page.height > 0) {
-        page.width.toFloat() / page.height.toFloat()
-    } else {
-        0.72f
-    }
-    return (widthPx / aspect).toInt()
-}
-
-/** 左右翻页，一屏一页。 */
 @Composable
 private fun PagedReader(
     pages: List<ReaderPage>,
@@ -516,12 +543,14 @@ private fun PagedReader(
     zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomChanged: (ZoomState) -> Unit,
     onReload: () -> Unit,
 ) {
+    // 最后一屏是尾页，所以是 `pages.size + 1`。`currentPage` 落在尾页上时
+    // `onPageChanged` 会被它自己的越界守卫丢掉，进度条自然停在上一个真实页。
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
-        pageCount = { pages.size },
+        pageCount = { pages.size + 1 },
     )
     val scope = rememberCoroutineScope()
 
@@ -532,7 +561,15 @@ private fun PagedReader(
     }
     LaunchedEffect(pagerState, seek?.id) {
         val target = seek?.pageIndex ?: return@LaunchedEffect
-        pagerState.animateScrollToPage(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
+        pagerState.scrollToPage(target.coerceIn(0, pages.lastIndex))
+    }
+
+    // 预热：单页模式同样需要。`prefetch` 自己会把落在尾页上的 center 夹回 `pages` 范围。
+    val prefetch = rememberPrefetcher(pages, highSpeed)
+    LaunchedEffect(prefetch, pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect(prefetch)
     }
 
     HorizontalPager(
@@ -543,21 +580,25 @@ private fun PagedReader(
         // 且尺寸与真正显示时一致（走的是同一条请求路径），等于预加载且不浪费
         beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
     ) { index ->
-        val page = pages[index]
-        val zoom = remember { ZoomState() }
-        ZoomablePage(
-            page = page,
-            highSpeed = highSpeed,
-            zoom = zoom,
-            fillHeight = true,
-            colorFilter = colorFilter,
-            onClickLeft = { pagerState.step(scope, -1, pages.lastIndex) },
-            onClickRight = { pagerState.step(scope, +1, pages.lastIndex) },
-            onClickCenter = onToggleChrome,
-            onZoomChanged = onZoomChanged,
-            zoomEnabled = zoomEnabled,
-            onReload = onReload,
-        )
+        if (index == pages.size) {
+            ReaderEndPage(Modifier.fillMaxSize())
+        } else {
+            val page = pages[index]
+            val zoom = remember { ZoomState() }
+            ZoomablePage(
+                page = page,
+                highSpeed = highSpeed,
+                zoom = zoom,
+                fillHeight = true,
+                colorFilter = colorFilter,
+                onClickLeft = { pagerState.step(scope, -1, pages.size) },
+                onClickRight = { pagerState.step(scope, +1, pages.size) },
+                onClickCenter = onToggleChrome,
+                onZoomChanged = onZoomChanged,
+                zoomEnabled = zoomEnabled,
+                onReload = onReload,
+            )
+        }
     }
 }
 
@@ -567,6 +608,8 @@ private fun PagedReader(
  * ⚠️ `pageIndex` 依然是**页下标**，跨页号只在这一层换算。翻页时回报
  * [firstPageOfSpread]，所以从双页切到单页会落在刚才那屏的**左半页**上，
  * 而不是跳到别的页。换算本身在 `PageSpread.kt`（纯函数，有单测）。
+ *
+ * 跳页同样是 `scrollToPage` 瞬移，理由见 `ReaderScreen` 顶部的「跳页一律瞬移」。
  */
 @Composable
 private fun DoubleReader(
@@ -580,13 +623,17 @@ private fun DoubleReader(
     zoomEnabled: Boolean,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomChanged: (ZoomState) -> Unit,
     onReload: () -> Unit,
 ) {
-    val spreads = spreadCount(pages.size)
+    // ⚠️ 真实的跨页数来自 `spreadCount`（纯函数、有单测），尾页那个 `+1` **只加在这里**，
+    // 别去改 `PageSpread.kt` —— 那会让「第 N 页属于哪一屏」的换算跟着变，把单测和切模式
+    // 的位置保持一起带歪。
+    val realSpreads = spreadCount(pages.size)
+    val totalSpreads = realSpreads + 1
     val pagerState = rememberPagerState(
-        initialPage = spreadOf(initialIndex).coerceIn(0, (spreads - 1).coerceAtLeast(0)),
-        pageCount = { spreads },
+        initialPage = spreadOf(initialIndex).coerceIn(0, (realSpreads - 1).coerceAtLeast(0)),
+        pageCount = { totalSpreads },
     )
     val scope = rememberCoroutineScope()
 
@@ -597,7 +644,16 @@ private fun DoubleReader(
     }
     LaunchedEffect(pagerState, seek?.id) {
         val target = seek?.pageIndex ?: return@LaunchedEffect
-        pagerState.animateScrollToPage(spreadOf(target).coerceIn(0, (spreads - 1).coerceAtLeast(0)))
+        pagerState.scrollToPage(spreadOf(target).coerceIn(0, (realSpreads - 1).coerceAtLeast(0)))
+    }
+
+    // 预热以当前跨页的**左半页**为窗口中心，前后各 2 页 —— 对双页来说正好覆盖
+    // 上一屏和下一屏，比自己算跨页边界简单且不会漏。
+    val prefetch = rememberPrefetcher(pages, highSpeed)
+    LaunchedEffect(prefetch, pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { spread -> prefetch(firstPageOfSpread(spread)) }
     }
 
     HorizontalPager(
@@ -606,23 +662,28 @@ private fun DoubleReader(
         userScrollEnabled = scrollEnabled,
         beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
     ) { spread ->
-        val left = pages[firstPageOfSpread(spread)]
-        val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
-        // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
-        val zoom = remember { ZoomState() }
-        ZoomableSpread(
-            left = left,
-            right = right,
-            highSpeed = highSpeed,
-            zoom = zoom,
-            colorFilter = colorFilter,
-            onClickLeft = { pagerState.step(scope, -1, spreads - 1) },
-            onClickRight = { pagerState.step(scope, +1, spreads - 1) },
-            onClickCenter = onToggleChrome,
-            onZoomChanged = onZoomChanged,
-            zoomEnabled = zoomEnabled,
-            onReload = onReload,
-        )
+        if (spread >= realSpreads) {
+            // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
+            ReaderEndPage(Modifier.fillMaxSize())
+        } else {
+            val left = pages[firstPageOfSpread(spread)]
+            val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+            // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
+            val zoom = remember { ZoomState() }
+            ZoomableSpread(
+                left = left,
+                right = right,
+                highSpeed = highSpeed,
+                zoom = zoom,
+                colorFilter = colorFilter,
+                onClickLeft = { pagerState.step(scope, -1, totalSpreads - 1) },
+                onClickRight = { pagerState.step(scope, +1, totalSpreads - 1) },
+                onClickCenter = onToggleChrome,
+                onZoomChanged = onZoomChanged,
+                zoomEnabled = zoomEnabled,
+                onReload = onReload,
+            )
+        }
     }
 }
 

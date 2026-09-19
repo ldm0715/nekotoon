@@ -450,14 +450,30 @@ GET {base}/?ctl=api&act={action}
 > **进度滑块原来是死控件**（接了上报用的 `onPageChanged`，从不驱动滚动），已拆成
 > 「上报 / 请求」两条路；阅读方式扩成三种；顶栏加标题 / 收藏 / 下载；新增画面调节；
 > 阅读器改为全屏（不再吃 Scaffold 的内边距）。
+>
+> 2026-09-19（见 [`changes/reader-progress-prefetch-and-zoom-float.md`](./changes/reader-progress-prefetch-and-zoom-float.md)）：
+> **进度滑块「只能点、不能拖」的根因是 `blockTouches()`** —— 它每帧在 Main 通道 consume 所有
+> change，破坏了 M3 `Slider`（`DragGestureNode`）在 `PointerEventPass.Final` 的消费确认，
+> 手势转入 `AwaitGesturePickup` 后永远捡不起来。进度条因此改成**自绘**（`PageProgressBar`），
+> 在 `Initial` 通道自己消费、不参与那套机制；三种模式的跳页
+> 一律改**瞬移**（原来单页 / 双页用 `animateScrollToPage`，会把路径上每一页都加载一遍）；
+> 预热抽成三模式共用、前后各 2 页；加尾页；上下滚动模式放大时当前页浮起成全屏单页。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
   底部面板切换；**共享同一个页索引**，切换时位置保持
 - 双页按**首屏独占**配对（第 1 页单独一屏，之后 2-3、4-5…），换算在
   `ui/reader/PageSpread.kt`；整个跨页共用一套缩放
 - 双指缩放、双击缩放、放大后拖动；放大时锁住外层滚动
+- 上下滚动模式放大时当前页**浮起成全屏单页**（`ui/reader/ReaderScreen.kt` 的 `floating`；
+  与列表项**共享同一个 `ZoomState`**，捏合不断档），缩回 1x 自动收回
 - 点击区域控制（左 / 中 / 右）—— 翻页模式下有效；中心点击切换控制层显隐
-- 进度滑块：拖动时页码跟手，**松手才真的跳**（`ReaderViewModel.seekTo` → `seek` StateFlow）
+- 进度滑块：拖动时页码跟手**且列表实时跟着瞬移**（前沿 100ms / 尾沿 120ms 两层节流），
+  松手做最终精确跳（`ReaderViewModel.seekTo` → `seek` StateFlow）
+- **跳页一律瞬移**（`scrollToItem` / `scrollToPage`）—— 用 `animateScrollToPage` 会让
+  pager 真的扫过路径上每一页，每页各发一次图片请求
+- 三种模式末尾都有黑底尾页「已经是最后一张了」；上下滚动模式那一项的高度必须是
+  `max(页高, 视口高)`，否则进度条到不了最后一页（见变更文档的推导）
+- 页图预热三种模式共用（`ui/reader/ReaderPrefetch.kt`）：前后各 2 页、与显示请求等价
 - 原图 / `lq` 低画质切换（高速模式）
 - 画面调节：灰度 / 饱和度 / 亮度 / 对比度，全局生效，经 `ColorMatrix` 作用于页图
 - 顶栏收藏 / 下载，与详情页共用同一对开关（`ui/common/AlbumActions.kt`）
