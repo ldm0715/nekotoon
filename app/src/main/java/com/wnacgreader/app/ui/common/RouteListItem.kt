@@ -1,11 +1,17 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.theme.Motion
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -32,9 +39,15 @@ import com.wnacgreader.app.ui.theme.Spacing
  *
  * 现在：**不是卡片**（靠分割线分组），选中态只用**左侧 3dp 色条 + 标题加重**。
  *
- * @param selected 当前生效的那一条。
+ * @param selected 当前生效的那一条。**选中态已经由左侧 3dp 色条 + 标题加重表达了** ——
+ *   所以调用方不要再在 `subtitle` 里写一遍「当前使用中」，那是重复的。
  * @param trailing 右侧的延迟数字之类的状态。不可达时配合 [trailingIsError]。
- * @param onTest 传 `null` 就不显示测速按钮（图片线路没有单条测速）。
+ * @param trailingColor 右侧文字的语义色（测速分档用）。`null` 时回落到
+ *   `selected` 的强调色 / 普通次要色。**优先级低于 [trailingIsError]** ——
+ *   红是"出错了"，比"快慢"高一级。
+ * @param onTest 传 `null` 就不显示测速按钮。
+ * @param testing 这一条正在测。按钮换成转圈并禁用 ——
+ *   **不要写成「在测」这种文字**，转圈本身就说明了状态。
  * @param showDivider 行尾是否画分割线。由调用方按 `index < lastIndex` 传 ——
  *   最后一行不画，否则会跟区块自己的尾部分割线叠成两条。
  */
@@ -46,9 +59,11 @@ fun RouteListItem(
     subtitle: String? = null,
     trailing: String? = null,
     trailingIsError: Boolean = false,
+    trailingColor: Color? = null,
     selected: Boolean = false,
     onTest: (() -> Unit)? = null,
     testEnabled: Boolean = true,
+    testing: Boolean = false,
     showDivider: Boolean = false,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -95,27 +110,47 @@ fun RouteListItem(
                 }
 
                 if (trailing != null) {
-                    Text(
-                        text = trailing,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (trailingIsError) {
-                            MaterialTheme.colorScheme.error
-                        } else if (selected) {
-                            accent
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                    // 淡入淡出而不是直接换字：测速结果是一条一条回来的，
+                    // 数字"落下来"比"啪一下变掉"更容易看出哪一行刚更新过。
+                    AnimatedContent(
+                        targetState = trailing,
+                        transitionSpec = {
+                            fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade())
                         },
-                        modifier = Modifier.padding(start = Spacing.sm),
-                    )
+                        label = "routeTrailing",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when {
+                                trailingIsError -> MaterialTheme.colorScheme.error
+                                // 分档色压过 selected 的强调色 —— 这里的颜色是**信息**不是装饰
+                                trailingColor != null -> trailingColor
+                                selected -> accent
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(start = Spacing.sm),
+                        )
+                    }
                 }
 
                 if (onTest != null) {
-                    IconButton(onClick = onTest, enabled = testEnabled) {
-                        Icon(
-                            imageVector = Icons.Filled.Speed,
-                            contentDescription = "测这一条",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    IconButton(onClick = onTest, enabled = testEnabled && !testing) {
+                        if (testing) {
+                            // ⚠️ 是 `strokeWidth` 不是 `size` —— 用 `size` 会把图标撑成大方块。
+                            // 这里额外给 `Modifier.size` 是为了把转圈**缩小**到和图标同级，
+                            // 不是为了改线宽。
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Speed,
+                                contentDescription = "测这一条",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

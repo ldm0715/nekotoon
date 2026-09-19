@@ -8,10 +8,8 @@ import com.wnacgreader.app.data.api.dto.AppConfigData
 import com.wnacgreader.app.data.api.dto.AppConfigPayload
 import com.wnacgreader.app.data.prefs.SettingsStore
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,8 +51,20 @@ data class LinesUiState(
     val pinnedImgDomain: String? = null,
     /** 图片域名 → TTFB，探测过才有值 */
     val imgRtt: Map<String, Long> = emptyMap(),
+    /** 整轮接口线路测速在跑。分组标题那个 ↻ 的转圈看它。 */
     val probing: Boolean = false,
+    /** 整轮图片域名测速在跑。 */
     val probingImg: Boolean = false,
+    /**
+     * **正在探测的那一条**接口线路。`null` = 没有在测。
+     *
+     * ⚠️ 是单值不是 `Set<String>`。测速已经改成**串行**了，同一时刻最多只有一条在飞；
+     * 用集合会诱导调用方把整个等待队列都标成"正在测"，那正好又变回「所有行一起转圈」——
+     * 和这次要修的现象一模一样。
+     */
+    val probingBase: String? = null,
+    /** **正在探测的那一个**图片域名。同上，串行所以是单值。 */
+    val probingImgDomain: String? = null,
     val lastError: String? = null,
 ) {
     /**
@@ -164,10 +174,30 @@ class LineManager(
     suspend fun refresh() {
         _state.update { it.copy(probing = true, lastError = null) }
         try {
-            val known = (SEED_LINES + settings.knownLines.first().map { it.baseUrl }).distinct()
+            // ⚠️ **探测顺序 = 显示顺序。**
+            //
+            // 这里以前是 `SEED_LINES + knownLines`，而列表显示的是**上一轮排完序**的结果
+            // （可达到前、快的在前）。两者对不上，串行测速时那个转圈就会在行与行之间乱跳 ——
+            // 用户看到的是「第 3 行在转，然后第 1 行，然后第 5 行」。
+            //
+            // 现在先把当前显示顺序摆在前面，再补上还没进列表的（首次启动时列表是空的，
+            // 就完全按种子顺序来）。
+            val known = (
+                _state.value.lines.map { it.baseUrl } +
+                    SEED_LINES +
+                    settings.knownLines.first().map { it.baseUrl }
+                ).distinct()
 
-            // ① 探测已知线路
-            val first = probeAll(known)
+            // ① 串行探测已知线路。**每回来一条就写回一条，且不排序** ——
+            //    用户看到的是数字一个接一个落下来，而不是最后同一帧全蹦出来
+            //    （那正是「一下子全部延迟数据出来了」）。
+            val first = probeSerially(
+                bases = known,
+                onStart = { base -> _state.update { it.copy(probingBase = base) } },
+                onResult = { result ->
+                    _state.update { s -> s.copy(lines = s.lines.withProbed(result.line)) }
+                },
+            )
             val best = first.filter { it.line.isReachable }.minByOrNull { it.line.rttMs!! }
             if (best == null) {
                 // ⚠️ 「全被限速」和「线路全不可达」是两回事，不能报同一句话。
@@ -186,9 +216,17 @@ class LineManager(
             // ② 从最快的那条拉 app_config
             val payload = best.payload ?: fetchConfig(best.line.baseUrl)
 
-            // ③ 服务端下发的线路里，只探测没见过的那几条
+            // ③ 服务端下发的线路里，只探测没见过的那几条。
+            //    回调用的是同一个 `withProbed` —— 这几条是新面孔，不在 `lines` 里，
+            //    它会走「追加」那个分支。
             val fresh = payload?.domains?.api.orEmpty().filter { it !in known }
-            val second = if (fresh.isEmpty()) emptyList() else probeAll(fresh)
+            val second = if (fresh.isEmpty()) emptyList() else probeSerially(
+                bases = fresh,
+                onStart = { base -> _state.update { it.copy(probingBase = base) } },
+                onResult = { result ->
+                    _state.update { s -> s.copy(lines = s.lines.withProbed(result.line)) }
+                },
+            )
 
             val merged = (first + second)
                 .distinctBy { it.line.baseUrl }
@@ -197,12 +235,13 @@ class LineManager(
 
             val fastest = merged.firstOrNull { it.isReachable }?.baseUrl ?: best.line.baseUrl
 
+            // ★ 整轮里**唯一**一次重排就在这一句。上面每测完一条都是原地替换，
+            //   所以用户只会在最后看到一次「按快慢排好了」，而不是每测一条抖一下。
             _state.update { it.copy(
                 lines = merged,
                 currentBase = fastest,
                 pinnedBase = fastest,
                 imgDomains = payload?.domains?.img.orEmpty().ifEmpty { DEFAULT_IMG_DOMAINS },
-                probing = false,
                 lastError = null,
             ) }
 
@@ -210,21 +249,65 @@ class LineManager(
             settings.setImgDomains(_state.value.imgDomains)
             // 测速结果直接生效：把最快的那条记成用户的选择
             settings.setSelectedLine(fastest)
+        } catch (e: CancellationException) {
+            // ⚠️ **必须原样抛出。** `CancellationException` 也是 `Exception`，
+            // 被下面那个 catch 吃掉的话协程的取消语义就断了 —— 而「用户退出页面就停止测速」
+            // 正是靠取消实现的。
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "刷新线路失败", e)
-            _state.update { it.copy(probing = false, lastError = e.message ?: "未知错误") }
+            _state.update { it.copy(lastError = e.message ?: "未知错误") }
+        } finally {
+            // 归零放 finally：取消路径（用户退出页面）也要走到这里，
+            // 否则下次进来会看到一堆永远不会灭的转圈。
+            // `MutableStateFlow.update` 不挂起，在已取消的协程里照样能执行。
+            _state.update { it.copy(probing = false, probingBase = null) }
         }
     }
 
+    /**
+     * 把刚测出来的一条写回列表：**有就替换，没有就追加**。
+     *
+     * 两种都要 —— ① 测已知线路时它在表里，② 测服务端新下发的线路时它不在。
+     * **不排序**：排序只在 [refresh] 结尾做一次。
+     */
+    private fun List<Line>.withProbed(line: Line): List<Line> =
+        if (any { it.baseUrl == line.baseUrl }) {
+            map { if (it.baseUrl == line.baseUrl) line else it }
+        } else {
+            this + line
+        }
+
     /** 单独测一条线路的延迟，只更新这一条。 */
-    suspend fun probeOne(base: String): Line {
-        val line = probe(base).line
-        _state.update { it.copy(
-            lines = _state.value.lines
-                .map { if (it.baseUrl == base) line else it }
-                .sortedWith(compareBy({ !it.isReachable }, { it.rttMs ?: Long.MAX_VALUE })),
-        ) }
-        return line
+    suspend fun probeOne(base: String) {
+        _state.update { it.copy(probingBase = base) }
+        try {
+            val result = probe(base)
+            _state.update { s ->
+                s.copy(
+                    // ⚠️ 不排序。`lines` 的顺序只在「重测全部」结尾变一次 ——
+                    // 单条测速顺手重排，就是「点一条像是全部重测」那个错觉的来源。
+                    lines = s.lines.withProbed(
+                        // ⚠️ 被限速时**保留原来那条**：`result.line` 在限速路径上 rtt 是 null，
+                        // 直接写回去会把这一行从「120 ms」抹成「未测速」—— 那是在丢已有信息。
+                        if (result.throttled) {
+                            s.lines.firstOrNull { it.baseUrl == base } ?: result.line
+                        } else {
+                            result.line
+                        },
+                    ),
+                    // 被限速 ≠ 不可达。整轮重测早就分开报这两种情况了，
+                    // 单条这边以前一律回落成「未测速」，是同一类误导。
+                    lastError = if (result.throttled) THROTTLED_MESSAGE else s.lastError,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "单条测速失败 $base", e)
+        } finally {
+            _state.update { it.copy(probingBase = null) }
+        }
     }
 
     /**
@@ -260,33 +343,81 @@ class LineManager(
      * 平时固定用一条，想换就手动测一次。
      */
     suspend fun probeImgDomains(): Map<String, Long> {
-        _state.update { it.copy(probingImg = true) }
-        val raw = imgProbe.sample()
-        if (raw == null) {
-            _state.update { it.copy(
-                probingImg = false,
-                lastError = "拿不到图片样本，先随便浏览一下首页再试",
-            ) }
+        // ⚠️ 同时把 `imgRtt` 清空：这是一轮**重新测量**，留着上一轮的数字会让
+        // 「已经测过、还在测」两种行看起来一样。清掉之后数字逐条落回来，进度一目了然。
+        _state.update { it.copy(probingImg = true, imgRtt = emptyMap()) }
+        try {
+            val raw = imgProbe.sample()
+            if (raw == null) {
+                _state.update { it.copy(lastError = "拿不到图片样本，先随便浏览一下首页再试") }
+                return emptyMap()
+            }
+            val rtt = imgProbe.probeAll(
+                raw = raw,
+                // ⚠️ 用 `orderedImgDomains`（选中的排第一）而不是 `imgDomains`（原始顺序）——
+                // 前者才是**屏幕上从上到下的顺序**。用后者的话，串行的转圈会从中间某一行
+                // 莫名其妙地开始跳。同 [refresh] 里那个「探测顺序 = 显示顺序」。
+                domains = _state.value.orderedImgDomains,
+                onStart = { domain -> _state.update { it.copy(probingImgDomain = domain) } },
+                // 逐条写回。不在最后一次性覆盖整个 map —— 那样数字会同一帧全蹦出来。
+                onResult = { domain, ms ->
+                    if (ms != null) {
+                        _state.update { it.copy(imgRtt = it.imgRtt + (domain to ms)) }
+                    }
+                },
+            )
+            // 测速结果直接生效：把最快的那个固定下来
+            val fastest = rtt.minByOrNull { it.value }?.key
+            _state.update { it.copy(pinnedImgDomain = fastest ?: it.pinnedImgDomain) }
+            if (fastest != null) runCatching { settings.setPinnedImgDomain(fastest) }
+            if (rtt.isEmpty()) {
+                _state.update { it.copy(lastError = "所有图片域名都探测失败") }
+            }
+            return rtt
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "图片域名测速失败", e)
+            _state.update { it.copy(lastError = e.message ?: "未知错误") }
             return emptyMap()
+        } finally {
+            _state.update { it.copy(probingImg = false, probingImgDomain = null) }
         }
-        val rtt = imgProbe.probeAll(raw, _state.value.imgDomains)
-        // 测速结果直接生效：把最快的那个固定下来
-        val fastest = rtt.minByOrNull { it.value }?.key
-        _state.update { it.copy(
-            imgRtt = rtt,
-            probingImg = false,
-            pinnedImgDomain = fastest ?: it.pinnedImgDomain,
-        ) }
-        if (fastest != null) runCatching { settings.setPinnedImgDomain(fastest) }
-        if (rtt.isEmpty()) {
-            _state.update { it.copy(lastError = "所有图片域名都探测失败") }
+    }
+
+    /**
+     * **单独**测一个图片域名的 TTFB，只更新这一个。
+     *
+     * 和整轮测速的关系，同 [probeOne] 与 [refresh]：只报数，**不动
+     * [LinesUiState.pinnedImgDomain]** —— 换用哪个是用户的决定，单测一次不该把它改掉
+     * （整轮测速才自动择优，那是"我要重新选一条"的明确意图）。
+     *
+     * 也不需要给 `ImageDomainProbe` 开新接口：`probeAll(raw, listOf(domain))` 本来就是
+     * 单条测，回调和串行循环在那里是同一套。
+     */
+    suspend fun probeImgDomain(domain: String) {
+        _state.update { it.copy(probingImgDomain = domain) }
+        try {
+            val raw = imgProbe.sample()
+            if (raw == null) {
+                _state.update { it.copy(lastError = "拿不到图片样本，先随便浏览一下首页再试") }
+                return
+            }
+            val rtt = imgProbe.probeAll(raw = raw, domains = listOf(domain))
+            rtt[domain]?.let { ms ->
+                _state.update { it.copy(imgRtt = it.imgRtt + (domain to ms)) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "图片域名单条测速失败 $domain", e)
+        } finally {
+            _state.update { it.copy(probingImgDomain = null) }
         }
-        return rtt
     }
 
     /** 手动固定一个图片域名。 */
-    suspend fun selectImgDomain(domain: String) {
-        _state.update { it.copy(pinnedImgDomain = domain) }
+    suspend fun selectImgDomain(domain: String) {        _state.update { it.copy(pinnedImgDomain = domain) }
         settings.setPinnedImgDomain(domain)
     }
 
@@ -322,8 +453,40 @@ class LineManager(
         val throttled: Boolean = false,
     )
 
-    private suspend fun probeAll(bases: List<String>): List<ProbeResult> = coroutineScope {
-        bases.map { base -> async(Dispatchers.IO) { probe(base) } }.awaitAll()
+    /**
+     * **串行**探测：一条测完再测下一条。
+     *
+     * ## ⚠️ 并发在这里是**有害的**，不是"保守起见"
+     *
+     * 几条线路从同一个出口并发打出去会互相抢带宽，量到的 RTT 里混进了排队时间 ——
+     * 横向量出来的快慢**不可比**。同一个坑这个项目已经踩过一次：
+     * `phase-5-line-pinning-and-image-domains.md` 记着「7 条线路抢 4 个 permit，
+     * 后 3 条把排队时间算进了 RTT，探测出来的『最快线路』有相当概率是随机的」。
+     *
+     * 少发并发请求是顺带的收益，**准确性才是主要理由**。
+     *
+     * ## 取消的语义
+     *
+     * 普通 `for` 循环，所以在 `probe()` 那个挂起点上是可取消的 —— 用户退出页面就停。
+     * ⚠️ 但**正在飞的那个请求打断不了**：`probe()` 是阻塞式 OkHttp 包在
+     * `withContext(IO)` 里，协程取消只能让它**不再往下走**。单条最多等 5s 超时，
+     * 可以接受；别为此把 `probe()` 改成异步调用。
+     *
+     * 回调都在 IO/调用方的协程里执行，调用方负责往 `_state` 里写。
+     */
+    private suspend fun probeSerially(
+        bases: List<String>,
+        onStart: suspend (String) -> Unit = {},
+        onResult: suspend (ProbeResult) -> Unit = {},
+    ): List<ProbeResult> {
+        val results = mutableListOf<ProbeResult>()
+        for (base in bases) {
+            onStart(base)
+            val result = probe(base)
+            results += result
+            onResult(result)
+        }
+        return results
     }
 
     private suspend fun probe(base: String): ProbeResult = withContext(Dispatchers.IO) {
@@ -390,9 +553,13 @@ class LineManager(
          *
          * 特意说清「不是线路问题」—— 限速是**出口 IP** 的（校园网 / 公共 WiFi 的共用出口
          * 很容易撞上），换线路一点用都没有，换网络或等一会儿才对。
+         *
+         * ⚠️ 第二句是**行动指令**，别删：限速的正确反应是**停下来**，
+         * 而一个正在看测速结果的用户最自然的反应恰恰是「再测一次看看」——
+         * 那只会把限速拖得更久。
          */
         private const val THROTTLED_MESSAGE =
-            "接口限速中（请求过于频繁）—— 不是线路问题，换个网络或稍后再试"
+            "接口限速中（请求过于频繁）—— 不是线路问题。别继续测速了，换个网络或过一会儿再试"
 
         /** 本地种子。首次启动时服务端列表还是空的，只能靠这几条先连上。 */
         val SEED_LINES = listOf(

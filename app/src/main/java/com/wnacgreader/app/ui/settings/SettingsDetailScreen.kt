@@ -60,8 +60,7 @@ fun SettingsDetailScreen(
             SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
-            SettingsSection.API_LINES -> ApiLinesSection(viewModel, onBack)
-            SettingsSection.IMG_LINES -> ImgLinesSection(viewModel, onBack)
+            SettingsSection.LINES -> LinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
         }

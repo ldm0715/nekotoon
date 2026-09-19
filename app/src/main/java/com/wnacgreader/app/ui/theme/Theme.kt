@@ -7,6 +7,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 
 /**
@@ -94,28 +95,34 @@ fun WnacgReaderTheme(
         shapes = M3Shapes,
         typography = AppTypography,
     ) {
-        // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
-        //
-        // - **底色**：`Surface` 会把 `background` 铺满，冷启动 / 旋转那一帧不至于透出窗口色。
-        // - **`LocalContentColor`** ← 真正的原因。`MaterialTheme` 只提供 `colorScheme`，
-        //   **不提供** `LocalContentColor`，后者的默认值是写死的 `Color.Black`。
-        //   提供它的只有 `Surface`（`Scaffold` 内部也是靠一层 `Surface`）。
-        //
-        //   而 `AppNavHost` 里二级页那一层是 `Scaffold` 的**兄弟节点**（压在它上面），
-        //   **不坐在 Scaffold 的 `Surface` 里**（分层理由见 `AppNavHost` 里那段注释）。
-        //   于是二级页——搜索 / 详情 / 设置子页 / 阅读器——全部拿不到 contentColor，
-        //   凡是没显式写颜色的 `Text` / `Icon`（M3 的 `Text`、`IconButton` 都会回落到它）
-        //   都渲染成**纯黑**：亮色下碰巧正常，暗色下黑底黑字直接看不见。
-        //   搜索页的联想词就是这么"消失"的。
-        //
-        //   ⚠️ 必须包住**全部 content**，不能只包二级页 —— 阅读器自己铺纯黑
-        //   （`ReaderScreen`），它的浮层回落到纯黑同样看不见。
-        //   `pageChrome()` 负责的是二级页的**底色**，这里补的是它的另一半。
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            content = content,
-        )
+        // 语义状态色（测速快慢）。M3 的 ColorScheme 没有这类槽位，只能自己挂一个
+        // CompositionLocal —— 见 SpeedColors 的说明。
+        CompositionLocalProvider(
+            LocalSpeedColors provides if (darkTheme) DarkSpeedColors else LightSpeedColors,
+        ) {
+            // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
+            //
+            // - **底色**：`Surface` 会把 `background` 铺满，冷启动 / 旋转那一帧不至于透出窗口色。
+            // - **`LocalContentColor`** ← 真正的原因。`MaterialTheme` 只提供 `colorScheme`，
+            //   **不提供** `LocalContentColor`，后者的默认值是写死的 `Color.Black`。
+            //   提供它的只有 `Surface`（`Scaffold` 内部也是靠一层 `Surface`）。
+            //
+            //   而 `AppNavHost` 里二级页那一层是 `Scaffold` 的**兄弟节点**（压在它上面），
+            //   **不坐在 Scaffold 的 `Surface` 里**（分层理由见 `AppNavHost` 里那段注释）。
+            //   于是二级页——搜索 / 详情 / 设置子页 / 阅读器——全部拿不到 contentColor，
+            //   凡是没显式写颜色的 `Text` / `Icon`（M3 的 `Text`、`IconButton` 都会回落到它）
+            //   都渲染成**纯黑**：亮色下碰巧正常，暗色下黑底黑字直接看不见。
+            //   搜索页的联想词就是这么"消失"的。
+            //
+            //   ⚠️ 必须包住**全部 content**，不能只包二级页 —— 阅读器自己铺纯黑
+            //   （`ReaderScreen`），它的浮层回落到纯黑同样看不见。
+            //   `pageChrome()` 负责的是二级页的**底色**，这里补的是它的另一半。
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                content = content,
+            )
+        }
     }
 }

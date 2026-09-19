@@ -27,8 +27,14 @@ enum class SettingsSection(val id: String, val title: String) {
      * 同一条理由：主页那一组是按主题分组，不是「一个二级页只能有一个成员」。
      */
     PROXY_GUARD("proxy-guard", "代理检测"),
-    API_LINES("api-lines", "接口线路"),
-    IMG_LINES("img-lines", "图片线路"),
+    /**
+     * 接口线路 + 图片线路合成的一页。
+     *
+     * ⚠️ 原来它们是 `api-lines` / `img-lines` 两个 id，**已经删掉**。
+     * `id` 进路由，旧 id 会让 `fromId()` 返回 null（页面留白）—— 但那只影响导航栈里的
+     * 瞬时值，不持久化，所以没有实际破坏。
+     */
+    LINES("lines", "切换线路"),
     DOH("doh", "DoH 端点"),
     /** 存储占用、缓存上限、清缓存。归在设置主页的「存储」组里，独占一组。 */
     STORAGE("storage", "存储管理"),

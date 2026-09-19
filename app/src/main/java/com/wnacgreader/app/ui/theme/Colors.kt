@@ -107,3 +107,24 @@ internal val GroupedBgDark = Color(0xFF101112)
 internal val GroupedCardDark = Color(0xFF1A1C1E)
 internal val GroupedCardElevatedDark = Color(0xFF2C2C2E)
 internal val NeutralOutlineDark = Color(0xFF303236)
+
+// ---------- 语义状态色：测速快慢 ----------
+//
+// ⚠️ 这一组**不是强调色**，不受上面第 3 条「全局唯一强调色」的约束 ——
+// 那条管的是**品牌 / 交互色**（按钮、选中态、chip、链接），它们必须统一，
+// 多一个色相就散。状态色是另一类东西：它表达「好 / 一般 / 差」，
+// 和品牌无关，本来就该有多个，就像 M3 自己的 error 是红色而不是主题色。
+//
+// 还有一条让它更安全的性质：**它永远和数字同时出现**（rtt 的 `xxx ms` 就在旁边），
+// 不单独承载信息。红绿色盲用户读数字即可，颜色只是加速扫读 ——
+// 所以这里不需要为无障碍再做一套「形状」编码。
+//
+// 取值走 M3 的 800 档（浅色，白卡上够深）/ 300 档（深色，深卡上够亮）。
+
+internal val SpeedFastLight = Color(0xFF2E7D32)
+internal val SpeedMediumLight = Color(0xFFE65100)
+internal val SpeedSlowLight = Color(0xFFC62828)
+
+internal val SpeedFastDark = Color(0xFF81C784)
+internal val SpeedMediumDark = Color(0xFFFFB74D)
+internal val SpeedSlowDark = Color(0xFFE57373)

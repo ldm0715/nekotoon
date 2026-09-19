@@ -2,9 +2,6 @@ package com.wnacgreader.app.data.net
 
 import com.wnacgreader.app.data.prefs.SettingsStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -47,7 +44,15 @@ class ImageDomainProbe(
     }
 
     /**
-     * 并发测每个域名，返回 `域名 -> TTFB(ms)`。失败的域名不出现在结果里。
+     * **串行**测每个域名，返回 `域名 -> TTFB(ms)`。失败的域名不出现在结果里。
+     *
+     * ⚠️ **串行是有意的，别改回并发。** 几个域名从同一条出口并发打出去会互相抢带宽，
+     * 量到的 TTFB 里混进了排队时间，横向量出来的快慢就不可比了 ——
+     * 和 `LineManager.probeSerially` 同一条理由（那边记着这个坑踩过一次的经过）。
+     * 少发并发请求是顺带的收益。
+     *
+     * 两个回调让调用方能**逐条**反映进度：`onStart` 在开始测某个域名前，
+     * `onResult` 在它出结果后（失败的也会回调，`ms` 为 null）。
      *
      * 只读到响应头就 `close()`，**不读 body** —— 要测的就是首字节延迟，
      * 而丢下一个未读完的响应会让 OkHttp 直接丢弃连接，正好是探测想要的行为
@@ -56,12 +61,20 @@ class ImageDomainProbe(
      * 不用 HEAD：openresty / Cloudflare 对 HEAD 的支持不确定，
      * 405 会让「测不到」和「不支持」混在一起没法解释。
      */
-    suspend fun probeAll(raw: String, domains: List<String>): Map<String, Long> = coroutineScope {
-        domains.map { domain ->
-            async(Dispatchers.IO) { domain to measure(raw, domain) }
-        }.awaitAll()
-            .mapNotNull { (domain, ms) -> ms?.let { domain to it } }
-            .toMap()
+    suspend fun probeAll(
+        raw: String,
+        domains: List<String>,
+        onStart: (String) -> Unit = {},
+        onResult: (String, Long?) -> Unit = { _, _ -> },
+    ): Map<String, Long> {
+        val result = mutableMapOf<String, Long>()
+        for (domain in domains) {
+            onStart(domain)
+            val ms = measure(raw, domain)
+            if (ms != null) result[domain] = ms
+            onResult(domain, ms)
+        }
+        return result
     }
 
     private suspend fun measure(raw: String, domain: String): Long? = withContext(Dispatchers.IO) {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
@@ -67,7 +66,6 @@ fun SettingsScreen(
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
-    val lines by viewModel.lines.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
 
@@ -148,18 +146,13 @@ fun SettingsScreen(
 
             item("network") {
                 SettingSection(title = "网络") {
+                    // 接口线路和图片线路合成了一行 —— 它们是同一件事的两半。
+                    // ⚠️ **不给 summary**：`host · 裸域名` 那个组合太长，会把这一行撑变形。
+                    // 一级菜单只当入口用，具体当前值进去看（进去之后选中的那一条有竖条）。
                     SettingsNavRow(
-                        title = "接口线路",
+                        title = "切换线路",
                         icon = Icons.Outlined.Dns,
-                        summary = lines.apiSummary(),
-                        onClick = { onOpenSection(SettingsSection.API_LINES) },
-                        showDivider = true,
-                    )
-                    SettingsNavRow(
-                        title = "图片线路",
-                        icon = Icons.Outlined.Image,
-                        summary = lines.orderedImgDomains.firstOrNull() ?: "无",
-                        onClick = { onOpenSection(SettingsSection.IMG_LINES) },
+                        onClick = { onOpenSection(SettingsSection.LINES) },
                         showDivider = true,
                     )
                     SettingsNavRow(
@@ -199,12 +192,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-/** 接口线路的当前值：实际在用的那一台的域名。 */
-private fun com.wnacgreader.app.data.net.LinesUiState.apiSummary(): String {
-    val base = currentBase ?: return "未选定"
-    return base.substringAfter("://").substringBefore('/')
 }
 
 private fun ThemeMode.summary(): String = when (this) {

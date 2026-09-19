@@ -257,12 +257,15 @@ wnacgReader/
         │           └── settings/          SettingsScreen（入口行列表，4 组：
         │                                  外观 / 隐私 / 网络 / 存储）
         │                                  SettingsDetailScreen（二级页分发）
-        │                                  NetworkSettings（接口线路 / 图片线路 / DoH）
+        │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
+        │                                  各自标题右侧一个 ↻；DoH）
         │                                  ProxyGuardScreen（代理检测）· StorageScreen ★（存储管理：
         │                                  整体堆叠条 + 明细 + 缓存上限 + 清缓存）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
         │                                  ⚠️ 主页**只放入口行**，就地生效的控件一律进二级页
         │                                  ⚠️ 二级页用 SettingSection 分区（弱色小标题 + 卡片）
+        │                                  ⚠️ 探测方法一律 `suspend`，由页面用
+        │                                     `rememberCoroutineScope()` 起 —— 离开页面就停
         ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v4）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiBodyCodeTest.kt
@@ -547,6 +550,10 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 > 而且出口 IP 被限速时会「重试 → 更被限速」自锁。
 > 现在的模型是**固定一条 + 手动测速**，见
 > [`changes/line-selection-model.md`](./changes/line-selection-model.md)。
+>
+> ⚠️ **测速后来改成串行发了**（一条测完再测下一条），请求**总数不变**，
+> 但不再并发 —— 并发会把彼此的排队时间算进 RTT，量出来的快慢不可比。
+> 见 [`changes/line-page-merge-and-probe-feedback.md`](./changes/line-page-merge-and-probe-feedback.md)。
 
 ### Phase 6 — 下载与离线 ✅ 已完成
 

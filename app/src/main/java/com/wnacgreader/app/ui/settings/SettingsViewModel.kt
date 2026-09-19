@@ -90,13 +90,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun refreshLines() {
-        viewModelScope.launch { container.lineManager.refresh() }
-    }
+    /**
+     * ## ⚠️ 三个探测方法都是 `suspend`，**刻意不在 `viewModelScope` 里 launch**
+     *
+     * 这个 ViewModel 是 Activity 作用域、还和 pager 第 4 页共用 —— 在它里面起协程的话，
+     * 用户退出线路页之后测速会**继续在后台跑**（串行一轮可能几十秒）。
+     * 需求是「离开页面就停」，所以改由 `LinesSection` 用 `rememberCoroutineScope()` 起，
+     * 组合一销毁就取消。
+     *
+     * `select*` / `reset*` 那几个**保持** `viewModelScope.launch` —— 它们只是快的
+     * DataStore 写入，不是探测，不该跟着页面生命周期走。
+     */
+    suspend fun refreshLines() = container.lineManager.refresh()
 
-    fun probeOne(base: String) {
-        viewModelScope.launch { container.lineManager.probeOne(base) }
-    }
+    suspend fun probeOne(base: String) = container.lineManager.probeOne(base)
 
     /** 手动固定。固定之后 `refresh()` 不会再抢走它，只有探测不可达才会解除。 */
     fun selectLine(base: String) {
@@ -107,9 +114,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.lineManager.reset() }
     }
 
-    fun probeImgDomains() {
-        viewModelScope.launch { container.lineManager.probeImgDomains() }
-    }
+    suspend fun probeImgDomains() = container.lineManager.probeImgDomains()
+
+    suspend fun probeImgDomain(domain: String) = container.lineManager.probeImgDomain(domain)
 
     fun selectImgDomain(domain: String) {
         viewModelScope.launch { container.lineManager.selectImgDomain(domain) }
