@@ -126,15 +126,6 @@ RELEASE_KEY_ALIAS=...
 RELEASE_KEY_PASSWORD=...
 ```
 
-> ⚠️ **Windows 路径必须转义**：写成 `F:\Android_SDK` 会被 properties 把 `\A` 吃掉、
-> 变成 `F:Android_SDK`，然后报「找不到 SDK」。或者直接用正斜杠 `F:/Android_SDK`。
->
-> ⚠️ **AGP 8.x 只认 `platforms/android-36` 这个目录名**，只装了 `android-36.1` 会构建失败，
-> 且不会自动下载。补装：解压 `platform-36_r02.zip` 到 `<SDK>/platforms/`。
->
-> ⚠️ 当前 `release` buildType **刻意指向 debug 签名**（为了能覆盖安装、保住本地数据）。
-> 正式发布前要换回来 —— 换签名必须先卸载，**会清空本地数据**。
-
 ---
 
 ## 项目文档
@@ -150,14 +141,6 @@ RELEASE_KEY_PASSWORD=...
 | [`docs/learning/`](docs/learning/README.md) | Android 开发知识笔记（面向第一次写 Android 的人） |
 
 **改动代码前建议先搜一遍 `docs/changes/`** —— 每篇末尾的「别踩回去」列的都是已经踩过的坑。
-
----
-
-## 贡献
-
-欢迎提 Issue 与 PR。动手前请先读
-[`docs/changes/README.md`](docs/changes/README.md) 里的写作约定 ——
-本项目要求每次改动配一篇变更记录，说明**为什么**这么做（尤其是被否掉的方案和理由）。
 
 ---
 
