@@ -124,9 +124,15 @@ fun DetailScreen(
         )
 
         when {
-            state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load)
-            state.detail == null -> LoadingBox()
+            // ⚠️ 三个分支都必须 `weight(1f)`：Column 给非 weight 子项的是完整入站
+            // 高度约束，内容区（fillMaxSize）会拿满全屏高 —— 加上顶栏的高度，
+            // 滚动区底部 ~56dp 被顶出屏幕，滑到底也看不到最后的预览行
+            // （同 `ShelfScreen` 里那条注释）。加载 / 错误态给了 weight，
+            // 居中点才落在顶栏以下的可视区中心。
+            state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.weight(1f))
+            state.detail == null -> LoadingBox(modifier = Modifier.weight(1f))
             else -> DetailContent(
+                modifier = Modifier.weight(1f),
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
@@ -169,9 +175,12 @@ private fun DetailContent(
     onOpenDownloads: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
+        // 这里再 fillMaxSize 把它撑满。
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),

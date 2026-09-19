@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,8 +97,14 @@ fun ZoomableBox(
     ) {
         val animatedScale by animateFloatAsState(zoom.scale, label = "scale")
 
-        // 关掉缩放时**强行按 1 倍渲染**并把平移归零：`ZoomState` 是每个 item 自己的
-        // `remember`，上一轮放大过的话里面还留着 scale = 2f，不管它就会「开关关了但图还是放大的」。
+        // 关掉缩放时把缩放状态**真值**也归零。`ZoomState` 是每个 item 自己的
+        // `remember`，上一轮放大过的话里面还留着 scale = 2f：只强制渲染归 1 倍
+        // （下面两行）不够 —— 开关再打开时，`pinchAndPan` 的 `handling` 看的是
+        // `zoom.isZoomed`，会照着残值吃掉所有单指拖动，外层锁却已经解开了，
+        // 结果就是「图又变回放大的、而且整本划不动」。
+        LaunchedEffect(zoomEnabled) { if (!zoomEnabled) zoom.reset() }
+
+        // 渲染层的双保险：开关关闭的瞬间（effect 还没跑到）也按 1 倍画。
         val scale = if (zoomEnabled) animatedScale else 1f
         val pan = if (zoomEnabled) zoom.offset else Offset.Zero
 

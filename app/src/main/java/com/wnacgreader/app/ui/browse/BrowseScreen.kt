@@ -53,8 +53,11 @@ fun BrowseScreen(
         )
 
         when {
+            // 两个分支都要 weight(1f)：Column 给非 weight 子项的是完整入站高度约束，
+            // 里面的 fillMaxSize 列表会拿满全屏高，底部被工具条顶出屏幕
+            // （同 `ShelfScreen` 里那条注释）。
             tree.error != null && tree.tree.isEmpty() ->
-                ErrorBox(tree.error!!, onRetry = viewModel::loadTree)
+                ErrorBox(tree.error!!, onRetry = viewModel::loadTree, modifier = Modifier.weight(1f))
 
             else -> AlbumListPane(
                 page = page,
@@ -64,6 +67,7 @@ fun BrowseScreen(
                 onLoadMore = viewModel.pager::loadMore,
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
+                modifier = Modifier.weight(1f),
             )
         }
     }

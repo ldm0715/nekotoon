@@ -1,6 +1,7 @@
 package com.wnacgreader.app.ui.ranking
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,10 @@ fun RankingScreen(
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier) {
+    // fillMaxSize + weight(1f)：Column 给非 weight 子项的是完整入站高度约束，
+    // 不加 weight 的话 `AlbumListPane` 里的 fillMaxSize 列表会拿满全屏高，
+    // 底部被工具条顶出屏幕（同 `ShelfScreen` 里那条注释）。
+    Column(modifier.fillMaxSize()) {
         ListToolbar(
             viewMode = viewMode,
             onViewModeChange = viewModel::setViewMode,
@@ -62,6 +66,7 @@ fun RankingScreen(
             onRefresh = viewModel.pager::pullRefresh,
             viewMode = viewMode,
             emptyText = "榜单暂时没有内容",
+            modifier = Modifier.weight(1f),
         )
     }
 

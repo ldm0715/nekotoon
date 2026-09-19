@@ -3,9 +3,11 @@ package com.wnacgreader.app.ui.common
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.size.Scale
+import coil3.size.Size
 import com.wnacgreader.app.data.net.ImageHostMapper
 import com.wnacgreader.app.data.prefs.WorkMode
 
@@ -34,9 +36,6 @@ private const val MOSAIC_PIXELS = 24
  *
  * [data] 是 `Any?` 而不是 `String?`：离线阅读时喂进来的是本地 `File`。
  *
- * ⚠️ 注意 [WorkMode.MOSAIC] **不阻止下载** —— 原图字节仍会走网络并写进
- * Coil 的磁盘缓存，只是不按原样渲染。要完全不落地只能用 [WorkMode.NO_IMAGES]。
- *
  * ## 为什么 OFF 档也要构造 ImageRequest
  *
  * 以前 OFF 档直接 `return data`，让 Coil 自己去建请求 —— 那样就没有位置挂
@@ -55,7 +54,7 @@ fun workSafeImageModel(data: Any?): Any? {
     // ⚠️ **必须 `remember`。**
     //
     // 这个函数是在**组合期**求值的（它就是喂给 Coil 那个图片组件的 `model` 实参），
-    // 而它所在的那个 item 在加载状态变化、图片淡入、滚动复用时会**反复重组**。
+    // 而它所在的那个 item 在加载状态变化、图片淡入、滚动复用时**反复重组**。
     // 不加 `remember` 就是每次重组都走一遍 `ImageHostMapper.cacheKey`——
     // 里面是两次正则匹配，乘上可见项数、乘上重组次数，全是主线程开销。
     //
@@ -63,30 +62,55 @@ fun workSafeImageModel(data: Any?): Any? {
     // Coil 按请求对象的相等性判断要不要重开，而它是实现了 `equals`/`hashCode` 的
     // （`javap -p coil3.request.ImageRequest` 里能看到）。这里省下来的纯粹是主线程的
     // 分配与正则，不是网络。
-    return remember(data, mode, context) {
-        val builder = ImageRequest.Builder(context).data(data)
+    return remember(data, mode, context) { buildWorkSafeRequest(context, data, mode) }
+}
 
-        // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
-        // 且给它一个拼出来的 key 反而可能和远程那条撞上。
-        if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
+/**
+ * [workSafeImageModel] 的**非组合版**内核，两个调用方必须共用它：
+ *
+ * - `workSafeImageModel` —— 真正显示时的请求；
+ * - 阅读器的**下一页预热**（`VerticalReader`）—— 提前把后两页解码进内存缓存。
+ *
+ * 预热能不能命中，取决于两边构造出的请求是否**等价**：Coil 的内存缓存按
+ * `(data, size, extras)` 找条目，[size] 给 `null` 时让 Coil 自己按组件测量尺寸解析，
+ * 预热时则必须由调用方显式传入**与显示尺寸一致**的值 —— 对不上就白预热。
+ *
+ * @return `null` = 该模式下不出图（[WorkMode.NO_IMAGES]）或没有数据，调用方直接跳过。
+ */
+fun buildWorkSafeRequest(
+    context: PlatformContext,
+    data: Any?,
+    mode: WorkMode,
+    size: Size? = null,
+): ImageRequest? {
+    if (data == null || mode == WorkMode.NO_IMAGES) return null
 
-        // ⚠️ **这一段不能省**：它把两种模式的内存缓存条目**明确分开**。
-        //
-        // 不加的话，「原图 → 马赛克」切过去之后封面**纹丝不动** —— 请求本身是对的
-        // （实测日志里是新请求、带 `size=24×24 scale=FIT`），但 Coil 的内存缓存
-        // 按 `(data, size)` 找条目，命中上一张按显示尺寸解码的位图就直接拿来画了，
-        // 新的小图压根没被解出来。
-        //
-        // 注意这和「不要设 `memoryCacheKey`」**不冲突**：那条说的是别**取代**默认 key
-        // （取代了两种模式就会共用一条），`Extras` 是**追加**在默认 key 后面的。
-        builder.memoryCacheKeyExtras(mapOf("workMode" to mode.name))
+    val builder = ImageRequest.Builder(context).data(data)
 
-        if (mode == WorkMode.MOSAIC) {
-            // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
-            builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
-        }
-        builder.build()
+    // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
+    // 且给它一个拼出来的 key 反而可能和远程那条撞上。
+    if (data is String) builder.diskCacheKey(ImageHostMapper.cacheKey(data))
+
+    // ⚠️ **这一段不能省**：它把两种模式的内存缓存条目**明确分开**。
+    //
+    // 不加的话，「原图 → 马赛克」切过去之后封面**纹丝不动** —— 请求本身是对的
+    // （实测日志里是新请求、带 `size=24×24 scale=FIT`），但 Coil 的内存缓存
+    // 按 `(data, size)` 找条目，命中上一张按显示尺寸解码的位图就直接拿来画了，
+    // 新的小图压根没被解出来。
+    //
+    // 注意这和「不要设 `memoryCacheKey`」**不冲突**：那条说的是别**取代**默认 key
+    // （取代了两种模式就会共用一条），`Extras` 是**追加**在默认 key 后面的。
+    builder.memoryCacheKeyExtras(mapOf("workMode" to mode.name))
+
+    if (mode == WorkMode.MOSAIC) {
+        // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
+        builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
+    } else if (size != null) {
+        // OFF 档且调用方给了尺寸（预热路径）：按显示尺寸解码。
+        // 显示路径不传，让 Coil 按组件约束自己解析（两者解析出的尺寸必须一致，见上）。
+        builder.size(size)
     }
+    return builder.build()
 }
 
 // ⚠️ **只设 `diskCacheKey`，不设 `memoryCacheKey`。**

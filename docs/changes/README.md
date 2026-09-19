@@ -89,3 +89,7 @@
 | 2026-09-19 | [reader-page-placeholder](reader-page-placeholder.md) | ⚠️ 设计已被升级为「两层叠加」，见下条。页图占位从「一片黑、2 秒后才有一句提示」改成三级：`第 N 页` → `正在加载，请稍候`（带转圈）→ 官方那套 `图片较大` / `已等待 N 秒` |
 | 2026-09-19 | [work-mode-switch-stale-images](work-mode-switch-stale-images.md) | 换显示级别后**标题变了、封面却没变**：请求是对的（日志实测 `size=24×24`），是 Coil 在内存缓存里命中了上一张原图。加 `memoryCacheKeyExtras(mode)` 把两种模式的条目分开 + 图片节点包一层 `key(mode)` 强制重建 |
 | 2026-09-19 | [reader-perf-regression-and-placeholder](reader-perf-regression-and-placeholder.md) | **撤掉上一轮的错误线程搬家**（并证伪 Coil 那三个默认值的断言）；页码改成**常驻占位**、转圈延后到 2 秒；删掉每页的 `BoxWithConstraints`（lazy item 里子组合落在 measure 阶段）；进场层改 `ModulateAlpha`；`localPageCount` 的 `stat` 减半；新增 `ReaderLoad` 阶段耗时日志。**附实测方法论**：`gfxinfo` 的 `High input latency` 不可信、Choreographer 阈值是 30 帧 |
+| 2026-09-19 | [reader-prefetch-and-jank-monitor](reader-prefetch-and-jank-monitor.md) | 「加载期卡顿」实测定位（JankMonitor 逐帧日志）：搜索/首页首帧组合 122~288ms、翻页掉帧为零但页图串行供给不足；上下滚动预热后两页（定长有界、与显示请求等价） |
+| 2026-09-19 | [list-header-weight](list-header-weight.md) | 「下滑到底也看不到最后的内容」：`Column` 给非 weight 子项完整入站高度约束，搜索/详情/分类/排行四处「固定头部 + fillMaxSize 滚动区」兄弟结构溢出屏幕外；统一补 `weight(1f)`（一级 tab 四页早有正确示范与注释） |
+| 2026-09-19 | [reader-zoom-lock-desync](reader-zoom-lock-desync.md) | 阅读器「没有缩放却整本划不动」：`zoomed` 锁与各 item `ZoomState` 真值失同步（放大切模式 / 缩放开关关再开）；补 `LaunchedEffect(state.mode)` 解锁 + 关开关时 `zoom.reset()` |
+| 2026-09-19 | [r8-release-and-search-ime](r8-release-and-search-ime.md) | 掉帧治理收尾：release 打开 R8（debug 会把首帧组合成本放大 2~3 倍，实测 17 次→0 次掉帧）；搜索页去键盘逐帧重排；⚠️ 剩余「卡」是网络等待不是掉帧，先分清再修 |

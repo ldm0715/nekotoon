@@ -50,7 +50,13 @@ android {
             // 要正式发布时换成：
             //     if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            // R8 压缩优化（2026-09-19 打开）。实测（JankMonitor，见
+            // docs/changes/reader-prefetch-and-jank-monitor.md）：「数据落地瞬间的首帧
+            // 组合」在 debug 包上普遍 100~300ms —— debug 构建没有 R8、JIT 全程冷启动，
+            // 会把 Compose 首帧成本放大 2~3 倍。所依赖的库（kotlinx-serialization /
+            // Retrofit / OkHttp / Coil / Room / WorkManager）都自带 consumer 规则。
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

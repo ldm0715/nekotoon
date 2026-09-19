@@ -3,14 +3,9 @@ package com.wnacgreader.app.ui.search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -102,15 +97,16 @@ fun SearchScreen(
     // ⚠️ 必须 fillMaxSize：否则 Box 是 wrap-content（高度 = Column 的高度），
     // 底部对齐的 Snackbar 会飘在**内容**底部而不是屏幕底部 —— 历史只有一两条时最明显。
     //
-    // ⚠️ 键盘 insets 必须自己吃。`enableEdgeToEdge()` 之后窗口不再被系统 resize，
-    // 不处理的话键盘会直接盖住结果列表。用 `exclude(navigationBars)` 扣掉导航栏那一段 ——
-    // 外层 Scaffold 已经给过导航栏的内边距了，直接 `imePadding()` 会叠成两倍。
-    Box(
-        modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
+    // ⚠️ 刻意**不吃 ime insets**。以前这里挂了
+    // `windowInsetsPadding(ime.exclude(navigationBars))`，键盘收起的动画里每一帧
+    // 都在重排整页 —— 恰好和「搜索结果落地」的首帧组合叠在同一瞬间，就是
+    // 「结果出来第一时间滑不动」的一部分。去掉后键盘只是盖在列表上面：
+    // 打字时键盘以下的历史 / 联想够不着，等收起键盘即可（同输入法聊天类 App 的惯例）。
+    Box(modifier.fillMaxSize()) {
+        // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
+        // `weight(1f)` 限高（见下面那条注释），weight 只在 Column 自身有界时才有
+        // 剩余高度可分 —— wrap 的 Column 会让列表拿满全屏高、底部溢出到屏幕外。
+        Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = keyword,
                 onValueChange = viewModel::onKeywordChange,
@@ -134,7 +130,9 @@ fun SearchScreen(
             )
 
             if (suggestions.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxWidth()) {
+                // weight(1f)：限到输入框以下的剩余空间。Column 给非 weight 子项的是
+                // 完整入站高度，不加 weight 的话这条列表会拿满全屏高、底部溢出屏幕外。
+                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     items(suggestions) { word ->
                         Text(
                             text = word,
@@ -158,13 +156,20 @@ fun SearchScreen(
                     onClearAll = { showClearDialog = true },
                 )
             } else if (submitted.isBlank()) {
-                EmptyBox("输入关键词开始搜索")
+                // weight(1f)：空态文案居中在输入框以下的剩余空间里，而不是被
+                // fillMaxSize 撑到全屏高、中心点往下偏一个输入框。
+                EmptyBox("输入关键词开始搜索", Modifier.weight(1f))
             } else {
                 // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
                 // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
                 //
-                // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：
-                // 外层 Column 的高度是 wrap-content，嵌套后内层拿不到有界约束。
+                // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：weight 是
+                // ColumnScope 的作用域扩展，套一层就够不着了。
+                //
+                // ⚠️ AlbumListPane 必须给 `weight(1f)`：Column 给非 weight 子项的是
+                // 完整入站高度约束，里面的 `AlbumGrid`/`AlbumList`（`fillMaxSize`）会
+                // 拿满全屏高 —— 加上输入框和工具条的高度，列表底部 ~120dp 被顶出屏幕，
+                // 滑到底也看不到最后的行和加载更多指示（同 `ShelfScreen` 里那条注释）。
                 ListToolbar(
                     viewMode = viewMode,
                     onViewModeChange = viewModel::setViewMode,
@@ -178,6 +183,7 @@ fun SearchScreen(
                     onRefresh = viewModel.pager::pullRefresh,
                     viewMode = viewMode,
                     emptyText = "没有搜到「$submitted」",
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

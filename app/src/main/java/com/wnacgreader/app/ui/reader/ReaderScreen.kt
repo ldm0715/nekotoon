@@ -30,6 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import coil3.compose.LocalPlatformContext
+import coil3.imageLoader
+import coil3.size.Size
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -40,6 +46,9 @@ import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.LoadingBox
+import com.wnacgreader.app.ui.common.LocalWorkMode
+import com.wnacgreader.app.ui.common.buildWorkSafeRequest
+import com.wnacgreader.app.ui.common.imagesSuppressed
 import com.wnacgreader.app.ui.theme.Motion
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -50,25 +59,35 @@ import kotlinx.coroutines.launch
 private const val BEYOND_VIEWPORT_PAGES = 1
 
 /**
+ * 上下滚动模式往后预热的页数。2 页 × 按显示尺寸解码 ≈ 20MB，一次正常翻页的
+ * 间隔（秒级）足够网络把它取完 —— 再多就是白占内存与带宽。
+ */
+private const val PREFETCH_PAGES_AHEAD = 2
+
+/**
  * 阅读器。
  *
  * 三种模式（上下滚动 / 单页 / 双页）**共享同一个页索引**，切换时位置保持。
  *
- * ## 懒加载
+ * ## 懒加载与预热
  *
- * **不要手写预加载**。`LazyColumn` / `HorizontalPager` 本来就只组合可见项，
- * 而且 Compose 有内置的 LazyLayout 预取：滚动时会在空闲帧提前组合下一项，
- * 那一项的 `AsyncImage` 于是提前发起请求 —— 这就是预加载，且尺寸与真正
- * 显示时**完全一致**，缓存必定命中。
- *
+ * `LazyColumn` / `HorizontalPager` 只组合可见项，**组合即发起请求**，且 Coil 拿到的
+ * 尺寸与真正显示时完全一致（走的是同一条请求路径），缓存必定命中。
  * 之前手写的那版给 Coil 的请求**没指定尺寸**，Coil 会按**原图尺寸**解码
  * （实测样本 `1813×2560` ≈ 18MB/张 ARGB_8888），预加载 4 张就 ~74MB；
  * 而且尺寸与显示时不一致，缓存也用不上。**那才是「一次加载过多」的根源。**
  *
- * 495 页的长列表靠三件事保证不 OOM：
+ * 2026-09-19 的实测（`docs/changes/reader-prefetch-and-jank-monitor.md`）在此基础上
+ * 补了**有界预热**：快速翻页时页图请求实际是串行的（一张 120~300ms），供给追不上
+ * 翻页速度，每一页落地都是「刚加载出来」。所以上下滚动模式现在预热**后面 2 页**，
+ * 用 [com.wnacgreader.app.ui.common.buildWorkSafeRequest] 按显示尺寸构造与真实
+ * 显示**等价**的请求 —— 结果直接命中内存缓存，滚到位时秒出图。
+ *
+ * 495 页的长列表仍然靠三件事保证不 OOM：
  * - 只组合可见项，`key` + `contentType` 保证复用
  * - 每页按 `w`/`h` 预分配占位，Coil 拿到精确目标尺寸后做下采样
- * - **不持有任何 Bitmap 引用**，离屏项交给 Coil 回收
+ * - 预热是**定长有界**的（2 页 × 按显示尺寸 ≈ 20MB），不是当年那种按原图解码的
+ *   「预加载 4 张 ~74MB」；再往上有 [com.wnacgreader.app.di.AppContainer] 的内存缓存上限兜底
  */
 @Composable
 fun ReaderScreen(
@@ -178,6 +197,12 @@ private fun ReaderContent(
     // 而关掉开关之后那一层压根不挂手势，就再也没有人来把它改回 false 了 ——
     // 留在 true 就是「滚动被永久锁死」。
     LaunchedEffect(state.zoomEnabled) { if (!state.zoomEnabled) zoomed = false }
+
+    // ⚠️ 切模式也必须解锁。真正的缩放状态在各 item 自己的 `remember { ZoomState() }`
+    // 里，模式一换整棵 item 子树重建、缩放清零，但 `pageIndex` 不变 ——
+    // 上面那个 effect 不会重跑，`zoomed = true` 会原样带进新模式：
+    // 页面明明是未缩放的，滚动 / 翻页却永久关着。
+    LaunchedEffect(state.mode) { zoomed = false }
 
     // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
@@ -353,6 +378,22 @@ private fun ReaderContent(
  *
  * ⚠️ `initialIndex` 自己夹紧：`LazyListState` 不像 `PagerState` 那样会纠正越界初值，
  * 传一个 > lastIndex 的索引会得到一片空白。
+ *
+ * ## 后两页预热
+ *
+ * 实测（见 `reader-prefetch-and-jank-monitor.md`）：这个模式下页图请求是**串行**的
+ * —— 下一页要等上一页回来才开始拉，快速翻页时供给永远追不上，每一页落地都是
+ * 「刚加载出来」，这正是「翻页因为加载而卡顿」的体感来源。左右翻页 / 双页模式没这个
+ * 问题（`beyondViewportPageCount = 1` 已经在组合层面提前了一页）。
+ *
+ * 预热的请求必须与 [ZoomablePage] 真正显示时的请求**等价**
+ * （同一条 [buildWorkSafeRequest]、同样的磁盘 key、extras，以及**同样的解码尺寸**），
+ * 否则内存缓存按 `(data, size, extras)` 找不到条目，白预热。解码尺寸按
+ * 「屏宽 × 页面宽高比」算 —— `ZoomablePage` 的占位正是 `fillMaxWidth + aspectRatio`，
+ * Coil 在组件里解析出的约束尺寸就是这两个数。
+ *
+ * ⚠️ **定长有界**：只往后看 2 页、按显示尺寸解码。当年「不要手写预加载」否掉的是
+ * 没指定尺寸的那版（按原图解码，一张 ~18MB），不是「预加载」这个动作本身。
  */
 @Composable
 private fun VerticalReader(
@@ -385,6 +426,42 @@ private fun VerticalReader(
         listState.scrollToItem(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
     }
 
+    // 后两页预热，见本函数 KDoc。
+    //
+    // ⚠️ `screenWidthPx` 必须在这里取（组合期），不能放进 `snapshotFlow` 的循环里
+    // 现算 —— 那样每次滚动都要过一遍 density。它只在转屏 / 分屏时变，用
+    // `LaunchedEffect` 的 key 兜住：key 变了整个 effect 重启，值重新取。
+    val workMode = LocalWorkMode.current
+    val context = LocalPlatformContext.current
+    val imageLoader = context.imageLoader
+    val screenWidthPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenWidthDp.dp.toPx()
+    }.toInt()
+    // 已预热集合：snapshotFlow 在滚动中连续发值，没有它同一页会被反复 enqueue。
+    // key 与上面的 effect 一致 —— 换书 / 换画质 / 换工作模式时整个作废重来。
+    val prefetched = remember(pages, highSpeed, workMode) { mutableSetOf<Int>() }
+    LaunchedEffect(pages, highSpeed, workMode) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { first ->
+                if (imagesSuppressed(workMode)) return@collect
+                val last = minOf(first + PREFETCH_PAGES_AHEAD, pages.lastIndex)
+                for (index in (first + 1)..last) {
+                    if (index in prefetched) continue
+                    val page = pages[index]
+                    prefetched += index
+                    // 本地页解码是瞬时磁盘读，预热只会白占一份内存缓存
+                    if (page.localFile != null) continue
+                    val request = buildWorkSafeRequest(
+                        context = context,
+                        data = page.dataFor(highSpeed),
+                        mode = workMode,
+                        size = Size(screenWidthPx, prefetchHeightPx(page, screenWidthPx)),
+                    ) ?: continue
+                    imageLoader.enqueue(request)
+                }
+            }
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -411,6 +488,19 @@ private fun VerticalReader(
             )
         }
     }
+}
+
+/**
+ * 预热解码的目标高。与 `ZoomablePage` 的 `aspectRatio` 占位同一套宽高比
+ * （页面缺 `w`/`h` 时同样回落 `0.72f`）—— 两边对不上，内存缓存就不认。
+ */
+private fun prefetchHeightPx(page: ReaderPage, widthPx: Int): Int {
+    val aspect = if (page.width > 0 && page.height > 0) {
+        page.width.toFloat() / page.height.toFloat()
+    } else {
+        0.72f
+    }
+    return (widthPx / aspect).toInt()
 }
 
 /** 左右翻页，一屏一页。 */

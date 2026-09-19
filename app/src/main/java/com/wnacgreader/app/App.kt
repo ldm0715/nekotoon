@@ -9,6 +9,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.wnacgreader.app.data.download.AppWorkerFactory
 import com.wnacgreader.app.di.AppContainer
+import com.wnacgreader.app.ui.common.JankMonitor
 
 class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
@@ -19,6 +20,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         super.onCreate()
         container = AppContainer(this)
         Log.i("wnacgReader", "App 启动，线路种子 ${com.wnacgreader.app.data.net.LineManager.SEED_LINES.size} 条")
+        // 逐帧掉帧日志（tag = JankMonitor）。Choreographer 自带的那条只报 500ms 以上，
+        // 这台机型的 gfxinfo 又拿不到 —— 100~500ms 的偶发卡顿只能靠它数出来。
+        JankMonitor.start(this)
         initWorkManager()
         // ⚠️ 顺序是硬要求：`bootstrapDownloads` 会调 `WorkManager.getInstance(...)`
         // 去补下载队列的并发位，而 WorkManager 这时候才刚初始化完。
