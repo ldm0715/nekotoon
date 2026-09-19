@@ -81,11 +81,23 @@ fun SearchScreen(
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
 
-    // 每个搜索页都是独立的返回栈条目，ViewModel 也是新实例，所以这个 effect
-    // 一次进页只跑一次。key 用 initialQuery 而不是 Unit：万一将来不 push 新条目了
-    // （比如改成 launchSingleTop），换词仍能重新触发。
+    // ⚠️ **`LaunchedEffect` 在「重新组合」时同样会跑**，不只是在全新进页时。
+    // 从本页点进详情再返回，本页是重新组合的，而 ViewModel 挂在返回栈条目上、
+    // **没有**重建 —— 所以不加判据的话每次返回都会重搜一遍：
+    // 白打一次接口（本项目的 429 就是这么来的），而且 `search()` 里的
+    // `pager.refresh()` 会清空 albums，连带触发下面 `AlbumListPane` 的
+    // 「换条件就归零」分支 → **列表回到顶部**。
+    //
+    // 判据用 `submitted`：它就是「这次进页已经搜过什么」的记录，跟着 ViewModel 活，
+    // 返回时还是旧值；全新进页时它是空串。
+    //
+    // key 仍用 `initialQuery` 而不是 `Unit`：万一将来不 push 新条目了
+    // （比如改成 `launchSingleTop`），换词时至少 key 会变。那种情况下这个
+    // `submitted` 判据要重新想 —— 它假定了「同一个 ViewModel 只会被进页搜一次」。
     LaunchedEffect(initialQuery) {
-        if (initialQuery.isNotBlank()) viewModel.search(initialQuery)
+        if (initialQuery.isNotBlank() && viewModel.submitted.value.isBlank()) {
+            viewModel.search(initialQuery)
+        }
     }
 
     // ⚠️ 这两个声明在**顶层、Column 之外**：历史分支一旦被清空就不再组合，

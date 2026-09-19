@@ -7,6 +7,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.prefs.AlbumViewMode
@@ -40,9 +42,33 @@ import com.wnacgreader.app.data.prefs.AlbumViewMode
  * 搬到高度差三倍的条目上买不到多少精度），也不做下标映射表
  * （要跟着字号、封面比例、有无排名数字走，维护成本远大于收益）。
  *
- * 这个 effect 在首次组合时也会跑一次，此时两个 state 都是 index 0 ——
- * `requestScrollToItem(0)` 不挂起、不动画、不触发滚动，只是把「下次测量从第 0 项开始」
- * 写进 state，而写进去的值就是当前值。**接受这次无害执行**，不加 firstRun 标志去跳过。
+ * ## ⚠️ 为什么必须加 firstRun 标志 ★
+ *
+ * 这个对齐 effect **只在 [viewMode] 真的变化时才能跑**，首次组合必须跳过。
+ * 这里曾经写着「首次组合也会跑一次，此时两个 state 都是 index 0，
+ * `requestScrollToItem(0)` 写进去的就是当前值，**接受这次无害执行**」——
+ * **那个前提是错的，代价是一个很难查的 bug。**
+ *
+ * `rememberLazyGridState()` / `rememberLazyListState()` 内部都是
+ * `rememberSaveable`（foundation 1.11.4 `LazyGridState.kt:81`），
+ * 所以在**重新组合**（而不是全新组合）时它们会先把旧下标恢复回来。
+ * 从搜索页点进详情再返回，走的正是这条路：
+ *
+ * | | 恢复后的 index |
+ * |---|---|
+ * | `gridState`（当前用的那个） | **12**（用户刚才翻到的地方） |
+ * | `listState`（这轮没用过） | 0 |
+ *
+ * 于是那次「无害」的对齐一跑，就把 `gridState` 用 `listState` 的 0 覆盖掉了 ——
+ * 症状是**「搜索结果点进详情再返回，列表回到顶部」**。
+ *
+ * ⚠️ **同一个组件在分类 / 排行上却没有这个症状**，别被这一点带偏：
+ * 它们是 tab 层、四个页面常驻组合（`AppNav` 里 `beyondViewportPageCount = TABS.size - 1`），
+ * 从不经历保存 / 恢复，所以这个 effect 对它们真的只跑一次。
+ *
+ * 反过来也说明**不能用「源下标是 0 就跳过」来修** —— 那样在
+ * 「切过视图 + 两边都恢复了下标」的情况下，仍然会拿另一边的旧下标覆盖回来。
+ * 只有「区分首次组合」是准的。
  *
  * ## 这是有意的全量重组，不是性能缺陷
  *
@@ -81,7 +107,15 @@ fun AlbumListPane(
     val listState = rememberLazyListState()
 
     // index 近似对齐，不是像素级还原 —— 理由见文件头。
+    //
+    // ⚠️ **必须跳过首次组合**，只在 viewMode 真的变化时才对齐 —— 见文件头
+    // 「为什么必须加 firstRun 标志」那一节。
+    val alignmentSettled = remember { mutableStateOf(false) }
     LaunchedEffect(viewMode) {
+        if (!alignmentSettled.value) {
+            alignmentSettled.value = true
+            return@LaunchedEffect
+        }
         when (viewMode) {
             AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
             AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)

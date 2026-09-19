@@ -495,7 +495,67 @@ navigation(route = "settings_graph", startDestination = "settings") {
 
 ---
 
-## 十、本项目里的位置
+## 十、★ 从二级页返回时，`LaunchedEffect` 会**重跑**
+
+这是本项目踩过两次、而且两次的**表层症状完全不同**的一类坑，值得单独记一条。
+
+### 事实
+
+**`LaunchedEffect` 不是「进页跑一次」，是「每次开始组合时跑一次」。**
+
+导航到详情页时，搜索页那个 destination 会**离开组合**（Navigation Compose 只组合可见的条目，
+离开时把状态交给 `SaveableStateHolder`）。返回时它是**重新组合**的 ——
+所有 `LaunchedEffect` / `remember` 都会重新走一遍初始化。
+
+**而 ViewModel 不会重建。** 它挂在 `NavBackStackEntry` 上，只要条目还在返回栈里就活着。
+
+于是就有了「**组合是新的、ViewModel 是旧的**」这个组合 —— 很多 bug 都从这儿来。
+
+### 症状一：滚动位置被 0 覆盖（`AlbumListPane`）
+
+```kotlin
+val gridState = rememberLazyGridState()   // ← 内部是 rememberSaveable
+val listState = rememberLazyListState()
+LaunchedEffect(viewMode) {
+    AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)
+}
+```
+
+当时写的是「首次组合时两个 state 都是 0，这次执行无害」。**那只在全新组合时成立。**
+返回时 `gridState` 已从 `rememberSaveable` 恢复到 12，而 `listState` 是 0 ——
+这次「无害」的执行用 0 把 12 覆盖了。症状：**点进详情再返回，列表回到顶部。**
+
+⚠️ 修的时候注意：**不能用「源下标是 0 就跳过」**。切过视图再返回时两边都有下标，
+那样仍会拿另一边的旧值覆盖。**只有「区分首次组合」是准的**（一个 `remember` 标志）。
+
+### 症状二：返回时白打一次接口（`SearchScreen`）
+
+```kotlin
+LaunchedEffect(initialQuery) {
+    if (initialQuery.isNotBlank()) viewModel.search(initialQuery)   // ← 返回时又搜一遍
+}
+```
+
+注释写的是「每个搜索页都是独立的返回栈条目，ViewModel 也是新实例」——
+**后半句是错的**，返回时那个条目还在栈上，VM 还是同一个。于是每次返回都白打一次搜索请求，
+而且 `search()` 里的 `pager.refresh()` 会清空列表，把滚动位置也一起打回顶部。
+
+修法是拿 ViewModel 里**已有的**状态当判据（`submitted.isBlank()`），而不是新加一个标志 ——
+**VM 里的状态天然跨重新组合存活**，正好和 `LaunchedEffect` 的生命周期互补。
+
+### 口诀
+
+> 写 `LaunchedEffect` 时先问一句：**这件事在「从详情页返回」时重跑一遍，还对吗？**
+> 不对的话，判据要么用 VM 里的状态，要么用 `remember`（**不要** `rememberSaveable`）的标志。
+
+> ⚠️ 顺带一条容易记反的：`rememberLazyListState` / `rememberLazyGridState` /
+> `rememberScrollState` **内部都是 `rememberSaveable`**（foundation 1.11.4
+> `LazyGridState.kt:81`），所以它们比你以为的活得久 ——
+> 能跨「离开组合再回来」，但**不会**跨 `NavBackStackEntry` 被真正销毁。
+
+---
+
+## 十一、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
@@ -504,7 +564,7 @@ navigation(route = "settings_graph", startDestination = "settings") {
 | `ui/detail/DetailViewModel.kt` | Factory 的标准写法 |
 | `ui/common/AlbumsPager.kt` | 故意**不是** ViewModel 的复用组件（被各 VM 持有） |
 | `ui/home/HomeScreen.kt` | 懒创建 VM + pending 值的处理 |
-| `ui/search/SearchScreen.kt` | 二级页的返回（`onBack` 回调） |
+| `ui/search/SearchScreen.kt` | 二级页的返回（`onBack` 回调）；`LaunchedEffect` 在返回时重跑的判据 |
 
 > 📌 **第四节**（底部导航）在本项目里已被 `HorizontalPager` 取代；
 > 四个 tab 变成 pager 的四页之后，"页面自己持有状态"这件事见
