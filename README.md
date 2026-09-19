@@ -2,11 +2,17 @@
 
 > 用 **Kotlin + Jetpack Compose** 重写的 wnacg 客户端 —— 无广告、无追踪、无账号。
 
-![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+<!--
+徽章里的版本号是手写的，shields.io 不会自己去读 gradle 文件。
+升 Kotlin / 换 JDK 时记得回来改这里 —— 过期版本号比没有徽章更误导人。
+对应来源：gradle/libs.versions.toml 的 kotlin、app/build.gradle.kts 的 sourceCompatibility。
+-->
+![Kotlin](https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&logoColor=white)
+![JDK](https://img.shields.io/badge/JDK-17-007396?logo=openjdk&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![minSdk](https://img.shields.io/badge/minSdk-26-orange)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
 一个第三方客户端，全部功能基于站点**自有接口**实现，不需要 HTML 解析、不需要登录、
 不需要 WebView。
