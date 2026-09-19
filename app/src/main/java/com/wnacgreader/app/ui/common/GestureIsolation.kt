@@ -41,6 +41,13 @@ import androidx.compose.ui.input.pointer.pointerInput
  * 点击不受影响：`detectHorizontalDragGestures` 要过了 touch slop 才开始消费，
  * 单纯的按下-抬起（点按钮、点胶囊）不会被它吃掉。
  *
+ * ⚠️ **上面「子级先消费、我们再消费是幂等的」这条推理，只在
+ * 「我们过了 slop 之后才消费」时成立。** 别再往这里加「更保险」的消费 ——
+ * 一旦改成每帧无条件 `consume()`，就会变成 `blockTouches()` 曾经那个坑：
+ * 子级在 slop 阶段**并不消费**，它撞的是 `PointerEventPass.Final` 的消费确认，
+ * 结果是**子级的滚动永久起不来**（现象：快速甩能滑、慢慢拖完全拖不动）。
+ * 完整推导见 `docs/changes/block-touches-vs-scroll-gesture.md`。
+ *
  * ## 用在哪
  *
  * 只有书架的收藏分组条这一个调用点。以后任何「横向可滚的子块 + 外层是可滑 pager」

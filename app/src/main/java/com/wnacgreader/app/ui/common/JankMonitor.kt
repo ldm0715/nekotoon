@@ -31,6 +31,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `ActivityLifecycleCallbacks` 做前后台计数：全关时置 [inForeground] = false，
  * 回前台时**顺带重置上一帧时间**，后台那一段永远不进统计。
  *
+ * ## 它现在还兼管一件事：ADPF 的逐帧上报
+ *
+ * [FrameHint] 需要一个「每帧都会跑、且只在前后台之内跑」的时机，这里恰好有现成的
+ * 一个 —— 复用它，就不必再挂第二个 `Choreographer` 回调。两者的判据也一致：
+ * 都是「帧间隔」。**只上报，不改这里的掉帧判定**。
+ *
  * ## 开销
  *
  * 每帧一次纳级时间差比较（`doFrame` 里就一个减法和一个分支），不分配对象、
@@ -87,11 +93,20 @@ object JankMonitor {
             },
         )
 
+        // ADPF：把主线程（和渲染线程）登记成「有帧预算要守」的一组，
+        // 让 EAS 在选核时把它们往高容量/空闲的核上放。见 FrameHint 的 KDoc。
+        FrameHint.attach(context)
+
         val choreographer = Choreographer.getInstance()
         choreographer.postFrameCallback(object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
+                val gapNanos = frameTimeNanos - lastFrameNanos
                 if (inForeground) {
-                    val gapMs = (frameTimeNanos - lastFrameNanos) / 1_000_000L
+                    // 上报用的是纳秒原值，不是下面那个取整过的 ms —— ADPF 要的是
+                    // 「这一帧实际花了多久」，取整会把 8.33ms 的 120Hz 帧压成 8ms。
+                    FrameHint.report(gapNanos)
+
+                    val gapMs = gapNanos / 1_000_000L
                     if (gapMs >= THRESHOLD_MS) {
                         val now = System.currentTimeMillis()
                         if (now - lastLoggedAt >= LOG_COOLDOWN_MS) {

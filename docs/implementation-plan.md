@@ -484,6 +484,16 @@ GET {base}/?ctl=api&act={action}
 > 在 `Initial` 通道自己消费、不参与那套机制；三种模式的跳页
 > 一律改**瞬移**（原来单页 / 双页用 `animateScrollToPage`，会把路径上每一页都加载一遍）；
 > 预热抽成三模式共用、前后各 2 页；加尾页；上下滚动模式放大时当前页浮起成全屏单页。
+>
+> 2026-09-20（见 [`changes/block-touches-vs-scroll-gesture.md`](./changes/block-touches-vs-scroll-gesture.md)）：
+> **上面那个坑的根因填掉了，而且它当时的影响范围被低估了** ——
+> `ScrollableNode`（`scrollable` / `verticalScroll` / `LazyColumn` / `HorizontalPager`）
+> 和 M3 `Slider` 的 `DraggableNode` **是同一个 `DragGestureNode`**，
+> 所以「每帧 consume 所有 change」打死的不只是进度条，**二级页所有列表的慢速拖拽全中招**。
+> 现象是「**快速甩能滑 / 按住停一下再慢慢拖完全拖不动 / 等一会又能滑**」，
+> 和掉帧、网络都无关（`atrace` 里那份主线程搁浅是真的，但那是另一个病）。
+> `blockTouches()` 已改成**只消费 DOWN** —— 挡点击穿透只需要它；
+> `PageProgressBar` 保持自绘不动（触达区更大，换回 M3 `Slider` 没有收益）。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
   底部面板切换；**共享同一个页索引**，切换时位置保持

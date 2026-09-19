@@ -651,7 +651,114 @@ unzip -o -q "$AAR" classes.jar
 
 ---
 
-## 十五、本项目里的位置
+## 十五、★ 分析 atrace 原始 dump：从调度事件里读出「谁被饿着」
+
+`atrace` 抓下来的原始文件（`/sys/kernel/tracing/trace` 的文本 dump）看着像天书，
+但**只要里面同时有 `sched_switch` 和 `tracing_mark_write`，它就能回答「这一帧为什么没出来」**。
+2026-09-20 靠这套方法读出过一次主线程被系统搁置（见
+[changes/block-touches-vs-scroll-gesture](../changes/block-touches-vs-scroll-gesture.md) 和它引用的那份 trace）。
+
+### 文件长什么样
+
+```
+     ksoftirqd/0-13   (  13) [000] d..2. 167071.436702: sched_switch: prev_comm=… prev_pid=101 prev_prio=98 prev_state=S ==> next_comm=… next_pid=3522 next_prio=742002120
+      ↑comm-pid        ↑TGID  ↑CPU  ↑flags ↑时间戳            ↑事件名
+```
+
+字段位置**固定**（comm 里没有空格时）：`$1`=comm-pid、`$3`=TGID、
+`$4`=`[CPU]`、`$5`=flags、**`$6`=时间戳（带尾冒号）、`$7`=事件名**。
+
+⚠️ 动手前先确认两件事：
+
+1. **缓冲有没有绕圈。** 看文件头的 `entries-in-buffer/entries-written`：
+   两个数相等 = 一条没丢；后者更大 = 前面的已被覆盖，**早期数据不可信**。
+2. **`sched_waking` 和 `sched_wakeup` 的 `target_cpu` 可能不一样** ——
+   前者在选核之前，后者是真正入队时。**要看后者。**
+
+### 招式一：重建某个线程的 runnable 延迟
+
+「runnable 延迟」= 从被唤醒到真正上 CPU 的时长。这是**判断调度问题的第一指标**：
+正常是微秒级，几百毫秒就说明线程被饿着了。
+
+```bash
+awk -v T=<目标tid> '
+$6 ~ /^[0-9]+\.[0-9]+:$/ && ($7=="sched_switch:" || $7=="sched_waking:") {
+  ts=$6; sub(/:$/,"",ts); ts=ts+0
+  if($7=="sched_waking:"){
+    p=0; for(i=8;i<=NF;i++) if($i ~ /^pid=/){split($i,a,"=");p=a[2]+0;break}
+    if(p==T && !(T in rs)) rs[T]=ts          # 记下被唤醒的时刻
+    next
+  }
+  pp=0; np=0; ps="?"
+  for(i=8;i<=NF;i++){
+    if($i ~ /^prev_pid=/){split($i,a,"=");pp=a[2]+0}
+    else if($i ~ /^next_pid=/){split($i,a,"=");np=a[2]+0}
+    else if($i ~ /^prev_state=/){split($i,a,"=");ps=a[2]}
+  }
+  if(np==T){                                  # 它上 CPU 了
+    if(T in rs){ lat=ts-rs[T]; if(lat>0.020) printf "%.3f|%.1f|WAIT\n",rs[T],lat*1000; delete rs[T] }
+    st[T]=ts
+  } else if(pp==T){                           # 它让出 CPU 了
+    if(T in st){ d=ts-st[T]; if(d>0.020) printf "%.3f|%.1f|RUN\n",st[T],d*1000; delete st[T] }
+    if(ps=="R") rs[T]=ts; else delete rs[T]   # R = 被抢占，仍然 runnable
+  }
+}' atrace.txt | sort -t'|' -k2 -rn | head -30
+```
+
+⚠️ **两个最容易写错、而且错了不会报错的地方**：
+
+- **`sched_waking` 匹配 `/^pid=/`，`sched_switch` 要分别匹配 `prev_pid=` / `next_pid=`。**
+  别顺手把 `next_comm` 那个字符串拿去和数字比 —— `"myapp" == 30364` 在 awk 里
+  **恒为假**，结果是**一条都不输出**，看起来像「没问题」。
+- **`prev_state=R` 表示「被抢占但仍是 runnable」**，这时不能清掉唤醒时刻，
+  否则延迟会被少算。
+
+### 招式二：停顿发生时，别的核在干什么 ★
+
+**这一步才决定修法。** runnable 延迟长有两种完全不同的成因：
+「CPU 全被占满」（负载问题）和「有核空着却不给你」（调度问题）。
+
+⚠️ **累加器必须按 CPU 分开。** 本项目第一版写成全局累加器，把「无人切换的墙钟时间」
+全记到了最后一个核头上，据此得出过一个**完全错误**的结论。
+
+```bash
+awk -v T0=<起始秒> -v T1=<结束秒> '
+$6 ~ /^[0-9]+\.[0-9]+:$/ && $7=="sched_switch:" {
+  ts=$6; sub(/:$/,"",ts); ts=ts+0
+  cpu=$4; gsub(/[^0-9]/,"",cpu); cpu=cpu+0
+  nx=""; for(i=8;i<=NF;i++){ if($i ~ /^next_comm=/){split($i,a,"=");nx=a[2];break} }
+  if(prev_ts[cpu]!=""){                        # ← 必须按 cpu 索引
+    lo=(T0>prev_ts[cpu]?T0:prev_ts[cpu]); hi=(T1<ts?T1:ts)
+    if(hi>lo) win[cur[cpu]] += hi-lo
+  }
+  prev_ts[cpu]=ts; cur[cpu]=nx
+}
+END{ for(k in win) printf "%s %.1fms\n",k,win[k]*1000 }' atrace.txt | sort -k2 -rn
+```
+
+**读法**：出现大量 `swapper/N`（空闲任务）就是那些核闲着。
+**核闲着而目标线程 runnable → 调度问题；核全被占满 → 负载问题。**
+
+⭐ **顺带一个能直接指出成因的字段：`*_prio`。**
+Linux 里 **`prio < 100` 是 RT，`>= 100` 是 CFS（`120` = nice 0）**。
+如果目标线程迟迟上不了 CPU，而它要去的那个核上跑的是
+`kgsl_hwsched`(49) / `crtc_commit`(83) / `surfaceflinger`(97) / `rcuog`(98) 这类 **RT 线程** ——
+**CFS 线程无法抢占 RT 线程，nice −20 也不行。**
+
+### ⚠️ 这套数据能证明什么、不能证明什么
+
+它能证明**「这个线程被饿着了」**，**不能**直接证明「用户看到的症状就是它造成的」。
+
+本项目那次，饿着是真的（104 秒里 66 次 >20ms、累计 4521ms、最长 696.9ms，
+期间有 5 个核空闲）；但用户抱怨的「滑不动」最终是**完完全全另一个原因**
+（`blockTouches` 打死了手势，跟调度无关）。
+
+> **两条独立的病因可以同时存在。** 先证明哪一条对得上症状，再动手 ——
+> 别因为「观测很硬」就跳到「它就是元凶」。
+
+---
+
+## 十六、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
