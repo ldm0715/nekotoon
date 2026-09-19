@@ -11,7 +11,7 @@
 ![JDK](https://img.shields.io/badge/JDK-17-007396?logo=openjdk&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
 ![minSdk](https://img.shields.io/badge/minSdk-26-orange)
-![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4)
+![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
 一个第三方客户端，全部功能基于站点**自有接口**实现，不需要 HTML 解析、不需要登录、
