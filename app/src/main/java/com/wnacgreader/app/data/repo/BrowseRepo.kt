@@ -2,6 +2,7 @@ package com.wnacgreader.app.data.repo
 
 import com.wnacgreader.app.data.api.WnacgService
 import com.wnacgreader.app.data.api.apiUrl
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.api.dto.AlbumListData
 import com.wnacgreader.app.data.api.dto.CategoryTreeData
@@ -10,6 +11,19 @@ import com.wnacgreader.app.data.api.dto.RankingType
 import com.wnacgreader.app.data.api.dto.SuggestData
 import com.wnacgreader.app.data.api.unwrap
 import com.wnacgreader.app.data.net.LineManager
+import kotlin.random.Random
+
+/** 官方包里「热门推荐」的池子大小。**取值来自反编译产物，未经真机实锤**，见 [BrowseRepo.recommend]。 */
+private const val RECOMMEND_POOL = 200
+
+/**
+ * 抽样条数 = 详情页那一行要显示的张数。
+ *
+ * ⚠️ **`internal` 是有意的**：详情页渲染时还要拿它再 `take()` 一次兜底
+ * （服务端不认 `limit` 就会返回自己的默认条数）。两处各写一个 `3` 迟早会漂 ——
+ * 请求 3 张却渲染 4 张这种事不该靠人对齐。
+ */
+internal const val RECOMMEND_LIMIT = 3
 
 /**
  * 浏览相关的全部接口。
@@ -100,7 +114,56 @@ class BrowseRepo(
             apiUrl(base, "ranking", mapOf("type" to type.value, "page" to page.toString())),
         ).unwrap()
     }
+
+    /**
+     * 详情页「热门推荐」—— 从热门池里随机抽几本。
+     *
+     * 走的是同一个 `act=ranking`，但**不是排行榜**：它多带三个只有官方「推荐位」才用的参数
+     * （全包里 `pool` / `rand` 各自只出现在这一处调用，不在别的地方）。
+     *
+     * ## ⚠️ 参数取自官方包反编译，**未经真机实锤**
+     *
+     * 官方那次调用形如 `api('ranking', { rand, pool: 200, limit: 12 })`，
+     * 详情页那条轨道具体传什么值没能追到。服务端**静默忽略未知参数**
+     * （本项目已有两次实证，见 [albums] 与 `search` 的注释），所以最坏情况是
+     * 退化成一个普通榜单 —— 不报错、也不返回空。
+     *
+     * 验收判据：两本**不同分类**的作品拿到的推荐应该是两组不同作品；
+     * 若完全相同且恰好是周榜前几本，说明这几个参数被忽略了。
+     *
+     * ## 两个刻意的选择
+     *
+     * - **不传 `type`** —— 官方那次也没传。若参数全部被忽略，拿到的就是默认榜（周榜），
+     *   这是本功能可接受的下限。
+     * - `rand` 取 `[1, pool - limit]` 的随机整数。它的真实语义（随机种子 / 抽样偏移 /
+     *   开关真值）没能确证，而这个区间在三种解释下都成立：非零（开关为真）、
+     *   落在池子范围内（偏移合法）、每次不同（种子）。确证之后改这一行即可，调用方无感。
+     *
+     * [cateId] 为 0（「未分类」）时**不传** —— 传 0 等于把池子抽空。
+     */
+    suspend fun recommend(cateId: Int): List<AlbumBrief> = lines.withLine { base ->
+        service.ranking(
+            apiUrl(
+                base,
+                "ranking",
+                recommendQuery(cateId, Random.nextInt(1, RECOMMEND_POOL - RECOMMEND_LIMIT + 1)),
+            ),
+        ).unwrap().list
+    }
 }
+
+/**
+ * [BrowseRepo.recommend] 的查询参数。**独立成函数是为了让 `ApiUrlsTest` 能钉住真实的那个 map** ——
+ * 在测试里重抄一遍参数表只能证明 `apiUrl` 没坏，证明不了这里没写错名字
+ * （`cate` / `cate_id` 那次就是这么栽的：服务端静默忽略，没有任何报错可循）。
+ */
+internal fun recommendQuery(cateId: Int, rand: Int): Map<String, String?> = mapOf(
+    "rand" to rand.toString(),
+    "pool" to RECOMMEND_POOL.toString(),
+    "limit" to RECOMMEND_LIMIT.toString(),
+    // cateId = 0 是「未分类」，传 0 等于把池子抽空 —— 这种情况不传
+    "cate_id" to cateId.takeIf { it > 0 }?.toString(),
+)
 
 /** 详情。 */
 class DetailRepo(

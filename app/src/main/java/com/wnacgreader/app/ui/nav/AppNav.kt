@@ -476,10 +476,26 @@ fun AppNavHost(
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
+                        // 一步回首页。两件事都要做，缺一不可：
+                        //  ① 把 tab 层切回首页 —— 否则弹回 tab 层时露出的是
+                        //     进去之前那个 tab（从书架点进来的就是书架）。
+                        //  ② 一次弹掉**所有**二级页。`popBackStack(SHELL, inclusive = false)`
+                        //     正好是这个语义：压在根空壳之上的全清（详情 → 详情 → …）。
+                        // 用 animateScrollToPage 而不是 scrollToPage：pager 在 NavHost 之下、
+                        // 始终在组合里，出场的 240ms 里会被看见，瞬移会像画面被切了一下。
+                        // 同 BackHandler 里那处的做法。
+                        onBackToHome = {
+                            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+                            navController.popBackStack(Routes.SHELL, inclusive = false)
+                        },
                         onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
                         // 点标签 = 搜这个词。push 而不是 popUpTo ——
                         // 系统返回键应该回到这本作品的详情页。
                         onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
+                        // 点「热门推荐」= 进那本的详情页。同样 push 而不是 popUpTo ——
+                        // 系统返回键应该回到刚才那本，而不是直接弹回列表。
+                        // 会一路叠上去，但每层都是用户主动点的，返回键逐层退正好。
+                        onAlbumClick = { album -> navController.navigate(Routes.detail(album.id)) },
                         // 点详情页那行下载状态 = 去下载页。走**影子路由**而不是 pager 的
                         // 第 3 页：那样 pop 之后会退回 tab 层，用户看完进度想回详情
                         // 还得重新找一遍。压在上面、返回回到详情才对。

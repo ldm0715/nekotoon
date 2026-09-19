@@ -396,6 +396,7 @@ GET {base}/?ctl=api&act={action}
 | 搜索 | `search` | **`kw`**, `page` |
 | 联想 | `suggest` | **`kw`** |
 | 排行 | `ranking` | `type`(day/week/month/year/all), `page` |
+| 详情·热门推荐 | `ranking`（抽样模式） | `pool`, `limit`, `rand`（+ 可选 `cate_id`），**不带 `type`** |
 | 详情 | `detail` | `aid` |
 | **阅读** | `pages` | `aid` |
 | 评论 | `comments` | `aid`, `page` |
@@ -409,6 +410,9 @@ GET {base}/?ctl=api&act={action}
 3. `app_config` 的 `data.payload` 是 **JSON 字符串**，需要二次解析
 4. `albums` **不支持排序**，不要做「按图片数排序」这类功能
 5. `ranking` 的 `type` 传错**静默回退**到默认榜，不报错
+6. `ranking` 的**抽样模式**（`pool`/`limit`/`rand`，详情页「热门推荐」用）
+   ⚠️ **取自官方 APK 反编译，未经真机验证**，见 [`reader-api.md` §3.7.1](./reader-api.md)。
+   被忽略时的下限是退化成默认榜（周榜），不会坏
 
 ---
 

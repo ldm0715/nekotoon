@@ -5,16 +5,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.ProgressEntity
 import com.wnacgreader.app.data.download.DownloadScheduler
+import com.wnacgreader.app.data.repo.BrowseRepo
 import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
 import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.data.repo.ReaderRepo
+import com.wnacgreader.app.data.repo.RECOMMEND_LIMIT
 import com.wnacgreader.app.data.repo.toEntity
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.friendlyMessage
@@ -39,6 +42,12 @@ data class DetailUiState(
     val previewPages: List<ReaderPage> = emptyList(),
     val previewLoading: Boolean = false,
     val previewError: String? = null,
+    /**
+     * 「热门推荐」那三本。和 [previewPages] 一样是增值信息 —— 拿不到不影响详情页可用。
+     * 但**失败要留个错**（[recommendError]），静默消失会被读成「这本没有推荐」。
+     */
+    val recommend: List<AlbumBrief> = emptyList(),
+    val recommendError: String? = null,
     /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画勾选框，不显示计数。 */
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
@@ -54,6 +63,7 @@ class DetailViewModel(
 ) : ViewModel() {
 
     private val repo: DetailRepo = container.detailRepo
+    private val browse: BrowseRepo = container.browseRepo
     private val library: LibraryRepo = container.libraryRepo
     private val readerRepo: ReaderRepo = container.readerRepo
     private val downloads: DownloadRepo = container.downloadRepo
@@ -98,6 +108,9 @@ class DetailViewModel(
                     _state.update { it.copy(detail = detail, loading = false) }
                     // 记一笔浏览：写元数据 + 刷 viewedAt。书架靠这张表取标题和封面。
                     runCatching { library.recordViewed(detail) }
+                    // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
+                    // 推荐要按当前作品的分类去抽，而 cate_id 只有详情回来之后才知道。
+                    loadRecommend(detail.cate_id)
                 }
                 .onFailure { e ->
                     _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
@@ -141,6 +154,36 @@ class DetailViewModel(
 
     /** 预览那一块的重试。不重拉详情本身 —— 详情已经拿到了。 */
     fun retryPreview() = loadPreview()
+
+    /**
+     * 拉「热门推荐」那三本。
+     *
+     * 和 [loadPreview] 同一套待遇：**失败不影响详情页本身**，只在它那一块显示一句错误。
+     *
+     * 拿到之后先**滤掉自己再截断** —— 服务端未必会把当前这本排除掉（推荐池是随机抽的），
+     * 而「推荐你自己」在详情页里看着就是坏的。截断兼作兜底：服务端若不认 `limit`，
+     * 会返回它自己的默认条数，直接渲染会把这一行撑爆。
+     */
+    private fun loadRecommend(cateId: Int) {
+        _state.update { it.copy(recommendError = null) }
+        viewModelScope.launch {
+            runCatching { browse.recommend(cateId) }
+                .onSuccess { albums ->
+                    _state.update {
+                        it.copy(recommend = albums.filterNot { a -> a.id == aid }.take(RECOMMEND_LIMIT))
+                    }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(recommendError = e.friendlyMessage()) }
+                }
+        }
+    }
+
+    /** 推荐那一块的重试。 */
+    fun retryRecommend() {
+        val cateId = _state.value.detail?.cate_id ?: return
+        loadRecommend(cateId)
+    }
 
     fun toggleFavorite() {
         val detail = _state.value.detail ?: return

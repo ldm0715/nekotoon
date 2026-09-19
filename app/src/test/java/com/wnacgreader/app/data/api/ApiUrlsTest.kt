@@ -1,5 +1,6 @@
 package com.wnacgreader.app.data.api
 
+import com.wnacgreader.app.data.repo.recommendQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +46,28 @@ class ApiUrlsTest {
         // （pages 都是 24910），不报错也不返回空。
         // 症状是「点任何分类列表都不变」——所以这条必须钉死。
         assertFalse("不能用 cate", url.contains("cate=5"))
+    }
+
+    @Test
+    fun `推荐位参数名必须是 rand 加 pool 加 limit`() {
+        val url = apiUrl(base, "ranking", recommendQuery(cateId = 5, rand = 42))
+
+        assertTrue("必须带 rand", url.contains("rand=42"))
+        assertTrue("必须带 pool=200", url.contains("pool=200"))
+        assertTrue("必须带 limit=3", url.contains("limit=3"))
+        assertTrue("必须带 cate_id", url.contains("cate_id=5"))
+        // ⚠️ 官方那次调用没传 type。传了的话「参数被忽略就退化成默认榜」这条下限就不成立了 ——
+        // 反而会明确锁死在某个榜上。
+        assertFalse("不能带 type", url.contains("type="))
+    }
+
+    @Test
+    fun `cate_id 为 0 时不传`() {
+        val url = apiUrl(base, "ranking", recommendQuery(cateId = 0, rand = 42))
+
+        assertTrue(url.contains("rand=42"))
+        // 0 是「未分类」，传过去等于把池子抽空
+        assertFalse("未分类不能传 cate_id", url.contains("cate_id"))
     }
 
     @Test

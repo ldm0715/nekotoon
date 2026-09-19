@@ -15,7 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.coverUrl
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
@@ -92,10 +95,19 @@ fun DetailScreen(
     viewModel: DetailViewModel,
     imgDomains: List<String>,
     onBack: () -> Unit,
+    /**
+     * 一步退回首页，把压在详情上面的**所有**二级页一起弹掉。
+     *
+     * 存在的理由：详情页可以一路点推荐叠下去（详情 → 详情 → …），
+     * 也可能从搜索/标签拐进来，连按返回键爬回首页要好几次。
+     */
+    onBackToHome: () -> Unit,
     /** `startPage` 为 null 表示按保存的进度继续；给了值就落到那一页（从预览缩略图进来）。 */
     onRead: (startPage: Int?) -> Unit,
     /** 点标签 = 用这个词去搜。 */
     onTagClick: (String) -> Unit,
+    /** 点「热门推荐」里的一本 = 进那本的详情页。 */
+    onAlbumClick: (AlbumBrief) -> Unit,
     /** 点内容区那行下载状态 = 去下载页看进度。 */
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,6 +123,12 @@ fun DetailScreen(
         AppTopBar(
             onBack = onBack,
             actions = {
+                // 「回到首页」**无条件显示**，和下面那两个不一样 ——
+                // 它的用途是「从任意深度一次出来」，详情没加载出来时（转圈/报错）
+                // 恰恰是最想一键脱身的时候，这时候把它藏掉等于没有。
+                IconButton(onClick = onBackToHome) {
+                    Icon(Icons.Outlined.Home, contentDescription = "回到首页")
+                }
                 // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
                 // 详情没读出来之前这些都没有，所以加载完再显示。
                 state.detail?.let { detail ->
@@ -148,9 +166,13 @@ fun DetailScreen(
                 previewPages = state.previewPages,
                 previewError = state.previewError,
                 onRetryPreview = viewModel::retryPreview,
+                recommend = state.recommend,
+                recommendError = state.recommendError,
+                onRetryRecommend = viewModel::retryRecommend,
                 onOpenDownloads = onOpenDownloads,
                 onRead = onRead,
                 onTagClick = onTagClick,
+                onAlbumClick = onAlbumClick,
             )
         }
     }
@@ -180,9 +202,13 @@ private fun DetailContent(
     previewPages: List<ReaderPage>,
     previewError: String?,
     onRetryPreview: () -> Unit,
+    recommend: List<AlbumBrief>,
+    recommendError: String?,
+    onRetryRecommend: () -> Unit,
     onOpenDownloads: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
+    onAlbumClick: (AlbumBrief) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -282,19 +308,45 @@ private fun DetailContent(
                 onOpenAll = { onRead(null) },
             )
         } else if (previewError != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "内容预览没加载出来",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onRetryPreview) { Text("重试") }
-            }
+            InlineRetryRow(text = "内容预览没加载出来", onRetry = onRetryPreview)
         }
+
+        // 热门推荐。和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，
+        // 不该在详情页上留个错误块），但**加载失败要给出重试** ——
+        // 静默消失会被读成「这本没有推荐」。
+        if (recommend.isNotEmpty()) {
+            RecommendRow(
+                albums = recommend,
+                imgDomains = imgDomains,
+                onAlbumClick = onAlbumClick,
+            )
+        } else if (recommendError != null) {
+            InlineRetryRow(text = "热门推荐没加载出来", onRetry = onRetryRecommend)
+        }
+    }
+}
+
+/**
+ * 「某某没加载出来 · 重试」那一行。详情页有两处增值信息用同一种失败形态
+ * （内容预览、热门推荐），抄两份迟早只改一处。
+ *
+ * 用 `bodySmall` + `onSurfaceVariant`：这是一句解释，不是错误 ——
+ * 出错的区块本身已经整块消失了，再给它上 `error` 红会和「详情加载失败」
+ * 那个全屏 `ErrorBox` 抢注意力。
+ */
+@Composable
+private fun InlineRetryRow(text: String, onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) { Text("重试") }
     }
 }
 
