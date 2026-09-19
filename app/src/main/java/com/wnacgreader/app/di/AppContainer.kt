@@ -224,10 +224,15 @@ class AppContainer(context: Context) {
     /**
      * 冷启动恢复下载队列。把残留的 `RUNNING` 收回 `QUEUED`，再补满并发位。
      *
-     * ⚠️ **必须由 `App.onCreate` 在 `initWorkManager()` 之后调用，不能塞进 `init{}`。**
+     * ⚠️ **必须在 `initWorkManager()` 之后调用，不能塞进 `init{}`。**
      * manifest 里移除了 `androidx.startup` 的 `WorkManagerInitializer`，
      * 构造容器时 WorkManager 还没初始化，[DownloadScheduler.pump] 里的
      * `WorkManager.getInstance(...)` 会抛 `IllegalStateException`。
+     *
+     * 调用点在 `ui/proxy/ProxyGate.kt`（**放行之后**），不再在 `App.onCreate` ——
+     * 那是「代理检测门禁」要求的：用户还没决定要不要继续之前，不能先把排队中的下载
+     * 交给 WorkManager 去发图片请求。工作管理器本身不受影响，它自己库里残留的任务
+     * 照旧按约束重跑。
      *
      * ⚠️ 两步必须**在同一个 `launch` 里顺序执行**：`requeueUnfinished` 写的是 DB，
      * `pump` 读的也是 DB，拆成两条协程的话 pump 可能读到改之前的状态 ——
@@ -235,13 +240,24 @@ class AppContainer(context: Context) {
      *
      * 进程被杀时 WorkManager 那边的任务**仍然存在**，会在条件满足时重跑，
      * 所以 UI 上写「排队中」才对（这也是 `requeueUnfinished` 的理由）。
+     *
+     * ## 为什么自己要带一次性护栏
+     *
+     * 调用点从 `Application.onCreate`（进程内必然只跑一次）挪到了组合层，
+     * 而组合层会因为配置变更重跑。没有护栏的话，`requeueUnfinished` 会在用户
+     * 正用着的时候再来一次 —— 把**正在下载**的行打回 `QUEUED`，而
+     * `DownloadScheduler.MAX_CONCURRENT` 那个并发位是靠 DB 状态算的，会被算乱。
      */
     fun bootstrapDownloads() {
+        if (!bootstrapped.compareAndSet(false, true)) return
         scope.launch {
             runCatching { database.downloadDao().requeueUnfinished(System.currentTimeMillis()) }
             runCatching { DownloadScheduler.pump(appContext, downloadRepo) }
         }
     }
+
+    /** [bootstrapDownloads] 的一次性护栏。见那边的说明。 */
+    private val bootstrapped = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private companion object {
         const val MEMORY_CACHE_FRACTION = 0.25

@@ -118,6 +118,7 @@ class SettingsStore(
         val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
+        val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -254,6 +255,21 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.HIDE_RECENTS] ?: true }
 
     suspend fun setHideRecents(enabled: Boolean) = edit { it[Keys.HIDE_RECENTS] = enabled }
+
+    /**
+     * 启动时检查系统有没有开代理 / VPN，没开就拦一道提醒。
+     *
+     * ⚠️ **读不到时默认 `false`（关闭）—— 这个默认值刻意【不是】安全侧**，
+     * 和 [workMode] 默认 MOSAIC、[hideRecents] 默认 `true` 那条规矩相反。
+     *
+     * 理由是这是**用户明确选的 opt-in**：它是「提醒」而不是「内容遮盖」，
+     * 拦下来会挡住整个应用，对不用代理的人是纯粹的打扰。后来者不要"顺手改成安全侧"——
+     * 那会让升级上来的用户全部被一个他们没要求过的全屏提醒挡住。
+     */
+    val proxyGuard: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.PROXY_GUARD] ?: false }
+
+    suspend fun setProxyGuard(enabled: Boolean) = edit { it[Keys.PROXY_GUARD] = enabled }
 
     suspend fun setWorkMode(mode: WorkMode) = edit {
         it[Keys.WORK_MODE] = mode.name

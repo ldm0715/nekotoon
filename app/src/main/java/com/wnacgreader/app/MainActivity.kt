@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.ui.lock.AppLockGate
 import com.wnacgreader.app.ui.nav.AppNavHost
+import com.wnacgreader.app.ui.proxy.ProxyGate
 import com.wnacgreader.app.ui.theme.WnacgReaderTheme
 
 /**
@@ -88,7 +89,15 @@ class MainActivity : FragmentActivity() {
                 // onExit 有两个来源：这里的「输错满 5 次」和下面首页的「再返回一次退出」。
                 // AppNavHost 与这个门都不持有 Activity，退出的意图全部由宿主传进去。
                 AppLockGate(container = container, onExit = { finish() }) {
-                    AppNavHost(container, onExit = { finish() })
+                    // 代理检测门。**套在启动密码门之内** —— 顺序是「先用密码进去，
+                    // 再被问代理」，而不是反过来：没解锁的人不该先看到任何关于
+                    // 这个应用在访问什么的提示。
+                    //
+                    // 它同样是**替换**内容而不是盖在上面（理由见 `ProxyGate` 的 KDoc），
+                    // 所以「仍然继续」之前 `AppNavHost` 不组合、不发任何请求。
+                    ProxyGate(container = container, onExit = { finish() }) {
+                        AppNavHost(container, onExit = { finish() })
+                    }
                 }
             }
         }

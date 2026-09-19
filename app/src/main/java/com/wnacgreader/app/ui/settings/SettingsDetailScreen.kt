@@ -57,6 +57,7 @@ fun SettingsDetailScreen(
             SettingsSection.WORK_MODE -> WorkModeSection(viewModel, onBack)
             SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
+            SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
             SettingsSection.API_LINES -> ApiLinesSection(viewModel, onBack)
             SettingsSection.IMG_LINES -> ImgLinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)

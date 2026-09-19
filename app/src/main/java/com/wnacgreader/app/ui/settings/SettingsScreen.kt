@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +64,7 @@ fun SettingsScreen(
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
+    val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
@@ -116,6 +118,15 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Password,
                         summary = lockState.summary(),
                         onClick = { onOpenSection(SettingsSection.APP_LOCK) },
+                        showDivider = true,
+                    )
+                    // 排在这里而不是「网络」组里：它拦的是「你在裸奔」，是隐私问题，
+                    // 不是「线路快不快」。和启动密码同属一组，用户找起来也顺。
+                    SettingsNavRow(
+                        title = "代理检测",
+                        icon = Icons.Outlined.Shield,
+                        summary = if (proxyGuard) "已开启" else "已关闭",
+                        onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
                         showDivider = true,
                     )
                     SettingsNavRow(

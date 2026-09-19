@@ -23,10 +23,16 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         // 逐帧掉帧日志（tag = JankMonitor）。Choreographer 自带的那条只报 500ms 以上，
         // 这台机型的 gfxinfo 又拿不到 —— 100~500ms 的偶发卡顿只能靠它数出来。
         JankMonitor.start(this)
+        // ⚠️ 必须在 `container.bootstrapDownloads()` 之前 —— 那个会调
+        // `WorkManager.getInstance(...)`，而 manifest 里移除了 `androidx.startup`
+        // 的初始化器，不先跑这一句就会抛 `IllegalStateException`。
+        //
+        // `bootstrapDownloads()` 的调用点**不在这里**了，在 `ui/proxy/ProxyGate.kt`：
+        // 启动代理门禁要求「用户点『仍然继续』之前不发任何请求」，而它会把排队中的
+        // 下载交给 WorkManager 去跑。这里仍然要初始化 WorkManager —— 它是
+        // 「挡住 WorkManager」还是「只挡应用自己的入队动作」的分界，
+        // 目前选的是后者，WorkManager 自身库里残留的任务照旧按约束重跑。
         initWorkManager()
-        // ⚠️ 顺序是硬要求：`bootstrapDownloads` 会调 `WorkManager.getInstance(...)`
-        // 去补下载队列的并发位，而 WorkManager 这时候才刚初始化完。
-        container.bootstrapDownloads()
     }
 
     /**

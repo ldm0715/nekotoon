@@ -158,10 +158,14 @@ wnacgReader/
         │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
         │   └── java/com/wnacgreader/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
+        │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——
+        │       │                             `bootstrapDownloads()` 归启动门禁放行后调
         │       ├── MainActivity.kt        ★ 主题模式解析 + 状态栏图标手动翻
         │       │                          ⚠️ 继承 **FragmentActivity**（不是 ComponentActivity）——
         │       │                             只为 BiometricPrompt，仍然不依赖 appcompat；
-        │       │                             内容包在 `AppLockGate` 里，见 app-lock.md
+        │       │                             内容包在两层启动门里，由外到内：
+        │       │                             `AppLockGate` → `ProxyGate` → `AppNavHost`
+        │       │                             （两层都是**替换**内容而不是叠加，见 app-lock.md / proxy-guard.md）
         │       ├── di/AppContainer.kt     手写依赖容器（不用 Hilt）
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/

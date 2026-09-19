@@ -20,6 +20,13 @@ enum class SettingsSection(val id: String, val title: String) {
      * 而设置主页那组的语义是「按主题分组」，不是「一个二级页只能有一个成员」。
      */
     APP_LOCK("app-lock", "启动密码"),
+    /**
+     * 启动时的代理检测门禁。
+     *
+     * 和 [APP_LOCK] 一样是「隐私」**组**里的一个一级入口，不塞进 [PRIVACY] 页里 ——
+     * 同一条理由：主页那一组是按主题分组，不是「一个二级页只能有一个成员」。
+     */
+    PROXY_GUARD("proxy-guard", "代理检测"),
     API_LINES("api-lines", "接口线路"),
     IMG_LINES("img-lines", "图片线路"),
     DOH("doh", "DoH 端点"),

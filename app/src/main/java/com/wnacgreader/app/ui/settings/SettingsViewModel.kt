@@ -37,6 +37,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
+     * 启动时检查代理。
+     *
+     * ⚠️ 初值 `false` —— 和 [hideRecents] / [workMode] 的「安全侧」规矩**相反**。
+     * 这个功能是用户显式打开的 opt-in（理由见 `SettingsStore.proxyGuard` 的注释），
+     * 设置页当然要如实显示「已关闭」，不能先假装打开。
+     */
+    val proxyGuard: StateFlow<Boolean> = container.settings.proxyGuard
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
      * 启动密码的凭据。
      *
      * ⚠️ 初值取 [AppLockState.Unknown] 而不是 `Off` —— 这里"安全侧"的取法和
@@ -116,6 +126,16 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setHideRecents(enabled: Boolean) {
         viewModelScope.launch { container.settings.setHideRecents(enabled) }
+    }
+
+    /**
+     * 改「启动时检查代理」。
+     *
+     * 同 [setHideRecents]，**不用**显式回灌 —— `ProxyGate` 是订阅这个 Flow 的，
+     * 写完下次冷启动就按新值走（当次进程不重测，那是 `ProxyGateViewModel` 的语义）。
+     */
+    fun setProxyGuard(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setProxyGuard(enabled) }
     }
 
     // ---- 启动密码 ----
