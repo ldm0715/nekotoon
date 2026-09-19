@@ -44,12 +44,12 @@ class ImageDomainProbe(
     }
 
     /**
-     * **串行**测每个域名，返回 `域名 -> TTFB(ms)`。失败的域名不出现在结果里。
+     * 测每个域名，返回 `域名 -> TTFB(ms)`。失败的域名不出现在结果里。
      *
-     * ⚠️ **串行是有意的，别改回并发。** 几个域名从同一条出口并发打出去会互相抢带宽，
-     * 量到的 TTFB 里混进了排队时间，横向量出来的快慢就不可比了 ——
-     * 和 `LineManager.probeSerially` 同一条理由（那边记着这个坑踩过一次的经过）。
-     * 少发并发请求是顺带的收益。
+     * **串行 + 固定间隔**，两件事都由 [probeSequentially] 负责 ——
+     * 和接口线路那套**共用同一个实现**（它们的形态完全一样：同一个探测 client、
+     * 同样绕开限速器、同样一条接一条）。一开始这两段各写了一遍，
+     * 结果就是「只给接口加了间隔、图片忘了」。
      *
      * 两个回调让调用方能**逐条**反映进度：`onStart` 在开始测某个域名前，
      * `onResult` 在它出结果后（失败的也会回调，`ms` 为 null）。
@@ -67,14 +67,17 @@ class ImageDomainProbe(
         onStart: (String) -> Unit = {},
         onResult: (String, Long?) -> Unit = { _, _ -> },
     ): Map<String, Long> {
-        val result = mutableMapOf<String, Long>()
-        for (domain in domains) {
-            onStart(domain)
-            val ms = measure(raw, domain)
-            if (ms != null) result[domain] = ms
-            onResult(domain, ms)
-        }
-        return result
+        val measured = mutableMapOf<String, Long>()
+        probeSequentially(
+            items = domains,
+            action = { domain -> measure(raw, domain) },
+            onStart = onStart,
+            onResult = { domain, ms ->
+                if (ms != null) measured[domain] = ms
+                onResult(domain, ms)
+            },
+        )
+        return measured
     }
 
     private suspend fun measure(raw: String, domain: String): Long? = withContext(Dispatchers.IO) {

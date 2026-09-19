@@ -1,5 +1,6 @@
 package com.wnacgreader.app.data.net
 
+import android.os.SystemClock
 import android.util.Log
 import com.wnacgreader.app.data.api.apiBodyCode
 import com.wnacgreader.app.data.api.apiUrl
@@ -65,6 +66,15 @@ data class LinesUiState(
     val probingBase: String? = null,
     /** **正在探测的那一个**图片域名。同上，串行所以是单值。 */
     val probingImgDomain: String? = null,
+    /**
+     * 整轮接口测速的冷却截止时刻（`SystemClock.elapsedRealtime()`）。
+     *
+     * `0` = 没有冷却。**只由 [LineManager.refresh] 设**，[LineManager.probeOne] 不设 ——
+     * 单条测速只发 1 个请求，是排查工具，不该被冷却挡。
+     *
+     * ⚠️ 用 `elapsedRealtime` 而不是墙钟：用户改系统时间不该能绕过冷却。
+     */
+    val probeCooldownUntilMs: Long = 0L,
     val lastError: String? = null,
 ) {
     /**
@@ -172,7 +182,18 @@ class LineManager(
      * 平时不测速时，用的始终是用户上次定下的那条，不会自己漂。
      */
     suspend fun refresh() {
-        _state.update { it.copy(probing = true, lastError = null) }
+        // 冷却期内直接不动。界面那边也会把 ↻ 换成倒计时，这里是第二道闸 ——
+        // 别指望界面永远拦住（快速连点、无障碍服务、程序化调用都能绕过去）。
+        val now = SystemClock.elapsedRealtime()
+        if (now < _state.value.probeCooldownUntilMs) {
+            Log.d(TAG, "测速冷却中，跳过这轮")
+            return
+        }
+        // 冷却从**这一轮开始**计时，不是结束后 ——
+        // 否则"开始 → 立刻取消 → 再开始"可以无限重试。
+        _state.update {
+            it.copy(probing = true, lastError = null, probeCooldownUntilMs = now + PROBE_COOLDOWN_MILLIS)
+        }
         try {
             // ⚠️ **探测顺序 = 显示顺序。**
             //
@@ -343,9 +364,22 @@ class LineManager(
      * 平时固定用一条，想换就手动测一次。
      */
     suspend fun probeImgDomains(): Map<String, Long> {
-        // ⚠️ 同时把 `imgRtt` 清空：这是一轮**重新测量**，留着上一轮的数字会让
+        // 冷却 / 计时和接口那一轮**共用同一个时钟**：从服务端看就是同一个 IP、
+        // 同一套限制，用户也不该刚测完线路就立刻再打一轮图片。
+        val now = SystemClock.elapsedRealtime()
+        if (now < _state.value.probeCooldownUntilMs) {
+            Log.d(TAG, "测速冷却中，跳过图片这一轮")
+            return emptyMap()
+        }
+        // 同时把 `imgRtt` 清空：这是一轮**重新测量**，留着上一轮的数字会让
         // 「已经测过、还在测」两种行看起来一样。清掉之后数字逐条落回来，进度一目了然。
-        _state.update { it.copy(probingImg = true, imgRtt = emptyMap()) }
+        _state.update {
+            it.copy(
+                probingImg = true,
+                imgRtt = emptyMap(),
+                probeCooldownUntilMs = now + PROBE_COOLDOWN_MILLIS,
+            )
+        }
         try {
             val raw = imgProbe.sample()
             if (raw == null) {
@@ -417,7 +451,8 @@ class LineManager(
     }
 
     /** 手动固定一个图片域名。 */
-    suspend fun selectImgDomain(domain: String) {        _state.update { it.copy(pinnedImgDomain = domain) }
+    suspend fun selectImgDomain(domain: String) {
+        _state.update { it.copy(pinnedImgDomain = domain) }
         settings.setPinnedImgDomain(domain)
     }
 
@@ -454,40 +489,21 @@ class LineManager(
     )
 
     /**
-     * **串行**探测：一条测完再测下一条。
-     *
-     * ## ⚠️ 并发在这里是**有害的**，不是"保守起见"
-     *
-     * 几条线路从同一个出口并发打出去会互相抢带宽，量到的 RTT 里混进了排队时间 ——
-     * 横向量出来的快慢**不可比**。同一个坑这个项目已经踩过一次：
-     * `phase-5-line-pinning-and-image-domains.md` 记着「7 条线路抢 4 个 permit，
-     * 后 3 条把排队时间算进了 RTT，探测出来的『最快线路』有相当概率是随机的」。
-     *
-     * 少发并发请求是顺带的收益，**准确性才是主要理由**。
-     *
-     * ## 取消的语义
-     *
-     * 普通 `for` 循环，所以在 `probe()` 那个挂起点上是可取消的 —— 用户退出页面就停。
-     * ⚠️ 但**正在飞的那个请求打断不了**：`probe()` 是阻塞式 OkHttp 包在
-     * `withContext(IO)` 里，协程取消只能让它**不再往下走**。单条最多等 5s 超时，
-     * 可以接受；别为此把 `probe()` 改成异步调用。
-     *
-     * 回调都在 IO/调用方的协程里执行，调用方负责往 `_state` 里写。
+     * 串行探一组线路。间隔、取消语义全在 [probeSequentially] 里 —— 和图片域名那套
+     * **共用同一个实现**，改节奏只改那一处。
      */
     private suspend fun probeSerially(
         bases: List<String>,
         onStart: suspend (String) -> Unit = {},
         onResult: suspend (ProbeResult) -> Unit = {},
-    ): List<ProbeResult> {
-        val results = mutableListOf<ProbeResult>()
-        for (base in bases) {
-            onStart(base)
-            val result = probe(base)
-            results += result
-            onResult(result)
-        }
-        return results
-    }
+    ): List<ProbeResult> = probeSequentially(
+        items = bases,
+        // `probe()` 永远不返回 null（连不上也是一条 rtt=null 的 Line），
+        // 所以这里的 `result != null` 判断是形式上的。
+        action = { base -> probe(base) },
+        onStart = onStart,
+        onResult = { _, result -> result?.let { onResult(it) } },
+    )
 
     private suspend fun probe(base: String): ProbeResult = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
@@ -560,6 +576,24 @@ class LineManager(
          */
         private const val THROTTLED_MESSAGE =
             "接口限速中（请求过于频繁）—— 不是线路问题。别继续测速了，换个网络或过一会儿再试"
+
+        /**
+         * 一轮测速之后的冷却（**接口和图片共用**）。
+         *
+         * 把「别反复测」从**建议**变成**机制** —— 页面顶上那条提醒谁都会划过去，
+         * 但按钮点不动是真的点不动。冷却从**这一轮开始**就计时（不是结束后），
+         * 所以"取消再立刻重来"也绕不过去。
+         *
+         * 两边共用一个时钟：从服务端看就是同一个 IP、同一套限制，
+         * 用户也不该刚测完线路就立刻再打一轮图片。
+         *
+         * ⚠️ 只挡整轮。单条测速（每行的 ⊖）**不受冷却影响** —— 它只发 1 个请求，
+         * 而且是排查某一条线路的工具，被冷却挡住就失去意义了。
+         *
+         * 两条探测之间的间隔不在这里，见 `ProbeSequence.kt` 的 `PROBE_GAP_MILLIS` ——
+         * 那个由接口和图片**共用的那套串行探测**统一执行。
+         */
+        private const val PROBE_COOLDOWN_MILLIS = 60_000L
 
         /** 本地种子。首次启动时服务端列表还是空的，只能靠这几条先连上。 */
         val SEED_LINES = listOf(

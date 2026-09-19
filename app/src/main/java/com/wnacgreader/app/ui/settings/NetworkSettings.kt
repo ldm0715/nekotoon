@@ -1,7 +1,9 @@
 package com.wnacgreader.app.ui.settings
 
+import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +50,7 @@ import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.common.color
 import com.wnacgreader.app.ui.common.speedTierOf
 import com.wnacgreader.app.ui.theme.Spacing
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -113,6 +118,7 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             )
                             ProbeButton(
                                 probing = lines.probing,
+                                cooldownUntilMs = lines.probeCooldownUntilMs,
                                 description = "重新测速接口线路",
                                 onProbe = { scope.launch { viewModel.refreshLines() } },
                             )
@@ -154,6 +160,9 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             )
                             ProbeButton(
                                 probing = lines.probingImg,
+                                // 图片那一组和接口**共用同一个冷却时钟** ——
+                                // 从服务端看就是同一个 IP、同一套限制。
+                                cooldownUntilMs = lines.probeCooldownUntilMs,
                                 description = "重新测速图片域名",
                                 onProbe = { scope.launch { viewModel.probeImgDomains() } },
                             )
@@ -375,22 +384,76 @@ private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
 /**
  * 分组标题右侧的测速按钮。
  *
- * ⚠️ 测的时候**换成转圈，不写「在测」这种文字** —— 状态由图形说。
+ * 三种形态，都在**同一个 48dp 槽位**里（宽度不跳，右边的按钮不会跟着挪）：
+ *
+ * | 状态 | 长什么样 |
+ * |---|---|
+ * | 正在测 | 转圈 |
+ * | 冷却中 | **剩余秒数** |
+ * | 空闲 | ↻ 图标 |
+ *
+ * ⚠️ 测的时候**换成转圈、冷却时换成秒数，都不写「在测」「请等待」这类文字** ——
+ * 状态由图形和数字说。
+ *
  * ⚠️ 是 `strokeWidth` 不是靠 `size` 收线宽：`Modifier.size` 是把整个**指示器**
  * 缩到和图标同级（不给的话它会撑满 IconButton 的 48dp，变成一个细的大圈）。
+ *
+ * @param cooldownUntilMs 冷却截止时刻（`elapsedRealtime`）。`0` = 没有冷却 ——
+ *   图片那一组传 `0`，见 `LineManager.PROBE_GAP_MILLIS` 的说明（只冷接口那一组）。
  */
 @Composable
-private fun ProbeButton(probing: Boolean, description: String, onProbe: () -> Unit) {
-    IconButton(onClick = onProbe, enabled = !probing) {
-        if (probing) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(20.dp),
+private fun ProbeButton(
+    probing: Boolean,
+    cooldownUntilMs: Long,
+    description: String,
+    onProbe: () -> Unit,
+) {
+    val remaining = rememberCooldownSeconds(cooldownUntilMs)
+
+    when {
+        probing -> Box(BUTTON_SLOT, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        }
+
+        remaining > 0 -> Box(BUTTON_SLOT, contentAlignment = Alignment.Center) {
+            Text(
+                text = "${remaining}s",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
+        }
+
+        else -> IconButton(onClick = onProbe) {
             Icon(Icons.Filled.Refresh, contentDescription = description)
         }
     }
+}
+
+/** 和 `IconButton` 的默认尺寸一致 —— 三种形态共用，按钮不会因为换形态而位移。 */
+private val BUTTON_SLOT = Modifier.size(48.dp)
+
+/**
+ * 冷却剩余秒数。到点自动归零。
+ *
+ * ⚠️ 初值要**按当前时刻算**，不能用 `remember { mutableIntStateOf(0) }` ——
+ * `LaunchedEffect` 是组合之后才跑的，那样会有一帧显示"可用"，按钮闪一下。
+ */
+@Composable
+private fun rememberCooldownSeconds(untilMs: Long): Int {
+    var remaining by remember(untilMs) {
+        mutableIntStateOf(
+            ((untilMs - SystemClock.elapsedRealtime()) / 1000).toInt().coerceAtLeast(0),
+        )
+    }
+    LaunchedEffect(untilMs) {
+        while (true) {
+            val left = ((untilMs - SystemClock.elapsedRealtime()) / 1000).toInt()
+            remaining = left.coerceAtLeast(0)
+            if (left <= 0) break
+            delay(500)
+        }
+    }
+    return remaining
 }
 
 /**
@@ -420,13 +483,16 @@ private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Un
 private val LINES_HELP = """
 接口线路走哪条，和图片从哪个域名拉，是**分开管**的，互不影响。
 
-⚠️ 测速会**真实发出请求**（接口一轮 8~10 个，图片按域名个数算），
+⚠️ 测速会**真实发出请求**（接口一轮约 7 个，图片按域名个数算），
 都是从你的出口 IP 打出去的。**短时间反复测很容易撞上限速** ——
 症状是返回「请求过于频繁」，那时换线路、换域名都没用，只能换网络或等一会儿。
 **能正常用就别测**，这个页面是出问题时才来的。
 
-测速是**一条接一条**发的，不是同时发。并发会把彼此的排队时间算进延迟里，
-量出来的快慢就不可比了 —— 所以看着慢是正常的，那是在保证数字准。
+两条限制是为了这个：
+
+- 接口探测**每条之间隔 1.2 秒**（并发会把排队时间算进延迟，量出来的快慢不可比；
+  而一条接一条连着打又太冲）。所以一轮要十几秒，**看着慢是正常的**。
+- 一轮测完之后 **60 秒内不能再测**，按钮会变成倒计时。单条测速不受这个限制。
 
 【接口线路】
 点某一条可以把它固定下来。固定之后自动探测不会再改动它，

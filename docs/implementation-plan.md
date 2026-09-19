@@ -170,6 +170,9 @@ wnacgReader/
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
         │       │   ├── net/               DohDns ★ · LineManager ★
+        │       │   │                      ProbeSequence ★（接口和图片**共用**的串行探测：
+        │       │   │                         两条之间强制 1.2s —— 探测 client 不挂限速器，
+        │       │   │                         这是它唯一的风控。**别在调用点自己循环调探测**）
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
         │       │   │                      HttpClients（api / image / download / probe 四个 client）
         │       │   ├── storage/           StorageUsage ★（存储页的各目录占用统计）
