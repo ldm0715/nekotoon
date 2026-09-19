@@ -75,7 +75,7 @@
 
 | 用途 | 选型 |
 |---|---|
-| 语言 / UI | Kotlin 2.x · Jetpack Compose · Material 3 |
+| 语言 / UI | Kotlin · Jetpack Compose · Material 3 |
 | 网络 | OkHttp · Retrofit · kotlinx.serialization |
 | 图片 | Coil 3（复用同一个带 DoH 与线路逻辑的 `OkHttpClient`） |
 | 本地存储 | Room（书架 / 进度 / 历史 / 下载 / 分组） · DataStore（设置） |
@@ -83,40 +83,57 @@
 | 后台任务 | WorkManager |
 | 依赖注入 | 手写 `AppContainer` |
 
-最低支持 **Android 8.0（API 26）**，目标 **API 36**。
+具体版本号见下面的[构建](#构建)一节 —— **刻意只写一处**，避免升级时几处对不上。
 
 ---
 
 ## 构建
 
-**环境要求**
-
-- JDK 17 或更高（本项目开发环境用的是 JDK 21；编译目标是 Java 17 字节码）
-- Android SDK：`platforms;android-36`、`build-tools;36.0.0`
-
-**命令**
+| 工具 | 版本 |
+|---|---|
+| JDK | **17+**（开发环境实测 21.0.7；编译目标是 Java 17 字节码） |
+| Gradle | **8.14.3**（走 wrapper） |
+| Android Gradle Plugin | **8.13.2** |
+| Kotlin / KSP | **2.3.21** / **2.3.12** |
+| Compose BOM | **2026.06.01**（foundation 1.11.4） |
+| compileSdk / targetSdk / minSdk | **36** / **36** / **26** |
+| build-tools | **36.0.0** |
 
 ```bash
-# 编译 debug 包
-./gradlew assembleDebug
-
-# 跑 JVM 单元测试
-./gradlew testDebugUnitTest
-
-# 编译 release 包（需要签名配置，见下）
-./gradlew assembleRelease
+./gradlew assembleDebug        # 编 debug 包
+./gradlew installDebug         # 装到设备（release 同理）
+./gradlew testDebugUnitTest    # 跑 JVM 单元测试
 ```
 
-Release 签名凭据从 `local.properties` 读取（该文件不入库）：
+> ⚠️ `compileSdk 36` 是一道硬天花板，AGP 8.13.2 是配合它的最后一档，**别随手升依赖**。
+> 每个库卡在哪一版、为什么，`gradle/libs.versions.toml` 里逐条写着。
+
+### ⚠️ 换电脑时缺这两样（都不在 git 里）
+
+| 文件 | 缺了会怎样 |
+|---|---|
+| `local.properties` | 找不到 SDK，**构建直接失败** |
+| `keystore/*.jks` | 产出未签名 APK（不报错，但装不上） |
 
 ```properties
-RELEASE_STORE_FILE=keystore/your-release.jks
+# local.properties
+sdk.dir=F\:\\Android_SDK
+
+# release 签名（四个键缺任意一个都会退化成未签名 APK，不会报错）
+RELEASE_STORE_FILE=keystore/wnacg-release.jks
 RELEASE_STORE_PASSWORD=...
 RELEASE_KEY_ALIAS=...
 RELEASE_KEY_PASSWORD=...
 ```
 
-缺失时 `assembleRelease` 会产出未签名 APK，不会让构建失败。
+> ⚠️ **Windows 路径必须转义**：写成 `F:\Android_SDK` 会被 properties 把 `\A` 吃掉、
+> 变成 `F:Android_SDK`，然后报「找不到 SDK」。或者直接用正斜杠 `F:/Android_SDK`。
+>
+> ⚠️ **AGP 8.x 只认 `platforms/android-36` 这个目录名**，只装了 `android-36.1` 会构建失败，
+> 且不会自动下载。补装：解压 `platform-36_r02.zip` 到 `<SDK>/platforms/`。
+>
+> ⚠️ 当前 `release` buildType **刻意指向 debug 签名**（为了能覆盖安装、保住本地数据）。
+> 正式发布前要换回来 —— 换签名必须先卸载，**会清空本地数据**。
 
 ---
 
