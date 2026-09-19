@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.settings
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,32 +9,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.net.LineManager
+import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.NoticeTone
 import com.wnacgreader.app.ui.common.RouteListItem
 import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.SettingSection
-import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.common.color
 import com.wnacgreader.app.ui.common.speedTierOf
@@ -179,8 +187,8 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 @Composable
 internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val endpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
-    // 用 endpoints 做 key：外部改了（比如恢复默认）就重建输入框内容
-    var text by remember(endpoints) { mutableStateOf(endpoints.joinToString(",")) }
+    var adding by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(
@@ -189,34 +197,179 @@ internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             actions = { HelpDialogButton(DOH_HELP) },
         )
 
-        SectionStatusText("逗号分隔，从上到下尝试。系统 DNS 失败时才会用到。")
+        SectionStatusText("从上到下依次尝试。系统 DNS 失败时才会用到。长按某一条可以删除。")
 
-        // 单卡页不分组标题 —— 同配色 / 显示级别 / 隐私那几页的惯例
-        SettingsCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+        SettingSection(title = "端点") {
+            endpoints.forEachIndexed { index, endpoint ->
+                DohRow(
+                    order = index + 1,
+                    value = endpoint,
+                    // ⚠️ 最后一条**不给删**。`SettingsStore.dohEndpoints` 的语义是
+                    // 「空 = 用内置默认」，删掉最后一条不会得到空列表，而是静默换回默认值 ——
+                    // 用户以为删干净了。宁可让他删不动（长按没反应比"删了却变回来"好懂）。
+                    onLongClick = if (endpoints.size > 1) {
+                        { deleting = endpoint }
+                    } else {
+                        null
+                    },
+                    showDivider = index < endpoints.lastIndex,
                 )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    SecondaryButton(
-                        onClick = { viewModel.setDohEndpoints(text.split(',').map(String::trim)) },
-                    ) {
-                        Text("保存")
-                    }
-                    SecondaryButton(onClick = viewModel::resetDohEndpoints) { Text("恢复默认") }
-                }
             }
         }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            SecondaryButton(onClick = { adding = true }) { Text("添加端点") }
+            SecondaryButton(onClick = viewModel::resetDohEndpoints) { Text("恢复默认") }
+        }
     }
+
+    if (adding) {
+        AddDohDialog(
+            onDismiss = { adding = false },
+            onAdd = { raw ->
+                viewModel.addDohEndpoint(raw)
+                adding = false
+            },
+        )
+    }
+
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除这个端点？") },
+            // 破坏性动作要说清**不会波及什么**：删的只是"以后不再试它"，
+            // 已经解析过的地址不受影响 —— 不说的话用户会以为删了会断网。
+            text = { Text("「$target」会从列表里移掉，之后不再尝试它。已经解析过的地址不受影响。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeDohEndpoint(target)
+                        deleting = null
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text("取消") }
+            },
+        )
+    }
+}
+
+/**
+ * 端点列表里的一行：**序号 + 地址**。
+ *
+ * 序号不是装饰 —— 这一页的语义就是「从上到下依次尝试」，没有序号的话顺序这件事
+ * 只能靠行距去猜。样式上它比地址弱一档（`labelSmall` + 次要色）。
+ *
+ * [onLongClick] 为 `null` 时这一行**完全不可交互**（最后一条就是）。
+ * 短按什么都不做：这一行没有"点进去"的地方，给它一个假的按下反馈只会让人以为能点。
+ */
+@Composable
+private fun DohRow(
+    order: Int,
+    value: String,
+    onLongClick: (() -> Unit)?,
+    showDivider: Boolean,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onLongClick != null) {
+                        Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClickLabel = "删除",
+                            onLongClick = onLongClick,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "$order",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(ORDER_WIDTH),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = Spacing.sm),
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(start = Spacing.lg),
+            )
+        }
+    }
+}
+
+/** 序号那一列的宽度。两位数以内够用；超了会自动撑开（`width` 不是 `widthIn` 的下限）。 */
+private val ORDER_WIDTH = 16.dp
+
+/**
+ * 「添加端点」。输入框 + 行内提示 + 确认键按校验结果禁用 ——
+ * 这一套照 `ui/common/GroupNameDialog.kt`，包括「有错时禁用确认键而不是让点了没反应」。
+ *
+ * ⚠️ `supportingText` 的**默认**文案要写清楚「不写协议会自动补」，
+ * 否则用户敲 `doh.pub/dns-query` 之后看到列表里变成 `https://doh.pub/dns-query`，
+ * 会以为是自己看错了或者被改坏了。
+ */
+@Composable
+private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    // 用同一套规范化判断"现在能不能加" —— 界面判空、VM 再判一次，
+    // 但两边用的是**同一个函数**，不会出现"按钮亮着却加不进去"。
+    val normalized = normalizeDohEndpoint(text)
+    val blank = text.isBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("添加 DoH 端点") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                placeholder = { Text("doh.example.com/dns-query") },
+                supportingText = {
+                    Text(
+                        text = if (blank) {
+                            "不写 https:// 会自动补上"
+                        } else {
+                            "会保存成：$normalized"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { normalized?.let(onAdd) },
+                enabled = normalized != null,
+            ) { Text("添加") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 /**

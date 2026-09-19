@@ -258,7 +258,7 @@ wnacgReader/
         │                                  外观 / 隐私 / 网络 / 存储）
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
-        │                                  各自标题右侧一个 ↻；DoH）
+        │                                  各自标题右侧一个 ↻；DoH 端点 = 列表 + 长按删 + 添加弹窗）
         │                                  ProxyGuardScreen（代理检测）· StorageScreen ★（存储管理：
         │                                  整体堆叠条 + 明细 + 缓存上限 + 清缓存）
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
@@ -275,6 +275,7 @@ wnacgReader/
             ├── data/net/ImageCacheKeyTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
+            ├── data/net/DohEndpointTest.kt       ⚠️ 端点规范化：空输入、自动补协议、不校验主机名
             ├── data/net/ProxyStatusTest.kt        ⚠️ 钉死 fail-safe 方向：读不到系统状态＝照常拦
             ├── data/net/RetryBackoffTest.kt
             ├── data/prefs/ReaderModeParseTest.kt

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.net.DohDns
+import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
@@ -223,6 +224,34 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun resetDohEndpoints() = setDohEndpoints(DohDns.DEFAULT_ENDPOINTS)
+
+    /**
+     * 加一条 DoH 端点。
+     *
+     * 三件事都在这里挡掉，界面上就不用各写一遍：
+     * - 空串 / 整理不出东西 → 什么都不做（[normalizeDohEndpoint] 返回 null）
+     * - **已经有一条一样的**（忽略大小写）→ 什么都不做，不制造重复项
+     * - 没写协议 → 自动补 `https://`
+     */
+    fun addDohEndpoint(raw: String) {
+        val value = normalizeDohEndpoint(raw) ?: return
+        val current = dohEndpoints.value
+        if (current.any { it.equals(value, ignoreCase = true) }) return
+        setDohEndpoints(current + value)
+    }
+
+    /**
+     * 删一条。
+     *
+     * ⚠️ **最后一条删不掉。** `SettingsStore.dohEndpoints` 的语义是「空 = 用内置默认」，
+     * 所以删掉最后一条不会变成一个空列表，而是**静默回落到内置那四个** ——
+     * 用户以为删干净了，实际却换回了默认值。宁可让他删不动。
+     * （界面上那条也会因为 `size <= 1` 而长按无反应。）
+     */
+    fun removeDohEndpoint(value: String) {
+        if (dohEndpoints.value.size <= 1) return
+        setDohEndpoints(dohEndpoints.value - value)
+    }
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

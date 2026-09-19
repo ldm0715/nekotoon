@@ -204,3 +204,30 @@ class DohDns(
         )
     }
 }
+
+/**
+ * 把用户在设置页手敲的一行整理成一个端点，**整理不出来就返回 `null`**。
+ *
+ * 「整理」只有两件事：
+ *
+ * 1. 去掉首尾空白；空串 → `null`
+ * 2. **没写协议就补 `https://`** —— 输入法是英文的，没人会自觉敲那八个字符，
+ *    而缺了协议的地址在 OkHttp 里会直接抛 `IllegalArgumentException`，
+ *    症状是「加进去了但解析从来没成功过」，非常难查
+ *
+ * 抽成顶层纯函数是为了能单测 —— 它守着「用户敲进来的字符串」变成「真实请求的 URL」
+ * 这一步，是这一页唯一会产生畸形数据的地方。
+ *
+ * ⚠️ **不校验主机名、不校验路径**。DoH 端点是什么形状由服务端说了算，
+ * 这里拦一道只会挡住将来可能合法的写法（比如带端口的 `https://host:8443/dns-query`）。
+ * 敲错了的症状是「这个端点永远解析失败，后面的接着用」—— 那是可接受的失败方式。
+ */
+internal fun normalizeDohEndpoint(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+        trimmed
+    } else {
+        "https://$trimmed"
+    }
+}
