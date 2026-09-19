@@ -18,6 +18,10 @@ Thumbs.db
 .gradle/
 build/
 app/build/
+# Kotlin 2.x 编译器的工作目录（会话文件 / 错误报告）。和 build/ 同类，
+# 不属于源码。注意 git 不跟踪空目录，所以它**现在**不显示 ——
+# 但只要编译器往里写一个文件就会冒出来，必须提前挡掉。
+.kotlin/
 local.properties
 captures/
 *.apk
