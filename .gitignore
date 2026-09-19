@@ -23,3 +23,8 @@ captures/
 *.apk
 *.aab
 *.iml
+
+# 签名密钥与凭据（绝不提交）
+keystore/
+*.jks
+*.keystore

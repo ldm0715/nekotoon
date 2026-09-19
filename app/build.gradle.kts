@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,16 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// release 签名凭据从 local.properties 读（该文件已 gitignore）。
+// 缺失时不报错，只是退回产出 unsigned APK —— 别的机器 clone 下来照样能构建。
+val releaseKeystore = Properties().apply {
+    rootProject.file("local.properties")
+        .takeIf { it.exists() }
+        ?.inputStream()
+        ?.use { load(it) }
+}
+val hasReleaseSigning = releaseKeystore.getProperty("RELEASE_STORE_FILE") != null
 
 android {
     namespace = "com.wnacgreader.app"
@@ -20,8 +32,24 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystore.getProperty("RELEASE_STORE_FILE"))
+                storePassword = releaseKeystore.getProperty("RELEASE_STORE_PASSWORD")
+                keyAlias = releaseKeystore.getProperty("RELEASE_KEY_ALIAS")
+                keyPassword = releaseKeystore.getProperty("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // ⚠️ 临时：手机上已装的是 debug 签名包，只有用 debug 签名才能覆盖安装、保住本地数据。
+            // 签名只参与安装校验，不影响 isDebuggable —— 跑起来和正式签名版没差别。
+            // 要正式发布时换成：
+            //     if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
