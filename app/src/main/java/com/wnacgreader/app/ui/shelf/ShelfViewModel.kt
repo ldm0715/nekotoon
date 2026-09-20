@@ -153,10 +153,6 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** 钉住 / 取消钉住。钉住的才出现在顶部胶囊条上。 */
-    fun setGroupPinned(id: Long, pinned: Boolean) {
-        viewModelScope.launch { runCatching { library.setGroupPinned(id, pinned) } }
-    }
-
     /**
      * 把这几本从**当前分组**里移出。**不动收藏本身，也不碰别的分组。**
      *

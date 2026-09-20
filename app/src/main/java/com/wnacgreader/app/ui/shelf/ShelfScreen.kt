@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
 import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.data.repo.DEFAULT_GROUP_NAME
 import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
@@ -215,6 +216,10 @@ fun ShelfScreen(
         groups.map { it.name }.filter { it != renaming?.name }
     }
 
+    // 工具栏那个筛选 chip 上的字：当前在哪个分组。`selectedGroupId == null` 就是「默认」= 全部收藏
+    val currentGroupLabel = groups.firstOrNull { it.id == selectedGroupId }?.name
+        ?: DEFAULT_GROUP_NAME
+
     Column(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -296,23 +301,22 @@ fun ShelfScreen(
                 placeholder = "搜索标题",
             )
 
-            // 收藏列平时是分组条（它自带 `⌕` + 视图切换，这一轮又多了搜索和多选）
-            tabPager.index == 0 -> FavoriteGroupBar(
-                groups = groups,
-                selectedId = selectedGroupId,
-                viewMode = viewMode,
-                onSelect = viewModel::selectGroup,
-                onOpenSheet = { groupSheetOpen = true },
-                onRename = { renaming = it },
-                onDelete = { deleting = it },
-                onViewModeChange = viewModel::setViewMode,
-                onSearchClick = { searching = true },
-                onSelectClick = { selecting = true },
-            )
-
+            // 三列共用**同一个工具栏**。收藏列只是多一个分组筛选 chip ——
+            // 它打开的就是原来那个 `⌕` 的弹层（点一行 = 切到那个分组并关闭）。
+            //
+            // ⚠️ 这里曾经是一条**常驻的横向胶囊条**（`FavoriteGroupBar`），
+            // 理由是「换分组是这一页最高频的动作，收进弹层要多走两步」。
+            // 2026-09-21 去掉了：它是全 App 最后一个自绘工具栏，
+            // 而且分组胶囊条的可横滑特性和页面内 tab 的横滑手势在同一个方向上。
+            // 分组多的时候，一条纵向可搜索的列表（弹层）比横着滚七屏更好找。
             else -> ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
+                // 只有收藏列有可筛的维度；另外两列传 null = 不显示筛选按钮
+                filterLabel = if (tabPager.index == 0) currentGroupLabel else null,
+                // 高亮只用来标「筛选正在生效」——「默认」= 全部收藏，是默认条件，不高亮
+                filterActive = tabPager.index == 0 && selectedGroupId != null,
+                onFilterClick = { groupSheetOpen = true },
                 onSearchClick = { searching = true },
                 onSelectClick = { selecting = true },
             )
@@ -565,11 +569,10 @@ fun ShelfScreen(
             onCreate = viewModel::createGroup,
             onRename = viewModel::renameGroup,
             onDelete = viewModel::deleteGroup,
-            onSetPinned = viewModel::setGroupPinned,
         )
     }
 
-    // 条上的长按菜单 → 这两个对话框。和弹层里的 `⋯` 走同一套。
+    // 弹层里的 `⋯` → 这两个对话框。
     renaming?.let { item ->
         GroupNameDialog(
             title = "重命名分组",

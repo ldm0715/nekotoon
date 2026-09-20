@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,7 +45,6 @@ import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.ui.common.AlbumCover
-import com.wnacgreader.app.ui.common.ChipButton
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
@@ -62,6 +60,8 @@ import com.wnacgreader.app.ui.common.ListCardCorner
 import com.wnacgreader.app.ui.common.ListCardInnerCorner
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.groupedCardShape
+import com.wnacgreader.app.ui.common.isActive
+import com.wnacgreader.app.ui.common.isPending
 import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
@@ -102,6 +102,9 @@ fun DownloadsScreen(
             selecting = state.selecting,
             selectedCount = state.selectedCount,
             allSelected = state.allSelected,
+            // 两个谓词就是 DAO 那两条 UPDATE 的 WHERE，见 `DownloadStatus.isPending` / `isActive`
+            canStartAll = state.queue.any { it.status.isPending },
+            canPauseAll = state.queue.any { it.status.isActive },
             onStartAll = viewModel::startAll,
             onPauseAll = viewModel::pauseAll,
             onToggleSelecting = { viewModel.setSelecting(!state.selecting) },
@@ -211,6 +214,10 @@ private fun DownloadsToolbar(
     selecting: Boolean,
     selectedCount: Int,
     allSelected: Boolean,
+    /** 有「被暂停 / 失败 / 取消」的条目可开始。见 `DownloadStatus.isPending`。 */
+    canStartAll: Boolean,
+    /** 有「排队中 / 正在跑」的条目可暂停。见 `DownloadStatus.isActive`。 */
+    canPauseAll: Boolean,
     onStartAll: () -> Unit,
     onPauseAll: () -> Unit,
     onToggleSelecting: () -> Unit,
@@ -236,10 +243,47 @@ private fun DownloadsToolbar(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 和别处的 chip 同款：这里借的是形状和触达高度，不是「选中态」语义，
-        // 所以 selected 恒为 false（动作按钮没有开/关）
-        ChipButton(label = "全部开始", selected = false, onClick = onStartAll)
-        ChipButton(label = "全部暂停", selected = false, onClick = onPauseAll)
+        // 两个**动作按钮**，不是筛选胶囊。
+        //
+        // ⚠️ 原来它们用的是 `ChipButton`（筛选控件的壳，`selected` 恒为 false）。
+        // 那是筛选控件撤走之后「左半边空出来，正好放两个全页操作」的将就 ——
+        // 抄了形状和触达高度，没抄语义。后果是它们长得像两个**没在生效的筛选项**，
+        // 而不是能按的动作：筛选胶囊的未选中态就是中性灰底、不上色。
+        //
+        // 按项目的按钮语言（`Buttons.kt`）：主动作用 `PrimaryButton`，
+        // 不抢主色的用 `TonalButton`（**实心**，不是描边 —— 描边会被读成「不能点」）。
+        // 「全部开始」是这一页的主动作（队列存在的意义就是下载），所以给它主色。
+        //
+        // ⚠️ **不可用时置灰，不隐藏** —— 同一组里的按钮忽隐忽现会让旁边那个跳位。
+        // 这也是列表页多选操作条早就定下的做法（「禁用比点了没反应诚实」）。
+        PrimaryButton(
+            onClick = onStartAll,
+            enabled = canStartAll,
+            contentPadding = PaddingValues(horizontal = Spacing.md),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Text("全部开始", maxLines = 1)
+        }
+
+        TonalButton(
+            onClick = onPauseAll,
+            enabled = canPauseAll,
+            contentPadding = PaddingValues(horizontal = Spacing.md),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Pause,
+                contentDescription = null,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Text("全部暂停", maxLines = 1)
+        }
+
         Spacer(Modifier.weight(1f))
 
         IconButton(onClick = onToggleSelecting) {
@@ -312,19 +356,17 @@ private fun DownloadRow(
             // 对齐比「封面在行里居中」更重要。
             verticalAlignment = Alignment.Top,
         ) {
-            if (selecting) {
-                Checkbox(
-                    checked = selected,
-                    // 整行已经是点击目标了，勾选框自己不接事件 ——
-                    // 否则「点框」和「点行」是两条会打架的路径
-                    onCheckedChange = null,
-                )
-            }
-
             AlbumCover(
                 coverUrl = coverUrl(item.cover, imgDomains),
                 albumId = item.aid,
                 iconSize = Sizes.IconRow,
+                // ⚠️ 多选标记画在**封面左上角**，不在行首另开一列 —— 同 `AlbumRow`。
+                // 原来这里是行首一个 `Checkbox`，它把封面整体右推：
+                // 多选态和平时是两种行布局，切换时整行会横移一下。
+                // `AlbumCover` 里的标记和角标一样是自绘的小圆，不带 48dp 触达热区
+                // （整行已经是点击目标，勾选框自己不接事件）。
+                selected = if (selecting) selected else null,
+                badgeSize = Sizes.BadgeList,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
                     .width(Sizes.ThumbRowTall)

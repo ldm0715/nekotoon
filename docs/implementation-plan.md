@@ -360,9 +360,8 @@ wnacgReader/
         │           │                      （见 shelf-search-and-multiselect.md / favorites-pin-and-multiselect.md）
         │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
-        │           │                      FavoriteGroupBar ★（收藏 tab 顶部的常驻分组条：
-        │           │                      **只显示钉住的** + 搜索 / 多选，见 favorites-pin-and-multiselect.md）
-        │           │                      FavoriteGroupSheet ★（⌕ 打开的找/管弹层）
+        │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
+        │           │                        找/管弹层：点一行 = 切分组，`⋯` = 重命名/删除）
         │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key

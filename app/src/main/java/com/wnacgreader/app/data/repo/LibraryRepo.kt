@@ -49,8 +49,6 @@ data class FavoriteGroupItem(
     val id: Long?,
     val name: String,
     val count: Int = 0,
-    /** 是否钉在顶部胶囊条上。合成的「默认」恒为 `true`（它永远显示）。 */
-    val pinned: Boolean = true,
 )
 
 /**
@@ -74,9 +72,9 @@ fun buildGroupItems(
         memberships[aid]?.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
     }
     return buildList {
-        // 「默认」恒为钉住 —— 它是「全部收藏」，不给它留位置就没地方退回全量了
+        // 「默认」恒排第一 —— 它是「全部收藏」，不给它留位置就没地方退回全量了
         add(FavoriteGroupItem(id = null, name = DEFAULT_GROUP_NAME, count = favoriteAids.size))
-        groups.forEach { add(FavoriteGroupItem(it.id, it.name, counts[it.id] ?: 0, it.pinned)) }
+        groups.forEach { add(FavoriteGroupItem(it.id, it.name, counts[it.id] ?: 0)) }
     }
 }
 
@@ -143,9 +141,6 @@ class LibraryRepo(
 
     /** 解散分组。里面的作品退回「默认」，**不动收藏本身**。 */
     suspend fun deleteGroup(id: Long) = dao.deleteGroup(id)
-
-    /** 钉住 / 取消钉住。钉住的才会出现在书架顶部的胶囊条上。 */
-    suspend fun setGroupPinned(id: Long, pinned: Boolean) = dao.setGroupPinned(id, pinned)
 
     /**
      * 把这几本从**某一个**分组里移出。**不动收藏本身，也不碰别的分组。**
