@@ -51,6 +51,10 @@ fun SettingsDetailScreen(
     onBack: () -> Unit,
     /** 存储页那个「去下载页管理」。跳转意图由宿主传进来，同 `AppNavHost` 的惯例。 */
     onOpenDownloads: () -> Unit,
+    /** 备份页那个「从备份恢复」。同上 —— 它是一条独立的二级页。 */
+    onOpenRestore: () -> Unit,
+    /** 备份页那个「选择文件夹」。 */
+    onOpenFolderPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
@@ -64,6 +68,10 @@ fun SettingsDetailScreen(
             SettingsSection.DOH -> DohSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
             SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)
+            SettingsSection.WEBDAV ->
+                WebdavBackupScreen(viewModel, onBack, onOpenRestore, onOpenFolderPicker)
+            SettingsSection.WEBDAV_RESTORE -> WebdavRestoreScreen(viewModel, onBack)
+            SettingsSection.WEBDAV_FOLDER -> WebdavFolderScreen(viewModel, onBack)
         }
     }
 }

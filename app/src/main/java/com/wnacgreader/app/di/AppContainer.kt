@@ -20,6 +20,8 @@ import com.wnacgreader.app.data.net.LineManager
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockStore
 import com.wnacgreader.app.data.prefs.SettingsStore
+import com.wnacgreader.app.data.prefs.WebdavStore
+import com.wnacgreader.app.data.repo.BackupRepo
 import com.wnacgreader.app.data.repo.BrowseRepo
 import com.wnacgreader.app.data.repo.DetailRepo
 import com.wnacgreader.app.data.repo.DownloadRepo
@@ -175,6 +177,14 @@ class AppContainer(context: Context) {
     /** 探测专用：无限速、不复用连接。见 `HttpClients.probe` 的说明。 */
     private val probeClient: OkHttpClient = HttpClients.probe(dohDns)
 
+    /**
+     * 用户自己的 WebDAV 服务器（收藏备份）。
+     *
+     * ⚠️ **这是唯一一个不挂 [dohDns]、也不挂限速器的 client** —— 它打的是用户自己的
+     * 服务器，不是 wnacg。理由见 `HttpClients.webdav`。
+     */
+    private val webdavClient: OkHttpClient = HttpClients.webdav()
+
     private val retrofit: Retrofit = Retrofit.Builder()
         // 真实 URL 全部由 @Url 提供，这里只是个占位 —— 线路切换才能只换 URL 不换实例
         .baseUrl("https://localhost/")
@@ -209,6 +219,34 @@ class AppContainer(context: Context) {
         .build()
 
     val libraryRepo = LibraryRepo(database.libraryDao())
+
+    /**
+     * 写进备份文件的 `appVersion`。**纯诊断信息**，读不到就留空 ——
+     * 它不参与任何判断（判据只有 `format` 和 `version` 两个字段）。
+     */
+    private val appVersionName: String = runCatching {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * WebDAV 备份的配置。**和 [settings] 是两个独立的 DataStore 文件** ——
+     * 密码是第三方服务的凭据，要能从云备份里单独排掉，理由见 `WebdavStore` 的类注释。
+     */
+    val webdavStore = WebdavStore(appContext, json)
+
+    /**
+     * 收藏 / 分组 / 元数据的备份与恢复。
+     *
+     * 没有任何后台任务、没有自动触发 —— 只有设置页里那两个按钮。
+     * 见 `data/repo/BackupRepo` 的类注释。
+     */
+    val backupRepo = BackupRepo(
+        library = libraryRepo,
+        store = webdavStore,
+        json = json,
+        appVersion = appVersionName,
+        okhttp = webdavClient,
+    )
 
     /**
      * 下载内容存哪儿。

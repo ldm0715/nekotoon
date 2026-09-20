@@ -103,3 +103,17 @@ data class HistoryEntity(
     @PrimaryKey val aid: Long,
     val viewedAt: Long,
 )
+
+/**
+ * 导出备份时读到的本地状态。
+ *
+ * ⚠️ 这里**不是一张表**，是四条查询的结果捆在一起（`LibraryDao.backupSnapshot`）。
+ * 之所以定在这个包而不是 `data/repo`：它是「几张实体表的合影」，
+ * 放 `repo` 会让 `data.db` → `data.repo` 出现反向依赖。
+ */
+data class BackupSnapshot(
+    val favorites: List<FavoriteEntity> = emptyList(),
+    val groups: List<FavoriteGroupEntity> = emptyList(),
+    val memberships: List<FavoriteGroupMemberEntity> = emptyList(),
+    val albums: List<AlbumEntity> = emptyList(),
+)

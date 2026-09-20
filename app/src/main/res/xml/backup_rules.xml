@@ -10,8 +10,13 @@
   别人的服务器上；而且换机之后旧锁还在、用户可能已经忘了密码。
   排除规则只能按文件排 —— 这正是凭据单独占一个 DataStore 的理由
   （见 `LockStore` 的类注释）。
+
+  ⚠️ WebDAV 那个 DataStore 同理，而且更狠：它是**第三方服务的账号密码**，
+  泄露面比本地启动锁还大。代价是换机后要重填一次，界面上写明了。
+  （见 `WebdavStore` 的类注释。）
 -->
 <full-backup-content>
     <exclude domain="file" path="downloads/" />
     <exclude domain="file" path="datastore/app_lock.preferences_pb" />
+    <exclude domain="file" path="datastore/webdav.preferences_pb" />
 </full-backup-content>

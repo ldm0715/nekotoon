@@ -28,6 +28,8 @@ import androidx.work.WorkInfo
 import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
+import com.wnacgreader.app.ui.common.HintRow
+import com.wnacgreader.app.ui.common.LabeledRow
 import com.wnacgreader.app.ui.common.NoticeTone
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SecondaryButton
@@ -257,44 +259,3 @@ private fun MigrationProgress(work: WorkInfo?, source: String?, target: String?)
 private fun sourceLabel(treeUri: String?): String = if (treeUri == null) "应用私有目录" else "原来的文件夹"
 
 private enum class PendingChoice { ToFolder, ToPrivate }
-
-@Composable
-private fun LabeledRow(label: String, value: String, valueEmphasis: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = Spacing.md),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (valueEmphasis) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-        )
-    }
-}
-
-/** 卡片里的一段说明小字。同 `StorageScreen` 里那种"讲清楚代价"的写法。 */
-@Composable
-private fun HintRow(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(
-            start = Spacing.lg,
-            end = Spacing.lg,
-            top = Spacing.sm,
-            bottom = Spacing.md,
-        ),
-    )
-}

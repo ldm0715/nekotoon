@@ -82,6 +82,18 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime", versio
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
+# WebdavClient 的测试。**本项目唯一一个非 junit 的测试依赖。**
+#
+# 为什么值得加：那一层要守的东西全是「HTTP 状态码 → 行为」，而 mock 出来的
+# ContentResolver 只会给假信心（`download-location-saf.md` 已经为 SAF 那层记过这条），
+# 但这里不一样 —— MockWebServer 是**真的起一个 HTTP 服务**，401 / 403 / 404 / 405 /
+# 3xx 都是真响应，`followRedirects(false)` 到底有没有生效也是真的。
+#
+# ⚠️ 用的是**旧的** `mockwebserver`（`okhttp3.mockwebserver.*`）而不是 OkHttp 5 新出的
+# `mockwebserver3`：新那套配 JUnit 5 更顺，本项目跑的是 JUnit 4。
+# 旧的这套在 5.x 里标了 deprecated 但仍然是完整实现，版本和 okhttp 一起走。
+mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

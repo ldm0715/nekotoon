@@ -548,6 +548,25 @@ fun AppNavHost(
                         onOpenDownloads = {
                             navController.navigate(Routes.DOWNLOADS_PAGE) { launchSingleTop = true }
                         },
+                        // 备份页那条「从备份恢复」。
+                        //
+                        // ⚠️ **不许加 `launchSingleTop`。** 整个设置二级页是**同一个导航
+                        // 目的地**（`Routes.SETTINGS_SECTION = "settings/{section}"`），
+                        // 而这个标志的语义是「栈顶已经是这个目的地就复用它」——
+                        // 加上它，从「备份页」跳「选择备份」会把栈顶那条**替换**掉而不是
+                        // 压新的，返回栈根本不长，一按返回就直接弹回设置主页。
+                        // 上面那条 `onOpenDownloads` 能用它是因为它跳的是**另一个**目的地。
+                        onOpenRestore = {
+                            navController.navigate(
+                                Routes.settingsSection(SettingsSection.WEBDAV_RESTORE),
+                            )
+                        },
+                        // 备份页那条「选择文件夹」。同上，同样不许加 `launchSingleTop`。
+                        onOpenFolderPicker = {
+                            navController.navigate(
+                                Routes.settingsSection(SettingsSection.WEBDAV_FOLDER),
+                            )
+                        },
                     )
                 }
 

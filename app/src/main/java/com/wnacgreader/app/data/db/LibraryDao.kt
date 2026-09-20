@@ -250,6 +250,95 @@ abstract class LibraryDao {
         insertMemberships(all.map { FavoriteGroupMemberEntity(groupId = it, aid = aid) })
     }
 
+    // ---- 备份 / 恢复 ----
+    //
+    // 链路是「读一份一致快照 → 在内存里算合并计划 → 一次事务写回」。
+    // 合并规则的取舍（为什么按名字认领分组、为什么只增不删）见 `data/repo/BackupPlan.kt`。
+
+    @Query("SELECT * FROM favorites")
+    abstract suspend fun allFavoritesOnce(): List<FavoriteEntity>
+
+    @Query("SELECT * FROM favorite_groups")
+    abstract suspend fun allGroupsOnce(): List<FavoriteGroupEntity>
+
+    @Query("SELECT * FROM favorite_group_members")
+    abstract suspend fun allMembershipsOnce(): List<FavoriteGroupMemberEntity>
+
+    /**
+     * 收藏过的那些作品的元数据。
+     *
+     * ⚠️ **必须用子查询，不能写 `WHERE aid IN (:aids)`。** 一枚 5000 本收藏的库会一次
+     * 传 5000 个绑定参数，而 SQLite 的默认上限是 999 —— 直接崩，且只有收藏多的人会撞到。
+     * （同族的坑这个文件里已经记过一次：空 `List` 会生成 `IN ()`，也是语法错。）
+     */
+    @Query("SELECT * FROM albums WHERE aid IN (SELECT aid FROM favorites)")
+    abstract suspend fun albumsOfFavorites(): List<AlbumEntity>
+
+    /**
+     * 导出用的**一致**快照。
+     *
+     * ⚠️ 四条查询必须同事务。分几次读的话，中途用户点一下取消收藏，导出的就是
+     * 「成员表里有、收藏表里没有」的半个状态 —— 那个坏状态会被原样搬到服务器上。
+     */
+    @Transaction
+    open suspend fun backupSnapshot(): BackupSnapshot = BackupSnapshot(
+        favorites = allFavoritesOnce(),
+        groups = allGroupsOnce(),
+        memberships = allMembershipsOnce(),
+        albums = albumsOfFavorites(),
+    )
+
+    /**
+     * 补写元数据。
+     *
+     * ⚠️ 用 `@Insert(IGNORE)` 而**不是** `upsertAlbum`：本地已有的元数据可能比备份里的新
+     * （备份是几天前的快照），只增不改。
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertAlbums(albums: List<AlbumEntity>)
+
+    /**
+     * 把一份合并计划落库。**只增不删**，所以整个操作是幂等的。
+     *
+     * ⚠️ 顺序是死的：**先插分组、再按名字查回 id 建成员** —— 新建的分组此刻才有 id。
+     * 同 `setGroups` 里的那两步。
+     *
+     * ⚠️ 查 id 时**同名的取 `createdAt` 最小的那个**，和 `planMerge` 认领的是同一个。
+     * 用 `associate {}` 的话留下的是最后一个（= 最晚建的），两边会对不上。
+     *
+     * ⚠️ `insertFavorite` / `insertMemberships` 都是 `IGNORE`：重复恢复同一份备份不会
+     * 报错，也不会刷新 `addedAt` 把书顶到列表最前面。
+     *
+     * ⚠️ 引用了不存在的分组名时**跳过**，不凭空造一个分组 —— `planMerge` 已经过滤过
+     * 一轮，这里是兜底。
+     */
+    @Transaction
+    open suspend fun mergeBackup(
+        newGroups: List<FavoriteGroupEntity>,
+        newFavorites: List<FavoriteEntity>,
+        newAlbums: List<AlbumEntity>,
+        membershipsByGroup: Map<String, List<Long>>,
+    ) {
+        insertAlbums(newAlbums)
+        newGroups.forEach { insertGroup(it) }
+        newFavorites.forEach { insertFavorite(it) }
+
+        if (membershipsByGroup.isEmpty()) return
+
+        val idByName = LinkedHashMap<String, Long>()
+        allGroupsOnce()
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { idByName.putIfAbsent(it.name, it.id) }
+
+        // `insertMemberships(emptyList())` 是空操作 —— 没有 `IN ()` 那个坑
+        insertMemberships(
+            membershipsByGroup.flatMap { (name, aids) ->
+                val groupId = idByName[name] ?: return@flatMap emptyList()
+                aids.map { FavoriteGroupMemberEntity(groupId = groupId, aid = it) }
+            },
+        )
+    }
+
     // ---- 三条列表 ----
 
     /**

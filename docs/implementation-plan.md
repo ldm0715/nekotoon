@@ -135,6 +135,17 @@
 移出 Material 3，不钉版本就会随 BOM 变动而构建失败）。代价：debug / release
 都多 ~10MB（release 的 `isMinifyEnabled = false`，R8 不裁）。
 
+**测试依赖**：只有 JUnit 4 + `com.squareup.okhttp3:mockwebserver`（版本跟着 `okhttp` 走）。
+
+> ⚠️ 用**旧的** `mockwebserver`（`okhttp3.mockwebserver.*`）而不是 OkHttp 5 新出的
+> `mockwebserver3` —— 后者配 JUnit 5 更顺，本项目跑的是 JUnit 4。
+> 旧的这套在 5.x 里标了 deprecated 但仍是完整实现。
+>
+> ⚠️ 它是**本项目唯一一个非 junit 的测试依赖**，加它的理由只对**网络层**成立：
+> 那里要守的全是「HTTP 状态码 → 行为」，而 MockWebServer 是**真的起一个 HTTP 服务**。
+> 这条**不适用于** SAF 那层 —— `download-location-saf.md` 里「mock 出来的
+> `ContentResolver` 只会给假信心」的判断仍然有效，别拿这一条去推翻它。
+
 ---
 
 ## 工程结构
@@ -174,7 +185,37 @@ wnacgReader/
         │       │   │                         两条之间强制 1.2s —— 探测 client 不挂限速器，
         │       │   │                         这是它唯一的风控。**别在调用点自己循环调探测**）
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
-        │       │   │                      HttpClients（api / image / download / probe 四个 client）
+        │       │   │                      HttpClients（api / image / download / probe 四个 client
+        │       │   │                         + **webdav** —— 见下面的 ★）
+        │       │   │                      WebdavUrl ★ · WebdavClient ★
+        │       │   │                         ⚠️ 这是**唯一打用户自己服务器**的一条路：
+        │       │   │                            **不挂 DohDns、不挂 ThrottleInterceptor**
+        │       │   │                            （那两样是给 wnacg 上游用的），且
+        │       │   │                            `followRedirects(false)` —— 3xx 一律当失败、
+        │       │   │                            把 Location 给用户自己改；静默跟随会把备份
+        │       │   │                            PUT 到别处（最坏是登录页），而返回码看着是成功的。
+        │       │   │                            顺带：它**不消耗出口 IP 的配额**（不打上游）
+        │       │   │                         ⚠️ **不跟随重定向的配套动作**：PROPFIND 一个目录
+        │       │   │                            之前地址必须先过 `collectionUrl()` 补末尾斜杠
+        │       │   │                            （少了它服务端会 301，而 301 我们不跟随）。
+        │       │   │                            ⚠️ **这条是协议正确的加固，不是某次报障的结论** ——
+        │       │   │                            详见 `webdav-backup.md` 文末那节
+        │       │   │                         ⚠️ 回读校验比 **SHA-256 而不是字节数**，
+        │       │   │                            且**不许自己设 `Accept-Encoding`**
+        │       │   │                            （会把 OkHttp 的透明解压关掉 → 校验必然假失败）
+        │       │   │                         ⚠️ **`secureDocumentBuilderFactory` 里每一条设置都要
+        │       │   │                            `runCatching`，包括 `isXIncludeAware` 那两个属性。**
+        │       │   │                            Android 的 `setXIncludeAware` **无条件抛
+        │       │   │                            `UnsupportedOperationException`**（AOSP 源码
+        │       │   │                            `javax/xml/parsers/DocumentBuilderFactory.java:459`）
+        │       │   │                            —— 漏在外面就是**所有 XML 解析全灭**，
+        │       │   │                            而症状是「测试连接成功、一列目录就报读不出来」
+        │       │   │                            （`probe()` 不解析 body）
+        │       │   ├── backup/            BackupFile ★（备份文件的模型 + format/version 门槛）
+        │       │   │                         ⚠️ format/version **不给默认值**（共享的 Json 没开
+        │       │   │                            `encodeDefaults`，给了就写不出去，我们自己写的
+        │       │   │                            备份自己都读不回来）；反过来**其余新字段都必须
+        │       │   │                            给默认值** —— 备份是只读输入，没有迁移的机会
         │       │   ├── storage/           StorageUsage ★（存储页的各目录占用统计）
         │       │   │                      ⚠️ 图片磁盘缓存的上限来自 DataStore，在
         │       │   │                         `AppContainer` 构造时用 runBlocking 读（那时的取舍见 storage-management.md）
@@ -184,6 +225,10 @@ wnacgReader/
         │       │   │                      —— 表：albums / favorites / favorite_groups
         │       │   │                      / favorite_group_members / reading_progress
         │       │   │                      / browse_history / downloads
+        │       │   │                      `BackupSnapshot` 不是表，是四条查询的合影
+        │       │   │                      ⚠️ `albumsOfFavorites` **必须用子查询**，
+        │       │   │                         不能写 `IN (:aids)` —— 5000 本收藏会超过
+        │       │   │                         SQLite 的 999 个绑定参数上限，直接崩
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
         │       │   │                      DownloadStore ★（**内容存哪儿**的接口，两个原语：
         │       │   │                         `scan` 一次列举 / `openSink` 一次写。
@@ -202,8 +247,22 @@ wnacgReader/
         │       │   ├── prefs/             SettingsStore（DataStore）· SearchHistory ★（历史合并的纯函数）
         │       │   │                      AppLock ★（密码/手势的规则与 PBKDF2，**纯函数有单测**）
         │       │   │                      LockStore ★（**独立 DataStore**，见 app-lock.md）
+        │       │   │                      WebdavStore ★（**独立 DataStore**。`<exclude>` 只能按
+        │       │   │                         文件排，而 WebDAV 密码是第三方服务的凭据 ——
+        │       │   │                         同 LockStore 的理由。代价：换机后要重填）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
+        │       │                          BackupPlan ★（导出与合并的**纯函数**：
+        │       │                             分组按名字认领、只增不删、`addedAt` 用原值）
+        │       │                          BackupRepo ★（发布流程 / 回读校验 / 回滚 / 并发闸）
+        │       │                             ⚠️ 「成功」= PUT 2xx + 回读 SHA-256 一致 +
+        │       │                                解码计数一致，**三道门全过**，
+        │       │                                且**先校验通过再写 lastBackup**（顺序反了就撒谎）
+        │       │                             ⚠️ MOVE 之后**必须再 GET 复核正式名** ——
+        │       │                                只信返回码 = 遇到「201 但没真搬」的服务器
+        │       │                                会报假成功（同 SAF 那次 renameDocument）
+        │       │                             ⚠️ `running` **不落盘**（落盘的话进程被杀就
+        │       │                                永久卡在「进行中」）；跑在 appScope 里
         │       └── ui/
         │           ├── theme/             Colors · Shape · Spacing · Type · Motion · Theme
         │           │                      —— token 分文件，见 design-tokens-and-work-safe-guard.md
@@ -215,6 +274,12 @@ wnacgReader/
         │           ├── nav/AppNav.kt      二级页路由 + tab 层的 pager + 转场参数
         │           │                      + 「再返回一次退出」
         │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
+        │           │                      ⚠️ **设置二级页是同一个导航目的地**
+        │           │                         （`settings/{section}`）—— 跳它的时候
+        │           │                         **不许加 `launchSingleTop`**：那个标志会
+        │           │                         「复用栈顶」而不是压新的一条，于是返回栈不长，
+        │           │                         一按返回直接弹回设置页。旁边的 `onOpenDownloads`
+        │           │                         能用它，是因为它跳的是**另一个**目的地
         │           │                      ⚠️ **tab 层不接手势**（userScrollEnabled = false），
         │           │                         横滑归页面内的 tab —— 见 inner-tab-swipe.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
@@ -271,18 +336,29 @@ wnacgReader/
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState
-        │           └── settings/          SettingsScreen（入口行列表，4 组：
-        │                                  外观 / 隐私 / 网络 / 存储）
+        │           └── settings/          SettingsScreen（入口行列表，6 组：
+        │                                  外观 / 隐私 / 网络 / 存储 / 备份 / 关于）
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
         │                                  各自标题右侧一个 ↻；DoH 端点 = 列表 + 长按删 + 添加弹窗）
         │                                  ProxyGuardScreen（代理检测）· StorageScreen ★（存储管理：
         │                                  整体堆叠条 + 明细 + 缓存上限 + 清缓存）
+        │                                  WebdavBackupScreen ★（配置 + 「立即备份」）/ WebdavRestoreScreen ★
+        │                                  WebdavFolderScreen ★（从入口地址逐层浏览 + MKCOL 新建文件夹）
+        │                                  WebdavFormat ★（摘要 / 相对日期 / 行内校验，**全纯函数**）
+        │                                  ⚠️ 备份这一组是**手动**的：没有任何自动触发。
+        │                                     状态行（主页那行的 summary）是唯一的提醒渠道
+        │                                  ⚠️ 恢复页**没有「恢复最新」快捷入口**，且**先拉下来
+        │                                     解码、再弹确认框** —— 好让框里的数字来自真实内容
+        │                                  ⚠️ `http://` 是**合法但要二次确认**（家用 NAS 就是 http），
+        │                                     不是禁止；https 之外的路径上一次都没有
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
         │                                  ⚠️ 主页**只放入口行**，就地生效的控件一律进二级页
         │                                  ⚠️ 二级页用 SettingSection 分区（弱色小标题 + 卡片）
         │                                  ⚠️ 探测方法一律 `suspend`，由页面用
         │                                     `rememberCoroutineScope()` 起 —— 离开页面就停
+        │                                  ⚠️ 备份/恢复**不走 viewModelScope 走 appScope** ——
+        │                                     用户可能中途离开页面，取消会留下「不知道成没成」
         ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v4）
         └── test/java/com/wnacgreader/app/
             ├── data/api/ApiBodyCodeTest.kt
@@ -306,6 +382,30 @@ wnacgReader/
             ├── data/repo/DownloadRepoTest.kt
             ├── data/repo/FavoriteGroupsTest.kt    收藏分组的两个纯函数
             ├── data/repo/ReaderPageTest.kt
+            ├── data/backup/BackupFileTest.kt     🔐 文件名往返、**format/version 一定写得出**、
+            │                                      version 太新要拒（且理由要说明白）
+            ├── data/repo/BackupMergeTest.kt      🔐 `buildBackupFile` / `planMerge` 的全套规则：
+            │                                      孤儿成员不导出、分组按名字认领、
+            │                                      `addedAt` 用原值、「默认」跳过、
+            │                                      本地/备份内重名各取 `createdAt` 最小的、
+            │                                      **第二遍必须是空计划**（只增不删的可验证形态）
+            ├── data/net/WebdavUrlTest.kt         🔐 `normalizeBase` 六种非法形态 +
+            │                                      **`webdavFileUrl` 不许像 `resolve()` 那样吃掉一层目录**、
+            │                                      **`collectionUrl` 必须补上末尾斜杠**、
+            │                                      `joinBase` 的中文与路径穿越、`childUrl` 不许拼出双斜杠
+            ├── data/net/WebdavFolderTest.kt      🔐 浏览页的两块纯逻辑：`resolveHref`
+            │                                      （绝对路径 / 绝对 URL / 相对路径不猜）+
+            │                                      `parsePropfindFolders`（只留目录、去掉父目录自己、
+            │                                      中文名的编码与显示名分工）
+            ├── data/net/WebdavPropfindTest.kt    🔐 命名空间前缀（`D:`/`d:`/无）、空 displayname、
+            │                                      404 propstat 里的空属性、BOM/前导空白、
+            │                                      **DOCTYPE 被拒**；外加错误文案的全部分支
+            ├── data/net/WebdavClientTest.kt      🔐 **MockWebServer 起真服务**：401/403/404/405/5xx、
+            │                                      **3xx 不跟随（断言 `requestCount == 1`）**、
+            │                                      Basic 头对含冒号/中文/空密码的编码、
+            │                                      **目录地址带末尾斜杠**、MOVE 的 Destination 与 Overwrite、
+            │                                      **MKCOL 的路径与「405 = 重名」**、`get` 的 404 语义
+            ├── ui/settings/WebdavFormatTest.kt   摘要文案、相对日期、行内校验，**全纯函数**
             ├── data/storage/StorageUsageTest.kt   ⚠️ 钉死两处：总量为 0 不能算出 NaN、
             │                                     小于 1% 要显示 `<1%` 而不是 `0%`
             ├── ui/common/AlbumsPagerTest.kt
@@ -641,13 +741,20 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 
 **JVM 单测能覆盖的**（已落地，`app/src/test/`）：
 图片域名替换的全部边界、图片缓存 key 的稳定性、退避时刻表、`kw` 参数不被写成 `q`、
-信封 `code != 0` 抛 `ApiException`、收藏分组的计数与筛选、分组名校验。
+信封 `code != 0` 抛 `ApiException`、收藏分组的计数与筛选、分组名校验、
+WebDAV 的地址规范化 / PROPFIND 解析 / 备份编解码 / 合并计划 / 错误文案，
+以及**用 MockWebServer 对着真 HTTP 服务跑 `WebdavClient`**。
 这些是**不需要设备**就能验证的部分，优先写。
 
 > ⚠️ **Room 的真实行为测不到** —— 没有 instrumented test、没有 Robolectric。
 > 所以表结构 / 迁移 / 跨表不变式（例如「取消收藏要一起清掉分组归属」）
 > 只能真机手测，写进对应那篇 `changes/` 末尾的「验收清单」。
 > 新加表或改迁移时**必须**补一条。
+
+> ⚠️ **`BackupRepo` 也测不到**（它依赖 `LibraryRepo`（Room）和 `WebdavStore`（DataStore））。
+> 所以它那条链路 —— 发布流程、回读校验、回滚、`running` 状态 —— **只有真机能验**。
+> 这是 WebDAV 那一轮最大的测试缺口，写在 `changes/webdav-backup.md` 的「已知限制」里，
+> 没有假装它不存在。想补的话，引入 Robolectric 是一次独立决定（本项目至今不引）。
 
 **限流参数全部来自官方 APK 的提取**，不是估的：见 [`rate-limit.md`](./rate-limit.md)
 与 [`changes/rate-limit-alignment.md`](./changes/rate-limit-alignment.md)。
@@ -681,6 +788,14 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 
 - ❌ **不安装任何构建环境** —— JDK / Android SDK / Android Studio 全部由作者手动安装
 - ❌ 不实现账号系统（登录、收藏同步、评论发布）—— 需要逆向签名，第一版不做
+  > 但「收藏不因卸载而丢」这件事由**用户自己的 WebDAV 服务器**兜住了（手动备份 / 恢复），
+  > 见 [`changes/webdav-backup.md`](./changes/webdav-backup.md)。它和官方账号无关。
+- ❌ **不做自动备份、不做双向同步** —— 只手动 + 状态行提醒。真要做得单独处理
+  「后台失败没人看见」「在移动数据上偷偷上传」「和下载抢带宽」三件事，是一次独立改动
+- ❌ **备份不含阅读进度 / 浏览记录 / 设置** —— 进度换台设备未必有意义（页数可能变了）；
+  设置要逐项列白名单，以后每加一个设置项都得回来改
+- ❌ **不支持 WebDAV 的 Digest 认证，也不建目录（MKCOL）** —— 只支持 Basic（含各家
+  app password）；目标文件夹必须已存在，404 就明确报错而不是去猜路径
 - ❌ **不抓取网页** —— 全部走 API
 - ❌ 不调用 `act=app_ads` —— 无广告
 - ❌ 不做 iOS / 跨平台

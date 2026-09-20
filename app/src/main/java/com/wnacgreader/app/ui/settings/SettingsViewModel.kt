@@ -12,17 +12,24 @@ import androidx.work.WorkManager
 import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.data.net.DohDns
+import com.wnacgreader.app.data.net.RemoteBackup
+import com.wnacgreader.app.data.net.RemoteFolder
 import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.BackupStamp
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.prefs.ThemeMode
+import com.wnacgreader.app.data.prefs.WebdavSettings
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.data.prefs.createCredential
+import com.wnacgreader.app.data.repo.BackupRepo
+import com.wnacgreader.app.data.repo.RestorePreview
 import com.wnacgreader.app.di.AppContainer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -396,6 +403,162 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun removeDohEndpoint(value: String) {
         if (dohEndpoints.value.size <= 1) return
         setDohEndpoints(dohEndpoints.value - value)
+    }
+
+    // ---- WebDAV 备份 ----
+
+    val webdavSettings: StateFlow<WebdavSettings> = container.webdavStore.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WebdavSettings())
+
+    /** 上一次备份的结果。**成功和失败各有自己的时间戳**，见 `BackupStamp`。 */
+    val lastBackup: StateFlow<BackupStamp?> = container.webdavStore.last
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * 有没有一次备份 / 恢复正在跑。
+     *
+     * ⚠️ 它是**内存态**，不落盘（见 `BackupRepo.running`）—— 落盘的话进程被杀会永久
+     * 卡在「进行中」，用户面对一个再也点不动的按钮。
+     */
+    val webdavRunning: StateFlow<BackupRepo.Running?> = container.backupRepo.running
+
+    /** 一次操作的结果 / 失败原因，界面弹一次框之后就 [consumeWebdavNotice] 掉。 */
+    private val _webdavNotice = MutableStateFlow<String?>(null)
+    val webdavNotice: StateFlow<String?> = _webdavNotice
+
+    fun consumeWebdavNotice() {
+        _webdavNotice.value = null
+    }
+
+    /** 恢复确认框要的那份预览。`null` = 没有待确认的恢复。 */
+    private val _restorePreview = MutableStateFlow<RestorePreview?>(null)
+    val restorePreview: StateFlow<RestorePreview?> = _restorePreview
+
+    fun dismissRestorePreview() {
+        _restorePreview.value = null
+    }
+
+    fun setWebdavEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.webdavStore.setEnabled(enabled) }
+    }
+
+    fun setWebdavUrl(url: String) {
+        viewModelScope.launch {
+            container.webdavStore.setUrl(url)
+            // 换了服务器，「上次备份」那个时间戳说的是**另一个地方**的一份备份 —— 清掉。
+            // 同 [setWebdavFolder]。
+            container.webdavStore.setLast(BackupStamp())
+        }
+    }
+
+    fun setWebdavUser(user: String) {
+        viewModelScope.launch { container.webdavStore.setUser(user) }
+    }
+
+    /**
+     * 浏览页选中的文件夹（相对入口地址的路径）。空串 = 直接用入口地址。
+     *
+     * ⚠️ 改了文件夹就**不保留**「上次备份」那行状态了 —— 换了个目录之后，
+     * 那个时间戳说的是**另一个地方**的一份备份，留着它会撒谎。
+     */
+    fun setWebdavFolder(folder: String) {
+        viewModelScope.launch {
+            container.webdavStore.setFolder(folder)
+            container.webdavStore.setLast(BackupStamp())
+        }
+    }
+
+    fun setWebdavPassword(password: String) {
+        viewModelScope.launch { container.webdavStore.setPassword(password) }
+    }
+
+    /**
+     * 「测试连接」。**不落任何状态** —— 它是一次性的诊断，不是「上次备份」那种要留痕的东西。
+     *
+     * ⚠️ 用的是**已保存的**配置（三个输入框都在确认时就落盘了），而不是界面上正在编辑的值：
+     * 要测的是「真正会被用的那个地址」，而它是 `入口地址 + 选中的文件夹` 拼出来的。
+     * 只测入口地址的话，用户选了个不存在的文件夹，「测试连接」照样说「连接正常」。
+     */
+    suspend fun testWebdav() {
+        val settings = webdavSettings.value
+        val result = container.backupRepo.probe(
+            url = settings.url,
+            folder = settings.folder,
+            user = settings.user,
+            password = settings.password,
+        )
+        _webdavNotice.value = result.fold(
+            onSuccess = { "连接正常" },
+            // ⚠️ **不要在这里套「连不上」之类的总前缀。** 失败的文案本身已经是一句
+            // 完整的话，而且各不相同（401 / 403 / 404 / 405 / 301 / 超时…）——
+            // 加个前缀就等于把真正的原因藏到第二行，用户只会看到「连不上」。
+            onFailure = { it.message ?: it.javaClass.simpleName },
+        )
+    }
+
+    fun startBackup() {
+        // ⚠️ 跑在 appScope 而不是 viewModelScope：用户可能中途离开设置页，取消会留下
+        // 「不知道成没成」的状态。结果本来就落在 DataStore 上，页面只订阅它。
+        container.appScope.launch {
+            val result = container.backupRepo.backup()
+            _webdavNotice.value = result.fold(
+                onSuccess = {
+                    val stamp = container.webdavStore.last.first()
+                    "备份完成：收藏 ${stamp?.favorites ?: 0} 本 · 分组 ${stamp?.groups ?: 0} 个"
+                },
+                onFailure = { "备份失败：${it.message ?: it.javaClass.simpleName}" },
+            )
+        }
+    }
+
+    /** 服务器上有哪些备份。**只读的一次列举**，所以跟着页面生命周期走就行。 */
+    suspend fun listBackups(): Result<List<RemoteBackup>> = container.backupRepo.list()
+
+    /**
+     * 「选择文件夹」浏览页用：列某个地址下的子文件夹。
+     *
+     * 跟页面生命周期走（`rememberCoroutineScope`）—— 它只读、很快，离开页面就该停。
+     */
+    suspend fun listFolders(url: String): Result<List<RemoteFolder>> =
+        container.backupRepo.listFolders(url)
+
+    /** 浏览页那个「新建文件夹」。成功时返回新文件夹的**地址**（可以直接下钻进去）。 */
+    suspend fun createFolder(parentUrl: String, name: String): Result<String> =
+        container.backupRepo.createFolder(parentUrl, name.trim())
+
+    /**
+     * 拉一份下来看看里面有什么。
+     *
+     * ⚠️ 界面必须**先走到这一步**、确认文件能解出来，**才**弹确认框 —— 文件坏了要在
+     * 这一步就停下，那时本地一个字节都没动。
+     */
+    suspend fun previewBackup(name: String) {
+        container.backupRepo.preview(name).fold(
+            onSuccess = { _restorePreview.value = it },
+            onFailure = { _webdavNotice.value = "这份备份读不出来：${it.message.orEmpty()}" },
+        )
+    }
+
+    /** 用户在确认框里按了「恢复」。走 `appScope`，理由同 [startBackup]。 */
+    fun confirmRestore() {
+        val preview = _restorePreview.value ?: return
+        _restorePreview.value = null
+        container.appScope.launch {
+            val result = container.backupRepo.restore(preview)
+            _webdavNotice.value = result.fold(
+                onSuccess = { counts ->
+                    buildString {
+                        append("恢复完成：新增收藏 ${counts.newFavorites} 本")
+                        if (counts.existingFavorites > 0) {
+                            append("，本地已有的 ${counts.existingFavorites} 本没动")
+                        }
+                        if (counts.newGroups > 0) append("；新建分组 ${counts.newGroups} 个")
+                        if (counts.reusedGroups > 0) append("；合并进 ${counts.reusedGroups} 个同名分组")
+                    }
+                },
+                onFailure = { "恢复失败：${it.message ?: it.javaClass.simpleName}" },
+            )
+        }
     }
 
     companion object {

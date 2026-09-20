@@ -118,6 +118,37 @@ object HttpClients {
             .addInterceptor(ThrottleInterceptor(DOWNLOAD_MIN_INTERVAL_MILLIS, DOWNLOAD_MAX_CONCURRENT))
             .build()
 
+    /**
+     * 用户自己的 WebDAV 服务器（收藏备份）。
+     *
+     * ## ⚠️ 它和上面四个**完全不同**：这里打的是用户自己的服务器
+     *
+     * 所以**不挂 [DohDns] 也不挂 [ThrottleInterceptor]**，两条都是硬要求：
+     *
+     * - `DohDns` 把域名解析导向 wnacg 的 DoH 端点，用户自己的服务器走那套只会解析失败；
+     * - `ThrottleInterceptor` 是给上游风控用的（200ms 间隔 + 4 个 permit），
+     *   用户的 WebDAV 不该被它拖慢，更不该去抢那几个 permit。
+     *
+     * 顺带一个好处：**这条路径完全不打 wnacg 的接口，不消耗出口 IP 的配额。**
+     *
+     * ## 不跟随重定向
+     *
+     * 3xx 一律当失败（见 [WebdavClient.httpErrorMessage]）。静默跟随的后果是把备份
+     * PUT 到别的地方、而返回码看着还是成功的 —— 和 SAF 那次 `renameDocument`
+     * 静默改名是同一类坑。
+     *
+     * 不要复用 [base]：它强制要一个 `Dns`，而这里要的是系统 DNS。
+     */
+    fun webdav(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(true)
+        .addInterceptor(RequestCounter.interceptor("webdav"))
+        .build()
+
     private fun base(dns: okhttp3.Dns, connectSeconds: Long, readSeconds: Long) =
         OkHttpClient.Builder()
             .dns(dns)

@@ -3,6 +3,7 @@ package com.wnacgreader.app.data.repo
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
 import com.wnacgreader.app.data.db.AlbumEntity
+import com.wnacgreader.app.data.db.BackupSnapshot
 import com.wnacgreader.app.data.db.FavoriteGroupEntity
 import com.wnacgreader.app.data.db.FavoriteGroupMemberEntity
 import com.wnacgreader.app.data.db.LibraryDao
@@ -218,4 +219,27 @@ class LibraryRepo(
 
     suspend fun setFavorite(aid: Long, album: AlbumEntity?, favorite: Boolean) =
         dao.setFavorite(album, aid, favorite, now())
+
+    // ---- 备份 / 恢复 ----
+
+    /**
+     * 导出用的一致快照。**一个读事务**，理由见 `LibraryDao.backupSnapshot`。
+     */
+    suspend fun backupSnapshot(): BackupSnapshot = dao.backupSnapshot()
+
+    /**
+     * 把一份合并计划落库，返回这次到底改了什么。
+     *
+     * ⚠️ **不要自己写删除** —— 合并不删任何东西，这是它在界面上的承诺
+     * （「不会删除任何现有的收藏或分组」）。
+     */
+    suspend fun mergeBackup(plan: MergePlan): ImportCounts {
+        dao.mergeBackup(
+            newGroups = plan.newGroups,
+            newFavorites = plan.newFavorites,
+            newAlbums = plan.newAlbums,
+            membershipsByGroup = plan.membershipsByGroup,
+        )
+        return plan.counts
+    }
 }

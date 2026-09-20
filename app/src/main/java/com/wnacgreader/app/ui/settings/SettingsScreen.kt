@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
@@ -70,6 +71,8 @@ fun SettingsScreen(
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val downloadLocationLabel by viewModel.downloadLocationLabel.collectAsStateWithLifecycle()
+    val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
+    val lastBackup by viewModel.lastBackup.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
 
     Column(modifier.fillMaxSize()) {
@@ -186,6 +189,20 @@ fun SettingsScreen(
                         // 不该每次进设置页都跑一遍。实际占用在二级页里量。
                         summary = "缓存上限 ${cacheLimitMb} MB",
                         onClick = { onOpenSection(SettingsSection.STORAGE) },
+                    )
+                }
+            }
+
+            item("backup") {
+                SettingSection(title = "备份") {
+                    SettingsNavRow(
+                        title = "WebDAV 备份",
+                        icon = Icons.Outlined.CloudSync,
+                        // 这一行就是「状态行提醒」：用户唯一会无意中看见备份状态的地方，
+                        // 所以哪怕短，失败也必须说出来。开关和具体配置都在二级页里 ——
+                        // 主页只放入口行（`SettingsNavRow` 的宽度分配很紧，塞不下 Switch）。
+                        summary = webdavSummary(webdavSettings, lastBackup, System.currentTimeMillis()),
+                        onClick = { onOpenSection(SettingsSection.WEBDAV) },
                     )
                 }
             }
