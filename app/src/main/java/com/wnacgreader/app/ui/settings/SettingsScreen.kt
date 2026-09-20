@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.LockMethod
@@ -74,6 +76,7 @@ fun SettingsScreen(
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val lastBackup by viewModel.lastBackup.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
+    val uriHandler = LocalUriHandler.current
 
     Column(modifier.fillMaxSize()) {
         Column(
@@ -216,6 +219,20 @@ fun SettingsScreen(
                             summary = version,
                             onClick = {},
                             enabled = false,
+                            showDivider = true,
+                        )
+                        // 跳外部浏览器。**摘要只写 `owner/repo`**，不写整条 URL ——
+                        // `SettingsNavRow` 的摘要那一格带 `weight(1f)` 且末尾省略，
+                        // 放整条 URL 会被截成 `https://github.com/ldm0715/wnacg…`。
+                        SettingsNavRow(
+                            title = "GitHub 仓库",
+                            icon = Icons.Outlined.Code,
+                            summary = GITHUB_REPO,
+                            // ⚠️ 必须接住异常：`AndroidUriHandler.openUri` 是直接
+                            // `startActivity`、**不先 resolve**，设备上一个浏览器都没有时
+                            // 抛 `ActivityNotFoundException` —— 不接就是点一下崩一次。
+                            // 这里没有 snackbar 宿主，静默吞掉：点了没反应，用户会再点或放弃。
+                            onClick = { runCatching { uriHandler.openUri(GITHUB_URL) } },
                         )
                     }
                 }
@@ -260,3 +277,18 @@ private fun rememberAppVersion(): String {
         }.getOrDefault("")
     }
 }
+
+/**
+ * 项目仓库。「关于」那一行的跳转目标。
+ *
+ * ⚠️ **这个值没有第二个来源** —— `BuildConfig` 里没有仓库字段，`git remote` 也进不了
+ * 运行期。改仓库地址时只有这里要动。
+ */
+private const val GITHUB_URL = "https://github.com/ldm0715/wnacgReader"
+
+/**
+ * 行摘要里显示的 `owner/repo`。
+ *
+ * 从 [GITHUB_URL] 上截而不是另写一个字面量 —— 两个各写一遍，改一处漏一处。
+ */
+private val GITHUB_REPO = GITHUB_URL.removePrefix("https://github.com/")

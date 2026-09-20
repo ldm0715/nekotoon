@@ -340,6 +340,8 @@ wnacgReader/
         │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表，6 组：
         │                                  外观 / 隐私 / 网络 / 存储 / 备份 / 关于）
+        │                                  ⚠️「关于」= 版本（灰行）+ GitHub 仓库（跳浏览器），
+        │                                     仓库地址是 `GITHUB_URL` 一个字面量、无第二来源
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
         │                                  各自标题右侧一个 ↻；DoH 端点 = 列表 + 长按删 + 添加弹窗）
