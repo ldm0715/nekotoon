@@ -3,6 +3,7 @@ package com.wnacgreader.app.data.repo
 import com.wnacgreader.app.data.db.DownloadDao
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.QueueRow
 import com.wnacgreader.app.data.download.PrivateStore
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +41,7 @@ class DownloadRepoTest {
     private class FakeDao : DownloadDao() {
         override suspend fun upsert(download: DownloadEntity) = error("不该被调用")
         override fun observe(aid: Long): Flow<DownloadEntity?> = error("不该被调用")
-        override fun observeQueue(): Flow<List<DownloadEntity>> = error("不该被调用")
+        override fun observeQueue(): Flow<List<QueueRow>> = error("不该被调用")
         override fun observeDone(): Flow<List<DoneRow>> = error("不该被调用")
         override fun observeDoneIds(): Flow<List<Long>> = error("不该被调用")
         override fun observeQueuedIds(): Flow<List<Long>> = error("不该被调用")

@@ -48,6 +48,15 @@ enum class DownloadStatus {
      * `DownloadStatusTest` 把这一组状态钉住了，加新状态时会红。
      */
     val canStart: Boolean get() = this == PAUSED || this == FAILED || this == CANCELLED
+
+    /**
+     * 「全部暂停」能对它生效的状态。
+     *
+     * ⚠️ **必须和 `DownloadDao.pauseAll` 的 `WHERE` 条件逐字对应**（同 [canStart] 的约定）。
+     * `QUEUED` 也算 —— 它在用户眼里是「排队中」，点暂停就该停下来。
+     * 这里是界面用来决定「全部暂停」禁不禁用的。
+     */
+    val canPause: Boolean get() = this == QUEUED || this == RUNNING
 }
 
 /**
@@ -74,6 +83,24 @@ data class DownloadEntity(
     val progress: Float
         get() = if (pageCount <= 0) 0f else (doneCount.toFloat() / pageCount).coerceIn(0f, 1f)
 }
+
+/**
+ * 下载页「队列」的一行 = 下载记录 + 可选的类别。
+ *
+ * 和 [DoneRow] 同一个形状、同一个理由：**类别不在 `downloads` 表里**，
+ * 只存在 `albums`。而 `downloads` 是 `@Entity`，不能直接多一个非列字段，
+ * 所以包一层。
+ */
+data class QueueRow(
+    @Embedded val download: DownloadEntity,
+    /**
+     * 作品类别。来自 `LEFT JOIN albums`，**可能为 `null`** ——
+     * 那张表由详情页的 `recordViewed` 写，理论上仍可能没有（老数据、
+     * 或从别的入口直接入队的）。那时调用方要**整块不显示**，
+     * **不能**写「未分类」—— 那是在陈述一个我们并不掌握的字段。同 [DoneRow.category]。
+     */
+    val category: String? = null,
+)
 
 /**
  * 书架「已缓存」的一行 = 下载记录 + 可选的阅读进度。

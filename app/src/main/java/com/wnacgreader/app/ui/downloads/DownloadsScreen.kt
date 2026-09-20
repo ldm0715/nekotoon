@@ -60,8 +60,6 @@ import com.wnacgreader.app.ui.common.ListCardCorner
 import com.wnacgreader.app.ui.common.ListCardInnerCorner
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.groupedCardShape
-import com.wnacgreader.app.ui.common.isActive
-import com.wnacgreader.app.ui.common.isPending
 import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
@@ -102,9 +100,9 @@ fun DownloadsScreen(
             selecting = state.selecting,
             selectedCount = state.selectedCount,
             allSelected = state.allSelected,
-            // 两个谓词就是 DAO 那两条 UPDATE 的 WHERE，见 `DownloadStatus.isPending` / `isActive`
-            canStartAll = state.queue.any { it.status.isPending },
-            canPauseAll = state.queue.any { it.status.isActive },
+            // 两个谓词就是 DAO 那两条 UPDATE 的 WHERE，见 `DownloadStatus.canStart` / `canPause`
+            canStartAll = state.queue.any { it.download.status.canStart },
+            canPauseAll = state.queue.any { it.download.status.canPause },
             onStartAll = viewModel::startAll,
             onPauseAll = viewModel::pauseAll,
             onToggleSelecting = { viewModel.setSelecting(!state.selecting) },
@@ -126,14 +124,17 @@ fun DownloadsScreen(
                     contentPadding = PaddingValues(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
                 ) {
-                    itemsIndexed(state.queue, key = { _, item -> item.aid }) { index, item ->
+                    itemsIndexed(state.queue, key = { _, row -> row.download.aid }) { index, item ->
                         DownloadRow(
                             // 分段的圆角按位置算。下载页没有分页，`size` 就是总数。
                             position = settingsCardPosition(index, state.queue.size),
-                            item = item,
+                            item = item.download,
+                            // 类别只存在 `albums`，靠 `observeQueue()` 的 LEFT JOIN 带过来。
+                            // `null` = 取不到，那时封面上的胶囊**整块不显示**（不是「未分类」）
+                            category = item.category,
                             imgDomains = imgDomains,
                             selecting = state.selecting,
-                            selected = item.aid in state.selected,
+                            selected = item.download.aid in state.selected,
                             // ⚠️ `animateItem()` 不是装饰。
                             // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
                             // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
@@ -144,14 +145,14 @@ fun DownloadsScreen(
                                 // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
                                 // 但下完的已经不在这一页了，所以这里统一去详情页
                                 if (state.selecting) {
-                                    viewModel.toggleSelection(item.aid)
+                                    viewModel.toggleSelection(item.download.aid)
                                 } else {
-                                    onOpenDetail(item.aid)
+                                    onOpenDetail(item.download.aid)
                                 }
                             },
-                            onStart = { viewModel.start(item.aid) },
-                            onPause = { viewModel.pause(item.aid) },
-                            onDelete = { pendingDelete = listOf(item.aid) },
+                            onStart = { viewModel.start(item.download.aid) },
+                            onPause = { viewModel.pause(item.download.aid) },
+                            onDelete = { pendingDelete = listOf(item.download.aid) },
                         )
                     }
                 }
@@ -171,7 +172,7 @@ fun DownloadsScreen(
     pendingDelete?.let { aids ->
         DeleteDialog(
             aids = aids,
-            items = state.queue,
+            items = state.queue.map { it.download },
             onConfirm = {
                 viewModel.removeMany(aids)
                 pendingDelete = null
@@ -322,6 +323,8 @@ private fun SelectionActions(
 @Composable
 private fun DownloadRow(
     item: DownloadEntity,
+    /** 作品类别，见 `QueueRow.category`。`null` = 库里没有，封面上的胶囊整块不显示。 */
+    category: String?,
     imgDomains: List<String>,
     selecting: Boolean,
     selected: Boolean,
@@ -367,6 +370,9 @@ private fun DownloadRow(
                 // （整行已经是点击目标，勾选框自己不接事件）。
                 selected = if (selecting) selected else null,
                 badgeSize = Sizes.BadgeList,
+                // 类别压在缩略图底部 —— **和网格卡片、别的列表行是同一套语言**
+                // （半透明黑胶囊 + 底部渐变）。取不到就整块不显示，见参数说明。
+                captionStart = category?.takeIf { it.isNotBlank() },
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
                     .width(Sizes.ThumbRowTall)

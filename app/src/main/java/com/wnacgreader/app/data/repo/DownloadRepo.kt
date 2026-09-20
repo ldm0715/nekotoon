@@ -4,6 +4,7 @@ import android.util.Log
 import com.wnacgreader.app.data.db.DownloadDao
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.QueueRow
 import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.data.download.AlbumScan
 import com.wnacgreader.app.data.download.DownloadStore
@@ -341,7 +342,7 @@ class DownloadRepo(
     fun observe(aid: Long): Flow<DownloadEntity?> = dao.observe(aid)
 
     /** 下载页的队列：所有还没下完的。下完会自己从这里消失，去书架「已缓存」。 */
-    fun observeQueue(): Flow<List<DownloadEntity>> = dao.observeQueue()
+    fun observeQueue(): Flow<List<QueueRow>> = dao.observeQueue()
 
     /** 书架「已缓存」tab 用。带阅读进度（`DoneRow`），没读过的 `progress` 是 null。 */
     fun observeDone(): Flow<List<DoneRow>> = dao.observeDone()

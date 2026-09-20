@@ -233,6 +233,9 @@ private fun CachedRow(
                 iconSize = Sizes.IconRow,
                 // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
                 selected = selected,
+                // 类别压在缩略图底部 —— 和网格卡片、别的列表行是同一套语言。
+                // `null`（库里没有这一列的值）时**整块不显示**，不是「未分类」。
+                captionStart = category?.takeIf { it.isNotBlank() },
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
                     .width(Sizes.ThumbRowTall)

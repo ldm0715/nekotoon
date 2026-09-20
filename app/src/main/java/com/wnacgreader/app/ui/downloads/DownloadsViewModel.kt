@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wnacgreader.app.data.db.DownloadEntity
+import com.wnacgreader.app.data.db.QueueRow
 import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.di.AppContainer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,7 @@ data class DownloadsUiState(
      * 下完的会自己从这里消失，去书架「已缓存」那一栏 —— 队列会排空，
      * 这也是「加入队列」这个心智模型的自然结果。
      */
-    val queue: List<DownloadEntity> = emptyList(),
+    val queue: List<QueueRow> = emptyList(),
     /** 多选模式。 */
     val selecting: Boolean = false,
     /**
@@ -44,7 +45,7 @@ data class DownloadsUiState(
      * 点了不会有任何变化。
      */
     val startableCount: Int
-        get() = queue.count { it.aid in selected && it.status.canStart }
+        get() = queue.count { it.download.aid in selected && it.download.status.canStart }
 
     val allSelected: Boolean get() = queue.isNotEmpty() && selected.size == queue.size
 }
@@ -67,7 +68,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
      */
     val state: StateFlow<DownloadsUiState> =
         combine(repo.observeQueue(), local) { queue, local ->
-            val ids = queue.mapTo(HashSet(queue.size)) { it.aid }
+            val ids = queue.mapTo(HashSet(queue.size)) { it.download.aid }
             DownloadsUiState(
                 queue = queue,
                 selecting = local.selecting,
@@ -88,7 +89,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun toggleSelectAll() {
-        val all = state.value.queue.map { it.aid }.toSet()
+        val all = state.value.queue.map { it.download.aid }.toSet()
         local.update { it.copy(selected = if (it.selected.size == all.size) emptySet() else all) }
     }
 
@@ -126,7 +127,8 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun startSelected() {
         val selected = state.value.selected
-        val aids = state.value.queue.filter { it.aid in selected && it.status.canStart }.map { it.aid }
+        val aids = state.value.queue.filter { it.download.aid in selected && it.download.status.canStart }
+            .map { it.download.aid }
         if (aids.isEmpty()) return
         DownloadScheduler.startMany(container.appContext, repo, container.appScope, aids)
         local.update { it.copy(selected = emptySet()) }

@@ -139,23 +139,32 @@ internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifie
             TonalButton(
                 onClick = action.onClick,
                 enabled = action.enabled,
-                // ⚠️ 必须传小它。列表行文字列约 239dp，两个按钮平分后各约 115dp，
-                // M3 默认的左右各 24dp 就吃掉 48dp，再减图标与间隔 20dp，
-                // 留给标签的只剩 47dp —— 四个汉字放不下，标签会被省略号吞成一个空按钮。
-                contentPadding = PaddingValues(horizontal = Spacing.md),
+                // ⚠️ 必须传小它。列表行文字列约 227dp（页面 363 − 行内边距 24 − 缩略图 100
+                // − 间隔 12），两个按钮平分后各约 109.5dp：
+                //
+                //   109.5 − 内边距 − 图标 16 − 间隔 4 = 留给标签的
+                //
+                // M3 默认左右各 24dp 时只剩 **41.5dp**，四个汉字（约 70dp）直接消失；
+                // 12dp 时剩 65.5dp，三个汉字在大字体下会贴着截断线（用户当场报过
+                // 「三个字的按钮显示不出来了」）；**8dp 时剩 73.5dp**，三个汉字到
+                // fontScale ≈1.7 都放得下。
+                contentPadding = PaddingValues(horizontal = Spacing.sm),
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(
                     imageVector = action.icon,
                     contentDescription = null,
-                    // 和下载页那两个按钮同一档：文字列里每个按钮只分到约 104dp，
-                    // 图标再大就要把两个字挤断行。
+                    // 和下载页那两个按钮同一档：文字列里每个按钮只分到 100dp 出头，
+                    // 图标再大就要把字挤没了。
                     modifier = Modifier.size(Sizes.IconInline),
                 )
                 Spacer(Modifier.width(Spacing.xs))
                 Text(
                     text = action.label,
                     maxLines = 1,
+                    // `softWrap = false` 是冗余的（`maxLines = 1` 已经不让换行），
+                    // 但显式写出来，免得以后有人把 maxLines 放开时忘了这里也会跟着变。
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

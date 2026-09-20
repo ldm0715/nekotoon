@@ -26,17 +26,24 @@ abstract class DownloadDao {
      * `aid DESC` 是**必须的 tiebreak** —— 「全部开始」这类批量 UPDATE 会把多行的
      * `updatedAt` 写成同一个值，只按 `updatedAt` 排的话顺序对 SQLite 是未定义的，
      * 列表会无故跳动。
+     *
+     * `albums` 是 LEFT JOIN，只为拿封面上的类别胶囊 —— 理由与
+     * [observeDone] 那条一样（见 [QueueRow.category]）。
+     * ⚠️ 加了 JOIN 之后 `ORDER BY` 里的列**全部要带 `d.` 前缀**，否则列名有歧义。
      */
     @Query(
         """
-        SELECT * FROM downloads WHERE status != 'DONE'
+        SELECT d.*, a.category AS category
+        FROM downloads d
+        LEFT JOIN albums a ON a.aid = d.aid
+        WHERE d.status != 'DONE'
         ORDER BY
-            CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 ELSE 3 END,
-            updatedAt DESC,
-            aid DESC
+            CASE d.status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 ELSE 3 END,
+            d.updatedAt DESC,
+            d.aid DESC
         """,
     )
-    abstract fun observeQueue(): Flow<List<DownloadEntity>>
+    abstract fun observeQueue(): Flow<List<QueueRow>>
 
     /**
      * 书架「已缓存」tab：只列下完的，**带上阅读进度**。

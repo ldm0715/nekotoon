@@ -20,7 +20,8 @@ import com.wnacgreader.app.data.db.DownloadStatus
  * `PAUSED` 有两种来源：刚加入队列还没开始、和跑到一半被停下来。**对用户是同一句话**
  * （「等待下载」）—— 「已加入队列」和「已暂停」的区别只对实现有意义。
  */
-internal fun DownloadEntity.statusText(): String = when (status) {    DownloadStatus.QUEUED -> "排队中"
+internal fun DownloadEntity.statusText(): String = when (status) {
+    DownloadStatus.QUEUED -> "排队中"
     DownloadStatus.RUNNING -> "下载中 $doneCount / $pageCount"
     DownloadStatus.PAUSED ->
         if (doneCount > 0) "等待下载 · 已下 $doneCount / $pageCount" else "等待下载"
@@ -71,24 +72,3 @@ internal fun formatBytes(bytes: Long): String = when {
     bytes >= 1L shl 10 -> "%.0f KB".format(bytes.toDouble() / (1L shl 10))
     else -> "$bytes B"
 }
-
-/**
- * 「全部开始」会处理的那些状态。
- *
- * ⚠️ **必须和 `DownloadDao.requeueAllPending` 的 `WHERE` 一致** ——
- * `DONE`（不用重下）/ `QUEUED`（已经在队里）/ `RUNNING`（正在跑）都不在集合里。
- * 两处不一致的话，按钮会在「有东西可开始」时置灰，或者点下去什么都不发生。
- */
-internal val DownloadStatus.isPending: Boolean
-    get() = this == DownloadStatus.PAUSED ||
-        this == DownloadStatus.FAILED ||
-        this == DownloadStatus.CANCELLED
-
-/**
- * 「全部暂停」会处理的那些状态。
- *
- * ⚠️ **必须和 `DownloadDao.pauseAll` 的 `WHERE` 一致**。
- * `QUEUED` 也算 —— 它在用户眼里是「排队中」，点暂停就该停下来。
- */
-internal val DownloadStatus.isActive: Boolean
-    get() = this == DownloadStatus.QUEUED || this == DownloadStatus.RUNNING

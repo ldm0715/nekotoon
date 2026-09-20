@@ -42,6 +42,33 @@ class DownloadStatusTest {
     }
 
     @Test
+    fun `能暂停的是排队中 和 正在跑`() {
+        val pausable = DownloadStatus.entries.filter { it.canPause }
+        assertEquals(
+            listOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING),
+            pausable,
+        )
+    }
+
+    @Test
+    fun `等待下载和已下完的都不算能暂停`() {
+        // PAUSED 已经停了；DONE / FAILED / CANCELLED 都是终态或等着开始
+        assertFalse(DownloadStatus.PAUSED.canPause)
+        assertFalse(DownloadStatus.DONE.canPause)
+        assertFalse(DownloadStatus.FAILED.canPause)
+        assertFalse(DownloadStatus.CANCELLED.canPause)
+    }
+
+    @Test
+    fun `能开始和能暂停不重叠`() {
+        // 队列里每一本必然落在「能开始」或「能暂停」其中一边（或者都不是，比如刚入队
+        // 但已经被标成 QUEUED 的）。两个谓词重叠的话，两个按钮会同时亮着管同一本。
+        for (status in DownloadStatus.entries) {
+            assertFalse("$status 不该同时能开始又能暂停", status.canStart && status.canPause)
+        }
+    }
+
+    @Test
     fun `只有 DONE 算已下载`() {
         val downloaded = DownloadStatus.entries.filter { it.isDownloaded }
         assertEquals(listOf(DownloadStatus.DONE), downloaded)
