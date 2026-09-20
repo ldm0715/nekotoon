@@ -2,6 +2,7 @@ package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.Spacing
@@ -42,6 +44,31 @@ private val ICON_SIZE = 20.dp
  * 图标取 `onSurfaceVariant`（和右尖括号同色），不是主题色：
  * 一行里已经有主色的 `summary` 候选和尖括号了，图标再上主色就变成一屏彩色噪点。
  * 它在这里的作用是**把每一行区分开**，不是标记「选中」。
+ *
+ * ## ⚠️ 宽度：**标题不带权重，摘要才是那个带权重的**
+ *
+ * 这里踩过一次：原来标题是 `weight(1f)`、摘要**不带权重**，于是「下载位置」那行的
+ * 长路径把标题挤到换行，路径再长一点连右尖括号都会被吃掉。
+ *
+ * 原因是 `Row` 的测量顺序（`RowColumnMeasurePolicy.measure`）：
+ *
+ * ```kotlin
+ * // First measure children with zero weight.
+ * val remaining = mainAxisMax - fixedSpace          // ← 非权重子项拿到的是「剩余宽度」
+ * ...
+ * val remainingToTarget = targetSpace - fixedSpace  // ← 权重子项只能吃非权重吃剩的
+ * ```
+ *
+ * 所以**不带权重 = 先量 = 优先保证**。摘要是这条链上唯一会变长的东西，它必须让位：
+ * 唯一的带权重的子项拿满剩下的全部宽度，`textAlign = End` 让它照样贴着尖括号。
+ * 标题则只占自己需要的那点，**永远不会被压到换行**（`maxLines = 1` 兜底）。
+ *
+ * ⚠️ **别给摘要加 `fill = false`。** 那样它的 `mainAxisMax` 是分到的份额、但实际尺寸
+ * 可能更小，而 `weightedSpace += placeable.mainAxisSize()` 用的是**实际**尺寸 ——
+ * 结果是尖括号前面留一道空隙，右边缘参差不齐。
+ *
+ * ⚠️ 代价：标题要是长到吃满整行，摘要会被压成 0 宽（看着像没显示）。标题都是我们自己
+ * 写的短词，出现这种情况说明该改标题了。
  *
  * @param summary 当前值。`null` 就不显示（比如「版本」这种纯展示行）。
  * @param enabled 传 `false` 时整行变灰且不可点。
@@ -87,7 +114,9 @@ fun SettingsNavRow(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
                     color = titleColor,
-                    modifier = Modifier.weight(1f),
+                    // ⚠️ **刻意不给 weight** —— 见类 KDoc。不带权重才会被先量、才不会被挤。
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!summary.isNullOrBlank()) {
                     Text(
@@ -96,8 +125,15 @@ fun SettingsNavRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = Spacing.sm),
+                        // 右对齐：这一格是满宽的，短摘要也得贴着尖括号
+                        textAlign = TextAlign.End,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = Spacing.sm),
                     )
+                } else {
+                    // 没有摘要时也得有人把尖括号顶到右边去
+                    Spacer(Modifier.weight(1f))
                 }
                 if (enabled) {
                     Icon(
