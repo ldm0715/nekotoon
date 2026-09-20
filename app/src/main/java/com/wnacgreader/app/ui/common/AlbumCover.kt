@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,9 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /** 封面槽位的三种状态。 */
@@ -83,6 +87,10 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。**多选标记也用它** ——
  *   同一张封面上两个叠加物得一样大。
  * @param selected 多选态。**`null` = 不在多选态**；否则左上角画一个选中标记。
+ * @param captionStart 底部**左侧**的文字胶囊，网格卡片传类别。`null` = 不画。
+ * @param captionEnd 底部**右侧**的文字胶囊，网格卡片传页数（`67P`）。`null` = 不画。
+ *   两块都 `null` 时整条不出现。**列表视图的缩略图不要传** —— 只有 72dp 宽，
+ *   叠上去的字和右边文字栏的信息完全重复。
  */
 @Composable
 fun AlbumCover(
@@ -96,6 +104,8 @@ fun AlbumCover(
     queued: Boolean = false,
     badgeSize: Dp = 22.dp,
     selected: Boolean? = null,
+    captionStart: String? = null,
+    captionEnd: String? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -178,6 +188,41 @@ fun AlbumCover(
                 }
             }
         }
+
+        // 底部文字胶囊：类别靠左、页数靠右。
+        //
+        // 底部那条是**唯一**一条空着的边 —— 左上角多选时被勾选标记占、右上角被
+        // 收藏 / 下载角标占。类别放这里比放封面下面那行显眼得多（那边是 11sp 弱色小字，
+        // 和标题挤在一起，扫列表时基本不参与判断）。
+        //
+        // ⚠️ 只有左边那块带 `weight(1f, fill = false)`，右边那块**不带**：
+        // 两块都带 weight 时 `Row` 把可用宽度**均分**，类别会被压在半个封面宽以内，
+        // 明明放得下也被省略号截掉（`MetaLine` 的 KDoc 记过同一个坑）。
+        // 右边不设权重 → 先按内容量出它需要多少，剩下的才是类别的上限；
+        // `fill = false` 让类别短的时候胶囊贴着文字，不撑成一整条。
+        if (captionStart != null || captionEnd != null) {
+            Row(
+                // 外围 `Spacing.xs` 的贴合是算过的：卡片圆角 12dp，距左边 4dp 处曲面
+                // 下界在 `h - 3.06`，而胶囊下沿在 `h - 4`（更高），不会被圆角切到。
+                // 和角标同一个值，不要改。
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomStart)
+                    .padding(Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (captionStart != null) {
+                    CoverCaption(captionStart, Modifier.weight(1f, fill = false))
+                } else {
+                    // 只有页数时靠右对齐 —— 否则它会贴在左边，和别的卡片对不齐
+                    Spacer(Modifier.weight(1f))
+                }
+                if (captionEnd != null) {
+                    CoverCaption(captionEnd)
+                }
+            }
+        }
     }
 }
 
@@ -233,6 +278,36 @@ private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) 
             contentDescription = contentDescription,
             tint = Color.White,
             modifier = Modifier.size(size * 0.62f),
+        )
+    }
+}
+
+/**
+ * 封面底部的文字胶囊（类别 / 页数）。
+ *
+ * 底下那层半透明黑和 [CoverBadge] 是同一个理由：封面是任意一张图，纯白文字压在
+ * 浅色封面上会消失。用固定的黑而不是主题色，是因为它压的是**图片**不是界面 ——
+ * 浅色主题下和深色主题下看到的是同一张图，胶囊就该是同一个样子。
+ *
+ * 形状取 [AppShapes.Chip]（6dp 圆角）而不是 [CircleShape]：它是文字不是图标，
+ * 撑成长条之后圆形会让两端的字贴到弧线上。
+ *
+ * ⚠️ `padding` 必须在 `background` **之后**：反过来的话内边距会落在底色外面，
+ * 字贴着黑块的边，看着像底色没铺满。
+ */
+@Composable
+private fun CoverCaption(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.55f), AppShapes.Chip)
+            .padding(horizontal = Spacing.xs, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

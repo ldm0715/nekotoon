@@ -16,9 +16,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -100,6 +97,16 @@ internal const val DEFAULT_COLUMNS = 3
  * （115.7dp vs 106dp），文字区也跟封面左右对齐，卡片看起来是一块整体
  * 而不是"一张带相框的图"。
  *
+ * ## 类别和页数在封面上，不在文字区
+ *
+ * 底部两枚文字胶囊：类别靠左（`未分类` 兜底）、页数靠右（`67P`，`pages > 0` 才出现）。
+ * 放封面比放下面那行显眼得多 —— 文字区只有 100dp 宽，类别那行是 11sp 弱色小字，
+ * 和标题挤在一起，扫列表时基本不参与判断。搬走之后文字区默认只剩标题，卡片矮一行，
+ * 一屏能多看到内容。
+ *
+ * ⚠️ **别把类别加回文字区**（原来 `defaultCardMeta` 就在干这件事，已删）——
+ * 同一张卡上把同一件事说两遍，而且换来的还是那行没存在感的小字。
+ *
  * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
  * 工作场合模式靠它们生效。
  *
@@ -119,7 +126,12 @@ fun AlbumCard(
     imgDomains: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 卡片底部的小字。默认只有类别；书架会多给一行「读到 12/67」和一行时间。 */
+    /**
+     * 卡片底部的小字，**一项一行**。
+     *
+     * 默认空 —— 类别和页数搬到了封面的胶囊里（见 `AlbumCover` 的 `captionStart` /
+     * `captionEnd`），这里不再重复。目前只有书架传它，多给一行「读到 12/67」和一行时间。
+     */
     meta: List<AlbumMeta>? = null,
     /** 阅读进度 0f..1f。非 null 就在副标题下面补一条进度条，null 则整块不出现。 */
     progress: Float? = null,
@@ -134,7 +146,7 @@ fun AlbumCard(
 ) {
     val shape = MaterialTheme.shapes.medium
     val ids = LocalLibraryIds.current
-    val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultCardMeta(album)
+    val metaItems = meta.orEmpty()
 
     Surface(
         modifier = modifier
@@ -161,6 +173,12 @@ fun AlbumCard(
                 cached = album.id in ids.cached,
                 queued = album.id in ids.queued,
                 selected = selected,
+                // 类别 / 页数搬到封面底部（见 `AlbumCover.CoverCaption`）。放这里而不是
+                // 封面下面那行，是因为那一行只有 100dp 宽、11sp 弱色，扫列表时基本不参与判断。
+                captionStart = album.category.ifBlank { "未分类" },
+                // 取法和 `AlbumList.defaultAlbumMeta` 一致：`pages` 为 0 时整块不出现，
+                // 不写「0P」。0 表示「不知道」（见 `AlbumBrief` 的说明），不是「零页」。
+                captionEnd = "${album.pages}P".takeIf { album.pages > 0 },
                 modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
             )
             Column(
@@ -176,7 +194,8 @@ fun AlbumCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // 一项一行。**和 `AlbumRow` 不同** —— 那边几项并排在同一行，
+                // 默认**空**（类别 / 页数在封面胶囊里），现在只有书架传两项进来。
+                // 传进来的一项渲染成一行。**和 `AlbumRow` 不同** —— 那边几项并排在同一行，
                 // 这里塞不下：卡片只有约 116dp 宽，扣掉内边距剩 100dp，
                 // 「读到 12/67 · 2024-09-17」这种组合一定会被省略号截掉后半段。
                 // 网格的卡片高度本来就是参差的，多一行不会更乱。
@@ -195,16 +214,6 @@ fun AlbumCard(
         }
     }
 }
-
-/**
- * 网格卡片的默认元信息：只有类别。
- *
- * 页数 / 评论 / 收藏 / 日期这类噪声**不放卡片上**（详情页有完整信息，
- * 列表视图那一行也全都有）。这和 [AlbumRow] 的默认值刻意不同 ——
- * 卡片只有 100dp 宽的文字区，塞不下那么多段。
- */
-private fun defaultCardMeta(album: AlbumBrief): List<AlbumMeta> =
-    listOf(AlbumMeta(album.category.ifBlank { "未分类" }, Icons.Outlined.Category))
 
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
@@ -228,7 +237,8 @@ fun AlbumGrid(
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /**
-     * 每张卡片底部小字的取法。默认 null → 回落到类别，现有调用点行为不变。
+     * 每张卡片底部小字的取法。**默认 null → 没有小字行** —— 类别和页数在封面上，
+     * 这里只给书架用（「读到 12/67」+ 收藏 / 观看时间）。
      *
      * ⚠️ **返回的每一项渲染成一行**（[AlbumCard] 里），不是并排在同一行 ——
      * 卡片宽度塞不下并排。这和 [AlbumList.metaOf] 的语义不一样，别混。

@@ -5,15 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.repo.RECOMMEND_LIMIT
 import com.wnacgreader.app.ui.common.AlbumCard
-import com.wnacgreader.app.ui.common.AlbumMeta
 import com.wnacgreader.app.ui.common.DEFAULT_COLUMNS
 import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.theme.Spacing
@@ -62,14 +59,9 @@ fun RecommendRow(
                     imgDomains = imgDomains,
                     onClick = { onAlbumClick(album) },
                     modifier = Modifier.weight(1f),
-                    // 要的是「封面 + 标题 + 页数/分类」。`AlbumCard` 默认只给类别，
-                    // 所以这里显式补齐。取法和 `AlbumList.defaultAlbumMeta` 一致：
-                    // `pages` 为 0 时那一项直接不出现，不写「0P」。
-                    meta = listOfNotNull(
-                        AlbumMeta("${album.pages}P", Icons.Outlined.Description)
-                            .takeIf { album.pages > 0 },
-                        AlbumMeta(album.category.ifBlank { "未分类" }, Icons.Outlined.Category),
-                    ),
+                    // 类别和页数由 `AlbumCard` 自己画在封面底部的胶囊里 ——
+                    // 这里**不要**再传 `meta` 补一遍，那会让「67P 同人誌／漢化」
+                    // 在胶囊下面又出现一行。
                 )
             }
             // 不满三个就把剩下的槽位占掉。**不能省** —— `weight(1f)` 是按剩余空间平分的，

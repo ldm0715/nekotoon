@@ -288,7 +288,8 @@ wnacgReader/
         │           │                         Scaffold 里）—— 见 secondary-page-content-color.md
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
         │           │                      ⚠️ AlbumGrid.metaOf 与 AlbumList.metaOf 同名不同义：
-        │           │                      网格**一项一行**、列表**并排一行**（见 shelf-time-and-card-meta.md）
+        │           │                      网格**一项一行**（且**默认空** —— 类别/页数在封面上）、
+        │           │                      列表**并排一行**（见 shelf-time-and-card-meta.md）
         │           │                      ⚠️ 缩略图两档：THUMB_WIDTH(72dp) / THUMB_WIDTH_TALL(88dp)
         │           │                      —— 依据是「右边那一列有没有按钮行」，不是页面（见 download-row-actions.md）
         │           │                      DateFormat · DownloadFormat（statusText/statusIcon/sizeText/estimatedBytes）
@@ -303,7 +304,8 @@ wnacgReader/
         │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
         │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
         │           │                      StateViews · Errors
-        │           │                      AlbumCover ★（封面唯一入口，含占位三态 + 收藏/缓存角标）
+        │           │                      AlbumCover ★（封面唯一入口，含占位三态 + 收藏/缓存角标
+        │           │                        + 底部类别/页数胶囊，见 cover-caption-category-and-pages.md）
         │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
         │           │                      AppTopBar · BarButton · Buttons · SettingsCard
