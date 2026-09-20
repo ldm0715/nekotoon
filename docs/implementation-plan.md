@@ -185,6 +185,20 @@ wnacgReader/
         │       │   │                      / favorite_group_members / reading_progress
         │       │   │                      / browse_history / downloads
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
+        │       │   │                      DownloadStore ★（**内容存哪儿**的接口，两个原语：
+        │       │   │                         `scan` 一次列举 / `openSink` 一次写。
+        │       │   │                         ⚠️ 全部 `suspend`，SAF 那套全是 IPC）
+        │       │   │                      PrivateStore（默认：`filesDir/downloads`）
+        │       │   │                      TreeStore ★（用户自选的 SAF 文件夹。
+        │       │   │                         ⚠️ **一次 `DocumentFile` 都不用** ——
+        │       │   │                         读走一次 projection query，`listFiles()` 是 N+1）
+        │       │   │                      DownloadLocation ★（当前用哪个 store + 迁移状态；
+        │       │   │                         不变量 I1–I3 在它的 KDoc 里）
+        │       │   │                      DownloadMigrationWorker ★（改路径后搬内容，
+        │       │   │                         「目标复核通过才删源」，可中断续跑）
+        │       │   │                      ⚠️ 写有**两条路**：`openSink`（`.part` → 原子改名，
+        │       │   │                         下载用）和 `openDirectSink`（直写，**迁移专用**）。
+        │       │   │                         实测改名那套要 100ms/页 —— 只给用得上它的地方用
         │       │   ├── prefs/             SettingsStore（DataStore）· SearchHistory ★（历史合并的纯函数）
         │       │   │                      AppLock ★（密码/手势的规则与 PBKDF2，**纯函数有单测**）
         │       │   │                      LockStore ★（**独立 DataStore**，见 app-lock.md）
@@ -283,6 +297,12 @@ wnacgReader/
             ├── data/net/RetryBackoffTest.kt
             ├── data/prefs/ReaderModeParseTest.kt
             ├── data/prefs/SearchHistoryTest.kt
+            ├── data/download/DownloadStorePureTest.kt  ★ 迁移判定与命名规则：
+            │                                      ` (1)` 变体不算页、`page_mine.img` 不算垃圾、
+            │                                      meta 必须进复核、页集合要**严格相等**
+            ├── data/download/PrivateStoreTest.kt
+            ├── data/download/TreePathLabelTest.kt  ⚠️ `TreeStore` **只测这一个纯函数** ——
+            │                                      别的只有真机能验，mock 出来的只会是假信心
             ├── data/repo/DownloadRepoTest.kt
             ├── data/repo/FavoriteGroupsTest.kt    收藏分组的两个纯函数
             ├── data/repo/ReaderPageTest.kt
@@ -572,20 +592,31 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 ### Phase 6 — 下载与离线 ✅ 已完成
 
 - WorkManager 下载队列、并发控制、页粒度续传
-- **下载到应用私有目录** `filesDir/downloads/{aid}/`，零权限
+- **下载默认落应用私有目录** `filesDir/downloads/{aid}/`，零权限
 - 离线阅读入口
 
 **产出**：能下载一整本并离线阅读。**已真机验**（67 页样本 → 10.7MB → 断网可读）。
 
-⚠️ **与原计划的两处偏离**：
+**已修订的偏离**（原文记的是「不做 SAF」，2026-09-20 翻转，见
+[`changes/download-location-saf.md`](./changes/download-location-saf.md)）：
 
-1. **不做 SAF**（原计划是 `ACTION_OPEN_DOCUMENT_TREE`）。SAF 要处理 persistable URI 授权、
-   `DocumentFile` 逐文件写入慢、用户可能选到不可写或已卸载的目录 —— 失败面很大，
-   而它换来的只是「文件在文件管理器里可见」。第一版直接落应用私有目录，**零权限、零 SAF 坑**；
-   日后要「导出到…」再单独加。
+1. **~~不做 SAF~~ → 做，但只作为可选项。** 当初的理由是「失败面大、换来的只是
+   『文件在文件管理器里可见』」。现在换来的东西变了：放进公共目录的文件
+   **不随应用数据被清掉**（卸载重装 / 清除数据之后内容还在）。默认仍是私有目录，
+   用户在设置 → 存储 → **下载位置**里可以自选一个文件夹，改完**立即后台迁移**已下内容。
+   ⚠️ 当年那条「`DocumentFile` 逐文件写入慢」已经失效 —— **`DocumentFile` 一次都不用**，
+   读走一次 `childDocuments` projection query（1 IPC/本，`listFiles()` 是 N+1）。
 2. **续传是「页」粒度，不是「字节」粒度**。HTTP Range 支持上游未确认，
    所以不建立在它之上。目录约定（`page_00000.part` → rename 成 `.img`）已经留好，
    真确认支持 Range 再加也不动 DB。
+
+> ⚠️ **存储那层在 [`changes/download-location-saf.md`](./changes/download-location-saf.md)
+> 里被抽走了。** 「内容存哪儿、文件叫什么、怎么写才原子」现在归
+> `data/download/DownloadStore`（`PrivateStore` / `TreeStore` 两个实现），
+> `DownloadRepo` 只管「下什么、下了多少、状态怎么流转」。
+> ⚠️ 它的所有磁盘方法都是 `suspend`（SAF 那套全是 ContentProvider IPC，
+> 落在主线程上就是 ANR），所以调用点里 `runCatching { … }.getOrNull()`
+> 会把 `CancellationException` 一起吞掉 —— 见 `ReaderViewModel.load()`。
 
 > ⚠️ **下载的界面在 [`changes/download-queue-redesign.md`](./changes/download-queue-redesign.md)
 > 里被重做过。** 引擎三层（`DownloadScheduler` / `DownloadWorker` / `DownloadRepo`）没变，

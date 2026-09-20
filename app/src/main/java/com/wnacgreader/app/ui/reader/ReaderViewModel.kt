@@ -23,6 +23,7 @@ import com.wnacgreader.app.data.repo.ReaderRepo
 import com.wnacgreader.app.data.repo.toEntity
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.friendlyMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -241,23 +242,33 @@ class ReaderViewModel(
             // - `overlayLocal`：每页两次文件系统调用（`isFile` / `length`）
             //
             // 以前这三件全在主线程上做，既是掉帧，也把「终于画出那一帧」整体推后。
-            val local = withContext(Dispatchers.IO) {
-                runCatching { downloads.localPagesOrNull(aid) }.getOrNull()
+            //
+            // ⚠️ 这里**不能**写成 `runCatching { … }.getOrNull()`：`localPagesOrNull` 现在是
+            // `suspend`（内部要走 SAF 的 ContentProvider），用户中途退出阅读器时它抛的
+            // `CancellationException` 会被 `runCatching` 一起吞掉，于是代码继续往下走到
+            // 「本地没有 → 去联网」。取消必须原样抛出去。
+            // （`overlayLocal` 那一处同理，见下。）
+            val local = try {
+                downloads.localPagesOrNull(aid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
             val localScanMs = SystemClock.elapsedRealtime() - startedAt
 
             val loaded: Pair<List<ReaderPage>, PageSource> = if (local != null) {
                 local to PageSource.LOCAL
             } else {
-                val remote = runCatching {
+                val remote = try {
                     val fetched = withContext(Dispatchers.Default) { repo.pages(aid) }
-                    withContext(Dispatchers.IO) { downloads.overlayLocal(aid, fetched) }
+                    downloads.overlayLocal(aid, fetched)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
+                    return@launch
                 }
-                    .onFailure { e ->
-                        _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
-                    }
-                    .getOrNull()
-                    ?: return@launch
                 remote to PageSource.NETWORK
             }
 

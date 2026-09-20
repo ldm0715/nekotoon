@@ -38,6 +38,16 @@ enum class SettingsSection(val id: String, val title: String) {
     DOH("doh", "DoH 端点"),
     /** 存储占用、缓存上限、清缓存。归在设置主页的「存储」组里，独占一组。 */
     STORAGE("storage", "存储管理"),
+    /**
+     * 下载内容存哪儿。
+     *
+     * ⚠️ 和 [STORAGE] 同属设置主页的「存储」**组**，但**不是**它的二级页 ——
+     * 存储管理是只读诊断页，而这里要在运行中改路径、要弹确认框、要显示一个
+     * 可能失败要重试的迁移。同一组可以有两个成员，同 [APP_LOCK] / [PROXY_GUARD]。
+     *
+     * 排序上放在 [STORAGE] **之前**：「内容存在哪」比「缓存上限多少」更靠前。
+     */
+    DOWNLOAD_LOCATION("download-location", "下载位置"),
     ;
 
     companion object {

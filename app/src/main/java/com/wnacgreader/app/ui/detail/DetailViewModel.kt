@@ -135,8 +135,9 @@ class DetailViewModel(
         _state.update { it.copy(previewLoading = true, previewError = null) }
         viewModelScope.launch {
             runCatching {
-                downloads.localPagesOrNull(aid)
-                    ?: downloads.overlayLocal(aid, readerRepo.pages(aid))
+                // ⚠️ 用 `localFirstPages` 而不是 `localPagesOrNull() ?: overlayLocal(…)` ——
+                // 后者在本地不完整时会**扫两遍目录**，SAF 下就是两次 ContentProvider 往返。
+                downloads.localFirstPages(aid, readerRepo.pages(aid))
             }
                 .onSuccess { pages ->
                     _state.update {

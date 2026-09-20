@@ -131,6 +131,8 @@ class SettingsStore(
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
+        val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
+        val DOWNLOAD_MIGRATION = stringPreferencesKey("download_migration")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -295,6 +297,66 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.CACHE_LIMIT_MB] ?: DEFAULT_CACHE_LIMIT_MB }
 
     suspend fun setCacheLimitMb(mb: Int) = edit { it[Keys.CACHE_LIMIT_MB] = mb }
+
+    // ---- 下载位置 ----
+    //
+    // ⚠️ **两个值必须一起读**，所以合成一个 Flow。分两条流的话，界面会先看到
+    // 「目录已经换过去了」再看到「迁移还在跑」—— 中间那一帧是在撒谎。
+
+    /**
+     * 下载内容存哪儿。
+     *
+     * - [treeUri] = `null` → 应用私有目录（**默认**）
+     * - [treeUri] = 用户选的 SAF 目录树的 uri
+     * - [migration] 非空 → 有一次迁移还没跑完（[treeUri] 这时**仍然是旧的**，见下）
+     */
+    data class DownloadLocationState(
+        val treeUri: String? = null,
+        val migration: PendingMigration? = null,
+    )
+
+    /**
+     * 一次挂着（或跑着）的迁移。
+     *
+     * ⚠️ **`from`/`to` 必须一起读写**，所以存成**一条 JSON** 而不是两个 key ——
+     * 「改了目标但忘了清源」那种中间态是没法从两个独立 key 里恢复的。
+     */
+    @Serializable
+    data class PendingMigration(
+        /** `null` = 源是应用私有目录。 */
+        val fromTreeUri: String?,
+        /** `null` = 目标是应用私有目录（用户点了「恢复默认」）。 */
+        val toTreeUri: String?,
+    )
+
+    /**
+     * ⚠️ **迁移成功之前 [DownloadLocationState.treeUri] 一个字都不改。**
+     * 它必须是「当前实际在用的那个目录」—— 提前改掉的话，迁移中途一旦出问题，
+     * 数据就在两个地方各一半，而应用以为自己只该看新的那个。
+     *
+     * ⚠️ 它在**应用数据**里，会跟着 Auto Backup 走到新机；而 SAF 的授权是按设备的，
+     * 新机上会读到一个「有路径、没权限」的 uri。所以启动时必须校验一遍，
+     * 不合法就回落私有目录。见 `DownloadLocation.seed`。
+     */
+    val downloadLocation: Flow<DownloadLocationState> =
+        context.dataStore.data.map { prefs ->
+            val migration = prefs[Keys.DOWNLOAD_MIGRATION]?.let { raw ->
+                runCatching { json.decodeFromString<PendingMigration>(raw) }.getOrNull()
+            }
+            DownloadLocationState(treeUri = prefs[Keys.DOWNLOAD_TREE_URI], migration = migration)
+        }
+
+    /** `null` = 恢复默认（应用私有目录）。 */
+    suspend fun setDownloadTreeUri(uri: String?) = edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.DOWNLOAD_TREE_URI) else it[Keys.DOWNLOAD_TREE_URI] = uri
+    }
+
+    suspend fun setPendingMigration(migration: PendingMigration) = edit {
+        it[Keys.DOWNLOAD_MIGRATION] = json.encodeToString(migration)
+    }
+
+    /** 清 = **删 key**，同 [clearSearchHistory]。 */
+    suspend fun clearPendingMigration() = edit { it.remove(Keys.DOWNLOAD_MIGRATION) }
 
     suspend fun setWorkMode(mode: WorkMode) = edit {
         it[Keys.WORK_MODE] = mode.name

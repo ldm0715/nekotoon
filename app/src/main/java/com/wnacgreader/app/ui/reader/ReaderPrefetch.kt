@@ -101,7 +101,7 @@ fun rememberPrefetcher(
                 val page = pages[index]
                 prefetched += index
                 // 本地页解码是瞬时磁盘读，预热只会白占一份内存缓存
-                if (page.localFile != null) continue
+                if (page.isLocal) continue
                 val request = buildWorkSafeRequest(
                     context = context,
                     data = page.dataFor(highSpeed),

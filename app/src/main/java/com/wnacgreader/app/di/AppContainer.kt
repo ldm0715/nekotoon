@@ -9,7 +9,10 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.wnacgreader.app.data.api.WnacgService
 import com.wnacgreader.app.data.db.LibraryDatabase
+import com.wnacgreader.app.data.download.DownloadLocation
+import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.data.download.DownloadScheduler
+import com.wnacgreader.app.data.download.PrivateStore
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
 import com.wnacgreader.app.data.net.ImageDomainProbe
@@ -24,6 +27,7 @@ import com.wnacgreader.app.data.repo.LibraryRepo
 import com.wnacgreader.app.data.repo.ReaderRepo
 import com.wnacgreader.app.data.storage.IMAGE_CACHE_DIR_NAME
 import androidx.room.Room
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +38,8 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toPath
+import okio.buffer
+import okio.sink
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
@@ -204,13 +210,36 @@ class AppContainer(context: Context) {
 
     val libraryRepo = LibraryRepo(database.libraryDao())
 
+    /**
+     * 下载内容存哪儿。
+     *
+     * ⚠️ **必须在 `downloadRepo` 之前同步读出来一次**，理由同上面的 `cacheLimitMb`：
+     * 异步读的话，冷启动的头几十毫秒里下载会落到错误的 store 上 —— 数据分两处，
+     * 而且存储页的数字会撒谎。读的同样是一个几 KB 的 protobuf，只读一次，
+     * 且发生在 `JankMonitor.start()` 之前。
+     */
+    private val downloadBoot: SettingsStore.DownloadLocationState = runCatching {
+        runBlocking { settings.downloadLocation.first() }
+    }.getOrDefault(SettingsStore.DownloadLocationState())
+
+    val downloadLocation = DownloadLocation(
+        context = appContext,
+        privateRoot = File(appContext.filesDir, PrivateStore.DIR_NAME),
+    ).apply {
+        seed(downloadBoot)
+        // ⚠️ 冷启动时只要读得到 pending 就**先把闸关上**。
+        // 等迁移 Worker 真跑起来再关就晚了 —— 那之前 `bootstrapDownloads()` 已经入队了。
+        if (downloadBoot.migration != null) DownloadScheduler.closeGate()
+    }
+
     val downloadRepo = DownloadRepo(
         dao = database.downloadDao(),
         // 用下载专用 client：**不能复用 imageClient**，它的 permit 会被
         // 后台下载长期占满，阅读器每翻一页都要排在 60s 超时的下载后面。
         client = downloadClient,
         json = json,
-        filesDir = appContext.filesDir,
+        // ⚠️ 传 lambda 而不是值：用户在设置里改完目录之后，这个 repo 不重启也得换过去。
+        store = { downloadLocation.store },
         // 在线读过的页已经在 Coil 的磁盘缓存里 —— 直接复制过来，一个请求都不发。
         // 官方 `doPage` 同样先 `getCachePathAsync(imgCacheKey(url))` 再决定下不下。
         copyFromImageCache = { key, dest ->
@@ -222,8 +251,16 @@ class AppContainer(context: Context) {
                 // 复制必须在 snapshot 还开着的时候做：关掉之后这条缓存就可能被 LRU 淘汰
                 snapshot.use {
                     runCatching {
-                        disk.fileSystem.copy(it.data, dest.absolutePath.toPath())
-                        dest.length()
+                        // ⚠️ okio 这层缓冲必须在**这里**关。`OutputStream.close()` 不会 flush
+                        // 外面套的缓冲，交给 `PageSink.commit()` 关的话最后几 KB 会静默丢掉
+                        // —— 表现是「图片下下来了，但底部一条灰」。
+                        val buffered = dest.sink().buffer()
+                        try {
+                            // `readAll` 在裸 `Source` 上没有，只在 `BufferedSource` 上
+                            disk.fileSystem.source(it.data).buffer().use { src -> src.readAll(buffered) }
+                        } finally {
+                            buffered.close()
+                        }
                     }.getOrDefault(0L)
                 }
             }
@@ -241,6 +278,12 @@ class AppContainer(context: Context) {
         // 冷启动先把持久化的线路 / 图片域名恢复出来。**不在这里探测** ——
         // 探测会打 7 个请求，让它由设置页和需要它的地方显式触发。
         scope.launch { runCatching { lineManager.bootstrapIfNeeded() } }
+
+        // 用户在设置页改完下载目录 → 这里跟着换 [DownloadLocation] 的 store。
+        // seed() 已经在构造期同步跑过一次了，这条只处理「之后」的每一次变化。
+        scope.launch {
+            settings.downloadLocation.collect { state -> runCatching { downloadLocation.accept(state) } }
+        }
     }
 
     /**
@@ -273,6 +316,13 @@ class AppContainer(context: Context) {
     fun bootstrapDownloads() {
         if (!bootstrapped.compareAndSet(false, true)) return
         scope.launch {
+            // ⚠️ 上一次的下载目录迁移没跑完 → **先接着搬，别的都往后放**。
+            // 闸在容器构造时就关上了（见 `downloadLocation`），所以 `pump` 这时
+            // 即使被调也不会入队；迁移 Worker 收尾时会自己开闸并 pump。
+            if (downloadBoot.migration != null) {
+                runCatching { DownloadMigrationWorker.enqueue(appContext) }
+                return@launch
+            }
             runCatching { database.downloadDao().requeueUnfinished(System.currentTimeMillis()) }
             runCatching { DownloadScheduler.pump(appContext, downloadRepo) }
         }

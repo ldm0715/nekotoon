@@ -5,10 +5,13 @@ import com.wnacgreader.app.data.db.DownloadDao
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
+import com.wnacgreader.app.data.download.AlbumScan
+import com.wnacgreader.app.data.download.DownloadStore
+import com.wnacgreader.app.data.download.PageSink
 import com.wnacgreader.app.data.net.ImageHostMapper
 import com.wnacgreader.app.data.net.RetryBackoff
-import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -51,139 +54,116 @@ sealed interface PageResult {
 /**
  * 下载的存储与取数。
  *
- * ## 布局
+ * ## 布局与落盘纪律都不在这里
+ *
+ * 这一层只管「下什么、下了多少、状态怎么流转」。**内容存在哪儿、文件叫什么名字、
+ * 怎么保证写得原子**，全部归 [DownloadStore] —— 见 [PrivateStore]（默认，应用私有目录）
+ * 和 `TreeStore`（用户在设置里自选的 SAF 文件夹）。
  *
  * ```
- * filesDir/downloads/{aid}/
+ * {root}/{aid}/
  * ├── meta.json
  * ├── page_00000.img
  * └── ...
  * ```
  *
- * - 文件名用**数组下标**，固定 5 位十进制 —— 页号位数不固定（`0001.webp` vs `001.webp`），
- *   绝不能用 URL 里的页号；固定宽度还让字典序等于下标序，方便肉眼排查。
- * - 后缀固定 `.img`：Coil 用 `BitmapFactory` 按内容嗅探格式、不看扩展名，
- *   固定后缀能避免「同一页重下后扩展名变了」产生孤儿文件。
- *
  * ## 为什么没有 `download_pages` 表
  *
- * 「这一页下没下」用 `File.exists() && length() > 0` 就能确定，495 行/本的表不换来任何能力。
+ * 「这一页下没下」用一次目录列举就能确定，495 行/本的表不换来任何能力。
  * 而且**磁盘才是唯一事实来源**：DB 和文件不同步时表会撒谎，文件不会。
  */
 class DownloadRepo(
     private val dao: DownloadDao,
     private val client: OkHttpClient,
     private val json: Json,
-    private val filesDir: File,
+    /**
+     * 内容存哪儿。
+     *
+     * ⚠️ 是**每次现取**的 lambda，不是构造时定死的值 —— 用户在设置里改完下载目录、
+     * 迁移跑完之后，这个 repo 不重启也得换过去。
+     */
+    private val store: () -> DownloadStore,
     /**
      * 把 Coil 图片磁盘缓存里 [key] 的字节写进 [dest]，返回写入字节数；未命中返回 0。
      *
      * 做成注入的函数而不是直接依赖 Coil，是为了让 [DownloadRepo] 保持可单测
      * （`DownloadRepoTest` 不碰 ImageLoader）。真实实现见 `AppContainer`。
+     *
+     * ⚠️ 目标从 `File` 变成了 `OutputStream`（SAF 下写的是 `content://`）。
+     * 实现方**必须自己把 okio 那层缓冲刷到底**：[PageSink.commit] 关的是我们给的流，
+     * `OutputStream.close()` 不会 flush 外面套的缓冲，最后几 KB 会静默丢掉。
      */
-    private val copyFromImageCache: (key: String, dest: File) -> Long = { _, _ -> 0L },
+    private val copyFromImageCache: (key: String, dest: OutputStream) -> Long = { _, _ -> 0L },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
-    private val root: File get() = File(filesDir, DIR_NAME)
-
-    fun localDir(aid: Long): File = File(root, aid.toString())
-
-    /** ⚠️ 用**数组下标**，不是从 URL 抠出来的页号。 */
-    fun pageFile(aid: Long, index: Int): File =
-        File(localDir(aid), "page_%05d.img".format(index))
-
-    private fun partFile(aid: Long, index: Int): File =
-        File(localDir(aid), "page_%05d.part".format(index))
-
     // ---- 元数据 ----
 
-    private fun metaFile(aid: Long): File = File(localDir(aid), META_NAME)
-
-    fun readMeta(aid: Long): DownloadMeta? {
-        val file = metaFile(aid)
-        if (!file.isFile) return null
-        return runCatching { json.decodeFromString<DownloadMeta>(file.readText()) }
-            .onFailure { Log.w(TAG, "meta.json 读取失败 aid=$aid：${it.message}") }
+    private fun decodeMeta(raw: String, aid: Long): DownloadMeta? =
+        runCatching { json.decodeFromString<DownloadMeta>(raw) }
+            .onFailure { Log.w(TAG, "meta.json 解析失败 aid=$aid：${it.message}") }
             .getOrNull()
-    }
 
-    private fun writeMeta(meta: DownloadMeta) {
-        val dir = localDir(meta.aid)
-        if (!dir.isDirectory && !dir.mkdirs()) {
-            Log.w(TAG, "创建目录失败：$dir")
-            return
-        }
-        runCatching { metaFile(meta.aid).writeText(json.encodeToString(meta)) }
+    suspend fun readMeta(aid: Long): DownloadMeta? =
+        store().scan(aid).metaJson?.let { decodeMeta(it, aid) }
+
+    private suspend fun writeMeta(meta: DownloadMeta) {
+        runCatching { store().writeMeta(meta.aid, json.encodeToString(meta)) }
             .onFailure { Log.w(TAG, "meta.json 写入失败 aid=${meta.aid}：${it.message}") }
     }
 
     // ---- 磁盘状态 ----
+    //
+    // 全部由 [DownloadStore.scan] 的**一次目录列举**派生。
+    //
+    // 原来这几个方法各扫一遍目录：`localPageCount` 一次、`localBytes` 一次、
+    // `overlayLocal` 每页两次系统调用、阅读器 `load()` 里 `localPagesOrNull` +
+    // `overlayLocal` 又各一次。私有目录下那是几倍的 `stat`；SAF 下每一次都是
+    // 一次 ContentProvider 往返，拆开写等于把代价乘以方法数。
+    //
+    // ⚠️ 这几个方法全是 `suspend`，不是装饰：SAF 的调用落在主线程上就是 ANR。
+    // 调用方原本就都在 suspend 上下文里（`withContext(IO)` / `viewModelScope.launch`），
+    // 加 `suspend` 没有改任何一个调用方的签名。
+    //
+    // ⚠️ 但 `suspend` 顺手引入了一个新坑：调用点里 `runCatching { … }.getOrNull()`
+    // 会把协程取消抛出的 `CancellationException` 一起吞掉 —— 见 `ReaderViewModel.load()`。
 
-    /**
-     * 磁盘上已有的**非空**页文件数。这是唯一权威的「下了多少」——
-     * DB 会撒谎（清缓存 / 备份恢复 / 写入中断），文件不会，见 `DownloadEntity` 的 KDoc。
-     *
-     * ## ⚠️ 用 `FilenameFilter`（两参 lambda），**不要用 `FileFilter`（单参）**
-     *
-     * 两个重载长得几乎一样，代价差一倍：
-     *
-     * | 重载 | 过滤器拿到什么 | 每个条目的 `stat` 次数 |
-     * |---|---|---|
-     * | `listFiles { f -> … }` = `FileFilter` | `File` | `isFile` 1 次 + `length()` 1 次 |
-     * | `listFiles { _, name -> … }` = `FilenameFilter` | 目录 + 名字**字符串** | **0 次** |
-     *
-     * 原来是 `FileFilter`，在过滤器里就调了 `isFile` 和 `length()` —— 于是
-     * **目录下每一个条目**（含 `meta.json`、`.part`、其它杂文件）都要吃两次 `stat`。
-     * 一本 495 页的书约 990 次；dentry 缓存冷的时候（也就是**第一次**打开这本）
-     * 能拖到秒级，而这个函数正压在阅读器 `ready` 门禁的关键路径上
-     * （[localPagesOrNull] → `ReaderViewModel.load()`），表现就是
-     * 「第一次进阅读器要等一会儿才有东西可滑，第二次就快了」。
-     *
-     * 现在按名字先筛（0 次 `stat`），只有活下来的 `page_*.img` 才 `length()` 一次。
-     *
-     * ⚠️ **`length() > 0` 不能省** —— `DownloadRepoTest` 有一条用例钉住了
-     * 「0 字节 = 没下完，不算数」。写入路径（[tryDownload]）确实是先写 `.part`
-     * 再 `renameTo`、且 `bytes <= 0` 时删掉不改名，按理产不出 0 字节的 `.img`；
-     * 但这条检查防的是**写入路径之外**的来源（备份恢复、外部工具、用户手动塞文件），
-     * 那正是「磁盘才是唯一事实来源」这条原则要覆盖的情形。
-     *
-     * ⚠️ 不再显式判 `isDirectory`：`listFiles` 对非目录本来就返回 `null`，
-     * 那句话纯粹是多一次 `stat`。
-     */
-    fun localPageCount(aid: Long): Int {
-        val candidates = localDir(aid).listFiles { _, name ->
-            name.startsWith(PAGE_PREFIX) && name.endsWith(PAGE_SUFFIX)
-        } ?: return 0
-        return candidates.count { it.length() > 0 }
-    }
+    suspend fun localPageCount(aid: Long): Int = store().scan(aid).pageCount
 
-    /**
-     * 整本占用的字节数。
-     *
-     * 这里**确实需要**逐个 `length()`（要的就是大小），所以保留 `listFiles()`。
-     * 它只给下载页显示占用用，不在阅读器的加载路径上 —— 同 [localPageCount] 那段权衡。
-     */
-    fun localBytes(aid: Long): Long {
-        val dir = localDir(aid)
-        if (!dir.isDirectory) return 0
-        return dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
-    }
+    suspend fun localBytes(aid: Long): Long = store().scan(aid).bytes
 
-    /** 完整 = 有 meta.json 且非空页文件数 ≥ meta 里记的页数。 */
-    fun isComplete(aid: Long): Boolean {
-        val meta = readMeta(aid) ?: return false
-        return localPageCount(aid) >= meta.pageCount
-    }
+    /** 完整 = 有 meta 且页数达标。等价于 [pagesFromScan] 给了非 null。 */
+    suspend fun isComplete(aid: Long): Boolean = pagesFromScan(aid, store().scan(aid)) != null
 
     /**
      * 本地完整的话，直接构造出整本的页列表 —— **离线阅读走这条，一个网络请求都不发**。
      *
      * 不完整返回 `null`，让调用方走网络（并可以用 [overlayLocal] 贴上已下好的部分）。
      */
-    fun localPagesOrNull(aid: Long): List<ReaderPage>? {
-        val meta = readMeta(aid) ?: return null
-        if (meta.pageCount <= 0 || localPageCount(aid) < meta.pageCount) return null
+    suspend fun localPagesOrNull(aid: Long): List<ReaderPage>? = pagesFromScan(aid, store().scan(aid))
+
+    /**
+     * 详情页预览用：本地完整就直接给整本的本地页，否则把已下好的页贴到 [remotePages] 上。
+     *
+     * ⚠️ 存在的唯一理由是**只扫一次目录**。原来详情页写的是
+     * `localPagesOrNull(aid) ?: overlayLocal(aid, readerRepo.pages(aid))` ——
+     * 本地不完整时那是两次完整的目录列举。
+     *
+     * `remotePages` 是**立即求值**的（和改动前一样），所以本地已经完整时这一次网络请求
+     * 仍然会发出去。要省掉它得改成 lambda，那是另一个决定，别在这里顺手做。
+     */
+    suspend fun localFirstPages(aid: Long, remotePages: List<ReaderPage>): List<ReaderPage> {
+        val scan = store().scan(aid)
+        return pagesFromScan(aid, scan) ?: overlayFromScan(remotePages, scan)
+    }
+
+    /** 给网络页列表逐页贴上已有的本地文件（下了一部分时也有用）。 */
+    suspend fun overlayLocal(aid: Long, pages: List<ReaderPage>): List<ReaderPage> =
+        overlayFromScan(pages, store().scan(aid))
+
+    internal fun pagesFromScan(aid: Long, scan: AlbumScan): List<ReaderPage>? {
+        val meta = scan.metaJson?.let { decodeMeta(it, aid) } ?: return null
+        if (meta.pageCount <= 0 || scan.pageCount < meta.pageCount) return null
         return (0 until meta.pageCount).map { index ->
             val dim = meta.dims.getOrNull(index)
             ReaderPage(
@@ -193,22 +173,20 @@ class DownloadRepo(
                 lowQualityUrl = null,
                 width = dim?.getOrNull(0) ?: 0,
                 height = dim?.getOrNull(1) ?: 0,
-                localFile = pageFile(aid, index),
+                // model 是 `File`（私有目录）还是 `Uri`（SAF），由 store 决定，这里原样透传
+                localModel = scan.pages[index],
             )
         }
     }
 
-    /** 给网络页列表逐页贴上已有的本地文件（下了一部分时也有用）。 */
-    fun overlayLocal(aid: Long, pages: List<ReaderPage>): List<ReaderPage> = pages.map { page ->
-        val file = pageFile(aid, page.index)
-        if (file.isFile && file.length() > 0) page.copy(localFile = file) else page
+    internal fun overlayFromScan(pages: List<ReaderPage>, scan: AlbumScan): List<ReaderPage> = pages.map { page ->
+        val model = scan.pages[page.index]
+        if (model != null) page.copy(localModel = model) else page
     }
 
     /** 删除整本。**不可逆** —— 调用方必须先做二次确认。 */
-    suspend fun deleteLocal(aid: Long) = withContext(Dispatchers.IO) {
-        val dir = localDir(aid)
-        val removed = dir.deleteRecursively()
-        if (!removed) Log.w(TAG, "删除目录失败：$dir")
+    suspend fun deleteLocal(aid: Long) {
+        store().deleteAlbum(aid)
         dao.delete(aid)
     }
 
@@ -269,25 +247,28 @@ class DownloadRepo(
         lastRetryable ?: PageResult.Retryable("第 $index 页重试次数用尽")
     }
 
-    private fun tryDownload(url: String, aid: Long, index: Int): PageResult {
-        val dir = localDir(aid)
-        if (!dir.isDirectory && !dir.mkdirs()) return PageResult.Fatal("创建目录失败")
-
-        val part = partFile(aid, index)
-        val target = pageFile(aid, index)
-
+    private suspend fun tryDownload(url: String, aid: Long, index: Int): PageResult {
         // ① 先查 Coil 的图片磁盘缓存 —— 在线读过的页不该再下一遍。
         //    官方 `doPage` 也是先 `getCachePathAsync(imgCacheKey(url))`，命中就复用本地文件。
         //    key 与读图共用（ImageHostMapper.cacheKey），所以「读过的书再下载」几乎零请求。
-        part.delete() // 复制要求目标不存在
-        val cachedBytes = runCatching {
-            copyFromImageCache(ImageHostMapper.cacheKey(url), part)
+        //
+        // ⚠️ 缓存没命中时要另开一个 sink，不能复用这一个：`copyFromImageCache` 是复制到
+        // 一半才抛的，流里可能已经躺了半截字节，接着往里写会拼出一个坏文件。
+        // 私有目录下这只是一次 delete + 重建，SAF 下多两次 IPC —— 认了。
+        val fromCache = runCatching {
+            val sink = store().openSink(aid, index) ?: return@runCatching 0L
+            val bytes = copyFromImageCache(ImageHostMapper.cacheKey(url), sink.output)
+            if (bytes > 0L && sink.commit()) {
+                bytes
+            } else {
+                sink.abort()
+                0L
+            }
         }.getOrDefault(0L)
-        if (cachedBytes > 0L && part.renameTo(target)) {
-            Log.d(TAG, "第 $index 页命中图片缓存，跳过下载（$cachedBytes 字节）")
-            return PageResult.Ok(cachedBytes)
+        if (fromCache > 0L) {
+            Log.d(TAG, "第 $index 页命中图片缓存，跳过下载（$fromCache 字节）")
+            return PageResult.Ok(fromCache)
         }
-        part.delete()
 
         return try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
@@ -302,30 +283,32 @@ class DownloadRepo(
                     return PageResult.Fatal("服务端返回了错误页（$contentType）")
                 }
 
-                val bytes = response.body.byteStream().use { input ->
-                    part.outputStream().use { output -> input.copyTo(output) }
+                // `null` = 连临时文件都建不出来（目录建不了 / 文件夹被拔掉了）
+                val sink = store().openSink(aid, index) ?: return PageResult.Fatal("创建目录失败")
+                val bytes = try {
+                    // ⚠️ 这里**不关** `sink.output` —— 关流和改名都是 commit / abort 的事。
+                    // 自己 `use` 掉的话，SAF 下改名会在流还开着的时候去动它。
+                    response.body.byteStream().use { input -> input.copyTo(sink.output) }
+                } catch (e: Exception) {
+                    sink.abort()
+                    throw e
                 }
                 if (bytes <= 0L) {
-                    part.delete()
+                    sink.abort()
                     return PageResult.Retryable("下到 0 字节")
                 }
                 // 先写 .part 再改名：中断时不会留下一个「看起来下好了」的半截文件
-                if (!part.renameTo(target)) {
-                    part.delete()
-                    return PageResult.Fatal("重命名失败")
-                }
+                if (!sink.commit()) return PageResult.Fatal("落盘失败")
                 PageResult.Ok(bytes)
             }
         } catch (e: IOException) {
-            part.delete()
             PageResult.Retryable(e.message ?: "网络异常")
         } catch (e: Exception) {
-            part.delete()
             PageResult.Fatal(e.message ?: "未知错误")
         }
     }
 
-    fun writeMetaFor(aid: Long, title: String, cover: String, pageCount: Int, pages: List<ReaderPage>) {
+    suspend fun writeMetaFor(aid: Long, title: String, cover: String, pageCount: Int, pages: List<ReaderPage>) {
         writeMeta(
             DownloadMeta(
                 aid = aid,
@@ -338,15 +321,22 @@ class DownloadRepo(
         )
     }
 
-    /** 清理上次中断留下的 `.part` 残留。 */
-    fun cleanPartials(aid: Long) {
-        localDir(aid).listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
-    }
+    /** 清理上次中断留下的临时文件残留（含被静默改名的 ` (n)` 变体）。 */
+    suspend fun cleanPartials(aid: Long) = store().cleanPartials(aid)
 
     // ---- DB 状态 ----
     //
     // 状态语义见 `DownloadStatus`。一句话版本：
     // **「在队列里」是 PAUSED，「已开始等调度」才是 QUEUED** —— 加入队列不等于开跑。
+
+    /**
+     * 列一次这本来在磁盘上的全部内容。
+     *
+     * 给「一次列举就够」的调用方用（`DownloadWorker` 的续传判断、迁移）。
+     * 逐个问 [localPageCount] / [localBytes] / 某一页在不在，等于把目录列举的代价
+     * 乘以问的次数 —— SAF 下每一次都是一趟 ContentProvider。
+     */
+    suspend fun scan(aid: Long): AlbumScan = store().scan(aid)
 
     fun observe(aid: Long): Flow<DownloadEntity?> = dao.observe(aid)
 
@@ -480,18 +470,6 @@ class DownloadRepo(
 
     companion object {
         private const val TAG = "DownloadRepo"
-
-        /**
-         * 所有下载的根目录名（`filesDir` 下）。
-         *
-         * ⚠️ `internal` 而**不是** `private`：存储页要统计它占了多少，
-         * 而它只能靠目录名去拼。两边各写一个 `"downloads"` 的话，改了一处
-         * 存储页就会开始统计一个不存在的目录 —— 显示成 0 B，不报错。
-         */
-        internal const val DIR_NAME = "downloads"
-        private const val META_NAME = "meta.json"
-        private const val PAGE_PREFIX = "page_"
-        private const val PAGE_SUFFIX = ".img"
 
         /**
          * 单页最多试几次（含首次）。

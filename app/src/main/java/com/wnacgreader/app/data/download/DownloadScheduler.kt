@@ -28,6 +28,12 @@ class AppWorkerFactory(private val container: AppContainer) : WorkerFactory() {
         workerParameters: WorkerParameters,
     ): ListenableWorker? = when (workerClassName) {
         DownloadWorker::class.java.name -> DownloadWorker(appContext, workerParameters, container)
+        // ⚠️ **漏掉这一条的症状是 `NoSuchMethodException` + 任务立刻 FAILED** ——
+        // manifest 里移除了 `androidx.startup` 的 WorkManagerInitializer，回退到反射构造
+        // Worker，而我们的 Worker 没有 `(Context, WorkerParameters)` 构造函数。
+        // 这和 `docs/changes/phase-6-downloads-offline.md` 记的那个坑一模一样。
+        DownloadMigrationWorker::class.java.name ->
+            DownloadMigrationWorker(appContext, workerParameters, container)
         // 返回 null = 「不是我管的」，交给默认工厂
         else -> null
     }
@@ -87,6 +93,28 @@ object DownloadScheduler {
 
     /** [pump] 的临界区锁。见 [pump] 里的说明。 */
     private val gate = Mutex()
+
+    /**
+     * 下载闸门。**迁移期间关上**，迁移结束（无论成功失败）打开。
+     *
+     * ⚠️ 为什么必须是**内存态**而不是从 DB 推：`AppContainer` 在构造时就把闸关上
+     * （只要读得到 pending），所以「冷启动 → `bootstrapDownloads()` 抢先入队」
+     * 那个窗口是堵住的。等 Worker 真跑起来再关就晚了 —— 那时已经有一本在写文件了。
+     *
+     * ⚠️ 关的时候用户在下载页点「开始」仍然会写 `QUEUED`（DB 层面是成功的），
+     * 只是 [pump] 不把它交给 WorkManager。**这正是想要的语义**：加入队列 ≠ 立刻下载，
+     * 迁移结束后 [pump] 会自己把它们捞起来。
+     */
+    @Volatile
+    private var gateClosed = false
+
+    fun closeGate() {
+        gateClosed = true
+    }
+
+    fun openGate() {
+        gateClosed = false
+    }
 
     /**
      * 加入下载队列。**只写 DB，不碰 WorkManager。**
@@ -195,6 +223,10 @@ object DownloadScheduler {
      * 否则「先写状态再 pump」的顺序保证不了（见类注释）。
      */
     suspend fun pump(context: Context, repo: DownloadRepo) = gate.withLock {
+        // ⚠️ 闸门判在**锁里**、且是唯一的入队入口。迁移动的是文件本身，
+        // 这时候再往里头写新页会把两边都搅乱。
+        if (gateClosed) return@withLock
+
         val picked = pickToStart(
             queued = repo.queued().map { it.aid },
             inFlight = inFlight.toSet(),
@@ -209,6 +241,24 @@ object DownloadScheduler {
     suspend fun onWorkerFinished(context: Context, repo: DownloadRepo, aid: Long) {
         releaseSlot(aid)
         pump(context, repo)
+    }
+
+    /**
+     * 全停并**等它们真的落地**，返回被停掉的 aid。迁移开始前调。
+     *
+     * ⚠️ 光写 DB 状态不够 —— 正在跑的那个 Worker 还在往磁盘上写。必须逐个
+     * `cancelUniqueWork` 并**等 cancel 落地**，否则迁移搬走文件的同时它还在往里写。
+     *
+     * ⚠️ 和 [pump] 一样要占 [gate]：不然「清空 inFlight」之后紧跟着的一次 `pump`
+     * 会把队列又拉起来。
+     */
+    suspend fun cancelAllFor(context: Context, repo: DownloadRepo): List<Long> {
+        val affected = repo.pauseAllActive()
+        gate.withLock {
+            affected.forEach { cancelAndAwait(context, it) }
+            affected.forEach { inFlight.remove(it) }
+        }
+        return affected
     }
 
     private suspend fun releaseSlot(aid: Long) = gate.withLock { inFlight.remove(aid) }

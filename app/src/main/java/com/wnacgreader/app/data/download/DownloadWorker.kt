@@ -100,8 +100,13 @@ class DownloadWorker(
             pages = pages,
         )
 
+        // ⚠️ **一次目录列举**，不是每页各查一次 `isFile` + `length()`。
+        // 私有目录下那是 990 次 `stat`；SAF 下更狠 —— 每页一次 ContentProvider 往返。
+        // 断点续传的粒度没变，还是「页」，只是判据从逐个文件变成了这个下标集合。
+        val onDisk = downloads.scan(aid).pages.keys
+
         var signatureRefreshes = 0
-        var done = downloads.localPageCount(aid)
+        var done = onDisk.size
         var index = 0
 
         while (index < total) {
@@ -118,8 +123,9 @@ class DownloadWorker(
             // 不查这一道的话，Worker 会把刚删掉的目录 `mkdirs()` 重建出来。
             if (downloads.get(aid) == null) return Result.failure()
 
-            val target = downloads.pageFile(aid, index)
-            if (target.isFile && target.length() > 0) {
+            // ⚠️ `total` 是**网络页数**，`onDisk` 是**磁盘下标集合** —— 两者都从 0 起、
+            // 但意义不同（一个是「应该有多少页」，一个是「已经有哪些页」）。别写反。
+            if (index in onDisk) {
                 index++
                 continue
             }

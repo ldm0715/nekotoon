@@ -3,9 +3,10 @@ package com.wnacgreader.app.data.repo
 import com.wnacgreader.app.data.db.DownloadDao
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
-import com.wnacgreader.app.data.repo.DownloadRepo
+import com.wnacgreader.app.data.download.PrivateStore
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,13 +18,13 @@ import org.junit.rules.TemporaryFolder
 import okhttp3.OkHttpClient
 
 /**
- * 下载的**磁盘布局**是整个离线功能的地基：文件名错了、完整性判定错了，
- * 表现是「下完了但读不了」或者「一直在重下」。
+ * [DownloadRepo] 在存储之上的那层语义：什么算「完整」、本地页列表怎么构造、
+ * 已下好的部分怎么贴回网络页列表。
  *
- * 这些都是纯文件逻辑，不需要设备。
+ * ⚠️ **磁盘布局本身（文件名、目录层级、`.part` 纪律）不在这里**，那些在
+ * `PrivateStoreTest` 里。这一层只管「怎么解读磁盘上的东西」。
  *
- * ⚠️ 「磁盘是唯一事实来源」这条约定就在这里锁住：DB 里存了多少不算数，
- * 文件在不在才作数。
+ * ⚠️ 「磁盘是唯一事实来源」这条约定在这里锁住：DB 里存了多少不算数，文件在不在才作数。
  */
 class DownloadRepoTest {
 
@@ -62,68 +63,36 @@ class DownloadRepoTest {
         override suspend fun requeueUnfinished(at: Long) = error("不该被调用")
     }
 
+    /** ⚠️ `by lazy` 不能省：`@Rule` 要到构造之后才生效，字段初始化器里访问 `temp.root` 会炸。 */
+    private val store: PrivateStore by lazy { PrivateStore(File(temp.root, PrivateStore.DIR_NAME)) }
+
     private fun repo() = DownloadRepo(
         dao = FakeDao(),
         client = OkHttpClient(),
         json = Json { ignoreUnknownKeys = true },
-        filesDir = temp.root,
+        store = { store },
         now = { 1_700_000_000_000L },
     )
 
-    private fun writePage(repo: DownloadRepo, aid: Long, index: Int, bytes: String = "x") {
-        val file = repo.pageFile(aid, index)
-        file.parentFile?.mkdirs()
-        file.writeText(bytes)
+    private fun writePage(aid: Long, index: Int, bytes: String = "x") {
+        store.pageFile(aid, index).apply {
+            parentFile?.mkdirs()
+            writeText(bytes)
+        }
     }
 
     /** 构造一份「已下完整」的目录。 */
     private fun seed(repo: DownloadRepo, aid: Long, count: Int) {
-        repeat(count) { writePage(repo, aid, it) }
-        repo.writeMetaFor(
-            aid = aid,
-            title = "标题",
-            cover = "//t4.wnacg.download/x.webp",
-            pageCount = count,
-            pages = (0 until count).map {
-                ReaderPage(it, "https://x/$it", null, 1600, 1200)
-            },
-        )
-    }
-
-    @Test
-    fun `文件名用固定五位下标 保证字典序等于下标序`() {
-        val repo = repo()
-
-        assertEquals("page_00000.img", repo.pageFile(1L, 0).name)
-        assertEquals("page_00042.img", repo.pageFile(1L, 42).name)
-        assertEquals("page_00494.img", repo.pageFile(1L, 494).name)
-
-        // 字典序 == 数值序，肉眼排查时不会乱
-        val names = listOf(100, 9, 1000, 0).map { repo.pageFile(1L, it).name }.sorted()
-        assertEquals(listOf("page_00000.img", "page_00009.img", "page_00100.img", "page_01000.img"), names)
-    }
-
-    @Test
-    fun `存到 downloads 子目录下 每本一个文件夹`() {
-        val repo = repo()
-        val dir = repo.localDir(385414L)
-
-        assertEquals(File(temp.root, "downloads/385414"), dir)
-        assertEquals(dir, repo.pageFile(385414L, 0).parentFile)
-    }
-
-    @Test
-    fun `localPageCount 只数非空页文件 忽略 part 与 meta`() {
-        val repo = repo()
-        writePage(repo, 1L, 0)
-        writePage(repo, 1L, 1)
-        // 0 字节 = 没下完，不算数
-        writePage(repo, 1L, 2, bytes = "")
-        File(repo.localDir(1L), "page_00003.part").writeText("半截")
-        File(repo.localDir(1L), "meta.json").writeText("{}")
-        File(repo.localDir(1L), "随便什么.txt").writeText("x")
-
-        assertEquals(2, repo.localPageCount(1L))
+        repeat(count) { writePage(aid, it) }
+        runBlocking {
+            repo.writeMetaFor(
+                aid = aid,
+                title = "标题",
+                cover = "//t4.wnacg.download/x.webp",
+                pageCount = count,
+                pages = (0 until count).map { ReaderPage(it, "https://x/$it", null, 1600, 1200) },
+            )
+        }
     }
 
     @Test
@@ -131,7 +100,7 @@ class DownloadRepoTest {
         val repo = repo()
         seed(repo, 7L, 3)
 
-        val meta = repo.readMeta(7L)!!
+        val meta = runBlocking { repo.readMeta(7L) }!!
 
         assertEquals(7L, meta.aid)
         assertEquals("标题", meta.title)
@@ -145,20 +114,20 @@ class DownloadRepoTest {
         val repo = repo()
         seed(repo, 7L, 3)
 
-        assertTrue(repo.isComplete(7L))
+        assertTrue(runBlocking { repo.isComplete(7L) })
 
         // 删掉一页就立刻不算完整 —— 不看 DB 记了什么
-        repo.pageFile(7L, 1).delete()
-        assertFalse(repo.isComplete(7L))
+        store.pageFile(7L, 1).delete()
+        assertFalse(runBlocking { repo.isComplete(7L) })
     }
 
     @Test
     fun `没有 meta 时不算完整 也拿不到本地页列表`() {
         val repo = repo()
-        repeat(3) { writePage(repo, 7L, it) }
+        repeat(3) { writePage(7L, it) }
 
-        assertFalse(repo.isComplete(7L))
-        assertNull(repo.localPagesOrNull(7L))
+        assertFalse(runBlocking { repo.isComplete(7L) })
+        assertNull(runBlocking { repo.localPagesOrNull(7L) })
     }
 
     @Test
@@ -166,68 +135,83 @@ class DownloadRepoTest {
         val repo = repo()
         seed(repo, 7L, 3)
 
-        val pages = repo.localPagesOrNull(7L)!!
+        val pages = runBlocking { repo.localPagesOrNull(7L) }!!
 
         assertEquals(3, pages.size)
         assertEquals(listOf(0, 1, 2), pages.map { it.index })
         pages.forEach { page ->
-            assertEquals(repo.pageFile(7L, page.index), page.localFile)
+            assertEquals(store.pageFile(7L, page.index), page.localModel)
             // URL 留空是刻意的：本地可用时不该有任何网络回退
             assertEquals("", page.url)
         }
-        // dataFor 必须给本地文件，否则 PageImage 会去走域名降级链
-        assertEquals(repo.pageFile(7L, 0), pages[0].dataFor(highSpeed = false))
+        // dataFor 必须给本地副本，否则 PageImage 会去走域名降级链
+        assertEquals(store.pageFile(7L, 0), pages[0].dataFor(highSpeed = false))
     }
 
     @Test
     fun `localPagesOrNull 缺页时返回 null 而不是给一本不完整的书`() {
         val repo = repo()
         seed(repo, 7L, 5)
-        repo.pageFile(7L, 4).delete()
+        store.pageFile(7L, 4).delete()
 
-        assertNull(repo.localPagesOrNull(7L))
+        assertNull(runBlocking { repo.localPagesOrNull(7L) })
     }
 
     @Test
-    fun `overlayLocal 只给已经下好的页贴本地文件`() {
+    fun `overlayLocal 只给已经下好的页贴本地副本`() {
         val repo = repo()
-        writePage(repo, 7L, 0)
-        writePage(repo, 7L, 2)
+        writePage(7L, 0)
+        writePage(7L, 2)
 
-        val pages = repo.overlayLocal(
-            7L,
-            (0 until 4).map {
-                ReaderPage(it, "https://x/$it", null, 100, 200)
-            },
-        )
+        val pages = runBlocking {
+            repo.overlayLocal(7L, (0 until 4).map { ReaderPage(it, "https://x/$it", null, 100, 200) })
+        }
 
-        assertEquals(repo.pageFile(7L, 0), pages[0].localFile)
-        assertNull(pages[1].localFile)
-        assertEquals(repo.pageFile(7L, 2), pages[2].localFile)
-        assertNull(pages[3].localFile)
+        assertEquals(store.pageFile(7L, 0), pages[0].localModel)
+        assertNull(pages[1].localModel)
+        assertEquals(store.pageFile(7L, 2), pages[2].localModel)
+        assertNull(pages[3].localModel)
     }
 
     @Test
-    fun `cleanPartials 清掉上次中断留下的半截文件`() {
+    fun `localFirstPages 本地完整时整本走本地`() {
         val repo = repo()
-        writePage(repo, 7L, 0)
-        File(repo.localDir(7L), "page_00001.part").writeText("半截")
-        File(repo.localDir(7L), "page_00002.part").writeText("半截")
+        seed(repo, 7L, 3)
 
-        repo.cleanPartials(7L)
+        val remote = (0 until 3).map { ReaderPage(it, "https://x/$it", null, 100, 200) }
+        val pages = runBlocking { repo.localFirstPages(7L, remote) }
 
-        assertEquals(1, repo.localPageCount(7L))
-        assertTrue(repo.localDir(7L).listFiles()!!.none { it.name.endsWith(".part") })
+        assertEquals(3, pages.size)
+        pages.forEach { page ->
+            assertEquals(store.pageFile(7L, page.index), page.localModel)
+            assertEquals("", page.url)
+        }
+    }
+
+    @Test
+    fun `localFirstPages 本地不完整时把已有的贴到网络页上`() {
+        val repo = repo()
+        writePage(7L, 1)
+
+        val remote = (0 until 3).map { ReaderPage(it, "https://x/$it", null, 100, 200) }
+        val pages = runBlocking { repo.localFirstPages(7L, remote) }
+
+        assertEquals(3, pages.size)
+        assertNull(pages[0].localModel)
+        assertEquals(store.pageFile(7L, 1), pages[1].localModel)
+        assertNull(pages[2].localModel)
+        // 页列表本身没有被换掉，只有 localModel 被贴上去
+        assertEquals("https://x/0", pages[0].url)
     }
 
     @Test
     fun `没有目录时一切返回零 不抛异常`() {
         val repo = repo()
 
-        assertEquals(0, repo.localPageCount(999L))
-        assertEquals(0L, repo.localBytes(999L))
-        assertFalse(repo.isComplete(999L))
-        assertNull(repo.readMeta(999L))
-        assertNull(repo.localPagesOrNull(999L))
+        assertEquals(0, runBlocking { repo.localPageCount(999L) })
+        assertEquals(0L, runBlocking { repo.localBytes(999L) })
+        assertFalse(runBlocking { repo.isComplete(999L) })
+        assertNull(runBlocking { repo.readMeta(999L) })
+        assertNull(runBlocking { repo.localPagesOrNull(999L) })
     }
 }

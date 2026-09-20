@@ -1,7 +1,6 @@
 package com.wnacgreader.app.data.storage
 
 import android.content.Context
-import com.wnacgreader.app.data.repo.DownloadRepo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -89,8 +88,21 @@ fun percentText(share: Float): String = when {
  * 下载库里可能有上千个文件，`walkTopDown` 是实打实的系统调用。
  * 这个函数自己切 `Dispatchers.IO`，但**目录不存在 / 没权限都返回 0，不抛**
  * —— 存储页是只读的诊断页，某一类量不出来不该让整页报错。
+ *
+ * ## ⚠️ [downloadsBytes] 是个 lambda，不是 `context` 能算出来的东西
+ *
+ * 「已下载作品」现在可能在**应用私有目录**，也可能是**用户自选的 SAF 文件夹**，
+ * 而且**迁移期间两边同时有数据**。所以它必须由 `DownloadLocation` 来算
+ * （`measuredBytes()`：当前 + 迁移中的源，两边求和）。
+ *
+ * ⚠️ 这里**不要**改回 `File(context.filesDir, PrivateStore.DIR_NAME)` ——
+ * 用户把下载位置改到别处之后，那一项会显示 **0 B**，而它通常占九成以上，
+ * 用户会以为内容全丢了。
  */
-suspend fun measureStorage(context: Context): StorageUsage = withContext(Dispatchers.IO) {
+suspend fun measureStorage(
+    context: Context,
+    downloadsBytes: suspend () -> Long,
+): StorageUsage = withContext(Dispatchers.IO) {
     StorageUsage(
         listOf(
             StorageItem(StorageKind.APK, apkBytes(context)),
@@ -100,8 +112,7 @@ suspend fun measureStorage(context: Context): StorageUsage = withContext(Dispatc
             ),
             StorageItem(
                 StorageKind.DOWNLOADS,
-                // ⚠️ 目录名必须和 `DownloadRepo` 用的那个是同一个常量
-                File(context.filesDir, DownloadRepo.DIR_NAME).sizeOnDisk(),
+                runCatching { downloadsBytes() }.getOrDefault(0L),
             ),
             // 整个 databases 目录，这样 `-wal` / `-shm` 和 WorkManager 自带的库都自动算进去，
             // 不用逐个文件名去拼 —— 少拼一个就会永远少算一块。

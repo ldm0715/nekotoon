@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
@@ -67,6 +68,8 @@ fun SettingsScreen(
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
     val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
+    val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
+    val downloadLocationLabel by viewModel.downloadLocationLabel.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
 
     Column(modifier.fillMaxSize()) {
@@ -166,6 +169,16 @@ fun SettingsScreen(
 
             item("storage") {
                 SettingSection(title = "存储") {
+                    SettingsNavRow(
+                        title = "下载位置",
+                        icon = Icons.Outlined.FolderOpen,
+                        // 只报"在哪"和"是不是正在搬"，**不报实际占用** ——
+                        // 量一遍要遍历整个下载目录（SAF 下还是一串 IPC），
+                        // 不该每次进设置页都跑。实际占用在「存储管理」里量。
+                        summary = if (downloadLocation.migration != null) "迁移中…" else downloadLocationLabel,
+                        onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
+                        showDivider = true,
+                    )
                     SettingsNavRow(
                         title = "存储管理",
                         icon = Icons.Outlined.Storage,

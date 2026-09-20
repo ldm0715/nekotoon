@@ -1,16 +1,23 @@
 package com.wnacgreader.app.ui.settings
 
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.wnacgreader.app.data.download.DownloadMigrationWorker
+import com.wnacgreader.app.data.download.DownloadScheduler
 import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockMethod
+import com.wnacgreader.app.data.prefs.SettingsStore
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.data.prefs.createCredential
@@ -18,6 +25,8 @@ import com.wnacgreader.app.di.AppContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -179,6 +188,142 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun clearImageCache() {
         withContext(Dispatchers.IO) {
             runCatching { container.imageLoader.diskCache?.clear() }
+        }
+    }
+
+    // ---- 下载位置 ----
+
+    /**
+     * 当前下载位置 + 有没有一次迁移挂着。
+     *
+     * ⚠️ **两个值必须从同一个 Flow 出**（`SettingsStore.downloadLocation`）——
+     * 分成两条流的话界面会先显示「已切换」再显示「迁移中」，中间那一帧是在撒谎。
+     */
+    val downloadLocation: StateFlow<SettingsStore.DownloadLocationState> = container.settings.downloadLocation
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsStore.DownloadLocationState())
+
+    /** 当前位置的显示名。私有目录是固定文案，SAF 下是「内部存储 / Documents / wnacg」。 */
+    val downloadLocationLabel: StateFlow<String> = container.settings.downloadLocation
+        .map { container.downloadLocation.storeFor(it.treeUri).label }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, container.downloadLocation.privateDirectory.label)
+
+    /**
+     * 迁移任务的实时状态。`null` = 没有迁移在排队/在跑。
+     *
+     * ⚠️ 进度走 `WorkInfo.progress`，**没有通知、没有前台服务** —— 迁移是可中断续跑的
+     * （判据全在磁盘上），被系统停掉不是数据事故。见 `docs/changes/download-location-saf.md`。
+     */
+    val migration: StateFlow<WorkInfo?> = WorkManager.getInstance(container.appContext)
+        .getWorkInfosForUniqueWorkFlow(DownloadMigrationWorker.UNIQUE_NAME)
+        .map { list -> list.firstOrNull { !it.state.isFinished } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * 用户在系统文件选择器里选完了。
+     *
+     * ## ⚠️ 授权必须自己拿
+     *
+     * `ActivityResultContracts.OpenDocumentTree` 的 `createIntent` **不设任何 flag**，
+     * 而 `parseResult` **只回 `Uri`、把 Intent 的 flags 丢了**。所以我们拿不到
+     * "到底授了哪些位"，只能：先试 `READ or WRITE`，失败退 `READ`，再用
+     * `persistedUriPermissions` 反查究竟有没有**写**权限。
+     *
+     * ⚠️ **没有写权限整件事就不成立** —— 要往这个目录里写几百个文件。
+     * 不反查的话，用户会得到一个"设置成功了"但每次下载都失败的应用。
+     *
+     * @param onRejected 拿到 uri 但没拿到写权限时的回调（界面弹提示）。
+     */
+    fun chooseDownloadTree(uri: Uri, onRejected: () -> Unit) {
+        viewModelScope.launch {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val taken = runCatching {
+                container.appContext.contentResolver.takePersistableUriPermission(uri, flags)
+            }.isSuccess ||
+                runCatching {
+                    container.appContext.contentResolver
+                        .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+
+            val writable = taken && container.appContext.contentResolver.persistedUriPermissions
+                .any { it.uri == uri && it.isWritePermission }
+            if (!writable) {
+                onRejected()
+                return@launch
+            }
+
+            val from = container.settings.downloadLocation.first().treeUri
+            beginMigration(from = from, to = uri.toString())
+        }
+    }
+
+    /** 恢复默认（应用私有目录）。走**同一条迁移**，源可能是 SAF 目录。 */
+    fun resetDownloadTree() {
+        viewModelScope.launch {
+            val from = container.settings.downloadLocation.first().treeUri ?: return@launch
+            beginMigration(from = from, to = null)
+        }
+    }
+
+    /**
+     * 记下这次迁移并交给 WorkManager。
+     *
+     * ⚠️ **`DOWNLOAD_TREE_URI` 在这里一个字都不改** —— 它必须一直是"当前实际在用的
+     * 那个目录"。提前改掉的话，迁移中途一旦出问题，数据就在两个地方各一半，
+     * 而应用以为自己只该看新的那个。切换发生在 Worker 收尾。
+     */
+    private suspend fun beginMigration(from: String?, to: String?) {
+        container.settings.setPendingMigration(
+            SettingsStore.PendingMigration(fromTreeUri = from, toTreeUri = to),
+        )
+        // ⚠️ 立刻关闸，堵住「设完 pending、Worker 还没被 WorkManager 调度起来」
+        // 那个窗口里 `pump` 把下载放进去
+        DownloadScheduler.closeGate()
+        DownloadMigrationWorker.enqueue(container.appContext)
+    }
+
+    fun retryMigration() {
+        DownloadScheduler.closeGate()
+        DownloadMigrationWorker.enqueue(container.appContext)
+    }
+
+    /** 存储页量「已下载作品」用。迁移中**源和目标都算** —— 只报一侧就是撒谎。 */
+    suspend fun downloadsBytes(): Long = container.downloadLocation.measuredBytes()
+
+    /** 迁移中 = 源和目标同时有数据，存储页据此多写一句。 */
+    val migrationSpansTwoLocations: StateFlow<Boolean> = container.settings.downloadLocation
+        .map { it.migration != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * 放弃迁移：清掉 pending 并删掉目标里已经建出来的 `{aid}` 目录。
+     *
+     * ⚠️ **只删我们自己建的 `{aid}`**，用户自己放在目标根里的文件一个不动。
+     */
+    fun abandonMigration() {
+        viewModelScope.launch {
+            val pending = container.settings.downloadLocation.first().migration ?: return@launch
+            WorkManager.getInstance(container.appContext)
+                .cancelUniqueWork(DownloadMigrationWorker.UNIQUE_NAME)
+
+            runCatching {
+                val target = container.downloadLocation.storeFor(pending.toTreeUri)
+                target.albumIds().forEach { runCatching { target.deleteAlbum(it) } }
+            }
+            container.settings.clearPendingMigration()
+            // ⚠️ 目标那个 grant 是用户选文件夹时拿到的，放弃之后不再需要 ——
+            // 不释放就是永久泄漏一个（上限 512，无害，但没必要攒）。
+            // ⚠️ from 的 grant **不能**在这里释放：那是当前正在用的那个。
+            pending.toTreeUri?.let { uri ->
+                runCatching {
+                    container.appContext.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uri),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+            }
+            // ⚠️ 取消是异步的，Worker 的 `finally` 也会开闸；这里先开一次，
+            // 避免「取消了但下载队列一直停着」这个中间态让用户以为坏了。
+            DownloadScheduler.openGate()
         }
     }
 

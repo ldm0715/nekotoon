@@ -63,6 +63,7 @@ fun SettingsDetailScreen(
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
             SettingsSection.DOH -> DohSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
+            SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)
         }
     }
 }

@@ -127,8 +127,8 @@ fun ReaderPageImage(
         }
     }
 
-    // 本地文件只有一次机会：文件不在就是不在，重试没有意义
-    val maxAttempts = if (page.localFile != null) 1 else MAX_ATTEMPTS
+    // 本地副本只有一次机会：不在就是不在，重试没有意义
+    val maxAttempts = if (page.isLocal) 1 else MAX_ATTEMPTS
 
     if (attempt >= maxAttempts) {
         onExhausted(page.displayNumber) { attempt = 0 }

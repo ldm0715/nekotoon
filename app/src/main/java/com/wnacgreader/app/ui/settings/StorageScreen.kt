@@ -109,13 +109,16 @@ fun StorageScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
+    val migrating by viewModel.migrationSpansTwoLocations.collectAsStateWithLifecycle()
 
     var usage by remember { mutableStateOf<StorageUsage?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
 
     suspend fun remeasure() {
-        usage = measureStorage(context)
+        // ⚠️ 「已下载作品」这一项**不能**由 context 算出来：下载位置可以由用户改成
+        // SAF 文件夹，而且迁移期间源和目标同时有数据（见 `measureStorage` 的说明）。
+        usage = measureStorage(context, viewModel::downloadsBytes)
     }
 
     // 进页面量一次。量的时候要递归走目录，期间显示转圈 —— 下载多的话不是瞬间能回来的。
@@ -136,8 +139,15 @@ fun StorageScreen(
                 SettingSection(
                     title = "存储占用",
                     modifier = Modifier.padding(top = Spacing.sm),
-                    hint = "只统计应用自己的数据。系统设置里的「应用大小」还包括解压出来的代码等，" +
-                        "两边对不上是正常的。",
+                    hint = if (migrating) {
+                        // ⚠️ 迁移中源和目标**同时**有数据，上面那个数字是两边之和 ——
+                        // 不写明的话用户会以为占用凭空翻倍了。
+                        "下载位置正在迁移，这里把原位置和新位置的占用**合在一起**算。" +
+                            "搬完之后会回到正常。"
+                    } else {
+                        "只统计应用自己的数据。系统设置里的「应用大小」还包括解压出来的代码等，" +
+                            "两边对不上是正常的。"
+                    },
                 ) {
                     UsageBar(
                         items = current.items,

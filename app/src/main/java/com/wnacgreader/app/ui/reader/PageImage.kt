@@ -55,8 +55,8 @@ fun PageImage(
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(
                 pageNumber = pageNumber,
-                // 本地文件不重试，所以「有本地文件」等价于「离线」
-                offline = page.localFile != null,
+                // 本地副本不重试，所以「有本地副本」等价于「离线」
+                offline = page.isLocal,
                 onRetry = retry,
                 onReload = onReload,
             )
@@ -81,7 +81,9 @@ private fun PageLoadFailed(
     ) {
         Text(
             text = if (offline) {
-                "第 $pageNumber 页的本地文件读不出来了"
+                // 「本地副本」而不是「本地文件」：下载位置可以由用户改成 SAF 文件夹，
+                // 那时磁盘上躺着的是一个 content:// 文档，说「文件」对用户已经不准确了。
+                "第 $pageNumber 页的本地副本读不出来了"
             } else {
                 "第 $pageNumber 页加载失败"
             },
@@ -90,7 +92,7 @@ private fun PageLoadFailed(
             style = MaterialTheme.typography.bodyMedium,
         )
         TextButton(onClick = onRetry) { Text("重试") }
-        // 离线模式不重试：本地文件不在就是不在，重拉页列表也没意义
+        // 离线模式不重试：本地副本不在就是不在，重拉页列表也没意义
         if (!offline) {
             TextButton(onClick = onReload) { Text("重新加载整本") }
         }

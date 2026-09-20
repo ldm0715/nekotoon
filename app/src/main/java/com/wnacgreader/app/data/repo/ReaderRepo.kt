@@ -22,8 +22,17 @@ data class ReaderPage(
     val lowQualityUrl: String?,
     val width: Int,
     val height: Int,
-    /** 非空表示本地已有下载好的文件 —— 离线优先用它 */
-    val localFile: File? = null,
+    /**
+     * 非空表示本地已有下载好的副本 —— 离线优先用它。
+     *
+     * 类型是 `Any` 而不是 `File`：**内容是 `File` 还是 `android.net.Uri` 取决于下载位置**
+     * （见 `DownloadStore`）。Coil 两种 model 都直接吃，所以这里不必再分叉。
+     *
+     * ⚠️ **绝不能塞 `String`。** `buildWorkSafeRequest` 对 `data is String` 会走
+     * `ImageHostMapper.cacheKey`（两次正则），一个 `content://…` 串会算出个垃圾 key，
+     * 还可能和远程那条撞上。SAF 下必须传 `android.net.Uri` 而不是它的字符串。
+     */
+    val localModel: Any? = null,
 ) {
     /**
      * [index] **一律来自数组下标**，绝不从 URL 里正则抠。
@@ -31,12 +40,15 @@ data class ReaderPage(
      */
     val displayNumber: Int get() = index + 1
 
+    /** 本地有副本。三处判空（`PageImage` / `ReaderPageImage` / `ReaderPrefetch`）统一走它。 */
+    val isLocal: Boolean get() = localModel != null
+
     /** 高速模式下优先用 `lq`；没有 `lq` 就退回原图。 */
     fun urlFor(highSpeed: Boolean): String =
         if (highSpeed && !lowQualityUrl.isNullOrBlank()) lowQualityUrl else url
 
     /** 喂给 Coil 的 model：**本地优先**，否则远程 URL。 */
-    fun dataFor(highSpeed: Boolean): Any = localFile ?: urlFor(highSpeed)
+    fun dataFor(highSpeed: Boolean): Any = localModel ?: urlFor(highSpeed)
 }
 
 class ReaderRepo(

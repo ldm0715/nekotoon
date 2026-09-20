@@ -60,14 +60,43 @@ class ReaderPageTest {
     }
 
     @Test
-    fun `dataFor 本地文件优先于远程 URL`() {
+    fun `dataFor 本地副本优先于远程 URL`() {
         val local = java.io.File("/tmp/page_00000.img")
-        val p = page().copy(localFile = local)
+        val p = page().copy(localModel = local)
 
         assertEquals(local, p.dataFor(highSpeed = false))
         assertEquals(local, p.dataFor(highSpeed = true))
+        assertTrue(p.isLocal)
         // URL 仍然在，联网重载时要用
         assertTrue(p.urlFor(false).startsWith("https://img5.qy0.ru/"))
+    }
+
+    @Test
+    fun `没有本地副本时 dataFor 给远程 URL`() {
+        val p = page()
+
+        assertEquals(p.url, p.dataFor(highSpeed = false))
+        assertEquals(false, p.isLocal)
+    }
+
+    /**
+     * SAF 下载位置下 model 是 `android.net.Uri`，不是 `File`。
+     *
+     * ⚠️ 这条钉的是「**别把它转成 String 再传**」。`buildWorkSafeRequest` 对
+     * `data is String` 会走 `ImageHostMapper.cacheKey`（两次正则），一个
+     * `content://…` 串会算出个垃圾 key，还可能和远程那条撞上 —— 表现为「本地明明有，
+     * 却加载了别的图」或者干脆空白。
+     *
+     * 用 String 当替身是因为 `android.net.Uri` 在 JVM 单测里不存在（`isReturnDefaultValues`
+     * 只会让它返回 null）。这里要验的是**类型被原样透传**，不是 Uri 本身。
+     */
+    @Test
+    fun `本地 model 原样透传 不做任何转换`() {
+        val model: Any = "content://com.android.externalstorage.documents/tree/x/document/y"
+        val p = page().copy(localModel = model)
+
+        assertTrue(p.isLocal)
+        assertTrue(p.dataFor(highSpeed = false) === model)
     }
 
     @Test
