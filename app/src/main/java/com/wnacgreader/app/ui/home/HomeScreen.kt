@@ -2,12 +2,21 @@ package com.wnacgreader.app.ui.home
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,16 +25,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.browse.BrowseScreen
 import com.wnacgreader.app.ui.browse.BrowseViewModel
-import com.wnacgreader.app.ui.common.BarButton
 import com.wnacgreader.app.ui.common.rememberTabPager
 import com.wnacgreader.app.ui.ranking.RankingScreen
 import com.wnacgreader.app.ui.ranking.RankingViewModel
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
 
 private enum class HomeTab(val label: String) {
     RECOMMEND("推荐"),
@@ -91,17 +103,31 @@ fun HomeScreen(
         SearchEntry(onClick = onSearchClick)
 
         // PrimaryTabRow 而不是已废弃的 TabRow。
+        //
+        // ⚠️ 保持与 `ShelfScreen` **逐字一致**（同样的 `divider = {}` + 同样的
+        // `containerColor = background`）：首页和书架是同一层级的同类控件，
+        // 一个用下划线、另一个用胶囊就会显得是两个东西。
+        // 曾经试过 `SecondaryTabRow`（选中标签背后一块 `secondaryContainer` 胶囊）——
+        // 它的问题是和上面那条**同样是整胶囊**的搜索框垂直叠在一起，两个圆润形状
+        // 同尺寸摞着，读起来像两条重复的横杠；细下划线才和搜索框拉得开层级。
+        //
         // ⚠️ `divider = {}` 不能省：这两个 API 默认都会在 tab 条底部画一条
         // **通栏 HorizontalDivider**，横穿整个屏幕宽度，看起来就是一条
         // 跟选中项无关的下划线。去掉之后 tab 条直接浮在页面底色上。
-        PrimaryTabRow(selectedTabIndex = tabPager.index, divider = {}) {
+        //
+        // ⚠️ `containerColor` 也不能省：默认值是 `surface`（同样是页面底色），
+        // 但显式传 `background` 才与书架对齐，也不依赖两个槽位恰好同档这个巧合。
+        PrimaryTabRow(
+            selectedTabIndex = tabPager.index,
+            divider = {},
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
             HomeTab.entries.forEachIndexed { index, item ->
                 Tab(
                     selected = tabPager.index == index,
                     onClick = { tabPager.select(index) },
                     text = { Text(item.label) },
-                    // ⚠️ 这两个必须显式传。`PrimaryTabRow` 的默认内容色 token 是
-                    // `Primary`，而 `Tab` 的 `unselectedContentColor` 默认**等于**
+                    // ⚠️ 这两个必须显式传。`Tab` 的 `unselectedContentColor` 默认**等于**
                     // `selectedContentColor` —— 不传的话三个标签全是主色，分不出选中的是哪个。
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -163,11 +189,69 @@ fun HomeScreen(
     }
 }
 
+/**
+ * 首页顶部的搜索入口：M3 搜索输入框的样式，**只读**，点了跳转到搜索页。
+ *
+ * ## 为什么不是 M3 的 `SearchBar` / `SearchBarDefaults.InputField`
+ *
+ * 那两套 API 的**前提都是「就地展开」**：点击 → `expanded = true` → 在同一屏里
+ * 弹出结果层。`material3 1.5.0-alpha28` 里唯一还推荐用的组合是
+ * `SearchBar` + `SearchBarState` + `ExpandedFullScreenSearchBar`，
+ * 而我们要的恰恰是**不展开**（搜索页有联想词和结果列表，内联展开会把三个 tab 挤没）。
+ *
+ * 把 `expanded` 钉死为 `false` 也能用，但那条路走的正是 alpha28 标了
+ * **deprecated** 的重载（编译会一直报两条弃用警告），而它们的替代品我们一次都用不上。
+ *
+ * 所以这里改成：**用 M3 搜索框自己的 token 画一个可点的 `Surface`** ——
+ * 形状取 `SearchBarDefaults.inputFieldShape`、底色取 M3 搜索框的容器槽位
+ * `surfaceContainerHigh`、高度取 `SearchBarDefaults.InputFieldHeight`。
+ * 观感和真的 `InputField` 收起态**逐像素一致**（那三样就是它自己的取值），
+ * 但不背弃用 API，也完全不碰那套展开状态机 —— 顺带消掉了「点一下会不会弹键盘」这个未知数。
+ *
+ * ⚠️ 形状**故意不取 `AppShapes`**：搜索框是一枚**整胶囊**（M3 的 `CornerFull`），
+ * 而项目那套圆角阶梯是「越小越方」（标签 6 / 卡片 12 / 弹层 20），里面没有这一档。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchEntry(onClick: () -> Unit) {
-    BarButton(
-        label = "搜索作品",
+    Surface(
         onClick = onClick,
-        leadingIcon = Icons.Filled.Search,
-    )
+        modifier = Modifier
+            .fillMaxWidth()
+            // 上 8 / 下 12：**下边留得比上边多**是刻意的 —— 下面紧挨着 tab 条，
+            // 两个横条（56dp 的输入框、48dp 的 tab 条）贴太近会读成一条。
+            .padding(
+                start = Spacing.lg,
+                end = Spacing.lg,
+                top = Spacing.sm,
+                bottom = Spacing.md,
+            )
+            .height(SearchBarDefaults.InputFieldHeight),
+        shape = SearchBarDefaults.inputFieldShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Sizes.IconRow),
+            )
+            Text(
+                text = "搜索作品",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = Spacing.md),
+            )
+        }
+    }
 }

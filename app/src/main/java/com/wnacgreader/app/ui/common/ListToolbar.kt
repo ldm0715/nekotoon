@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -42,6 +43,24 @@ internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
 
 /** 筛选按钮的**视觉**高度。比触达热区小，靠外层 48dp 撑开。值以 [Sizes.ChipHeight] 为准。 */
 internal val FILTER_HEIGHT = Sizes.ChipHeight
+
+/**
+ * 筛选控件的形态。
+ *
+ * **存在这个开关是因为 [ListToolbar] 被四处共用**（分类 / 排行 / 搜索 / 书架），
+ * 而首页 M3 改造时只允许动分类 / 排行两页 —— 搜索页与书架页要保持原样。
+ * 默认值是 [Compact]，所以那两页一个字符都不用改。
+ *
+ * ⚠️ 两种形态的**选中色是同一个 token**（`secondaryContainer`），所以
+ * 「筛选条件生效中」在全 App 仍然是同一副长相，不因这个开关而分叉。
+ */
+enum class FilterStyle {
+    /** 自绘的紧凑胶囊 [ChipButton]。搜索页 / 书架页沿用。 */
+    Compact,
+
+    /** M3 标准 [FilterChip]。首页的分类 / 排行用。 */
+    Material,
+}
 
 /**
  * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
@@ -99,6 +118,11 @@ fun ListToolbar(
     onSearchClick: (() -> Unit)? = null,
     /** 多选按钮。`null` = 这一列不提供多选。 */
     onSelectClick: (() -> Unit)? = null,
+    /**
+     * 筛选控件的形态。默认 [FilterStyle.Compact] —— **改默认值会波及搜索页与书架页**，
+     * 那两页不在本次首页改造的范围内，见 [FilterStyle] 的说明。
+     */
+    filterStyle: FilterStyle = FilterStyle.Compact,
 ) {
     Row(
         modifier = modifier
@@ -109,13 +133,22 @@ fun ListToolbar(
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (filterLabel != null) {
-                ChipButton(
-                    label = filterLabel,
-                    selected = filterActive,
-                    leadingIcon = leadingIcon,
-                    showArrow = true,
-                    onClick = onFilterClick,
-                )
+                when (filterStyle) {
+                    FilterStyle.Compact -> ChipButton(
+                        label = filterLabel,
+                        selected = filterActive,
+                        leadingIcon = leadingIcon,
+                        showArrow = true,
+                        onClick = onFilterClick,
+                    )
+
+                    FilterStyle.Material -> MaterialFilterChip(
+                        label = filterLabel,
+                        selected = filterActive,
+                        leadingIcon = leadingIcon,
+                        onClick = onFilterClick,
+                    )
+                }
             }
         }
 
@@ -151,6 +184,57 @@ fun ListToolbar(
             )
         }
     }
+}
+
+/**
+ * M3 标准 [FilterChip] 版的筛选按钮，[FilterStyle.Material] 用。
+ *
+ * ## 为什么不像 [ChipButton] 那样显式钉高度
+ *
+ * [ChipButton] 写 `Modifier.height(Sizes.ChipHeight)` 是因为它那层自绘 `Surface`
+ * 不替我们决定高度。`FilterChip` 自带 `FilterChipDefaults.Height`（32dp，与
+ * [Sizes.ChipHeight] 同值）并且内部会做 `minimumInteractiveComponentSize` ——
+ * 在外面再套一层 `height` 只会和那套触达区逻辑打架。工具栏「外层 `Row` 恰好
+ * [TOOLBAR_HEIGHT] 高」这条约束由 [ListToolbar] 自己保证，与本组件无关。
+ *
+ * ## 选中色不传
+ *
+ * `FilterChipDefaults.filterChipColors()` 的选中容器色就是 `secondaryContainer`，
+ * 与 [ChipButton] 的选中色是**同一个 token** —— 所以这两条路画出来的「筛选生效中」
+ * 是同一副长相（未选中时 FilterChip 是 `outlineVariant` 描边 + 透明底，
+ * 与 `ChipButton` 的 `surfaceContainerLow` 实心底不同，这是两种形态唯一可见的差别）。
+ */
+@Composable
+private fun MaterialFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    leadingIcon: ImageVector? = null,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            // 同 `ChipButton`：**不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
+            // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
+            // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = leadingIcon?.let { icon ->
+            { Icon(imageVector = icon, contentDescription = null) }
+        },
+        // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
+        // 开关型的 chip（下载页那种）不要照抄这个。
+        trailingIcon = {
+            Icon(imageVector = Icons.Filled.KeyboardArrowDown, contentDescription = null)
+        },
+    )
 }
 
 /**

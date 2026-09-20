@@ -323,9 +323,12 @@ wnacgReader/
         │           │                        + 底部类别/页数胶囊，见 cover-caption-category-and-pages.md）
         │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
-        │           │                      AppTopBar · BarButton · Buttons · SettingsCard
+        │           │                      AppTopBar · Buttons · SettingsCard
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
-        │           │                      SettingsNavRow
+        │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；
+        │           │                        `FilterStyle` 决定筛选是自绘胶囊还是 M3 FilterChip）
+        │           │                      SegmentedButton ★（CapsuleSegmentedButton，
+        │           │                        建在 Expressive 的 ToggleButton 上）
         │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★
         │           ├── home/              HomeScreen（搜索栏 + 三 tab）
         │           │                      RecommendPane · HomeViewModel

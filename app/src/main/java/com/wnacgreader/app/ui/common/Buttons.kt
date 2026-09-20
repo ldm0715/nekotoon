@@ -1,8 +1,10 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -75,12 +77,20 @@ fun TonalButton(
     )
 }
 
-/** 文字按钮同理 —— 形状不影响外观，但影响涟漪的裁切范围。 */
+/**
+ * 文字按钮同理 —— 形状不影响外观，但影响涟漪的裁切范围。
+ *
+ * @param contentPadding 默认是 M3 的 `TextButtonContentPadding`（左右各 12dp）。
+ *   ⚠️ 需要让按钮里的图标/文字**视觉上贴住容器边缘**时才传它 —— 典型是
+ *   `SectionHeader` 右侧那种「更多 →」，页面本身已经有 16dp 边距，
+ *   再叠一层 12dp 就会比下面的内容多缩进一圈。传的时候把对应那一侧给 `0.dp`。
+ */
 @Composable
 fun AppTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     TextButton(
@@ -88,6 +98,7 @@ fun AppTextButton(
         modifier = modifier,
         enabled = enabled,
         shape = AppShapes.Button,
+        contentPadding = contentPadding,
         content = content,
     )
 }
