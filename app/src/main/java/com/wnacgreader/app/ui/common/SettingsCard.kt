@@ -50,23 +50,59 @@ fun settingsCardPosition(index: Int, count: Int): SettingsCardPosition = when {
     else -> SettingsCardPosition.MIDDLE
 }
 
-private fun shapeFor(position: SettingsCardPosition): Shape = when (position) {
-    SettingsCardPosition.SINGLE -> RoundedCornerShape(28.dp)
+/**
+ * 按位置算圆角：外圈大、内部近直角。取自 AVBox 的设置分组卡尺度。
+ *
+ * ⚠️ **这一组值只给设置页**。作品列表的「整列一张大卡」用的是同一个位置模型、
+ * 但外圆角取 [com.wnacgreader.app.ui.theme.AppShapes.Card]（12dp）——
+ * 那是内容卡的尺度，和设置分组卡刻意不同值，见 `Shape.kt` 的说明。
+ * 所以这里是**参数化**的，别把 28/4 写死回调用点。
+ */
+internal fun groupedCardShape(
+    position: SettingsCardPosition,
+    outerCorner: Dp,
+    innerCorner: Dp,
+): Shape = when (position) {
+    SettingsCardPosition.SINGLE -> RoundedCornerShape(outerCorner)
     SettingsCardPosition.FIRST -> RoundedCornerShape(
-        topStart = 28.dp,
-        topEnd = 28.dp,
-        bottomEnd = 4.dp,
-        bottomStart = 4.dp,
+        topStart = outerCorner,
+        topEnd = outerCorner,
+        bottomEnd = innerCorner,
+        bottomStart = innerCorner,
     )
 
-    SettingsCardPosition.MIDDLE -> RoundedCornerShape(4.dp)
+    SettingsCardPosition.MIDDLE -> RoundedCornerShape(innerCorner)
     SettingsCardPosition.LAST -> RoundedCornerShape(
-        topStart = 4.dp,
-        topEnd = 4.dp,
-        bottomEnd = 28.dp,
-        bottomStart = 28.dp,
+        topStart = innerCorner,
+        topEnd = innerCorner,
+        bottomEnd = outerCorner,
+        bottomStart = outerCorner,
     )
 }
+
+private fun shapeFor(position: SettingsCardPosition): Shape = groupedCardShape(
+    position = position,
+    outerCorner = SETTINGS_GROUP_CORNER,
+    innerCorner = SETTINGS_INNER_CORNER,
+)
+
+/**
+ * **列表**（作品 / 下载 / 缓存）的「整列一张大卡」几何。
+ *
+ * 外圆角取 [com.wnacgreader.app.ui.theme.AppShapes.Card] 的 **12dp** ——
+ * 和**网格卡片同值**，这样同一批作品切成网格 / 列表两种视图时圆角不变。
+ * ⚠️ **不是**设置分组卡那个 28dp：那是设置页的尺度，见 `Shape.kt` 的说明。
+ */
+internal val ListCardCorner = 12.dp
+
+/** 列表分组卡内部相邻行之间的圆角。近直角，靠 `Spacing.hairline` 的 2dp 缝隙分隔。 */
+internal val ListCardInnerCorner = 4.dp
+
+/** 设置分组卡的外圆角。取自 AVBox。 */
+private val SETTINGS_GROUP_CORNER = 28.dp
+
+/** 分组卡内部相邻行之间的圆角。近直角，靠 [Spacing.hairline] 的缝隙分隔。 */
+private val SETTINGS_INNER_CORNER = 4.dp
 
 /**
  * 整卡禁用时的透明度。取自 AVBox。

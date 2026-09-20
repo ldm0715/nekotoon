@@ -194,6 +194,9 @@ fun SearchScreen(
                     onRefresh = viewModel.pager::pullRefresh,
                     viewMode = viewMode,
                     emptyText = "没有搜到「$submitted」",
+                    onAddDownload = viewModel::addToQueue,
+                    onAddFavorite = viewModel::addFavorite,
+                    onRemoveFavorite = viewModel::removeFavorite,
                     modifier = Modifier.weight(1f),
                 )
             }

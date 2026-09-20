@@ -86,6 +86,14 @@ data class DoneRow(
     @Embedded val download: DownloadEntity,
     /** 阅读进度里的页索引。**下完但从没打开过就是 `null`**（LEFT JOIN 的产物）。 */
     val readPageIndex: Int? = null,
+    /**
+     * 作品类别。来自 `LEFT JOIN albums`。
+     *
+     * ⚠️ **可能为 `null`** —— 那张表由详情页的 `recordViewed` 写，所以「打开过详情页」
+     * 的书都有；但没有的（老数据、或从别的入口直接入队的）这里是 `null`，
+     * 调用方要**整块不显示**，**不能**写「未分类」—— 那是在陈述一个我们并不掌握的字段。
+     */
+    val category: String? = null,
 ) {
     /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事，同 `ShelfRow`。 */
     val hasProgress: Boolean get() = (readPageIndex ?: 0) > 0

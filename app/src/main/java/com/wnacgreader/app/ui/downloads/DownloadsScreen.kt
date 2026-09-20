@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
@@ -38,26 +39,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.ui.common.AlbumCover
-import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.ChipButton
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.TonalButton
 import com.wnacgreader.app.ui.common.SelectionActionBar
 import com.wnacgreader.app.ui.common.SelectionToolbar
-import com.wnacgreader.app.ui.common.THUMB_WIDTH_TALL
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.common.sizeText
 import com.wnacgreader.app.ui.common.statusIcon
 import com.wnacgreader.app.ui.common.statusText
+import com.wnacgreader.app.ui.common.ListCardCorner
+import com.wnacgreader.app.ui.common.ListCardInnerCorner
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.groupedCardShape
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
@@ -113,11 +118,15 @@ fun DownloadsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(Spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    // 和 `AlbumList` 一致：整列的每一行是**同一张卡的一个分段**，
+                    // 靠 `Spacing.hairline`(2dp) 缝隙分隔；页面边距也统一到 `Spacing.lg`。
+                    contentPadding = PaddingValues(Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
                 ) {
-                    items(state.queue, key = { it.aid }) { item ->
+                    itemsIndexed(state.queue, key = { _, item -> item.aid }) { index, item ->
                         DownloadRow(
+                            // 分段的圆角按位置算。下载页没有分页，`size` 就是总数。
+                            position = settingsCardPosition(index, state.queue.size),
                             item = item,
                             imgDomains = imgDomains,
                             selecting = state.selecting,
@@ -258,7 +267,7 @@ private fun SelectionActions(
             enabled = startableCount > 0,
         ) { Text("开始下载") }
 
-        SecondaryButton(
+        TonalButton(
             onClick = onDelete,
             modifier = Modifier.weight(1f),
             enabled = selectedCount > 0,
@@ -277,11 +286,13 @@ private fun DownloadRow(
     onPause: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 这一行在整列里的位置，见 `AlbumRow` 的同名参数。 */
+    position: SettingsCardPosition = SettingsCardPosition.SINGLE,
 ) {
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = AppShapes.Card,
+        shape = groupedCardShape(position, ListCardCorner, ListCardInnerCorner),
         // 多选态给选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
         color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
@@ -316,8 +327,8 @@ private fun DownloadRow(
                 iconSize = Sizes.IconRow,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
-                    .width(THUMB_WIDTH_TALL)
-                    .aspectRatio(COVER_ASPECT)
+                    .width(Sizes.ThumbRowTall)
+                    .aspectRatio(Sizes.CoverAspect)
                     .clip(AppShapes.Cover),
             )
 
@@ -325,9 +336,16 @@ private fun DownloadRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
+                // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyLarge` + SemiBold + 两行固定）：
+                // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
+                // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截 ——
+                // 那正是「有的卡片大有的卡片小」在列表形态下的版本。
+                // 实测这一档让右栏正好 132dp = 缩略图高度（88 / 2:3），不多不少。
                 Text(
                     text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -338,7 +356,7 @@ private fun DownloadRow(
                 // 动作恰恰是「扫一眼看哪本在跑」。
                 //
                 // 体积跟在后面而不是单开一行：这一列再加一行就又要回头放大封面
-                // （见 `THUMB_WIDTH_TALL` 的说明），而这里右边本来就有富余。
+                // （见 `Sizes.ThumbRowTall` 的说明），而这里右边本来就有富余。
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 16dp（`Sizes.IconInline`）：和 `labelSmall`（11sp）配着看不会喧宾夺主 ——
                     // 它是给「扫一眼」用的，不需要和按钮图标一样重。
@@ -399,6 +417,7 @@ private fun DownloadRow(
                         PrimaryButton(
                             onClick = if (running) onPause else onStart,
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = Spacing.md),
                         ) {
                             Icon(
                                 imageVector = if (running) {
@@ -410,17 +429,21 @@ private fun DownloadRow(
                                 modifier = Modifier.size(Sizes.IconInline),
                             )
                             Spacer(Modifier.width(Spacing.xs))
-                            Text(if (running) "暂停" else "开始")
+                            Text(if (running) "暂停" else "开始", maxLines = 1)
                         }
 
-                        SecondaryButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                        TonalButton(
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = Spacing.md),
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = null,
                                 modifier = Modifier.size(Sizes.IconInline),
                             )
                             Spacer(Modifier.width(Spacing.xs))
-                            Text("删除")
+                            Text("删除", maxLines = 1)
                         }
                     }
                 }

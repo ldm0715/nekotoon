@@ -44,6 +44,10 @@ abstract class DownloadDao {
      * `reading_progress` 是 LEFT JOIN —— 下完但从来没打开过的书 `pageIndex` 是 `NULL`，
      * 那一行不画进度条（见 [DoneRow.progress]）。
      *
+     * `albums` 也是 LEFT JOIN —— 详情页加载成功时 `recordViewed` 会把元数据写进去，
+     * 所以下过的书基本都有行；但**理论上仍可能为 `NULL`**（老数据、或只入队没进过详情页），
+     * 那时 [DoneRow.category] 是 `null`，调用方要**整块不显示**而不是写「未分类」。
+     *
      * ⚠️ **因此这条 Flow 会跟着翻页重发。** 这在这里是**要的行为**：
      * 从阅读器退回书架，进度条就该是新的。但如果哪天有别的地方要「只列下完的」，
      * 别顺手复用这条 —— 它拖着 `reading_progress` 的依赖，
@@ -51,8 +55,9 @@ abstract class DownloadDao {
      */
     @Query(
         """
-        SELECT d.*, p.pageIndex AS readPageIndex
+        SELECT d.*, a.category AS category, p.pageIndex AS readPageIndex
         FROM downloads d
+        LEFT JOIN albums a ON a.aid = d.aid
         LEFT JOIN reading_progress p ON p.aid = d.aid
         WHERE d.status = 'DONE'
         ORDER BY d.updatedAt DESC, d.aid DESC

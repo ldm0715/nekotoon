@@ -69,6 +69,9 @@ fun RankingScreen(
             onRefresh = viewModel.pager::pullRefresh,
             viewMode = viewMode,
             emptyText = "榜单暂时没有内容",
+            onAddDownload = viewModel::addToQueue,
+            onAddFavorite = viewModel::addFavorite,
+            onRemoveFavorite = viewModel::removeFavorite,
             modifier = Modifier.weight(1f),
         )
     }

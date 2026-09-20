@@ -5,10 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.RankingType
 import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.AlbumsPager
+import com.wnacgreader.app.ui.common.addAlbumToQueue
+import com.wnacgreader.app.ui.common.addAlbumFavorite
+import com.wnacgreader.app.ui.common.removeAlbumFavorite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +57,19 @@ class RankingViewModel(private val container: AppContainer) : ViewModel() {
     fun setViewMode(mode: AlbumViewMode) {
         viewModelScope.launch { container.settings.setRankingViewMode(mode) }
     }
+
+    // ---- 列表行的那两个动作 ----------------------------------------------------
+    //
+    // 实现抽在 `ui/common/AlbumUserActions.kt` —— 四个 ViewModel 共用同一份。
+
+    /** 加入下载队列。对已下载 / 正在跑的条目是 no-op（DAO 的条件 UPDATE 保证）。 */
+    fun addToQueue(album: AlbumBrief) = addAlbumToQueue(container, viewModelScope, album)
+
+    /** 加入收藏。 */
+    fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)
+
+    /** 取消收藏。同事务清掉分组归属，见 `removeAlbumFavorite` 的说明。 */
+    fun removeFavorite(album: AlbumBrief) = removeAlbumFavorite(container, viewModelScope, album)
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

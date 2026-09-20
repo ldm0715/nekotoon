@@ -321,6 +321,14 @@ wnacgReader/
         │           │                      StateViews · Errors
         │           │                      AlbumCover ★（封面唯一入口，含占位三态 + 收藏/缓存角标
         │           │                        + 底部类别/页数胶囊，见 cover-caption-category-and-pages.md）
+        │           │                      AlbumGrid · AlbumList ★（网格卡 / 列表行；
+        │           │                        列表是「整列一张大卡」，几何在 SettingsCard.kt 的
+        │           │                        ListCardCorner / groupedCardShape，
+        │           │                        见 card-and-list-redesign.md）
+        │           │                      AlbumUserActions ★（行内两个动作的落库：
+        │           │                        addAlbumToQueue / addAlbumFavorite / removeAlbumFavorite）
+        │           │                      AlbumActions ★（详情页那对 ♥ / ⬇ 开关 + 行内按钮的
+        │           │                        RowAction / RowActionBar）
         │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
         │           │                      AppTopBar · Buttons · SettingsCard

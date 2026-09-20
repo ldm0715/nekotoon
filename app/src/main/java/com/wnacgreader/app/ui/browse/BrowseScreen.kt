@@ -71,6 +71,9 @@ fun BrowseScreen(
                 onLoadMore = viewModel.pager::loadMore,
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
+                onAddDownload = viewModel::addToQueue,
+                onAddFavorite = viewModel::addFavorite,
+                onRemoveFavorite = viewModel::removeFavorite,
                 modifier = Modifier.weight(1f),
             )
         }

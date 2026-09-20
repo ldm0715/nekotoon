@@ -27,6 +27,13 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /**
+     * 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
+     * ⚠️ 窄容器里必须传小它 —— 列表行那一对按钮各只分到约 104dp，
+     * 24dp 两侧加 16dp 图标就吃掉 68dp，剩 36dp 放不下两个字，**文字会折成两行**。
+     * 那里传 [Spacing.md]。理由与 `TonalButton` 的同名参数一致。
+     */
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     Button(
@@ -34,6 +41,7 @@ fun PrimaryButton(
         modifier = modifier,
         enabled = enabled,
         shape = AppShapes.Button,
+        contentPadding = contentPadding,
         content = content,
     )
 }
@@ -60,12 +68,18 @@ fun SecondaryButton(
  * 用于「破坏性 / 中途取消」这类**不该抢主色、但必须一眼看出是个按钮**的动作。
  * 这类动作原先是描边（空心的），在设置页上被读成「不能点」—— 空心的边缘在一屏实心卡片里
  * 太像置灰。要「更轻」请用 [AppTextButton]（文字按钮），**不要**退回描边。
+ *
+ * @param contentPadding 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
+ *   ⚠️ 窄容器里必须传小它：列表行尾那种「两个按钮平分一个约 239dp 的文字列」的场景，
+ *   每个按钮只有 115dp，24dp 两侧就吃掉 48dp，再减掉图标，剩下的放不下四个汉字 ——
+ *   表现是**标签被省略号吞掉、看上去像按钮上没字**。那里传 [Spacing.md]。
  */
 @Composable
 fun TonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     FilledTonalButton(
@@ -73,6 +87,7 @@ fun TonalButton(
         modifier = modifier,
         enabled = enabled,
         shape = AppShapes.Button,
+        contentPadding = contentPadding,
         content = content,
     )
 }

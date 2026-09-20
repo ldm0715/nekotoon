@@ -258,6 +258,11 @@ fun AlbumCover(
                     // 明明放得下也被省略号截掉（`MetaLine` 的 KDoc 记过同一个坑）。
                     // 右边不设权重 → 先按内容量出它需要多少，剩下的才是类别的上限；
                     // `fill = false` 让类别短的时候胶囊贴着文字，不撑成一整条。
+                    //
+                    // ⚠️ **试过把这一行改成水平居中（`Arrangement.Center` + 去掉下面那个
+                    // `Spacer`），真机上更丑，已退回。** 原因是标题是左对齐的多行文字，
+                    // 上面左对齐、下面居中，两块对不齐；而且中文标题居中后右边缘参差。
+                    // 要动这一块，得连标题一起动 —— 别只改胶囊行。
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),

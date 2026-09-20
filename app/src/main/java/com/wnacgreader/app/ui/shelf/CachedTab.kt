@@ -18,16 +18,17 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,28 +42,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.wnacgreader.app.data.api.coverUrl
+import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.prefs.AlbumViewMode
+import com.wnacgreader.app.ui.common.AlbumCard
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.AlbumMeta
-import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.DEFAULT_COLUMNS
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
+import com.wnacgreader.app.ui.common.ListCardCorner
+import com.wnacgreader.app.ui.common.ListCardInnerCorner
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.MetaInline
 import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.THUMB_WIDTH_TALL
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.TonalButton
 import com.wnacgreader.app.ui.common.formatBytes
 import com.wnacgreader.app.ui.common.formatDate
+import com.wnacgreader.app.ui.common.groupedCardShape
 import com.wnacgreader.app.ui.common.maskedTitle
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+
 
 /**
  * 书架「已缓存」tab。
@@ -125,12 +133,17 @@ fun CachedTab(
     if (viewMode == AlbumViewMode.LIST) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+            // 和 `AlbumList` 一致：整列的每一行是**同一张卡的一个分段**，
+            // 靠 `Spacing.hairline`(2dp) 缝隙分隔；页面边距也统一到 `Spacing.lg`。
+            contentPadding = PaddingValues(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
         ) {
-            items(items, key = { it.download.aid }) { row ->
+            itemsIndexed(items, key = { _, row -> row.download.aid }) { index, row ->
                 CachedRow(
+                    // 分段的圆角按位置算。这一列不分页，`items.size` 就是总数。
+                    position = settingsCardPosition(index, items.size),
                     item = row.download,
+                    category = row.category,
                     progress = row.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(row),
@@ -152,6 +165,7 @@ fun CachedTab(
             items(items, key = { it.download.aid }) { row ->
                 CachedCard(
                     item = row.download,
+                    category = row.category,
                     progress = row.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(row),
@@ -174,6 +188,8 @@ fun CachedTab(
 @Composable
 private fun CachedRow(
     item: DownloadEntity,
+    /** 作品类别，见 `DoneRow.category`。`null` = 库里没有，整块不显示。 */
+    category: String?,
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
     progress: Float?,
     imgDomains: List<String>,
@@ -182,8 +198,10 @@ private fun CachedRow(
     onOpen: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
+    /** 这一行在整列里的位置，见 `AlbumRow` 的同名参数。 */
+    position: SettingsCardPosition = SettingsCardPosition.SINGLE,
 ) {
-    val shape = AppShapes.Card
+    val shape = groupedCardShape(position, ListCardCorner, ListCardInnerCorner)
 
     Surface(
         modifier = Modifier
@@ -217,8 +235,8 @@ private fun CachedRow(
                 selected = selected,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
-                    .width(THUMB_WIDTH_TALL)
-                    .aspectRatio(COVER_ASPECT)
+                    .width(Sizes.ThumbRowTall)
+                    .aspectRatio(Sizes.CoverAspect)
                     .clip(AppShapes.Cover),
             )
 
@@ -226,9 +244,14 @@ private fun CachedRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
+                // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyLarge` + SemiBold + 两行固定）：
+                // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
+                // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
                 Text(
                     text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -254,23 +277,31 @@ private fun CachedRow(
                 // 这里没有任务可管，所以是「阅读」。
                 // 两个按钮里的图标和下载页同一档（`Sizes.IconInline`）
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    PrimaryButton(onClick = onOpen, modifier = Modifier.weight(1f)) {
+                    PrimaryButton(
+                        onClick = onOpen,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = Spacing.md),
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(Sizes.IconInline),
                         )
                         Spacer(Modifier.width(Spacing.xs))
-                        Text("阅读")
+                        Text("阅读", maxLines = 1)
                     }
-                    SecondaryButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    TonalButton(
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = Spacing.md),
+                        ) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = null,
                             modifier = Modifier.size(Sizes.IconInline),
                         )
                         Spacer(Modifier.width(Spacing.xs))
-                        Text("删除")
+                        Text("删除", maxLines = 1)
                     }
                 }
             }
@@ -279,15 +310,25 @@ private fun CachedRow(
 }
 
 /**
- * 网格卡片。**不放按钮**，理由见 [CachedTab] —— 三列网格里放不下两个按钮，
- * 删除改走长按菜单。
+ * 网格卡片。**不放按钮**（三列网格里放不下两个按钮），删除改走长按菜单。
  *
- * 形状照抄 `AlbumCard`（出血封面 + 文字区 + 卡片底），信息一项一行 ——
- * 卡片只有 100dp 宽的文字区，几项并排一定会被省略号截。
+ * ## 直接用 `AlbumCard`，不自己画
+ *
+ * 早先这是第三份卡片实现，而且信息排在封面**下方**（标题 + 3 条 meta + 进度条），
+ * 高度跟着内容走 —— 同一个网格里高矮不一，正是 [AlbumCard] 早就消掉的那个问题。
+ * 现在换成共用的 [AlbumCard]：信息压在封面底部渐变里，**高度只由宽高比决定**。
+ *
+ * 三处刻意的入参：
+ * - `captionStart` 取库里 JOIN 出来的类别；**取不到就不显示**（不是「未分类」）。
+ *   页数仍然走 `captionEnd`（`67P`），和别处一致。
+ * - `showDownloadBadge = false` —— 这一列每一本都下完了，⬇✓ 是纯噪声。
+ * - `meta` 只留「大小 + 日期」两条（原来还有页数，但页数已经在封面右下角的胶囊里了）。
  */
 @Composable
 private fun CachedCard(
     item: DownloadEntity,
+    /** 作品类别，见 `DoneRow.category`。`null` = 库里没有，整块不显示。 */
+    category: String?,
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
     progress: Float?,
     imgDomains: List<String>,
@@ -297,65 +338,27 @@ private fun CachedCard(
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = AppShapes.Card
     var menuOpen by remember { mutableStateOf(false) }
 
     // 菜单要有锚点才挂在卡片旁边而不是屏幕角落
     Box {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .combinedClickable(
-                    onClick = onOpen,
-                    onLongClickLabel = LONG_CLICK_LABEL,
-                    onLongClick = { menuOpen = true },
-                ),
-            shape = shape,
-            color = if (selected == true) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ) {
-            Column {
-                AlbumCover(
-                    coverUrl = coverUrl(item.cover, imgDomains),
-                    albumId = item.aid,
-                    // 选中标记画在封面左上角 —— 同 `AlbumCard`，
-                    // 具体形状在 `AlbumCover.CoverCheckMark`
-                    selected = selected,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
-                )
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = Spacing.sm,
-                        vertical = Spacing.sm,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    Text(
-                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    cardMeta(item).forEach { meta ->
-                        MetaInline(icon = meta.icon, text = meta.text)
-                    }
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
+        AlbumCard(
+            album = item.toCardAlbum(),
+            imgDomains = imgDomains,
+            onClick = onOpen,
+            onLongClick = { menuOpen = true },
+            selected = selected,
+            meta = cardMeta(item),
+            progress = progress,
+            // 类别：库里取得到就显示，取不到**整块不显示**（不是「未分类」）——
+            // 那张表由详情页的 `recordViewed` 写，理论上仍可能没有。
+            captionStart = category?.takeIf { it.isNotBlank() },
+            showDownloadBadge = false,
+        )
 
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
-                text = { Text("阅读") },
+                text = { Text("阅读", maxLines = 1) },
                 onClick = {
                     menuOpen = false
                     onOpen()
@@ -369,7 +372,7 @@ private fun CachedCard(
                 },
             )
             DropdownMenuItem(
-                text = { Text("删除") },
+                text = { Text("删除", maxLines = 1) },
                 onClick = {
                     menuOpen = false
                     onDelete()
@@ -385,8 +388,22 @@ private fun CachedCard(
  * 列表行那种「页数 · 大小 · 日期」拼成一条在这里不行：卡片文字区只有约 100dp，
  * 那一条要 190dp 出头，日期必定被省略号吃掉。
  */
+/**
+ * `DownloadEntity` → [AlbumBrief]，只为喂给 [AlbumCard]。
+ *
+ * `category` 留空（本地库没这一列），调用方传 `captionStart = null` 把它整块关掉。
+ * `pages` 用 `pageCount` —— 封面右下角那个 `67P` 胶囊要它。
+ */
+private fun DownloadEntity.toCardAlbum() = AlbumBrief(
+    id = aid,
+    title = title,
+    cover = cover,
+    pages = pageCount,
+)
+
 private fun cardMeta(item: DownloadEntity): List<AlbumMeta> = listOf(
-    AlbumMeta("${item.pageCount} 页", Icons.AutoMirrored.Outlined.MenuBook),
+    // 页数**不在这里** —— 它在封面右下角的 `67P` 胶囊里（`AlbumCard` 的 `captionEnd`），
+    // 同一张卡上把同一件事说两遍是纯噪声。
     AlbumMeta(formatBytes(item.bytes), Icons.Outlined.Storage),
     // `updatedAt` 对 DONE 就是下完那一刻（`DownloadRepo.markDone` 写的），
     // 所以它就是下载日期

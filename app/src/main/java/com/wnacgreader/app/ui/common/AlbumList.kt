@@ -15,13 +15,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,7 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,12 +53,14 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+
 
 /**
  * 元信息行里图标的尺寸。
@@ -177,11 +186,98 @@ fun AlbumRow(
      */
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
+    /**
+     * 这一行在整列里的位置。由 [AlbumList] 按 [settingsCardPosition] 算好传入。
+     *
+     * 列表的每一行是**同一张卡的一个分段** —— 首行圆上角、末行圆下角、中间行近直角，
+     * 行与行之间靠 [Spacing.hairline]（2dp）的缝隙分隔。单独用 [AlbumRow] 时
+     * 保持默认的 [SettingsCardPosition.SINGLE]（四角都圆）。
+     */
+    position: SettingsCardPosition = SettingsCardPosition.SINGLE,
+    /**
+     * 「加入下载队列」。`null` = 不渲染这个按钮。
+     *
+     * ⚠️ 这是**单向**的：已经加过就变成置灰的状态提示 ——
+     * 已下完显示「已下载」（⬇✓），还在队列里显示「已加入」（⬇），
+     * **不在列表行上给删除入口**。行列里误触一下就会删掉几百 MB 的缓存，
+     * 而删除的二次确认框在浏览列表里弹出来也很突兀。要删去下载页 / 详情页。
+     *
+     * 超过 [BIG_ALBUM_PAGES] 页时先弹体积确认（复用详情页那一个）。
+     */
+    onAddDownload: (() -> Unit)? = null,
+    /**
+     * 收藏开关。**传的是目标状态**（点「取消收藏」就传 `false`），
+     * 因为当前状态由本组件从 [LocalLibraryIds] 读，调用方拿它去落库就行。
+     *
+     * `null` = 不渲染。和 [onManageGroups] 互斥，后者优先。
+     */
+    onAddFavorite: (() -> Unit)? = null,
+    /**
+     * 「分组管理」= 打开分组选择弹层。传了它就用它**替掉**收藏按钮 ——
+     * 书架「收藏」那一列每一本都已经收藏过，再挂一个「加入收藏」是纯噪声。
+     */
+    onManageGroups: (() -> Unit)? = null,
+    /**
+     * 取消收藏。和 [onAddFavorite] 配对 —— **两个都传才是双向开关**
+     * （点「已收藏」就取消，标签回到「收藏」）。只传一个的话另一个方向不显示。
+     */
+    onRemoveFavorite: (() -> Unit)? = null,
 ) {
     val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultAlbumMeta(album)
 
-    val shape = AppShapes.Card
+    val shape = groupedCardShape(position, ListCardCorner, ListCardInnerCorner)
     val ids = LocalLibraryIds.current
+
+    var confirmBigDownload by remember { mutableStateOf(false) }
+
+    // 行尾动作。**至多两项** —— 文字列只有约 195dp，三个按钮每个只剩 60dp，
+    // 连两个字都放不下。
+    val favorite = album.id in ids.favorites
+    val rowActions = listOfNotNull(
+        // 左：分组管理（收藏列）优先，其次是收藏开关。
+        when {
+            onManageGroups != null ->
+                RowAction("分组", Icons.Outlined.Folder, onClick = onManageGroups)
+
+            // 收藏是**双向开关**：两个方向都可点 —— 点「已收藏」就取消收藏，标签回到「收藏」。
+            // ⚠️ 右边的下载**不是**：它只能加不能减，见参数说明。
+            favorite && onRemoveFavorite != null ->
+                RowAction("已收藏", Icons.Filled.Favorite, onClick = onRemoveFavorite)
+
+            !favorite && onAddFavorite != null ->
+                RowAction(
+                    label = "收藏",
+                    icon = Icons.Filled.FavoriteBorder,
+                    onClick = onAddFavorite,
+                )
+
+            else -> null
+        },
+        // 右：下载。已经加过就**置灰报状态**，不给删除入口 —— 理由见参数说明。
+        //
+        // ⚠️ **已下载 与 已加入 是两档，不能合并成一个标签。**
+        // 数据层的划分是现成的、而且互斥互补（见 `DownloadDao.observeDoneIds` /
+        // `observeQueuedIds`）：`cached` = `status = 'DONE'`（文件在本机，能断网读），
+        // `queued` = `status != 'DONE'`（含排队 / 下载中 / 暂停 / 失败，本机没有完整文件）。
+        // 合并成「已加入」的话，用户分不出「这本我现在就能离线看」和「这本还在下」。
+        onAddDownload?.let {
+            when {
+                album.id in ids.cached ->
+                    RowAction("已下载", Icons.Filled.DownloadDone, enabled = false)
+
+                album.id in ids.queued ->
+                    RowAction("已加入", Icons.Filled.Download, enabled = false)
+
+                else -> RowAction(
+                    label = "下载",
+                    icon = Icons.Outlined.Download,
+                    onClick = {
+                        if (album.pages > BIG_ALBUM_PAGES) confirmBigDownload = true else it()
+                    },
+                )
+            }
+        },
+    )
 
     Surface(
         modifier = modifier
@@ -267,8 +363,28 @@ fun AlbumRow(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+
+                // 行尾的动作按钮。**多选态下一律不渲染** ——
+                // 选中行的底色也是 `secondaryContainer`，按钮会融进底色；
+                // 而且多选态下「点行 = 勾选」，整屏只该有一套操作。
+                if (selected == null) {
+                    RowActionBar(rowActions)
+                }
             }
         }
+    }
+
+    // 超过阈值的作品加入队列前先报体积。对话框放在这一层（而不是 `RowActionBar` 里），
+    // 因为它属于**一次动作**，不是按钮的常态。
+    if (confirmBigDownload) {
+        ConfirmAddDownload(
+            pageCount = album.pages,
+            onConfirm = {
+                confirmBigDownload = false
+                onAddDownload?.invoke()
+            },
+            onDismiss = { confirmBigDownload = false },
+        )
     }
 }
 
@@ -423,6 +539,19 @@ fun AlbumList(
     selectedOf: (AlbumBrief) -> Boolean? = { null },
     /** 长按某一行。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
+    /**
+     * 后面还有内容（分页未到底）。
+     *
+     * 为 `true` 时**最后一行不画下圆角**（当成 `MIDDLE`）—— 否则加载下一页的那一刻，
+     * 行尾会先显示圆角、新条目到达后又变回方角，在列表底部闪一下。
+     * 不分页的列（书架）保持默认 `false` 即可。
+     */
+    hasMore: Boolean = false,
+    /** 透传给 [AlbumRow] 的三个行内动作，见那边的说明。三个都为 `null` 时不渲染按钮行。 */
+    onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
+    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+    onManageGroups: ((AlbumBrief) -> Unit)? = null,
 ) {
     if (onLoadMore != null) {
         val shouldLoadMore by remember {
@@ -441,12 +570,16 @@ fun AlbumList(
         state = state,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        // 2dp：整列的每一行是**同一张卡的一个分段**，缝隙要窄到读得出「这是一张卡」。
+        // 原来是 8dp —— 那是「一行一张独立卡片」的间距，换成分组之后会把卡拆散。
+        verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
     ) {
         if (header != null) {
             item { header() }
         }
-        items(albums, key = { it.id }) { album ->
+        // 分段的圆角按位置算，所以要下标；`hasMore` 时最后一行当成中间段（不封底）。
+        val segmentCount = if (hasMore) albums.size + 1 else albums.size
+        itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
             AlbumRow(
                 album = album,
                 imgDomains = imgDomains,
@@ -457,6 +590,11 @@ fun AlbumList(
                 selected = selectedOf(album),
                 // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                position = settingsCardPosition(index, segmentCount),
+                onAddDownload = onAddDownload?.let { cb -> { cb(album) } },
+                onAddFavorite = onAddFavorite?.let { cb -> { cb(album) } },
+                onRemoveFavorite = onRemoveFavorite?.let { cb -> { cb(album) } },
+                onManageGroups = onManageGroups?.let { cb -> { cb(album) } },
             )
         }
         if (footer != null) {
@@ -468,7 +606,7 @@ fun AlbumList(
 }
 
 /**
- * 列表行的默认元信息：`24P` · `3` · `2734` · `2024-09-17`，每段带一个图标。
+ * 列表行的默认元信息：`24P` · `2734` · `2024-09-17`，每段带一个图标。
  *
  * 缺项直接不出现 —— 和 `DetailScreen.detailMeta` 同一条规则。
  * 硬凑成固定几段的话，非排行页每一行都会挂一串「0」这种噪声。
@@ -479,19 +617,25 @@ fun AlbumList(
  * 正好抵消封面从 56dp 一路涨到 88dp 的代价 —— 两件事必须一起做，
  * 只放大封面不改文案的话，这一行会常年被省略号截断。
  *
+ * ## 评论数已删（2026-09-20）
+ *
+ * 四段里它是信息量最低的一段：`0 评论` 很常见，而分类 / 搜索页服务端
+ * 根本不返回这个字段。去掉之后一行剩下三段，明显宽松了。
+ *
+ * ⚠️ `AlbumBrief.comments` **字段本身保留**（它是接口文档的一部分），
+ * 只是不再有渲染出口 —— 和 `AlbumBrief.rank` 的处理方式一致。
+ * 哪天要加回来，从 `AlbumRow` 的参数接，别顺手塞回这里。
+ *
  * ⚠️ **「0」和「没有」是两回事**，这里靠可空类型区分，具体见 `AlbumBrief` 的说明：
  *
- * - `comments` 为 `0` 时**照样显示**一个「0」—— 那是真实的 0（没人评论）。
  * - `favs` 为 `null` 时**不显示**。分类 / 搜索页拿到的就是 `null`（服务端不返回这个字段），
  *   写成 `?: 0` 会在每一行上陈述一个我们并不掌握的数字。排行页的 `favs` 是真实值，
  *   且榜单作品最低也几百，所以那样兜底**只会在分类页制造一整屏假的「0 收藏」**。
- * - 书架那两页 `comments` 也是 `null`（本地库没有这一列），自然不显示。
  *
  * 字段全空时返回空列表，由 [AlbumRow] 整行略过。
  */
 private fun defaultAlbumMeta(album: AlbumBrief): List<AlbumMeta> = listOfNotNull(
     AlbumMeta("${album.pages}P", Icons.Outlined.Description).takeIf { album.pages > 0 },
-    album.comments?.let { AlbumMeta("$it", Icons.AutoMirrored.Outlined.Comment) },
     album.favs?.let { AlbumMeta("$it", Icons.Filled.FavoriteBorder) },
     album.time.takeIf { it.isNotBlank() }?.let { AlbumMeta(it, Icons.Outlined.CalendarToday) },
 )

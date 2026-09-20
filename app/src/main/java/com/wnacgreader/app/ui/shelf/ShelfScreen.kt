@@ -50,7 +50,7 @@ import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.common.SearchBar
-import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.TonalButton
 import com.wnacgreader.app.ui.common.SelectionActionBar
 import com.wnacgreader.app.ui.common.SelectionToolbar
 import com.wnacgreader.app.ui.common.formatDate
@@ -350,12 +350,17 @@ fun ShelfScreen(
                             else ->
                                 "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
                         },
-                        // 多选态下点一下是**勾选**，不是进详情
-                        onClick = { id -> if (selecting) toggleSelect(id) else onOpenDetail(id) },
+                        // ⚠️ 点按 = **接着读**，长按 = 看详情 —— 和「浏览记录」那一列完全一致。
+                        // 2026-09-20 之前这里是「点按进详情」，两列行为不同；
+                        // 统一之后「书架里的卡片」在用户眼里就只有一套操作。
+                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
                         selectedOf = { brief ->
                             if (selecting) brief.id in effectiveSelected else null
                         },
-                        onAlbumLongClick = { groupTarget = it },
+                        // 分组归属不再走长按（那一列现在是「看详情」），改由行内的「分组管理」按钮。
+                        onAlbumLongClick = { onOpenDetail(it.id) },
+                        onAddDownload = viewModel::addToQueue,
+                        onManageGroups = { groupTarget = it },
                         // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
                         showFavoriteBadge = false,
                         // 收藏列显示「什么时候收进来的」
@@ -386,6 +391,9 @@ fun ShelfScreen(
                         },
                         // 点按 = 接着读（这一页的主语义），长按 = 去看作品详情
                         onAlbumLongClick = { onOpenDetail(it.id) },
+                        onAddDownload = viewModel::addToQueue,
+                        onAddFavorite = viewModel::addFavorite,
+                        onRemoveFavorite = viewModel::removeFavorite,
                         // 浏览记录列显示「最后一次看是什么时候」。
                         // ⚠️ 取的是 `lastSeenAt` 而不是 `viewedAt` —— 后者只是「进详情页那一刻」，
                         // 和这一列的排序表达式（`COALESCE(updatedAt, viewedAt)`）对不上，
@@ -429,7 +437,7 @@ fun ShelfScreen(
                 // 「默认」是「全部收藏」这个虚拟集合，没有「移出去」可言，
                 // 摆一个点了没用的按钮是假的。
                 if (tabPager.index == 0 && selectedGroupId != null) {
-                    SecondaryButton(
+                    TonalButton(
                         onClick = {
                             pendingDelete = PendingDelete(
                                 kind = DeleteKind.REMOVE_FROM_GROUP,
@@ -462,7 +470,7 @@ fun ShelfScreen(
                     else -> DeleteKind.HISTORY
                 }
 
-                SecondaryButton(
+                TonalButton(
                     onClick = {
                         pendingDelete = PendingDelete(
                             kind = kind,
@@ -649,6 +657,11 @@ private fun ShelfTab(
     timeMetaOf: (ShelfRow) -> AlbumMeta? = { null },
     /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
+    /** 透传给 `AlbumList` 的行内动作，见 `AlbumRow`。网格视图下没有按钮。 */
+    onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
+    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+    onManageGroups: ((AlbumBrief) -> Unit)? = null,
 ) {
     // ⚠️ **这两个 state 必须在任何提前返回之前**。
     //
@@ -741,6 +754,10 @@ private fun ShelfTab(
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,
+            onAddDownload = onAddDownload,
+            onAddFavorite = onAddFavorite,
+            onRemoveFavorite = onRemoveFavorite,
+            onManageGroups = onManageGroups,
         )
     } else {
         AlbumGrid(

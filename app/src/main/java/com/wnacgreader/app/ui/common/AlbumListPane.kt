@@ -102,6 +102,15 @@ fun AlbumListPane(
     emptyText: String = "没有内容",
     /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
     metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
+    /**
+     * 列表行尾的两个动作，透传给 [AlbumList]。`null` = 该页不给这两个入口。
+     *
+     * ⚠️ 只有**列表视图**有按钮，网格视图没有 —— 网格卡片封面铺满、放不下。
+     * 这是有意的：同一个页面切视图后操作能力不同，但网格本来也不空。
+     */
+    onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
+    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
@@ -158,6 +167,11 @@ fun AlbumListPane(
                 onLoadMore = onLoadMore,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 metaOf = metaOf,
+                // 分页没到底时最后一行不封底 —— 否则加载下一页的那一刻行尾会闪一下圆角。
+                hasMore = page.hasMore,
+                onAddDownload = onAddDownload,
+                onAddFavorite = onAddFavorite,
+                onRemoveFavorite = onRemoveFavorite,
             )
 
             else -> AlbumGrid(

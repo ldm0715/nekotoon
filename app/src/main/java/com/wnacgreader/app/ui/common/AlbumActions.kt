@@ -1,8 +1,14 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
@@ -23,9 +29,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
+
 
 /**
  * 作品级操作的顶栏开关：收藏与下载。
@@ -84,7 +95,73 @@ fun FavoriteToggle(
 }
 
 /** 超过这个页数就先弹体积确认。495 页的样本实测约 280MB。 */
-private const val BIG_ALBUM_PAGES = 200
+internal const val BIG_ALBUM_PAGES = 200
+
+/**
+ * 列表行尾的一个动作按钮。
+ *
+ * ⚠️ [label] / [icon] 要**跟着状态走**（「加入收藏」↔「取消收藏」、「加入下载」↔「已下载」），
+ * 所以由调用方算好传进来，[RowActionBar] 自己不判断状态。
+ */
+data class RowAction(
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit = {},
+    /** 置灰。用于「已加入队列」「已下载」这类**只报状态、不给操作**的档。 */
+    val enabled: Boolean = true,
+)
+
+/**
+ * 列表行尾的动作按钮行：最多两项、各占一半宽、**统一 tonal 实心**。
+ *
+ * ## 为什么是 tonal 而不是主色实心
+ *
+ * 行的主目的是「看」，这两个动作都是附带的 —— 一屏十几行各挂一个主色实心按钮，
+ * 主色就不再表示「这一屏的主动作」了。[TonalButton] 用的是 `secondaryContainer`，
+ * 实心（不像描边那样会被读成「不能点」）、但不抢主色。
+ * 这条规则来自 `settings-avbox-alignment.md`，下载页 / 缓存行的删除键也照它改了过来。
+ *
+ * ## ⚠️ 多选态下一律不渲染
+ *
+ * 两件事都要求如此：一是选中行的底色**也是** `secondaryContainer`，按钮会融进底色里；
+ * 二是多选态下「点行 = 勾选」，整屏只该有一套操作（这条理由下载页的 KDoc 记过）。
+ * 判断由调用方做（[AlbumRow] 收到 `selected != null` 就不传 actions）。
+ */
+@Composable
+internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifier) {
+    if (actions.isEmpty()) return
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        actions.forEach { action ->
+            TonalButton(
+                onClick = action.onClick,
+                enabled = action.enabled,
+                // ⚠️ 必须传小它。列表行文字列约 239dp，两个按钮平分后各约 115dp，
+                // M3 默认的左右各 24dp 就吃掉 48dp，再减图标与间隔 20dp，
+                // 留给标签的只剩 47dp —— 四个汉字放不下，标签会被省略号吞成一个空按钮。
+                contentPadding = PaddingValues(horizontal = Spacing.md),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = null,
+                    // 和下载页那两个按钮同一档：文字列里每个按钮只分到约 104dp，
+                    // 图标再大就要把两个字挤断行。
+                    modifier = Modifier.size(Sizes.IconInline),
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    text = action.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
 
 /**
  * 下载开关，**连同它需要的两个确认框**。
@@ -167,7 +244,7 @@ fun DownloadToggle(
  * 495 页的样本实测约 280MB，写进应用私有目录之前该让用户知道自己在干什么。
  */
 @Composable
-private fun ConfirmAddDownload(
+internal fun ConfirmAddDownload(
     pageCount: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,

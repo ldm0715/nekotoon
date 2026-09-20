@@ -39,49 +39,22 @@ import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 封面比例。列表页封面基本都是竖版。
- *
- * **四处**封面（网格卡片 / 列表行缩略图 / 详情页 / 书架下载行）都用它，
- * 所以不再是 `private` —— 各写一个字面量迟早会漂。
- * `ZoomablePage` 在拿不到图片尺寸时也回落到同一个值。
- *
- * 值以 [Sizes.CoverAspect] 为准，这里只是别名 —— `ui/common` 内的调用点已经
- * 改用 token，这个名字留给 `ui/common` 之外的调用点（详情页 / 下载页 / 书架缓存行）。
- */
-internal const val COVER_ASPECT = Sizes.CoverAspect
-
-/**
- * 列表行缩略图的宽度。别名，值以 [Sizes.ThumbRowTall] 为准 ——
- * `ui/common` 内的调用点已经改用 token，这个名字留给 `ui/common` 之外的调用点
- * （下载页 / 书架缓存行）。
- *
- * ⚠️ 原来是两个值（普通列表行 72dp / 下载行 88dp），现在统一成 88dp ——
- * 依据与缘由见 [Sizes.ThumbRowTall] 的说明。
- */
-internal val THUMB_WIDTH_TALL = 88.dp
-
-/**
  * 网格列数。
  *
  * ## 为什么是 2 而不是 3
  *
  * 卡片改成「封面铺满 + 标题压在底部渐变上」之后，底部那块叠加物会吃掉卡片的
  * 一截高度，**比例是固定的**（标题两行 + 胶囊 + 渐变留白 ≈ 84dp）。
- * 卡片越窄，这一截占的比例越大，真正露出来的画面越少：
+ * 卡片越窄，这一截占的比例越大，真正露出来的画面越少。
  *
- * | 列数 | 卡片宽 | 卡片高 | 露出的画面 |
- * |---|---|---|---|
- * | 3 | 104dp | 145dp | **≈61dp**（42%） |
- * | 2 | 160dp | 222dp | **≈138dp**（62%） |
+ * ⚠️ **要更大的画面只有两条路：把卡片整体做大（减列数），或者把盒子拉高。**
+ * 2026-09-20 走的是第二条 —— [Sizes.CoverAspect] 从 `0.72f` 改成 2:3，
+ * 卡片整体变高（2 列时约 246dp → 266dp）。代价是**封面左右各裁掉约 3.7%**，
+ * 理由与退路见那个常量的 KDoc。
  *
- * （按 361dp 宽的屏幕算：扣掉两侧 16dp 页面边距，3 列时减两条 8dp 列间距、
- * 2 列时减一条。**356dp 及以下的窄屏只有 2 列放得下像样的封面。**）
- *
- * ⚠️ **不要靠改小 [Sizes.CoverAspect] 来把卡片拉高**。`ContentScale.Crop` 下
- * 盒子的宽高比必须等于原图比例才不裁切，而漫画封面原图约 0.72 —— 现在的盒子
- * 正是这个值，所以**一点没裁**。把盒子拉高到 0.62 之后，为了铺满会改成按高度
- * 缩放，**左右两边被裁掉**，而书名的字常常就在封面左右边缘。
- * 要更大的画面就只有一条路：**把卡片整体做大**（减列数），不是改比例。
+ * ⚠️ **不要靠改 [Sizes.CoverAspect] 继续把卡片拉高。** 那一条已经把可用的裁切量
+ * 用掉了：再窄下去左右裁得更多，而漫画封面靠近左右边缘常有书名小字。
+ * 还要更大就只能减列数。
  *
  * ⚠️ 这个常量只服务**网格**形态的四个调用点：分类 / 排行 / 搜索 / 书架。
  * 首页「推荐」tab 曾经也引用它（那时是手搭的网格），改成横向卡片行之后已经不再用，
@@ -146,6 +119,20 @@ fun AlbumCard(
      */
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
+    /**
+     * 封面左下角胶囊的文字。默认取 `album.category`（空串 → 「未分类」）。
+     *
+     * 传 `null` = **整块不出现**。缓存页的数据源（`DownloadEntity`）**根本没有类别这一列**，
+     * 给它显示「未分类」是在陈述一个我们并不掌握的字段。
+     */
+    captionStart: String? = album.category.ifBlank { "未分类" },
+    /**
+     * 是否显示封面右上角那个 ⬇✓ 角标。默认 `true`。
+     *
+     * 书架「已缓存」的网格传 `false` —— 那一列每一本都下完了，
+     * 给每张封面挂一个 ⬇✓ 是纯噪声（同 [showFavoriteBadge] 的理由）。
+     */
+    showDownloadBadge: Boolean = true,
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
@@ -183,13 +170,13 @@ fun AlbumCard(
                 coverUrl = coverUrl(album.cover, imgDomains),
                 albumId = album.id,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
-                cached = album.id in ids.cached,
-                queued = album.id in ids.queued,
+                cached = showDownloadBadge && album.id in ids.cached,
+                queued = showDownloadBadge && album.id in ids.queued,
                 selected = selected,
                 // 标题在这里脱敏 —— `WorkSafeGuardTest` 要求「渲染 xxx.title 的文件
                 // 必须调 maskedTitle」，而 AlbumCover 只负责画，脱敏留在调用方。
                 title = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                captionStart = album.category.ifBlank { "未分类" },
+                captionStart = captionStart,
                 // 取法和 `AlbumList.defaultAlbumMeta` 一致：`pages` 为 0 时整块不出现，
                 // 不写「0P」。0 表示「不知道」（见 `AlbumBrief` 的说明），不是「零页」。
                 captionEnd = "${album.pages}P".takeIf { album.pages > 0 },

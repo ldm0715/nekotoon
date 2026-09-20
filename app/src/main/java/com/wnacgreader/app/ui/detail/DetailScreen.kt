@@ -42,7 +42,6 @@ import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.AppTopBar
-import com.wnacgreader.app.ui.common.COVER_ASPECT
 import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
@@ -219,7 +218,7 @@ private fun DetailContent(
                 albumId = detail.id,
                 modifier = Modifier
                     .width(Sizes.CoverDetail)
-                    .aspectRatio(COVER_ASPECT)
+                    .aspectRatio(Sizes.CoverAspect)
                     .clip(AppShapes.Cover),
             )
             Column(

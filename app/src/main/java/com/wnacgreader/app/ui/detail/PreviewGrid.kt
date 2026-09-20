@@ -192,7 +192,7 @@ private fun ThumbCell(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.aspectRatio(Sizes.CoverAspect),
+        modifier = modifier.aspectRatio(Sizes.PageAspect),
         shape = AppShapes.Card,
         // 占位色只能用 outlineVariant：surfaceVariant 在本主题里被让给了卡片色（浅色下是白）
         color = MaterialTheme.colorScheme.outlineVariant,
@@ -231,7 +231,7 @@ private fun OpenAllCell(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.aspectRatio(Sizes.CoverAspect),
+        modifier = modifier.aspectRatio(Sizes.PageAspect),
         shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
