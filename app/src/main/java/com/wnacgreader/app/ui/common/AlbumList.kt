@@ -210,6 +210,7 @@ fun AlbumRow(
                 iconSize = 20.dp,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
                 cached = album.id in ids.cached,
+                queued = album.id in ids.queued,
                 // 缩略图只有 72dp 宽：默认的 22dp 角标两个并排会占掉六成宽度。
                 // 选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
                 badgeSize = THUMB_BADGE_SIZE,

@@ -276,17 +276,20 @@ fun AppNavHost(
     val workModeAsked by container.settings.workModeAsked
         .collectAsStateWithLifecycle(initialValue = true)
 
-    // 列表页封面角标要的本地状态：哪些收藏了、哪些下完了。
+    // 列表页封面角标要的本地状态：哪些收藏了、哪些下完了、哪些还在下载队列里。
     //
-    // ⚠️ 数据源是**两条只读单表的轻量查询**，不是 `observeFavorites()` /
-    // `observeDone()` —— 那两条分别拖着 reading_progress / browse_history 的依赖、
-    // 和整行实体，接进这里会让「每翻一页」和「每下一页」都触发一次全局重组。
-    // 理由写在 `LibraryDao.observeFavoriteIds` 和 `DownloadRepo.observeDoneIds` 上。
+    // ⚠️ 数据源是**三条只读单表的轻量查询**，不是 `observeFavorites()` /
+    // `observeDone()` / `observeQueue()` —— 那几条分别拖着 reading_progress /
+    // browse_history 的依赖、和整行实体，接进这里会让「每翻一页」和「每下一页」
+    // 都触发一次全局重组。
+    // 理由写在 `LibraryDao.observeFavoriteIds` / `DownloadRepo.observeDoneIds` /
+    // `DownloadRepo.observeQueuedIds` 上。
     val libraryIds by remember(container) {
         combine(
             container.libraryRepo.observeFavoriteIds(),
             container.downloadRepo.observeDoneIds(),
-        ) { favorites, cached -> LibraryIds(favorites, cached) }
+            container.downloadRepo.observeQueuedIds(),
+        ) { favorites, cached, queued -> LibraryIds(favorites, cached, queued) }
     }.collectAsStateWithLifecycle(initialValue = LibraryIds())
 
     val scope = rememberCoroutineScope()

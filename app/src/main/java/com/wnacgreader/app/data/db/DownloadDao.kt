@@ -73,6 +73,23 @@ abstract class DownloadDao {
     @Query("SELECT aid FROM downloads WHERE status = 'DONE'")
     abstract fun observeDoneIds(): Flow<List<Long>>
 
+    /**
+     * 还没下完的 aid —— 给列表页封面角标的「加入队列」那一档用。
+     *
+     * 和 [observeDoneIds] **互补且互斥**：两条合起来正好覆盖「有下载记录」的全部，
+     * 交集为空。这个划分不是这里新定的，就是 [observeQueue] 那套心智模型 ——
+     * 「下完的离开队列，去书架『已缓存』」。
+     *
+     * ⚠️ **不能写成 `status IN ('QUEUED', …)` 去缩小范围**：封面右上角
+     * `cached` 和 `queued` 共用同一个位置，漏掉任何一档都会让那本书
+     * **两个角标都不显示**（`RUNNING` / `PAUSED` / `FAILED` 都算「在队列里」）。
+     *
+     * ⚠️ 同样会跟着下载进度高频发射，调用方必须 `distinctUntilChanged()`
+     * （见 `DownloadRepo.observeQueuedIds`）。
+     */
+    @Query("SELECT aid FROM downloads WHERE status != 'DONE'")
+    abstract fun observeQueuedIds(): Flow<List<Long>>
+
     @Query("SELECT * FROM downloads WHERE aid = :aid")
     abstract suspend fun get(aid: Long): DownloadEntity?
 

@@ -19,12 +19,19 @@ import androidx.compose.runtime.compositionLocalOf
  *
  * 提供点在 `ui/nav/AppNav.kt`，和 `LocalWorkMode` 同一个 `CompositionLocalProvider`。
  *
- * ⚠️ 默认值是**两个空集合**（不是 null）：没被提供时角标全部不显示。
+ * ⚠️ 默认值是**三个空集合**（不是 null）：没被提供时角标全部不显示。
  * 这样 `AlbumCover` 的预览 / 单测里不会因为缺 provider 直接崩。
  */
 data class LibraryIds(
     val favorites: Set<Long> = emptySet(),
     val cached: Set<Long> = emptySet(),
+    /**
+     * 加入了下载队列、但**还没下完**的（`status != 'DONE'`）。
+     *
+     * ⚠️ 与 [cached] **互斥**：封面右上角那个位置两者二选一，
+     * [cached] 优先。见 `DownloadRepo.observeQueuedIds`。
+     */
+    val queued: Set<Long> = emptySet(),
 )
 
 val LocalLibraryIds = compositionLocalOf { LibraryIds() }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BrokenImage
@@ -73,8 +74,11 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  * @param iconSize 占位图标的边长。100+dp 的网格卡片用默认值，
  *   56dp 的下载缩略图要调小。
  * @param favorite 已收藏就画一个 ♥ 角标。
- * @param cached 已下完就画一个 ⬇ 角标（**`DONE` 才算**，下载中的不算 ——
+ * @param cached 已下完就画一个 ⬇✓ 角标（**`DONE` 才算**，下载中的不算 ——
  *   见 `DownloadRepo.observeDoneIds`）。
+ * @param queued 已加入下载队列、但**还没下完**，画一个 ⬇ 角标。
+ *   ⚠️ 和 [cached] **共用右上角同一个位置**：两者互斥（`DONE` vs 非 `DONE`），
+ *   [cached] 优先。见 `DownloadRepo.observeQueuedIds`。
  * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 115dp 宽）；
  *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。**多选标记也用它** ——
  *   同一张封面上两个叠加物得一样大。
@@ -89,6 +93,7 @@ fun AlbumCover(
     iconSize: Dp = 32.dp,
     favorite: Boolean = false,
     cached: Boolean = false,
+    queued: Boolean = false,
     badgeSize: Dp = 22.dp,
     selected: Boolean? = null,
 ) {
@@ -151,9 +156,9 @@ fun AlbumCover(
         // 本地状态角标。**放在这个 Box 里**（而不是让调用方在外面再包一层）：
         // 只有在这里才能保证它永远在封面的裁剪区内、永远压在图上。
         //
-        // ⚠️ 两个角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
-        // 一张没收藏没下载的封面右上角会挂一块看不见的空隙，反而更怪。
-        if (favorite || cached) {
+        // ⚠️ 角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
+        // 一张什么都没有的封面右上角会挂一块看不见的空隙，反而更怪。
+        if (favorite || cached || queued) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -163,8 +168,13 @@ fun AlbumCover(
                 if (favorite) {
                     CoverBadge(Icons.Filled.Favorite, "已收藏", badgeSize)
                 }
+                // ⚠️ `cached` 与 `queued` **共用这一个位置**，所以是 `else if` 而不是两个 `if`。
+                // 两者本来就互斥（`DONE` vs 非 `DONE`），拆成两个 `if` 等于在赌数据不会同时成立 ——
+                // 真出现的话会并排挂两个角标、把封面右上角撑开。
                 if (cached) {
                     CoverBadge(Icons.Filled.DownloadDone, "已缓存", badgeSize)
+                } else if (queued) {
+                    CoverBadge(Icons.Filled.Download, "已加入队列", badgeSize)
                 }
             }
         }

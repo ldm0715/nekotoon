@@ -159,6 +159,7 @@ fun AlbumCard(
                 albumId = album.id,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
                 cached = album.id in ids.cached,
+                queued = album.id in ids.queued,
                 selected = selected,
                 modifier = Modifier.fillMaxWidth().aspectRatio(COVER_ASPECT),
             )

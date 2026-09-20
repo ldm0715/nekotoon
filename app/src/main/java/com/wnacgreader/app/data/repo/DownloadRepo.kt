@@ -367,6 +367,19 @@ class DownloadRepo(
     fun observeDoneIds(): Flow<Set<Long>> =
         dao.observeDoneIds().map { it.toSet() }.distinctUntilChanged()
 
+    /**
+     * 还没下完的 aid，给列表页封面角标的「加入队列」那一档做命中判断。
+     *
+     * 与 [observeDoneIds] 互补互斥（`DONE` vs 非 `DONE`）。两者**共用封面右上角
+     * 同一个位置**，所以这里也不能靠缩小 status 范围来「优化」——
+     * 那会让 `RUNNING` / `PAUSED` / `FAILED` 的书两个角标都没有。
+     *
+     * ⚠️ `distinctUntilChanged()` 的理由同 [observeDoneIds]：每下完一页就写一次
+     * `doneCount`，不挡掉的话整个下载过程会让所有卡片的角标反复重组。
+     */
+    fun observeQueuedIds(): Flow<Set<Long>> =
+        dao.observeQueuedIds().map { it.toSet() }.distinctUntilChanged()
+
     suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
 
     suspend fun queued(): List<DownloadEntity> = dao.queued()
