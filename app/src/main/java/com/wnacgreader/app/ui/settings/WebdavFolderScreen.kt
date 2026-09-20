@@ -4,23 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,57 +25,42 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.net.RemoteFolder
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.ErrorBox
-import com.wnacgreader.app.ui.common.LabeledRow
 import com.wnacgreader.app.ui.common.LoadingBox
-import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SettingSection
+import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.SettingsActionRow
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
+import com.wnacgreader.app.ui.common.SettingsRow
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 /**
- * 选一个文件夹。
+ * 选择 WebDAV 文件夹：从入口地址逐层向下，已走过的层级记录在 [path] 中。
  *
- * ## 为什么要有这一页
- *
- * 「服务器地址」和「文件夹」之间**没有通用的切分点**：坚果云的 WebDAV 入口是
- * `https://dav.jianguoyun.com/dav/`（`/dav` 是服务商的固定前缀，不是用户的文件夹），
- * Nextcloud 是 `https://host/remote.php/dav/files/<用户名>/`。
- *
- * 所以入口那一段只能由用户填 / 粘贴（服务商就是这么给的），而**他自己建的文件夹
- * 应该是点出来的**，不是接着 URL 敲出来的。这一页就是干这个的。
- *
- * ## 从哪开始
- *
- * 从**入口地址**开始（`webdavBase` 在没有选文件夹时的样子），一层层往下点。
- * 走过的每一层都记在 [path] 里，点面包屑能跳回去。
- *
- * ## 什么时候能进来
- *
- * 只有「地址 + 账号」都填了才让进（`enabled`）—— 列出目录要能连上服务器。
- * 密码可以为空。
+ * 「服务器地址」与「文件夹」之间不存在通用切分点 —— 各服务商的入口前缀不同，故入口段
+ * 由用户填写或粘贴，其自建文件夹应在本页点选。
  */
 @Composable
 fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val settings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    // 入口本身 = 「没有选文件夹时」的那个基址。它变了（用户在上一页改了地址）就要重来。
+    // 入口 = 未选择文件夹时的基址；上一页修改地址后该值改变，需重新开始。
     val rootUrl = remember(settings.url) { webdavBase(settings.copy(folder = "")) ?: "" }
 
-    // 走过的每一层。第一项永远是入口自己。
-    // ⚠️ **必须拿 rootUrl 当 key。** 不加 key 的话会把**首次组合**那一刻的值冻住，
-    // 而首次组合时 DataStore 往往还没读回来（rootUrl 是空串）—— 于是永远显示空页面。
+    // 已走过的层级，首项固定为入口自身。
+    // ⚠️ **必须使用 `rootUrl` 作为 key**：否则会固定为首次组合时的取值，而该时刻
+    // DataStore 通常尚未读回（rootUrl 为空串），页面将始终为空白。
     var path by remember(rootUrl) {
         mutableStateOf(listOf(Breadcrumb("入口", rootUrl)))
     }
@@ -105,11 +85,8 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         if (current.isNotEmpty()) load(current)
     }
 
-    // 返回键：**在多层目录里先退一层**，退到入口才离开这一页。
-    //
-    // ⚠️ 不加这个的话，下钻三层之后按一次返回会直接丢掉整个浏览页（回到「备份」页），
-    // 用户得重新点进来、重新往下走。而这一页本身就是「浏览」——「上一页」在这里
-    // 指的就是上一层目录。
+    // 返回键：多层目录下先退一层，退到入口才离开本页。
+    // ⚠️ 缺少该处理时，进入三层后按一次返回会直接退出整个浏览页，需重新进入并逐层下钻。
     BackHandler(enabled = path.size > 1) { path = path.dropLast(1) }
 
     Column(Modifier.fillMaxSize()) {
@@ -130,58 +107,76 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 else -> Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        // 左右 16dp 由**页面**提供，卡片自身不带
+                        .padding(horizontal = Spacing.lg)
+                        .padding(bottom = Spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
                 ) {
-                    SettingSection(
-                        title = "当前位置",
-                        modifier = Modifier.padding(top = Spacing.sm),
-                        hint = "「入口」是你在上一页填的那个地址。备份会存到这个文件夹里，一天一份。",
-                    ) {
-                        LabeledRow(label = "路径", value = path.joinToString(" / ") { it.name })
-                        if (path.size > 1) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                            ) {
-                                AppTextButton(onClick = { path = path.dropLast(1) }) { Text("上一级") }
-                                AppTextButton(onClick = { path = path.take(1) }) { Text("回到入口") }
-                            }
-                        }
-                    }
-
-                    SettingSection(
-                        title = "子文件夹",
-                        modifier = Modifier.padding(top = Spacing.lg),
-                        hint = "没有合适的就新建一个。备份文件会直接铺在选中的文件夹里。",
-                    ) {
-                        folders.forEach { folder ->
-                            FolderRow(
-                                folder = folder,
-                                onClick = { path = path + Breadcrumb(folder.name, folder.url) },
+                    SettingsGroup {
+                        SettingsHeaderCard(
+                            position = SettingsCardPosition.FIRST,
+                            title = "当前位置",
+                            // 「上一级」是次级动作，放头卡右侧。入口层没有上一级，置灰而非隐藏。
+                            action = {
+                                AppTextButton(
+                                    enabled = path.size > 1,
+                                    onClick = { path = path.dropLast(1) },
+                                ) { Text("上一级") }
+                            },
+                        )
+                        SettingsCard(SettingsCardPosition.LAST) {
+                            SettingsRow(
+                                title = "路径",
+                                valueText = path.joinToString(" / ") { it.name },
+                                onClick = null,
                             )
                         }
-                        ActionRow(
-                            icon = Icons.Outlined.CreateNewFolder,
-                            title = "新建文件夹",
-                            onClick = { creating = true },
-                        )
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
-                    ) {
-                        // 选定的是**当前这一层**（不是选中的某个子文件夹）——
-                        // 所以「进去看一眼再退回来选它」和「在这里直接选」是同一个结果。
-                        PrimaryButton(
+                    // ⚠️ 分组与它的主动作按钮之间用 12dp，比组间距 28dp 紧，按钮才看得出属于上面那一组。
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        SettingsGroup {
+                            SettingsHeaderCard(
+                                position = SettingsCardPosition.FIRST,
+                                title = "子文件夹",
+                            )
+                            folders.forEachIndexed { index, folder ->
+                                SettingsCard(settingsCardPosition(index + 1, folders.size + 2)) {
+                                    // 仅「进入下一层」的行带尖括号：「新建文件夹」不是跳转目标
+                                    SettingsActionRow(
+                                        title = folder.name,
+                                        icon = Icons.Outlined.Folder,
+                                        onClick = { path = path + Breadcrumb(folder.name, folder.url) },
+                                        trailing = {
+                                            Icon(
+                                                imageVector = Icons.Filled.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            // 「添加一项」统一做成列表卡的最后一行（见 `SettingsActionRow`）。
+                            SettingsCard(SettingsCardPosition.LAST) {
+                                SettingsActionRow(
+                                    title = "新建文件夹",
+                                    icon = Icons.Outlined.CreateNewFolder,
+                                    onClick = { creating = true },
+                                )
+                            }
+                        }
+
+                        // 页面级主动作：通栏、直接铺在页面底上（见 `PageActionButton`）。
+                        // 选定的是**当前这一层**，而非其中的某个子文件夹。
+                        PageActionButton(
+                            text = "就用这个文件夹",
                             onClick = {
                                 viewModel.setWebdavFolder(relativeFolderPath(path.map { it.name }))
                                 onBack()
                             },
-                        ) { Text("就用这个文件夹") }
+                        )
                     }
                 }
             }
@@ -191,13 +186,12 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     if (creating) {
         NewFolderDialog(
             onDismiss = { creating = false },
-            // 返回的是「失败原因」；null = 成了
+            // 返回失败原因；`null` = 成功
             onSubmit = { name ->
                 viewModel.createFolder(current, name).fold(
                     onSuccess = { url ->
-                        // ⚠️ **建完直接进去。** 建一个文件夹的意图就是要用它 ——
-                        // 让用户再点一次是多余的。也不重新列举一遍去找它：
-                        // 有的服务端刚建完还没进 listing（最终一致），那样会「建好了但找不着」。
+                        // ⚠️ 新建后直接进入，不得重新列举目录来查找：部分服务端存在
+                        // 最终一致性延迟，新建目录可能尚未出现在列表中。
                         path = path + Breadcrumb(name, url)
                         null
                     },
@@ -210,79 +204,10 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
 private data class Breadcrumb(val name: String, val url: String)
 
-@Composable
-private fun FolderRow(folder: RemoteFolder, onClick: () -> Unit) {
-    ActionRow(
-        icon = Icons.Outlined.Folder,
-        title = folder.name,
-        onClick = onClick,
-        // 只有「进下一层」的行才有尖括号 —— 「新建文件夹」不是一个去处，给它加会误导
-        trailing = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        },
-    )
-}
-
 /**
- * 卡片里一行可点的动作。
- *
- * ⚠️ 分割线画在**自身上方**、最后一行不留 —— 画在下方的话会和卡片自己的下边缘
- * 叠成两条（`favorite-groups.md` 记过这一条）。
- */
-@Composable
-private fun ActionRow(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.padding(start = Spacing.lg),
-        )
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            color = Color.Transparent,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(end = Spacing.md)
-                        .size(20.dp),
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                trailing?.invoke()
-            }
-        }
-    }
-}
-
-/**
- * 新建文件夹。
- *
- * 校验走两段：**本地**（空 / 带斜杠 / 太长）当场禁用确认键；**远端**（同名已存在 /
- * 没权限）在按下之后才回来 —— 那时把错误显示在同一个输入框下面，**不关弹框**，
- * 用户改个名字就能重来（关掉的话他得从头再敲一遍）。
+ * 新建文件夹。校验分两段：**本地**（为空 / 含斜杠 / 过长）即时禁用确认键；**远端**
+ * （同名已存在 / 无权限）在提交后返回，错误显示在同一输入框下方且**不关闭弹框**，
+ * 以便改名后重试。
  */
 @Composable
 private fun NewFolderDialog(
@@ -295,13 +220,13 @@ private fun NewFolderDialog(
     val scope = rememberCoroutineScope()
 
     val localError = webdavFolderNameError(text)
-    // 刚打开时别先骂一句「不能为空」—— 那一刻用户什么都还没做
+    // 初始状态不显示「不能为空」：用户此时尚未执行任何操作
     val localShown = text.isNotEmpty() && localError != null
     val remote = remoteError
     val message = when {
-        localShown -> localError.orEmpty()
+        localShown -> localError
         remote != null -> remote
-        else -> "建在当前这一层下面"
+        else -> null
     }
     val isError = localShown || remote != null
 
@@ -318,16 +243,7 @@ private fun NewFolderDialog(
                 singleLine = true,
                 enabled = !busy,
                 isError = isError,
-                supportingText = {
-                    Text(
-                        text = message,
-                        color = if (isError) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                },
+                supportingText = message?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
             )
         },
         confirmButton = {
@@ -350,16 +266,12 @@ private fun NewFolderDialog(
 }
 
 /**
- * 走过的那几层（显示名）→ 存进设置里的**相对路径**（`我的备份/wnacg`）。
+ * 已走过的层级（显示名）→ 设置中的**相对路径**（`我的备份/wnacg`）。
  *
- * ⚠️ 只取**第一层之后的**名字：第一项是「入口」自己，它不是「选中的文件夹」。
- * 空路径 = 直接用入口地址。
- *
- * ⚠️ 用浏览器里的**显示名**而不是从 URL 里反解：URL 里那一段是 percent-encoded 的，
- * 反解既要解码又要防着二次编码 —— 而显示名就是用户看见的那个，原样存下去，
- * 拼基址时交给 `HttpUrl` 去编码，一个来回都不丢。
- *
- * 单独抽成纯函数是为了能进单测 —— 它是这一页唯一一处「点了几下 → 存成什么」的规则。
+ * ⚠️ 只取**第一层之后**的名称：首项为「入口」自身，不属于被选中的文件夹。空路径表示
+ * 直接使用入口地址。
+ * ⚠️ 使用**显示名**而非从 URL 反解：URL 中的对应段为 percent-encoded，反解需先解码
+ * 并防止二次编码，容易在往返中丢失。
  */
 internal fun relativeFolderPath(names: List<String>): String =
     names.drop(1).filter { it.isNotBlank() }.joinToString("/")

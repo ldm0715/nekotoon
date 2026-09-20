@@ -5,20 +5,21 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,43 +39,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.LineManager
 import com.wnacgreader.app.data.net.normalizeDohEndpoint
-import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.NoticeTone
 import com.wnacgreader.app.ui.common.RouteListItem
-import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.SettingSection
+import com.wnacgreader.app.ui.common.SettingsActionRow
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.common.color
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.common.speedTierOf
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 线路页（接口线路 + 图片线路合成一页）与 DoH 页。
+ * 线路页（接口线路与图片线路合并为一页）与 DoH 页。
  *
- * ## 为什么接口和图片合成一页
- *
- * 它们是同一件事的两半 —— 「请求走哪条路」和「图片从哪个域名拉」。分成两个入口，
- * 用户得进两次才能看全，而「网络」组那三行也本来就是碎的。
- *
- * 两栏的语义差别（**分开管的**：接口走哪条线路和图片从哪个域名拉互不影响）
- * 现在收进顶栏 ⓘ，那是这一页唯一能说清它们关系的地方。
- *
- * ## 版面
- *
- * 两个 `SettingSection`，各自的 ↻ 放在**标题右侧的 `action` 槽**里，顶栏只留返回 + ⓘ。
- * 顶栏那个「测全部」被去掉了：两个 ↻ 各测各的，不会搞混谁在测。
+ * 两组配置**相互独立**：接口使用哪条线路与图片使用哪个域名互不影响，该关系仅记录在顶栏 ⓘ 中。
+ * 各组的 ↻ 位于头部卡的 `action` 槽（[SettingsHeaderCard]），顶栏只保留返回与 ⓘ。
  */
 @Composable
 internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val lines by viewModel.lines.collectAsStateWithLifecycle()
-    // ⚠️ 用**组合**作用域而不是 viewModelScope：这个 ViewModel 是 Activity 作用域、
-    // 还和 pager 第 4 页共用，在里面 launch 的话用户退出这一页后测速会继续在后台跑。
-    // 需求是「离开页面就停」—— 组合一销毁这个 scope 就取消，串行循环自然停下。
+    // ⚠️ 必须使用**组合**作用域而非 `viewModelScope`：后者为 Activity 作用域，退出页面后测速仍会继续执行。
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize()) {
@@ -84,32 +78,32 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             actions = { HelpDialogButton(LINES_HELP) },
         )
 
-        // ⚠️ 这一条**常驻在最顶上**（用户要求的：放分组里的一行小字看不见）。
-        // 用 Caution 档而不是 Warning 档 —— 它是提醒不是出错，常驻红底会变成墙纸。
-        WarningBanner(
-            text = "测速会真的发请求（一轮十几个），短时间反复测容易被限速封禁 —— " +
-                "能用就别测了。",
-            tone = NoticeTone.Caution,
-        )
-
-        // ⚠️ 这里**不写**「当前线路：xxx」那一行 —— 选中的那一行已经有 3dp 竖条 +
-        // 标题加重，再写一遍是同一件事说两次。
-        //
-        // 真出错时用 **Warning 档**：限速是「你再点下去会更糟」，必须比上面那条常驻提醒更重。
-        lines.lastError?.let { WarningBanner(it) }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = Spacing.xl),
+        // 与其余二级页同一骨架：Column + verticalScroll，左右 16dp 由页面提供、组间 28dp。
+        // 线路条数有限，不需要 LazyColumn。
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            item("api") {
-                SettingSection(
+            // ⚠️ 保留且使用 `Caution` 档：反复测速会被限流，这条从按钮本身看不出来。
+            // 出错时另起一条 `Warning` 档横幅，权重高于常驻提醒。
+            // 两条横幅之间只留 8dp，它们是同一块「提示区」，不是两个分组。
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                WarningBanner(text = "反复测速会被限流，出问题时再测。", tone = NoticeTone.Caution)
+                lines.lastError?.let { WarningBanner(it) }
+            }
+
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
                     title = "接口线路",
                     action = {
                         Row {
-                            // 恢复默认放在 ↻ **左边**，而且**一直显示**（已经是默认值时置灰）。
-                            // 以前它是列表下面一行条件显示的文字按钮 —— 用户根本找不到，
-                            // 而且"没有这个按钮"和"你已经在默认值上"两种情况长得一模一样。
+                            // 位于 ↻ 左侧且**始终显示**（已是默认值时置灰）。若改为按条件显示，
+                            // 「按钮不存在」与「当前已是默认值」两种状态无法区分。
                             ResetButton(
                                 enabled = lines.currentBase != null &&
                                     lines.currentBase != LineManager.DEFAULT_BASE,
@@ -124,34 +118,32 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             )
                         }
                     },
-                ) {
-                    lines.lines.forEachIndexed { index, line ->
+                )
+                lines.lines.forEachIndexed { index, line ->
+                    SettingsCard(settingsCardPosition(index + 1, lines.lines.size + 1)) {
                         RouteListItem(
                             title = line.baseUrl,
                             selected = line.baseUrl == lines.currentBase,
                             trailing = line.rttMs?.let { "$it ms" } ?: "未测速",
-                            // 没测过的不给颜色 —— 「未测速」不是"慢"
+                            // 未测速的行不设颜色：未测速不代表速度慢。
                             trailingColor = speedTierOf(line.rttMs)?.color(),
                             testing = line.baseUrl == lines.probingBase,
                             testEnabled = !lines.probing,
                             onTest = { scope.launch { viewModel.probeOne(line.baseUrl) } },
-                            showDivider = index < lines.lines.lastIndex,
                             onClick = { viewModel.selectLine(line.baseUrl) },
                         )
                     }
                 }
             }
 
-            item("img") {
-                SettingSection(
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
                     title = "图片线路",
-                    modifier = Modifier.padding(top = Spacing.lg),
                     action = {
                         Row {
-                            // ⚠️ 用 `pinnedImgDomain` 直接比，**不要**用
-                            // `orderedImgDomains.firstOrNull()` —— 固定的域名万一不在下发的
-                            // 列表里（服务端换过域名池），`sortedBy` 会保持原序，
-                            // `firstOrNull()` 拿到的根本不是"当前选中的那个"。
+                            // ⚠️ 必须直接用 `pinnedImgDomain` 比较，不得使用 `orderedImgDomains.firstOrNull()`：
+                            // 固定域名不在下发列表内时，`firstOrNull()` 返回的不是当前选中项。
                             ResetButton(
                                 enabled = lines.pinnedImgDomain !=
                                     LineManager.DEFAULT_IMG_DOMAINS.first(),
@@ -160,30 +152,29 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             )
                             ProbeButton(
                                 probing = lines.probingImg,
-                                // 图片那一组和接口**共用同一个冷却时钟** ——
-                                // 从服务端看就是同一个 IP、同一套限制。
+                                // 与接口组**共用同一冷却时钟**：服务端视两者为同一 IP、同一套限流规则。
                                 cooldownUntilMs = lines.probeCooldownUntilMs,
                                 description = "重新测速图片域名",
                                 onProbe = { scope.launch { viewModel.probeImgDomains() } },
                             )
                         }
                     },
-                ) {
-                    // ⚠️ 用 orderedImgDomains 而不是 imgDomains —— 前者把当前选中的排在
-                    // 第一位，和 `coverUrl(cover, imgDomains)` 实际取 `first()` 的行为一致。
-                    // 用原始列表的话，竖条会标错行。
-                    lines.orderedImgDomains.forEachIndexed { index, domain ->
+                )
+                // ⚠️ 必须使用 `orderedImgDomains` 而非 `imgDomains`：前者将当前选中项排首位，
+                // 与 `coverUrl` 取 `first()` 的行为一致；使用原始列表会导致竖条标错行。
+                lines.orderedImgDomains.forEachIndexed { index, domain ->
+                    SettingsCard(
+                        settingsCardPosition(index + 1, lines.orderedImgDomains.size + 1),
+                    ) {
                         RouteListItem(
                             title = domain,
                             selected = index == 0,
                             trailing = lines.imgRtt[domain]?.let { "$it ms" } ?: "未测速",
                             trailingColor = speedTierOf(lines.imgRtt[domain])?.color(),
-                            // 和接口线路那一组**完全同构**：同样的按钮、同样的转圈、
-                            // 同样的串行语义。两组行为不一致会让人以为其中一个坏了。
+                            // 与接口组结构一致：两组行为不一致会被误认为其中一组失效。
                             testing = domain == lines.probingImgDomain,
                             testEnabled = !lines.probingImg,
                             onTest = { scope.launch { viewModel.probeImgDomain(domain) } },
-                            showDivider = index < lines.orderedImgDomains.lastIndex,
                             onClick = { viewModel.selectImgDomain(domain) },
                         )
                     }
@@ -206,34 +197,55 @@ internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             actions = { HelpDialogButton(DOH_HELP) },
         )
 
-        SectionStatusText("从上到下依次尝试。系统 DNS 失败时才会用到。长按某一条可以删除。")
-
-        SettingSection(title = "端点") {
-            endpoints.forEachIndexed { index, endpoint ->
-                DohRow(
-                    order = index + 1,
-                    value = endpoint,
-                    // ⚠️ 最后一条**不给删**。`SettingsStore.dohEndpoints` 的语义是
-                    // 「空 = 用内置默认」，删掉最后一条不会得到空列表，而是静默换回默认值 ——
-                    // 用户以为删干净了。宁可让他删不动（长按没反应比"删了却变回来"好懂）。
-                    onLongClick = if (endpoints.size > 1) {
-                        { deleting = endpoint }
-                    } else {
-                        null
-                    },
-                    showDivider = index < endpoints.lastIndex,
-                )
-            }
-        }
-
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                // 左右 16dp 内边距由**页面**提供，卡片自身不带
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            SecondaryButton(onClick = { adding = true }) { Text("添加端点") }
-            SecondaryButton(onClick = viewModel::resetDohEndpoints) { Text("恢复默认") }
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "端点",
+                    subtitle = "从上到下依次尝试，长按删除。",
+                    // 「恢复默认」是次级动作，放头卡右侧，与线路页的 ↺ 同一位置。
+                    // ⚠️ 始终显示、已是默认时置灰：「按钮不存在」与「当前已是默认」两种状态无法区分。
+                    action = {
+                        ResetButton(
+                            enabled = endpoints != DohDns.DEFAULT_ENDPOINTS,
+                            description = "恢复默认端点",
+                            onClick = viewModel::resetDohEndpoints,
+                        )
+                    },
+                )
+                endpoints.forEachIndexed { index, endpoint ->
+                    // 末尾还有一行「添加端点」，故列表行都不是 LAST
+                    SettingsCard(settingsCardPosition(index + 1, endpoints.size + 2)) {
+                        DohRow(
+                            order = index + 1,
+                            value = endpoint,
+                            // ⚠️ 最后一条**不可删除**：`dohEndpoints` 的语义为「空 = 使用内置默认」，
+                            // 删除最后一条不会得到空列表，而是静默恢复为默认值。
+                            onLongClick = if (endpoints.size > 1) {
+                                { deleting = endpoint }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                // 「添加一项」统一做成列表卡的最后一行，不做悬在卡片里的按钮（见 `SettingsActionRow`）。
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsActionRow(
+                        title = "添加端点",
+                        icon = Icons.Outlined.Add,
+                        onClick = { adding = true },
+                    )
+                }
+            }
         }
     }
 
@@ -251,9 +263,7 @@ internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("删除这个端点？") },
-            // 破坏性动作要说清**不会波及什么**：删的只是"以后不再试它"，
-            // 已经解析过的地址不受影响 —— 不说的话用户会以为删了会断网。
-            text = { Text("「$target」会从列表里移掉，之后不再尝试它。已经解析过的地址不受影响。") },
+            text = { Text(target) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -270,81 +280,68 @@ internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 }
 
 /**
- * 端点列表里的一行：**序号 + 地址**。
+ * 端点列表中的一行：序号 + 地址。序号承载「自上而下依次尝试」的顺序语义。
+ * [onLongClick] 为 `null` 时整行不可交互（即最后一条）；短按无响应。
  *
- * 序号不是装饰 —— 这一页的语义就是「从上到下依次尝试」，没有序号的话顺序这件事
- * 只能靠行距去猜。样式上它比地址弱一档（`labelSmall` + 次要色）。
- *
- * [onLongClick] 为 `null` 时这一行**完全不可交互**（最后一条就是）。
- * 短按什么都不做：这一行没有"点进去"的地方，给它一个假的按下反馈只会让人以为能点。
+ * ⚠️ 几何参数对齐 `SettingsRowShell`（水平 16dp、垂直 8dp、最小 64dp）；分组内**不得绘制分割线**，
+ * 行间距由 2dp 卡缝提供。**不得重新引入 `HorizontalDivider`**。
  */
 @Composable
 private fun DohRow(
     order: Int,
     value: String,
     onLongClick: (() -> Unit)?,
-    showDivider: Boolean,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = Sizes.SettingsRowMin)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClickLabel = "删除",
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$order",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(ORDER_WIDTH),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (onLongClick != null) {
-                        Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClickLabel = "删除",
-                            onLongClick = onLongClick,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$order",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(ORDER_WIDTH),
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = Spacing.sm),
-            )
-        }
-        if (showDivider) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = Spacing.lg),
-            )
-        }
+                .weight(1f)
+                .padding(start = Spacing.sm),
+        )
     }
 }
 
-/** 序号那一列的宽度。两位数以内够用；超了会自动撑开（`width` 不是 `widthIn` 的下限）。 */
+/** 序号列的宽度。两位数以内足够。 */
 private val ORDER_WIDTH = 16.dp
 
 /**
- * 「添加端点」。输入框 + 行内提示 + 确认键按校验结果禁用 ——
- * 这一套照 `ui/common/GroupNameDialog.kt`，包括「有错时禁用确认键而不是让点了没反应」。
+ * 「添加端点」对话框。输入框 + 行内提示 + 确认键按校验结果禁用，与 `ui/common/GroupNameDialog.kt` 一致。
  *
- * ⚠️ `supportingText` 的**默认**文案要写清楚「不写协议会自动补」，
- * 否则用户敲 `doh.pub/dns-query` 之后看到列表里变成 `https://doh.pub/dns-query`，
- * 会以为是自己看错了或者被改坏了。
+ * ⚠️ 默认提示必须说明「不写协议时会自动补全」：否则输入 `doh.pub/dns-query` 后
+ * 列表显示 `https://doh.pub/dns-query`，会被理解为内容遭到修改。
  */
 @Composable
 private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    // 用同一套规范化判断"现在能不能加" —— 界面判空、VM 再判一次，
-    // 但两边用的是**同一个函数**，不会出现"按钮亮着却加不进去"。
+    // 界面与 ViewModel 均使用**同一**规范化函数判空，不会出现按钮可点却无法添加的情况。
     val normalized = normalizeDohEndpoint(text)
     val blank = text.isBlank()
 
@@ -357,15 +354,16 @@ private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
                 onValueChange = { text = it },
                 singleLine = true,
                 placeholder = { Text("doh.example.com/dns-query") },
-                supportingText = {
-                    Text(
-                        text = if (blank) {
-                            "不写 https:// 会自动补上"
-                        } else {
-                            "会保存成：$normalized"
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // ⚠️ 非空时回显规范化结果：不写协议会自动补 https://，不回显会被理解为内容被改了。
+                supportingText = if (blank) {
+                    null
+                } else {
+                    {
+                        Text(
+                            text = normalized ?: "地址无效",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 },
             )
         },
@@ -382,24 +380,12 @@ private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
 }
 
 /**
- * 分组标题右侧的测速按钮。
+ * 分组标题右侧的测速按钮。三种状态共用同一个 48dp 槽位（宽度不变）：转圈、剩余秒数、↻。
  *
- * 三种形态，都在**同一个 48dp 槽位**里（宽度不跳，右边的按钮不会跟着挪）：
+ * ⚠️ 测速中与冷却中均**不显示文字**，状态由图形与数字表达。线宽通过 `strokeWidth` 收窄，
+ * 不使用 `Modifier.size`：后者会将整个指示器缩至图标尺寸。
  *
- * | 状态 | 长什么样 |
- * |---|---|
- * | 正在测 | 转圈 |
- * | 冷却中 | **剩余秒数** |
- * | 空闲 | ↻ 图标 |
- *
- * ⚠️ 测的时候**换成转圈、冷却时换成秒数，都不写「在测」「请等待」这类文字** ——
- * 状态由图形和数字说。
- *
- * ⚠️ 是 `strokeWidth` 不是靠 `size` 收线宽：`Modifier.size` 是把整个**指示器**
- * 缩到和图标同级（不给的话它会撑满 IconButton 的 48dp，变成一个细的大圈）。
- *
- * @param cooldownUntilMs 冷却截止时刻（`elapsedRealtime`）。`0` = 没有冷却 ——
- *   图片那一组传 `0`，见 `LineManager.PROBE_GAP_MILLIS` 的说明（只冷接口那一组）。
+ * @param cooldownUntilMs 冷却截止时刻（`elapsedRealtime`）。`0` 表示无冷却。
  */
 @Composable
 private fun ProbeButton(
@@ -412,7 +398,7 @@ private fun ProbeButton(
 
     when {
         probing -> Box(BUTTON_SLOT, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(Sizes.IconRow))
         }
 
         remaining > 0 -> Box(BUTTON_SLOT, contentAlignment = Alignment.Center) {
@@ -429,14 +415,13 @@ private fun ProbeButton(
     }
 }
 
-/** 和 `IconButton` 的默认尺寸一致 —— 三种形态共用，按钮不会因为换形态而位移。 */
+/** 与 `IconButton` 默认尺寸一致。三种状态共用，切换状态时按钮不发生位移。 */
 private val BUTTON_SLOT = Modifier.size(48.dp)
 
 /**
- * 冷却剩余秒数。到点自动归零。
- *
- * ⚠️ 初值要**按当前时刻算**，不能用 `remember { mutableIntStateOf(0) }` ——
- * `LaunchedEffect` 是组合之后才跑的，那样会有一帧显示"可用"，按钮闪一下。
+ * 返回冷却剩余秒数，归零后自动结束。
+ * ⚠️ 初值**必须按当前时刻计算**：`LaunchedEffect` 在组合完成后才执行，
+ * 使用 `remember { 0 }` 会先显示一帧可用状态。
  */
 @Composable
 private fun rememberCooldownSeconds(untilMs: Long): Int {
@@ -457,12 +442,9 @@ private fun rememberCooldownSeconds(untilMs: Long): Int {
 }
 
 /**
- * 「恢复默认」。和 [ProbeButton] 并排放在分组标题右侧，**在它左边**。
- *
- * ⚠️ **一直显示**，已经是默认值时置灰 —— 不要改回"条件显示"。
- * 以前它是列表下面一行条件显示的文字按钮，结果「没有这个按钮」和
- * 「你已经在默认值上」两种情况长得一模一样，用户根本分不清。
- * 置灰还顺带传达了「你现在就在默认值上」这个信息。
+ * 「恢复默认」按钮，位于分组标题右侧、[ProbeButton] 左侧。
+ * ⚠️ **始终显示**，已是默认值时置灰。不得改回条件显示：「按钮不存在」与「当前已是默认值」
+ * 两种状态无法区分，且置灰本身即表达了当前处于默认值。
  */
 @Composable
 private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Unit) {
@@ -474,48 +456,27 @@ private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Un
     }
 }
 
-// ---------------- 收起来的说明文字 ----------------
+// ---------------- 折叠的说明文字 ----------------
 
 /**
- * 接口线路和图片线路**合并成一个说明** —— 顶栏只有一个 ⓘ，
- * 而「两者是分开管的」这件事必须留在页面上，它是两栏关系唯一的解释。
+ * 接口线路与图片线路共用一份说明：顶栏只有一个 ⓘ，而「两组配置相互独立」这一信息
+ * 必须保留在页面上。
  */
 private val LINES_HELP = """
-接口线路走哪条，和图片从哪个域名拉，是**分开管**的，互不影响。
+接口线路与图片线路互不影响。
 
-⚠️ 测速会**真实发出请求**（接口一轮约 7 个，图片按域名个数算），
-都是从你的出口 IP 打出去的。**短时间反复测很容易撞上限速** ——
-症状是返回「请求过于频繁」，那时换线路、换域名都没用，只能换网络或等一会儿。
-**能正常用就别测**，这个页面是出问题时才来的。
+点击一条即固定；固定后自动探测不再改动它，除非实测不可达。
+标题右侧 ↻ 重测全部并按最快者择优，每行右侧只测该条。
 
-两条限制是为了这个：
+测速会真的发请求，反复测会被限流（「请求过于频繁」）。
+一轮约十几秒（逐条间隔 1.2 秒），之后 60 秒内不能再测全部。
 
-- 接口探测**每条之间隔 1.2 秒**（并发会把排队时间算进延迟，量出来的快慢不可比；
-  而一条接一条连着打又太冲）。所以一轮要十几秒，**看着慢是正常的**。
-- 一轮测完之后 **60 秒内不能再测**，按钮会变成倒计时。单条测速不受这个限制。
-
-【接口线路】
-点某一条可以把它固定下来。固定之后自动探测不会再改动它，
-除非那一条实测不可达（那时会切回自动选择并提示你）。
-
-标题右侧的 ↻ 逐条重测所有线路，测完按最快的那条自动择优；
-每行右侧的仪表图标只测那一条，用来单独排查。测速是一条接一条发的 ——
-并发会把彼此的排队时间算进去，量出来的快慢就不准了。
-
-「不可达」= 探测时连不上。注意接口恒返回 HTTP 200、错误写在 body 的 code 里，
-所以这里的「可达」指的是 TCP + 响应正常，不代表业务一定成功。
-
-【图片线路】
-图片域名是**裸域名**，实际请求会拼上原图的 subdomain
-（如 qy0.ru → img5.qy0.ru），所以这里看不到完整主机名。
-
-第一条会被全 App 的封面、页图和详情页预览使用。手动固定它之后自动排序不再改动；
-不点测速就不动它。
+「可达」只表示能连上，不代表接口返回成功。
+图片域名会自动拼上原图子域，这里只显示裸域名。
 """.trimIndent()
 
 private val DOH_HELP = """
-只有系统 DNS 解析失败时才会用到。
+仅在系统 DNS 失败时使用。
 
-⚠️ 注意：wnacg.download 这类域名在 DNS 里根本不存在（NXDOMAIN），
-DoH 也救不了 —— 图片能显示靠的是**把域名换成上面选的这个**，不是这里。
+图片域名（wnacg.download 一类）本身就不存在于 DNS，靠的是上一页的域名替换，与 DoH 无关。
 """.trimIndent()

@@ -17,6 +17,8 @@ import com.wnacgreader.app.ui.lock.AppLockGate
 import com.wnacgreader.app.ui.nav.AppNavHost
 import com.wnacgreader.app.ui.proxy.ProxyGate
 import com.wnacgreader.app.ui.theme.WnacgReaderTheme
+import com.wnacgreader.app.ui.theme.paletteStyleOf
+import com.wnacgreader.app.ui.theme.windowBackgroundArgb
 
 /**
  * ⚠️ 继承的是 `FragmentActivity` 而**不是** `ComponentActivity`，也不是 `AppCompatActivity`。
@@ -34,9 +36,36 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as App).container
 
+        // ⚠️ **同步**读一次主题镜像，而且必须在 `setContent` 之前 ——
+        // 窗口底色要在「窗口创建 → Compose 画第一帧」这段就位，而 DataStore 那时候
+        // 还没发出值。少了这一步，改过配色的用户每次冷启动都会先闪一帧默认色。
+        // 镜像只在主题 setter 里写，见 `SettingsStore.mirroredTheme`。
+        val mirrored = container.settings.mirroredTheme()
+        val initialDark = resolveDark(mirrored.mode, isSystemDark(resources.configuration))
+        window.setBackgroundDrawable(
+            ColorDrawable(
+                windowBackgroundArgb(
+                    this,
+                    mirrored.source,
+                    mirrored.seedArgb,
+                    paletteStyleOf(mirrored.styleName),
+                    initialDark,
+                ),
+            ),
+        )
+
         setContent {
             val themeMode by container.settings.themeMode
-                .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+                .collectAsStateWithLifecycle(initialValue = mirrored.mode)
+
+            // 配色来源 / 种子色 / 风格。初始值同样来自镜像，避免首帧用默认配色画一次再切过去。
+            val themeSource by container.settings.themeSource
+                .collectAsStateWithLifecycle(initialValue = mirrored.source)
+            val seedArgb by container.settings.themeSeed
+                .collectAsStateWithLifecycle(initialValue = mirrored.seedArgb)
+            val styleName by container.settings.themeStyle
+                .collectAsStateWithLifecycle(initialValue = mirrored.styleName)
+            val paletteStyle = paletteStyleOf(styleName)
 
             // ⚠️ 初值必须是 `true`（隐藏），不能图省事写 `false` 或直接取默认 ——
             // 这是「读盘回来之前那一小段」的状态。写 false 的话，冷启动瞬间把 App
@@ -44,18 +73,13 @@ class MainActivity : FragmentActivity() {
             val hideRecents by container.settings.hideRecents
                 .collectAsStateWithLifecycle(initialValue = true)
 
-            val dark = when (themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val dark = resolveDark(themeMode, isSystemInDarkTheme())
 
             // 在「最近任务」里不显示本应用的画面。
             //
             // 用的是 Android 13（API 33）才加的 `Activity.setRecentsScreenshotEnabled`：
             // 设为 false 后系统**不再为概览界面截图**，改拿主题的 windowBackground
-            // 顶替 —— 本项目那个是纯色（见 `res/values{,-night}/colors.xml`），
-            // 所以任务卡会是一块素色。
+            // 顶替 —— 本项目那个是纯色，所以任务卡会是一块素色。
             //
             // ⚠️ 它**只**影响概览界面那一处。和 `FLAG_SECURE` 不同，用户自己按截屏键、
             // 投屏、录屏**都不受影响** —— 这正是选它而不是 FLAG_SECURE 的原因。
@@ -71,18 +95,33 @@ class MainActivity : FragmentActivity() {
 
             // 应用内配色覆盖会盖掉系统设置，所以系统栏图标和窗口底色都得手动翻 ——
             // 否则「应用内选深色 + 系统是浅色」会变成深色界面配深色状态栏图标，看不见。
-            LaunchedEffect(dark) {
+            //
+            // ⚠️ 依赖里**必须带上配色三元组**：换配色会改页面底色，窗口底色不跟上的话
+            // 下拉通知栏、多任务切换时会露出旧配色的一层。
+            LaunchedEffect(dark, themeSource, seedArgb, paletteStyle) {
                 enableEdgeToEdge(
                     statusBarStyle = systemBarStyle(dark),
                     navigationBarStyle = systemBarStyle(dark),
                 )
-                // 窗口底色跟上，避免 Activity 重建时闪一帧浅色
                 window.setBackgroundDrawable(
-                    ColorDrawable(if (dark) WINDOW_BG_DARK else WINDOW_BG_LIGHT),
+                    ColorDrawable(
+                        windowBackgroundArgb(
+                            this@MainActivity,
+                            themeSource,
+                            seedArgb,
+                            paletteStyle,
+                            dark,
+                        ),
+                    ),
                 )
             }
 
-            WnacgReaderTheme(darkTheme = dark) {
+            WnacgReaderTheme(
+                darkTheme = dark,
+                source = themeSource,
+                seedArgb = seedArgb,
+                style = paletteStyle,
+            ) {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。
                 //
@@ -103,17 +142,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private companion object {
-        /**
-         * 与 `GroupedBg` / `GroupedBgDark` 保持一致。
-         *
-         * ⚠️ 改这里必须**同时**改 `res/values{,-night}/colors.xml` 的 `window_background`
-         * 和 `Colors.kt` 里的 `GroupedBg*` —— 三处任一处不同步，冷启动第一帧就会跳色。
-         */
-        const val WINDOW_BG_LIGHT = 0xFFF2F2F7.toInt()
-        const val WINDOW_BG_DARK = 0xFF101112.toInt()
-    }
 }
+
+/**
+ * 应用内配色覆盖会盖掉系统设置，所以「深色」不能直接读系统的 ——
+ * 必须先看用户在设置里选了什么（[ThemeMode]），只有 FOLLOW 才听系统的。
+ */
+private fun resolveDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> systemDark
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+/** 非 Composable 版本的系统深浅色判断 —— `onCreate` 里 `setContent` 之前要用。 */
+private fun isSystemDark(configuration: android.content.res.Configuration): Boolean =
+    (configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
 
 /**
  * 深色底 → 浅色图标；浅色底 → 深色图标。

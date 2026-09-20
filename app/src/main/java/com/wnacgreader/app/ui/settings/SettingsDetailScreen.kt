@@ -1,67 +1,101 @@
 package com.wnacgreader.app.ui.settings
 
-import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.materialkolor.PaletteStyle
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
-import com.wnacgreader.app.data.prefs.WorkMode
+import com.wnacgreader.app.data.prefs.ThemeSource
 import com.wnacgreader.app.ui.common.AppTopBar
+import com.wnacgreader.app.ui.common.CapsuleSegmentedButton
+import com.wnacgreader.app.ui.common.SegmentOption
 import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsContentCard
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.lock.LockSetupScreen
 import com.wnacgreader.app.ui.lock.rememberBiometricUnlock
+import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.PaletteStyles
+import com.wnacgreader.app.ui.theme.PresetSeeds
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appColorSchemeFor
+import com.wnacgreader.app.ui.theme.paletteStyleOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * 设置二级页的分发。每一项对应一个独立页面，各自带顶栏（返回 + 标题 + 自己的动作）。
+ * 设置二级页的分发。每个分支对应一个独立页面，各页自带头栏（返回 + 标题 + 自身动作）。
  *
- * 顶栏由**各页自己**画而不是这里统一画 —— 网络那几页的右上角要放 ⓘ 和 ↻，
- * 外观那两页不需要，动作项本来就不同。
+ * 顶栏由**各页自行绘制**，不在此统一绘制：网络类页面右上角需放置 ⓘ 与 ↻，
+ * 外观类页面不需要，动作项本身不同。
  */
 @Composable
 fun SettingsDetailScreen(
     section: SettingsSection,
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
-    /** 存储页那个「去下载页管理」。跳转意图由宿主传进来，同 `AppNavHost` 的惯例。 */
+    /** 存储页的「去下载页管理」，跳转意图由宿主传入，同 `AppNavHost` 惯例。 */
     onOpenDownloads: () -> Unit,
-    /** 备份页那个「从备份恢复」。同上 —— 它是一条独立的二级页。 */
+    /** 备份页的「从备份恢复」，同上 —— 它是一条独立的二级页。 */
     onOpenRestore: () -> Unit,
-    /** 备份页那个「选择文件夹」。 */
+    /** 备份页的「选择文件夹」。 */
     onOpenFolderPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
         when (section) {
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
-            SettingsSection.WORK_MODE -> WorkModeSection(viewModel, onBack)
-            SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
@@ -78,109 +112,357 @@ fun SettingsDetailScreen(
 
 // ---------------- 外观 ----------------
 
+/**
+ * 主题页。取自 AVBox `ThemeSettingsPage`，**去掉液态玻璃那一组**（本项目没有对应依赖）。
+ *
+ * 五件套自上而下：主题模式 → 自定义主题开关 → 预设色卡 → 自定义颜色 → 配色风格。
+ * 后三项在「自定义主题」关闭（= 跟随系统取色）时整卡置灰，见 [ThemeCard] 的 `enabled`。
+ */
 @Composable
 private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val source by viewModel.themeSource.collectAsStateWithLifecycle()
+    val seedArgb by viewModel.themeSeed.collectAsStateWithLifecycle()
+    val styleName by viewModel.themeStyle.collectAsStateWithLifecycle()
+    val style = paletteStyleOf(styleName)
+
+    val isCustom = source == ThemeSource.CUSTOM
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    // 色卡预览必须按**实际生效**的深浅色绘制，而非系统深浅色：用户在应用内选择
+    // 「始终暗色」而系统为浅色时，预览必须是暗色一套，否则预览与切换后的界面不一致。
+    val dark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.THEME.title)
-        // ⚠️ 单选行必须装在卡片里 —— 直接铺在页面灰底上就是一堆悬空的文字，
-        // 和主页面 / 网络那几个二级页不是一个东西。见 SettingsCard 的说明。
-        SettingsCard(modifier = Modifier.padding(top = Spacing.sm)) {
-            ThemeMode.entries.forEachIndexed { index, mode ->
-                ChoiceRow(
-                    title = mode.label(),
-                    description = when (mode) {
-                        ThemeMode.SYSTEM -> "跟随系统的深色设置。"
-                        ThemeMode.DARK -> "始终暗色。"
-                        ThemeMode.LIGHT -> "始终亮色。"
-                    },
-                    selected = themeMode == mode,
-                    onClick = { viewModel.setThemeMode(mode) },
-                    showDivider = index < ThemeMode.entries.lastIndex,
-                )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                // 左右 16dp 由**页面**提供，卡片不自带。
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+        ) {
+            SettingsGroup {
+                ThemeCard(SettingsCardPosition.FIRST) {
+                    ThemeModeRow(
+                        current = themeMode,
+                        onSelect = viewModel::setThemeMode,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsSwitchRow(
+                        title = "自定义主题",
+                        subtitle = if (isCustom) "用下面选的颜色" else "跟随系统壁纸取色",
+                        checked = isCustom,
+                        onCheckedChange = { checked ->
+                            viewModel.setThemeSource(
+                                if (checked) ThemeSource.CUSTOM else ThemeSource.SYSTEM,
+                            )
+                        },
+                    )
+                }
+                ThemeCard(SettingsCardPosition.MIDDLE, enabled = isCustom) {
+                    PresetSeedsBlock(
+                        currentSeed = seedArgb,
+                        style = style,
+                        dark = dark,
+                        enabled = isCustom,
+                        onSelect = viewModel::setThemeSeed,
+                    )
+                }
+                ThemeCard(SettingsCardPosition.MIDDLE, enabled = isCustom) {
+                    CustomSeedRow(
+                        seedArgb = seedArgb,
+                        enabled = isCustom,
+                        onClick = { pickerOpen = true },
+                    )
+                }
+                ThemeCard(SettingsCardPosition.LAST, enabled = isCustom) {
+                    StyleSelectorBlock(
+                        current = style,
+                        enabled = isCustom,
+                        onSelect = { viewModel.setThemeStyle(it.name) },
+                    )
+                }
             }
         }
     }
-}
 
-@Composable
-private fun WorkModeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
-    val workMode by viewModel.workMode.collectAsStateWithLifecycle()
-
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.WORK_MODE.title)
-        SettingsCard(modifier = Modifier.padding(top = Spacing.sm)) {
-            // 每个选项自己带说明，比在底下挂一段公共提示清楚 ——
-            // 三个档的差别本来就不在「是什么」而在「代价是什么」
-            WorkMode.entries.forEachIndexed { index, mode ->
-                ChoiceRow(
-                    title = mode.label(),
-                    description = when (mode) {
-                        WorkMode.OFF -> "直接显示原图与原文标题。"
-                        WorkMode.MOSAIC ->
-                            "图片糊到认不出，标题显示为「作品 #id」。" +
-                                "注意：原图仍会下载并缓存到本机。"
-                        WorkMode.NO_IMAGES ->
-                            "完全不发图片请求，只显示页码。本机不会留下任何图片内容。"
-                    },
-                    selected = workMode == mode,
-                    onClick = { viewModel.setWorkMode(mode) },
-                    showDivider = index < WorkMode.entries.lastIndex,
-                )
-            }
-        }
+    if (pickerOpen) {
+        ThemeColorPickerSheet(
+            initialColor = seedArgb,
+            onConfirm = viewModel::setThemeSeed,
+            onDismiss = { pickerOpen = false },
+        )
     }
 }
-
-// ---------------- 隐私 ----------------
 
 /**
- * 隐私。目前只有一项：在「最近任务」里隐藏内容。
+ * 主题页里承载**非行内容**的卡片（分段控件、色卡网格、风格胶囊）。
  *
- * ⚠️ **Android 13（API 33）以下这一页不生效**，唯一的实现手段
- * `Activity.setRecentsScreenshotEnabled` 是 13 才加的。
- * 这里**不隐藏**这一项而是把它置灰 + 写明原因 —— 直接藏掉的话，
- * 低版本用户不知道有这回事，也没法判断是自己没找到还是系统不支持。
+ * 几何取自 AVBox `ThemeSettingsPage.ThemeCard`：最小 64dp、内边距 16/12、垂直居中 ——
+ * 与相邻的行卡片等高。等同于 [SettingsContentCard]，只是多了 AVBox 的禁用档。
  *
- * 不用 `FLAG_SECURE` 兜底：它会连**用户主动截屏**一起禁掉，副作用远大于收益。
- *
- * > 「启动密码」**不在这里** —— 它是「隐私」组里的另一个一级入口
- * > （`SettingsSection.APP_LOCK`）。设置主页那一组是按**主题**分的，
- * > 不是「一个二级页只能有一个成员」。
+ * ⚠️ 禁用时降的是**整卡** 0.45（[com.wnacgreader.app.ui.common.SettingsCardPosition] 一节
+ * 记过的两档禁用态中的整卡档），不是行内文字的 0.38。
  */
 @Composable
-private fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
-    val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+private fun ThemeCard(
+    position: SettingsCardPosition,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    SettingsContentCard(position = position, enabled = enabled, content = content)
+}
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.PRIVACY.title)
+/** 深浅模式。三段互斥、需一眼看全，用分段控件而非抽屉。 */
+@Composable
+private fun ThemeModeRow(current: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "主题模式",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        CapsuleSegmentedButton(
+            options = listOf(
+                SegmentOption("自动", ThemeMode.SYSTEM, Icons.Outlined.BrightnessAuto),
+                SegmentOption("浅色", ThemeMode.LIGHT, Icons.Outlined.LightMode),
+                SegmentOption("深色", ThemeMode.DARK, Icons.Outlined.DarkMode),
+            ),
+            selectedValue = current,
+            onOptionSelected = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
 
-        SettingsCard(modifier = Modifier.padding(top = Spacing.sm)) {
-            SwitchRow(
-                title = "隐藏内容于最近任务",
-                description = if (supported) {
-                    "切到后台后，任务切换器里只显示一块空白，而不是这个应用的画面。" +
-                        "只影响那一处 —— 自己按截屏键、投屏、录屏都不受影响。"
-                } else {
-                    "需要 Android 13 或更高版本，本机不生效。"
-                },
-                checked = hideRecents,
-                enabled = supported,
-                onCheckedChange = viewModel::setHideRecents,
-            )
+/** 自定义颜色：右侧色块即当前种子色，点击开取色器。 */
+@Composable
+private fun CustomSeedRow(seedArgb: Int, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "自定义颜色",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(Spacing.lg))
+        val shape = MaterialTheme.shapes.small
+        Surface(
+            modifier = Modifier
+                .size(Sizes.Swatch)
+                .clip(shape)
+                .clickable(enabled = enabled, onClick = onClick),
+            shape = shape,
+            color = Color(seedArgb),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {}
+    }
+}
+
+/** 配色风格。九种，横向滚动的胶囊。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StyleSelectorBlock(
+    current: PaletteStyle,
+    enabled: Boolean,
+    onSelect: (PaletteStyle) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "配色风格",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(Spacing.sm))
+        // 用 FlowRow 而非 AVBox 的横向滚动：九个胶囊横滚时后半截没有可见提示，
+        // 折行能一次看全。
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            PaletteStyles.forEach { (style, label) ->
+                FilterChip(
+                    selected = current == style,
+                    onClick = { onSelect(style) },
+                    enabled = enabled,
+                    label = { Text(label) },
+                )
+            }
         }
     }
 }
+
+/**
+ * 预设色卡：一行四张，每张是该种子色派生出的**真实配色**的缩略图。
+ *
+ * ⚠️ 预览方案在 `Dispatchers.Default` 上算（[produceState]）：一屏 8 张，
+ * 在组合线程上同步生成会丢帧。算好之前先用当前主题的配色占位。
+ */
+@Composable
+private fun PresetSeedsBlock(
+    currentSeed: Int,
+    style: PaletteStyle,
+    dark: Boolean,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "预设色卡",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(Spacing.md))
+        PresetSeeds.chunked(PRESET_COLUMNS).forEachIndexed { rowIndex, rowItems ->
+            if (rowIndex > 0) Spacer(Modifier.height(Spacing.md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                rowItems.forEach { (name, argb) ->
+                    key(argb, style, dark) {
+                        PresetSeedCard(
+                            name = name,
+                            seedArgb = argb,
+                            selected = currentSeed == argb,
+                            style = style,
+                            dark = dark,
+                            enabled = enabled,
+                            onClick = { onSelect(argb) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 每行几张色卡。四张时每张约 64dp 见方，缩略图里的三条色带仍分得清。 */
+private const val PRESET_COLUMNS = 4
+
+/**
+ * 一张预设色卡：方形缩略图，里面用该配色的 primary / secondary / tertiary 画三条色带。
+ *
+ * ⚠️ 选中态用**主色描边 + 右上角勾**，不靠色块本身的深浅：色卡本来就五颜六色，
+ * 明度方案在这里必然失效。
+ */
+@Composable
+private fun PresetSeedCard(
+    name: String,
+    seedArgb: Int,
+    selected: Boolean,
+    style: PaletteStyle,
+    dark: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fallback = MaterialTheme.colorScheme
+    val preview by produceState(initialValue = fallback, seedArgb, style, dark) {
+        value = withContext(Dispatchers.Default) { appColorSchemeFor(seedArgb, style, dark) }
+    }
+
+    val shape = AppShapes.GroupCard
+    Surface(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = shape,
+        color = preview.surfaceBright,
+        border = BorderStroke(
+            2.dp,
+            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(Spacing.sm),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth(0.6f)
+                    .height(SWATCH_BAR)
+                    .background(preview.primary, AppShapes.Chip),
+            )
+            if (selected) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(Sizes.BadgeList),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(3.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(SWATCH_BAR)
+                            .background(preview.secondary, AppShapes.Chip),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(SWATCH_BAR)
+                            .background(preview.tertiary, AppShapes.Chip),
+                    )
+                }
+                Spacer(Modifier.height(Spacing.xs))
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = preview.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/** 色卡缩略图里色带的高度。取自 AVBox 的 10dp。 */
+private val SWATCH_BAR = 10.dp
+
 
 // ---------------- 启动密码 ----------------
 
 /**
- * 启动密码。整页就是 `LockSetupScreen` —— 它自带顶栏，所以这里不再套一层。
+ * 启动密码。整页即 `LockSetupScreen`，后者自带头栏，此处不再嵌套。
  *
- * 凭据还没读回来时只画一个空顶栏：`LockSetupScreen` 要拿 `current` 决定
- * 「先验旧的」还是「直接设新的」，拿不准就先别进去。
+ * ⚠️ 凭据尚未读取完成时仅绘制空头栏：`LockSetupScreen` 需依据 `current` 决定
+ * 「先验证旧凭据」或「直接设置新凭据」。
  */
 @Composable
 private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
@@ -199,7 +481,7 @@ private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             biometric = biometric,
             onSave = { method, secret ->
                 viewModel.setAppLock(method, secret)
-                // 设完就退回设置主页 —— 留在这一页没有下一步可做
+                // 保存后退回设置主页：停留在该页无后续步骤。
                 onBack()
             },
             onDisable = {
@@ -215,127 +497,7 @@ private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 // ---------------- 共用件 ----------------
 
 /**
- * 单选行。整行可点（`RadioButton` 的 `onClick` 传 `null`，
- * 让点击落在外层 `Surface` 上，否则会有两套涟漪叠在一起）。
- */
-@Composable
-internal fun ChoiceRow(
-    title: String,
-    description: String?,
-    selected: Boolean,
-    onClick: () -> Unit,
-    showDivider: Boolean = false,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
-            color = Color.Transparent,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = Spacing.sm,
-                        end = Spacing.lg,
-                        top = Spacing.md,
-                        bottom = Spacing.md,
-                    ),
-                verticalAlignment = Alignment.Top,
-            ) {
-                RadioButton(selected = selected, onClick = null)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = Spacing.xs),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    )
-                    if (!description.isNullOrBlank()) {
-                        Text(
-                            text = description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (showDivider) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = Spacing.lg),
-            )
-        }
-    }
-}
-
-/**
- * 开关行。几何照抄 [ChoiceRow]，只把右边的单选圈换成开关。
- *
- * 整行可点（`Switch` 的 `onCheckedChange` 传 `null`），否则行和开关会各有一层涟漪。
- */
-@Composable
-internal fun SwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    description: String? = null,
-    enabled: Boolean = true,
-) {
-    Surface(
-        onClick = { onCheckedChange(!checked) },
-        modifier = Modifier.fillMaxWidth(),
-        color = Color.Transparent,
-        enabled = enabled,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = Spacing.lg,
-                    end = Spacing.lg,
-                    top = Spacing.md,
-                    bottom = Spacing.md,
-                ),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (!description.isNullOrBlank()) {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                modifier = Modifier.padding(start = Spacing.md),
-            )
-        }
-    }
-}
-
-/**
- * 顶栏上的 ⓘ 按钮。点开是个对话框，装那些**只对排障有用、对日常使用是噪声**的说明。
- * 之前它们是常驻正文，把真正的设置项挤到屏幕外。
+ * 顶栏的 ⓘ 按钮，点击打开对话框，承载**仅对排障有用、日常使用构成噪声**的说明。
  */
 @Composable
 internal fun HelpDialogButton(text: String) {
@@ -359,32 +521,4 @@ internal fun HelpDialogButton(text: String) {
             },
         )
     }
-}
-
-/** 二级页正文顶部的状态说明。信息密度比正文低一档。 */
-@Composable
-internal fun SectionStatusText(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(
-            start = Spacing.lg,
-            end = Spacing.lg,
-            top = Spacing.sm,
-            bottom = Spacing.md,
-        ),
-    )
-}
-
-private fun ThemeMode.label(): String = when (this) {
-    ThemeMode.SYSTEM -> "跟随系统"
-    ThemeMode.DARK -> "暗色"
-    ThemeMode.LIGHT -> "亮色"
-}
-
-private fun WorkMode.label(): String = when (this) {
-    WorkMode.OFF -> "正常"
-    WorkMode.MOSAIC -> "马赛克"
-    WorkMode.NO_IMAGES -> "不出图"
 }

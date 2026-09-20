@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,30 +27,21 @@ import androidx.work.WorkInfo
 import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
-import com.wnacgreader.app.ui.common.HintRow
-import com.wnacgreader.app.ui.common.LabeledRow
-import com.wnacgreader.app.ui.common.NoticeTone
-import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.SettingSection
+import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsContentCard
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
+import com.wnacgreader.app.ui.common.SettingsRow
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 下载位置。
+ * 下载位置：当前位置与切换目标文件夹的入口。
  *
- * ## 为什么单独一页，不塞进「存储管理」
- *
- * 存储管理是**只读诊断页**（量一遍占用、改个缓存上限、清个缓存）。这里要在运行中
- * 改路径、要弹确认框、要显示一个可能失败要重试的迁移 —— 塞进去会把一个干净的页面
- * 变成状态机。而且那一页的 `LaunchedEffect(Unit) { remeasure() }` 会连带把
- * SAF 目录也遍历一遍，每次进页都跑。
- *
- * ## 迁移的进度只在这一页上
- *
- * **没有通知、没有前台服务**（理由见 `docs/changes/download-location-saf.md`）。
- * 迁移是可中断续跑的（判据全在磁盘上），被系统停掉不是数据事故 ——
- * 所以这里如实写「请保持应用在前台」，而不是去做一套通知基建。
+ * 独立成页 —— 本页需在运行中修改路径、弹确认框并展示可失败的迁移，并入只读的「存储管理」
+ * 会使其承担状态机职责；迁移进度仅在本页展示，可中断续跑，被系统终止不构成数据事故。
  */
 @Composable
 fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
@@ -63,8 +53,7 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     var confirmTo by remember { mutableStateOf<PendingChoice?>(null) }
     var confirmingAbandon by remember { mutableStateOf(false) }
 
-    // ⚠️ 输入传 `null`：`EXTRA_INITIAL_URI` 在多数 ROM 上**不生效**，
-    // 为它写代码只是白白增加一个不工作的分支。
+    // ⚠️ 参数传 `null`：`EXTRA_INITIAL_URI` 在多数 ROM 上不生效，为其增设分支不会被触发。
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let { viewModel.chooseDownloadTree(it) { pickerFailed = true } }
     }
@@ -77,78 +66,118 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // 左右 16dp 由**页面**提供，卡片自身不带
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
             if (pickerFailed) {
                 WarningBanner(
-                    text = "这个文件夹拿不到写入权限，换一个再试。" +
-                        "如果它在外置存储上，先确认存储卡还在。",
-                    modifier = Modifier.padding(top = Spacing.sm),
+                    text = "该文件夹不可写，请更换。若位于外置存储，请确认存储卡已挂载。",
                 )
             }
 
-            SettingSection(
-                title = "当前位置",
-                modifier = Modifier.padding(top = Spacing.sm),
-                hint = "新下载的作品会存在这里。改到别的文件夹时，" +
-                    "已经下好的内容也会一起搬过去 —— 原位置不留副本。",
-            ) {
-                LabeledRow(label = "位置", value = label, valueEmphasis = true)
-                LabeledRow(label = "类型", value = if (location.treeUri == null) "应用私有目录" else "自定义文件夹")
-                if (location.treeUri == null) {
-                    HintRow("卸载应用会连同这些内容一起删除，也不会被系统备份。想留住就换到自己的文件夹。")
+            // ⚠️ 分组与它的主动作按钮之间用 12dp，**比组间距 28dp 紧**：两者若同为 28dp，
+            // 按钮夹在两组之间会看不出属于上面还是下面那一组。
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "当前位置",
+                        subtitle = "更改位置会把已下载内容一并迁走，原位置不留副本。",
+                        // 「恢复默认」是次级动作，放头卡右侧；主动作「选择文件夹」在组下方通栏。
+                        // ⚠️ 始终显示、已是默认时置灰 —— 与线路页的 ResetButton 同一条约定：
+                        // 「按钮不存在」和「当前已是默认」两种状态无法区分。
+                        action = {
+                            AppTextButton(
+                                enabled = migrat == null && location.treeUri != null,
+                                onClick = { confirmTo = PendingChoice.ToPrivate },
+                            ) { Text("恢复默认") }
+                        },
+                    )
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        // 只读行：`onClick = null`，不显示尖括号且不可点击；「位置」以
+                        // `valueEmphasis` 强调，它是本页的主项。
+                        SettingsRow(
+                            title = "位置",
+                            valueText = label,
+                            valueEmphasis = true,
+                            onClick = null,
+                        )
+                    }
+                    SettingsCard(
+                        // 私有目录档位末尾另有一张说明卡，故「类型」不是末行
+                        if (location.treeUri == null) {
+                            SettingsCardPosition.MIDDLE
+                        } else {
+                            SettingsCardPosition.LAST
+                        },
+                    ) {
+                        SettingsRow(
+                            title = "类型",
+                            valueText = if (location.treeUri == null) {
+                                "应用私有目录"
+                            } else {
+                                "自定义文件夹"
+                            },
+                            onClick = null,
+                        )
+                    }
+                    if (location.treeUri == null) {
+                        SettingsCard(SettingsCardPosition.LAST) {
+                            Text(
+                                // ⚠️ 保留：卸载即删除是数据后果，从「应用私有目录」这个名字看不出来。
+                                text = "卸载应用会一并删除这些内容。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(Spacing.lg),
+                            )
+                        }
+                    }
                 }
-            }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                PrimaryButton(
-                    // ⚠️ 迁移没结束之前不让改 —— pending 存的是**一对** (源, 目标)，
-                    // 中途改目标会让「搬了一半的那本到底从哪来」变得说不清。
-                    // 出口是先「放弃迁移」。
+                // 页面级主动作：通栏、直接铺在页面底上，不再包一层卡片（见 `PageActionButton`）。
+                // ⚠️ 迁移结束前不允许修改：pending 保存的是**一对**（源, 目标），
+                // 中途更换目标会使已迁移条目的来源无法判定；退出路径是先「放弃迁移」。
+                PageActionButton(
+                    text = "选择文件夹",
                     enabled = migrat == null,
                     onClick = { confirmTo = PendingChoice.ToFolder },
-                ) { Text("选择文件夹") }
-
-                SecondaryButton(
-                    enabled = migrat == null && location.treeUri != null,
-                    onClick = { confirmTo = PendingChoice.ToPrivate },
-                ) { Text("恢复默认") }
+                )
             }
 
             if (migrat != null) {
-                SettingSection(
-                    title = "迁移",
-                    modifier = Modifier.padding(top = Spacing.lg),
-                    hint = "迁移期间下载队列会暂停，结束后自动继续。" +
-                        "中途退出应用没关系 —— 下次打开会接着搬。",
-                ) {
-                    MigrationProgress(work = work, source = migrat.fromTreeUri, target = migrat.toTreeUri)
+                val failed = work?.state == WorkInfo.State.FAILED
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    SettingsGroup {
+                        SettingsHeaderCard(
+                            position = SettingsCardPosition.FIRST,
+                            title = "迁移",
+                            subtitle = "迁移期间下载暂停，中断后下次启动会继续。",
+                            // 失败时的「重试」是次级动作，与其他页的头卡动作同一位置
+                            action = if (failed) {
+                                { AppTextButton(onClick = viewModel::retryMigration) { Text("重试") } }
+                            } else {
+                                null
+                            },
+                        )
 
-                    val failed = work?.state == WorkInfo.State.FAILED
-                    if (failed) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        ) {
-                            AppTextButton(onClick = viewModel::retryMigration) { Text("重试") }
-                            AppTextButton(onClick = { confirmingAbandon = true }) { Text("放弃迁移") }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        ) {
-                            AppTextButton(onClick = { confirmingAbandon = true }) { Text("放弃迁移") }
+                        SettingsContentCard(position = SettingsCardPosition.LAST) {
+                            MigrationProgress(
+                                work = work,
+                                source = migrat.fromTreeUri,
+                                target = migrat.toTreeUri,
+                            )
                         }
                     }
+
+                    // 破坏性动作用描边按钮，不用主色（同存储页的「清除图片缓存」）。
+                    PageActionButton(
+                        text = "放弃迁移",
+                        primary = false,
+                        onClick = { confirmingAbandon = true },
+                    )
                 }
             }
         }
@@ -163,12 +192,10 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             onDismissRequest = { confirmTo = null },
             title = { Text("把下载位置改到这里？") },
             text = {
+                // ⚠️ 两条数据后果必须保留：选到相册会污染系统相册；同盘迁移会临时占两份空间。
                 Text(
-                    "已下载的作品会**复制**到$targetLabel，逐本核对无误之后才删除原位置的副本。" +
-                        "所以过程中请保持应用在前台。\n\n" +
-                        "⚠️ 请选一个**空文件夹** —— 应用的内容会直接铺在里面。" +
-                        "要是选到相册目录，几百张页图会一起出现在系统相册里。\n\n" +
-                        "⚠️ 新位置和原位置在同一块存储上时，复制期间会**同时**占着两份空间。",
+                    "已下载的作品会复制到$targetLabel，核对无误后删除原副本。\n\n" +
+                        "请选空文件夹，别选相册目录。同一块存储上复制期间会占两份空间。",
                 )
             },
             confirmButton = {
@@ -190,12 +217,7 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmingAbandon = false },
             title = { Text("放弃这次迁移？") },
-            text = {
-                Text(
-                    "已经搬过去的部分会被删掉，原位置的内容保持不动，" +
-                        "下载位置也还是原来那个。这个文件夹里你自己的文件不受影响。",
-                )
-            },
+            text = { Text("已搬过去的部分会删掉，原位置不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -209,6 +231,12 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 }
 
+/**
+ * 迁移进度块：状态行 + 进度条 + 计数 + 来源/目标。
+ *
+ * ⚠️ 自身**不设左右内边距**：置于 [SettingsContentCard] 内，卡片已提供 16/12。
+ * 改造前这里各元素自带 `padding(lg)`，与卡片的内边距叠成两层，是「样式不统一」的一处。
+ */
 @Composable
 private fun MigrationProgress(work: WorkInfo?, source: String?, target: String?) {
     val state = work?.state
@@ -217,43 +245,42 @@ private fun MigrationProgress(work: WorkInfo?, source: String?, target: String?)
     val title = work?.progress?.getString(DownloadMigrationWorker.KEY_TITLE).orEmpty()
     val error = work?.outputData?.getString(DownloadMigrationWorker.KEY_ERROR)
 
-    Text(
-        text = when (state) {
-            WorkInfo.State.FAILED -> "迁移失败"
-            WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "等待开始…"
-            else -> "正在迁移"
-        },
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md),
-    )
-
-    if (state != WorkInfo.State.FAILED) {
-        LinearProgressIndicator(
-            progress = { if (total > 0) done.toFloat() / total else 0f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text(
-            text = buildString {
-                append("$done / $total 本")
-                if (title.isNotBlank()) append(" · $title")
+            text = when (state) {
+                WorkInfo.State.FAILED -> "迁移失败"
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "等待开始…"
+                else -> "正在迁移"
             },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+        )
+
+        if (state != WorkInfo.State.FAILED) {
+            LinearProgressIndicator(
+                progress = { if (total > 0) done.toFloat() / total else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = buildString {
+                    append("$done / $total 本")
+                    if (title.isNotBlank()) append(" · $title")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (!error.isNullOrBlank()) {
+            WarningBanner(text = error)
+        }
+
+        Text(
+            text = "${sourceLabel(source)} → ${sourceLabel(target)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Spacing.lg),
         )
     }
-
-    if (!error.isNullOrBlank()) {
-        WarningBanner(text = error, modifier = Modifier.padding(top = Spacing.sm))
-    }
-
-    HintRow(
-        "从 ${sourceLabel(source)} 搬到 ${sourceLabel(target)}。" +
-            "迁移期间请保持应用在前台；被打断也没关系，下次打开会接着搬。",
-    )
 }
 
 private fun sourceLabel(treeUri: String?): String = if (treeUri == null) "应用私有目录" else "原来的文件夹"

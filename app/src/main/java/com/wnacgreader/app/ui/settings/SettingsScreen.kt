@@ -3,18 +3,19 @@ package com.wnacgreader.app.ui.settings
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
@@ -22,41 +23,47 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
+import com.wnacgreader.app.data.prefs.ThemeSource
 import com.wnacgreader.app.data.prefs.WorkMode
-import com.wnacgreader.app.ui.common.SettingSection
-import com.wnacgreader.app.ui.common.SettingsNavRow
+import com.wnacgreader.app.ui.common.AppTopBar
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsOption
+import com.wnacgreader.app.ui.common.SettingsOptionSheet
+import com.wnacgreader.app.ui.common.SettingsRow
+import com.wnacgreader.app.ui.common.SettingsSwitchRow
+import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 设置主页：**只放入口，不放具体设置**。
+ * 设置主页。**可原地完成的设置不再开设二级页**：布尔项用内联开关，互斥选项用抽屉，
+ * 页面内另有控件（色板、向导、输入框）时才开设二级页。
  *
- * ## 为什么改成二级菜单
+ * ⚠️ 不绘制组标题，分组仅由「组间 [Spacing.xxl] 28dp 与组内 2dp」这一对间距表达，
+ * 两者均不得修改；卡片的 `FIRST` / `MIDDLE` / `LAST` 由调用方指定，插入或删除行时
+ * 必须同步调整相邻行，遗漏一处会导致该组圆角异常。
  *
- * 之前五项设置全部裸露在一串长滚动里（两组 chip + 三串长列表 + DoH 输入框），
- * 一屏根本看不全有哪些设置，而且「当前选的是哪一条」要逐行扫才知道。
- * 现在每一项都是一行入口，**当前值直接写在这一行右侧**，
- * 不进去也知道现在的状态；具体的选择动作进二级页做。
- *
- * ## 层次
- *
- * 和其他 tab 页一致：页面标题坐在 `surfaceContainerLow`（卡片面）上，
- * 内容留在页面底色上，中间一条分割线。见 [com.wnacgreader.app.ui.shelf.ShelfScreen]。
- *
- * ⚠️ `LazyColumn` 必须带 `Modifier.weight(1f)`。`Column` 给非 weighted 子项的
- * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
+ * ⚠️ `LazyColumn` 必须带 `Modifier.weight(1f)`，否则 `fillMaxSize` 的列表会溢出到屏幕外。
  */
 @Composable
 fun SettingsScreen(
@@ -65,6 +72,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val themeSource by viewModel.themeSource.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
@@ -78,160 +86,177 @@ fun SettingsScreen(
     val version = rememberAppVersion()
     val uriHandler = LocalUriHandler.current
 
+    // 「显示级别」抽屉的显示状态
+    var workModeSheet by remember { mutableStateOf(false) }
+
+    val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     Column(modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
-        ) {
-            Text(
-                text = "设置",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(
-                    start = Spacing.lg,
-                    end = Spacing.lg,
-                    top = Spacing.lg,
-                    bottom = Spacing.md,
-                ),
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // 无返回键：设置 tab 无上级页面。
+        AppTopBar(title = "设置")
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(vertical = Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xl),
+            // ⚠️ 左右 16dp 由**页面**提供，`SettingsCard` 不自带边距。
+            contentPadding = PaddingValues(
+                start = Spacing.lg,
+                end = Spacing.lg,
+                bottom = Spacing.xl,
+            ),
+            // 组间 28dp，与组内 2dp 缝隙共同构成分组的唯一间距信号。
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
+            item("app") { AppInfoCard(version) }
+
             item("appearance") {
-                SettingSection(title = "外观") {
-                    SettingsNavRow(
-                        title = "配色",
-                        icon = Icons.Outlined.Palette,
-                        summary = themeMode.summary(),
-                        onClick = { onOpenSection(SettingsSection.THEME) },
-                        showDivider = true,
-                    )
-                    SettingsNavRow(
-                        title = "显示级别",
-                        icon = Icons.Outlined.Visibility,
-                        summary = workMode.summary(),
-                        onClick = { onOpenSection(SettingsSection.WORK_MODE) },
-                    )
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsRow(
+                            title = "主题",
+                            icon = Icons.Outlined.Palette,
+                            subtitle = "深浅模式与配色",
+                            valueText = themeSummary(themeSource, themeMode),
+                            onClick = { onOpenSection(SettingsSection.THEME) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        // 三个互斥选项使用抽屉；解释性文字见 `workModeOptions`
+                        SettingsRow(
+                            title = "显示级别",
+                            icon = Icons.Outlined.Visibility,
+                            subtitle = "公共场合遮住封面",
+                            valueText = workMode.summary(),
+                            onClick = { workModeSheet = true },
+                        )
+                    }
                 }
             }
 
             item("privacy") {
-                SettingSection(title = "隐私") {
-                    SettingsNavRow(
-                        title = "启动密码",
-                        icon = Icons.Outlined.Password,
-                        summary = lockState.summary(),
-                        onClick = { onOpenSection(SettingsSection.APP_LOCK) },
-                        showDivider = true,
-                    )
-                    // 排在这里而不是「网络」组里：它拦的是「你在裸奔」，是隐私问题，
-                    // 不是「线路快不快」。和启动密码同属一组，用户找起来也顺。
-                    SettingsNavRow(
-                        title = "代理检测",
-                        icon = Icons.Outlined.Shield,
-                        summary = if (proxyGuard) "已开启" else "已关闭",
-                        onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
-                        showDivider = true,
-                    )
-                    SettingsNavRow(
-                        title = "隐藏内容于最近任务",
-                        icon = Icons.Outlined.Lock,
-                        summary = when {
-                            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
-                                "需要 Android 13"
-                            hideRecents -> "已隐藏"
-                            else -> "显示"
-                        },
-                        onClick = { onOpenSection(SettingsSection.PRIVACY) },
-                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
-                    )
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsRow(
+                            title = "启动密码",
+                            icon = Icons.Outlined.Password,
+                            subtitle = "打开应用时验证身份",
+                            valueText = lockState.summary(),
+                            onClick = { onOpenSection(SettingsSection.APP_LOCK) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        // ⚠️ **保留二级页，不内联为开关**：页面内还有 VPN / HTTP 代理的
+                        // 实时读数与「重新检测」按钮，以及一段必须存在的说明
+                        // （「路由器上做的转发此处检测不到」）—— 缺少该说明会导致用户
+                        // 将「未开启」误判为「未使用代理」。
+                        SettingsRow(
+                            title = "代理检测",
+                            icon = Icons.Outlined.Shield,
+                            subtitle = "启动时检查 VPN 与代理",
+                            valueText = if (proxyGuard) "已开启" else "已关闭",
+                            onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsSwitchRow(
+                            title = "最近任务里隐藏",
+                            icon = Icons.Outlined.Lock,
+                            // 开关本身已表达状态，仅在不可用时说明原因
+                            subtitle = if (recentsAvailable) null else "需要 Android 13",
+                            checked = hideRecents,
+                            onCheckedChange = viewModel::setHideRecents,
+                            enabled = recentsAvailable,
+                        )
+                    }
                 }
             }
 
             item("network") {
-                SettingSection(title = "网络") {
-                    // 接口线路和图片线路合成了一行 —— 它们是同一件事的两半。
-                    // ⚠️ **不给 summary**：`host · 裸域名` 那个组合太长，会把这一行撑变形。
-                    // 一级菜单只当入口用，具体当前值进去看（进去之后选中的那一条有竖条）。
-                    SettingsNavRow(
-                        title = "切换线路",
-                        icon = Icons.Outlined.Dns,
-                        onClick = { onOpenSection(SettingsSection.LINES) },
-                        showDivider = true,
-                    )
-                    SettingsNavRow(
-                        title = "DoH 端点",
-                        icon = Icons.Outlined.Security,
-                        summary = "${dohEndpoints.size} 个",
-                        onClick = { onOpenSection(SettingsSection.DOH) },
-                    )
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        // ⚠️ **不传 `valueText`**：`host · 裸域名` 组合过长，会使该行布局变形。
+                        SettingsRow(
+                            title = "切换线路",
+                            icon = Icons.Outlined.Dns,
+                            subtitle = "接口与图片的访问线路",
+                            onClick = { onOpenSection(SettingsSection.LINES) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "DoH 端点",
+                            icon = Icons.Outlined.Security,
+                            subtitle = "加密 DNS 解析",
+                            valueText = "${dohEndpoints.size} 个",
+                            onClick = { onOpenSection(SettingsSection.DOH) },
+                        )
+                    }
                 }
             }
 
             item("storage") {
-                SettingSection(title = "存储") {
-                    SettingsNavRow(
-                        title = "下载位置",
-                        icon = Icons.Outlined.FolderOpen,
-                        // 只报"在哪"和"是不是正在搬"，**不报实际占用** ——
-                        // 量一遍要遍历整个下载目录（SAF 下还是一串 IPC），
-                        // 不该每次进设置页都跑。实际占用在「存储管理」里量。
-                        summary = if (downloadLocation.migration != null) "迁移中…" else downloadLocationLabel,
-                        onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
-                        showDivider = true,
-                    )
-                    SettingsNavRow(
-                        title = "存储管理",
-                        icon = Icons.Outlined.Storage,
-                        // ⚠️ 这里只报**上限**，不报实际占用：那要递归扫目录，
-                        // 不该每次进设置页都跑一遍。实际占用在二级页里量。
-                        summary = "缓存上限 ${cacheLimitMb} MB",
-                        onClick = { onOpenSection(SettingsSection.STORAGE) },
-                    )
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsRow(
+                            title = "下载位置",
+                            icon = Icons.Outlined.FolderOpen,
+                            subtitle = "作品下载到哪里",
+                            // 仅报告「位置」与「是否正在迁移」，**不报告实际占用**：统计需
+                            // 遍历整个下载目录（SAF 下为多次 IPC），不得在每次进入设置页时执行。
+                            valueText = if (downloadLocation.migration != null) {
+                                "迁移中…"
+                            } else {
+                                downloadLocationLabel
+                            },
+                            onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "存储管理",
+                            icon = Icons.Outlined.Storage,
+                            subtitle = "缓存占用与清理",
+                            // ⚠️ 仅报告**上限**，不报告实际占用：统计需递归扫描目录，在二级页内执行。
+                            valueText = "上限 ${cacheLimitMb} MB",
+                            onClick = { onOpenSection(SettingsSection.STORAGE) },
+                        )
+                    }
                 }
             }
 
             item("backup") {
-                SettingSection(title = "备份") {
-                    SettingsNavRow(
-                        title = "WebDAV 备份",
-                        icon = Icons.Outlined.CloudSync,
-                        // 这一行就是「状态行提醒」：用户唯一会无意中看见备份状态的地方，
-                        // 所以哪怕短，失败也必须说出来。开关和具体配置都在二级页里 ——
-                        // 主页只放入口行（`SettingsNavRow` 的宽度分配很紧，塞不下 Switch）。
-                        summary = webdavSummary(webdavSettings, lastBackup, System.currentTimeMillis()),
-                        onClick = { onOpenSection(SettingsSection.WEBDAV) },
-                    )
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.SINGLE) {
+                        SettingsRow(
+                            title = "WebDAV 备份",
+                            icon = Icons.Outlined.CloudSync,
+                            subtitle = "备份到自己的服务器",
+                            // 该行是备份状态的唯一无意可见入口，因此失败信息必须显示，
+                            // 即使文案较短。
+                            valueText = webdavSummary(
+                                webdavSettings,
+                                lastBackup,
+                                System.currentTimeMillis(),
+                            ),
+                            onClick = { onOpenSection(SettingsSection.WEBDAV) },
+                        )
+                    }
                 }
             }
 
-            if (version.isNotBlank()) {
-                item("about") {
-                    SettingSection(title = "关于") {
-                        SettingsNavRow(
-                            title = "版本",
-                            icon = Icons.Outlined.Info,
-                            summary = version,
-                            onClick = {},
-                            enabled = false,
-                            showDivider = true,
-                        )
-                        // 跳外部浏览器。**摘要只写 `owner/repo`**，不写整条 URL ——
-                        // `SettingsNavRow` 的摘要那一格带 `weight(1f)` 且末尾省略，
-                        // 放整条 URL 会被截成 `https://github.com/ldm0715/wnacg…`。
-                        SettingsNavRow(
+            item("about") {
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.SINGLE) {
+                        // 跳转外部浏览器。**摘要仅写 `owner/repo`**，不写完整 URL：摘要格
+                        // 末尾省略，完整 URL 将被截断为 `https://github.com/ldm0715/wnacg…`，
+                        // 截去的正是仓库名。
+                        SettingsRow(
                             title = "GitHub 仓库",
                             icon = Icons.Outlined.Code,
-                            summary = GITHUB_REPO,
-                            // ⚠️ 必须接住异常：`AndroidUriHandler.openUri` 是直接
-                            // `startActivity`、**不先 resolve**，设备上一个浏览器都没有时
-                            // 抛 `ActivityNotFoundException` —— 不接就是点一下崩一次。
-                            // 这里没有 snackbar 宿主，静默吞掉：点了没反应，用户会再点或放弃。
+                            subtitle = "查看源代码",
+                            valueText = GITHUB_REPO,
+                            // ⚠️ 必须捕获异常：`AndroidUriHandler.openUri` 直接调用
+                            // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
+                            // `ActivityNotFoundException`。
                             onClick = { runCatching { uriHandler.openUri(GITHUB_URL) } },
                         )
                     }
@@ -239,6 +264,105 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (workModeSheet) {
+        SettingsOptionSheet(
+            title = "显示级别",
+            options = workModeOptions(),
+            selectedIndex = WorkMode.entries.indexOf(workMode),
+            onSelect = { viewModel.setWorkMode(WorkMode.entries[it]) },
+            onDismiss = { workModeSheet = false },
+        )
+    }
+}
+
+/**
+ * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸。**取自 AVBox**。
+ *
+ * ⚠️ 圆角必须与相邻分组卡同值（[AppShapes.GroupCard]），圆角不一致会在同屏产生冲突；
+ * 文字色必须使用 `onPrimaryContainer`，使用 `onSurface` 在浅色主题下对比度不足。
+ *
+ * AVBox 右侧的 84dp 大图标本项目无法补齐：`res/` 下无任何图标资产，未自造。
+ *
+ * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
+ */
+@Composable
+private fun AppInfoCard(version: String) {
+    val scheme = MaterialTheme.colorScheme
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            // 左右 16dp 已由页面提供，此处不自带。
+            .clip(AppShapes.GroupCard)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(scheme.primaryContainer, scheme.tertiaryContainer),
+                ),
+            )
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+    ) {
+        Column {
+            Text(
+                text = "wnacgReader",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onPrimaryContainer,
+            )
+            Text(
+                text = "无广告的 wnacg 客户端",
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (version.isNotBlank()) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.onPrimaryContainer,
+                    contentColor = scheme.primaryContainer,
+                    modifier = Modifier.padding(top = Spacing.sm),
+                ) {
+                    Text(
+                        text = "v$version",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(
+                            horizontal = Spacing.md,
+                            vertical = Spacing.xs,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 「显示级别」的选项。
+ *
+ * ⚠️ 「马赛克」那条说明不得删：原图仍会下载并写入磁盘缓存，这从名字上看不出来，
+ * 而它正是「马赛克」与「不出图」的区别 —— 顾虑是「这台机器上不能留东西」的人得选后者。
+ */
+private fun workModeOptions(): List<SettingsOption> = listOf(
+    SettingsOption(label = WorkMode.OFF.summary()),
+    SettingsOption(
+        label = WorkMode.MOSAIC.summary(),
+        description = "封面打码、标题脱敏。原图仍会下载到缓存。",
+    ),
+    SettingsOption(
+        label = WorkMode.NO_IMAGES.summary(),
+        description = "不下载任何图片。",
+    ),
+)
+
+/**
+ * 主题行的当前值。
+ *
+ * 跟随系统取色时**不报深浅档**：那时颜色由壁纸决定，报「跟随系统」更贴近用户认知；
+ * 自定义配色时报深浅档，因为那是用户在这一页唯一能直接看到结果的选择。
+ */
+private fun themeSummary(source: ThemeSource, mode: ThemeMode): String = when (source) {
+    ThemeSource.SYSTEM -> "跟随系统"
+    ThemeSource.CUSTOM -> mode.summary()
 }
 
 private fun ThemeMode.summary(): String = when (this) {
@@ -248,8 +372,8 @@ private fun ThemeMode.summary(): String = when (this) {
 }
 
 /**
- * ⚠️ [AppLockState.Unknown]（DataStore 还没读回来）不能写成「未设置」——
- * 会先显示一个错的值再跳一下。用一个不会误读的占位。
+ * ⚠️ [AppLockState.Unknown]（DataStore 尚未读取完成）不得写作「未设置」：
+ * 会先显示错误值再跳变，应使用不会误读的占位符。
  */
 private fun AppLockState.summary(): String = when (this) {
     AppLockState.Unknown -> "…"
@@ -266,7 +390,7 @@ private fun WorkMode.summary(): String = when (this) {
     WorkMode.NO_IMAGES -> "不出图"
 }
 
-/** 从 PackageManager 取 versionName。取不到就返回空串，那一行整个不显示。 */
+/** 从 `PackageManager` 获取 `versionName`。取不到时返回空串，对应区块不绘制。 */
 @Composable
 private fun rememberAppVersion(): String {
     val context = LocalContext.current
@@ -279,16 +403,12 @@ private fun rememberAppVersion(): String {
 }
 
 /**
- * 项目仓库。「关于」那一行的跳转目标。
+ * 项目仓库，「关于」行的跳转目标。
  *
- * ⚠️ **这个值没有第二个来源** —— `BuildConfig` 里没有仓库字段，`git remote` 也进不了
- * 运行期。改仓库地址时只有这里要动。
+ * ⚠️ 该值没有第二个来源（`BuildConfig` 无仓库字段，`git remote` 无法进入运行期），
+ * 修改仓库地址时只需修改此处。
  */
 private const val GITHUB_URL = "https://github.com/ldm0715/wnacgReader"
 
-/**
- * 行摘要里显示的 `owner/repo`。
- *
- * 从 [GITHUB_URL] 上截而不是另写一个字面量 —— 两个各写一遍，改一处漏一处。
- */
+/** 行摘要中显示的 `owner/repo`，由 [GITHUB_URL] 截取，避免两处字面量不一致。 */
 private val GITHUB_REPO = GITHUB_URL.removePrefix("https://github.com/")

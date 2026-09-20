@@ -10,11 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -38,31 +33,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.net.normalizeBase
 import com.wnacgreader.app.data.net.urlOrNull
 import com.wnacgreader.app.data.prefs.WebdavSettings
+import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
-import com.wnacgreader.app.ui.common.HintRow
-import com.wnacgreader.app.ui.common.LabeledRow
 import com.wnacgreader.app.ui.common.NoticeTone
-import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.SettingSection
-import com.wnacgreader.app.ui.common.SettingsNavRow
+import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
+import com.wnacgreader.app.ui.common.SettingsRow
+import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 /**
- * WebDAV 备份。
+ * WebDAV 备份：连接配置与「立即备份」入口。恢复位于单独的二级页
+ * （[SettingsSection.WEBDAV_RESTORE]），该页需先列出服务器上的备份供用户选择。
  *
- * ## 两件事：配置 + 一个「立即备份」按钮
- *
- * 恢复**不在这页上** —— 它要先把服务器上的备份列出来让用户挑，是一次独立的动作，
- * 单开一个二级页（[SettingsSection.WEBDAV_RESTORE]）。这里只放一个进那个页面的入口。
- *
- * ## 为什么开关不放在设置主页那行上
- *
- * 同 `implementation-plan.md` 那条规矩：主页只放**入口行**，就地生效的控件一律进二级页。
- * 而且 `SettingsNavRow` 的宽度分配很紧（见它的类 KDoc），再塞一个 Switch 进去
- * 就会把标题挤换行 —— 这个坑上一轮刚踩过（见 `download-location-saf.md`）。
+ * ⚠️ 就地生效的控件一律置于二级页：主页入口行宽度受限，追加 `Switch` 会使标题折行。
  */
 @Composable
 fun WebdavBackupScreen(
@@ -83,7 +72,7 @@ fun WebdavBackupScreen(
     val configured = webdavConfigured(settings)
     val idle = running == null
     val ready = settings.enabled && configured && idle
-    // 浏览文件夹比「能用」松一档：只要能连上就行，文件夹还没选也没关系
+    // 浏览文件夹的门槛低于「可用」：只需能连上服务器，尚未选择文件夹也可进入
     val browseReady = normalizeBase(settings.url).urlOrNull() != null && settings.user.isNotBlank()
     val last = stamp
 
@@ -93,119 +82,122 @@ fun WebdavBackupScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // 左右 16dp 由**页面**提供，卡片自身不带
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
             if (isInsecureHttp(settings.url)) {
+                // ⚠️ 保留：http 下账号密码等同明文，这是安全后果，从地址栏看不出来。
                 WarningBanner(
-                    text = "这个地址是 http://。Basic 认证只是把「账号:密码」做一次 Base64，" +
-                        "不是加密 —— 走 http 时它等同于明文，同一个网络里的人能读到。",
+                    text = "http:// 会把账号密码明文发出去。",
                     tone = NoticeTone.Caution,
-                    modifier = Modifier.padding(top = Spacing.sm),
                 )
             }
 
-            // ⚠️ 只有**真的失败了**才出红底。常驻的红底会变成墙纸，用户就不看了。
+            // ⚠️ 仅在**确实失败**时显示红色横幅：常驻显示会使其失去提示作用。
             if (last != null && last.failed) {
                 WarningBanner(
                     text = "上次备份失败：${last.error}\n（${webdavStamp(last.errorAt)}）",
-                    modifier = Modifier.padding(top = Spacing.sm),
                 )
             }
 
-            SettingSection(
-                title = "连接",
-                modifier = Modifier.padding(top = Spacing.sm),
-                hint = "服务器地址填服务商给的那个 WebDAV 入口（多半以 /dav/ 结尾）；" +
-                    "文件夹在下一页里点着选，不用自己敲。" +
-                    "只支持 Basic 认证（多数网盘的「应用密码」就是这种），不支持 Digest。" +
-                    "换机或重装之后得重新填一次 —— 这份配置不参与系统备份。",
-            ) {
-                SwitchRow(
-                    title = "启用 WebDAV 备份",
-                    checked = settings.enabled,
-                    onCheckedChange = viewModel::setWebdavEnabled,
-                    description = "关掉之后不再提醒备份；服务器上的文件不动。",
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "连接",
+                    subtitle = "仅支持 Basic 认证。",
+                    // 「测试连接」是次级动作，放头卡右侧，与其他页的重置类动作同一位置。
+                    action = {
+                        AppTextButton(
+                            enabled = ready,
+                            onClick = { scope.launch { viewModel.testWebdav() } },
+                        ) { Text("测试连接") }
+                    },
                 )
-                SettingsNavRow(
-                    title = "服务器地址",
-                    icon = Icons.Outlined.Cloud,
-                    summary = settings.url.ifBlank { "未填写" },
-                    onClick = { editing = WebdavField.URL },
-                    enabled = settings.enabled,
-                    showDivider = true,
-                )
-                SettingsNavRow(
-                    title = "文件夹",
-                    icon = Icons.Outlined.Folder,
-                    summary = webdavFolderLabel(settings.folder),
-                    onClick = onOpenFolderPicker,
-                    // ⚠️ 列目录要能连上服务器，所以地址和账号都得先有。
-                    // 没有这个门槛的话，用户会先进去、看到一个「连不上」的空白页。
-                    enabled = settings.enabled && browseReady,
-                    showDivider = true,
-                )
-                SettingsNavRow(
-                    title = "账号",
-                    icon = Icons.Outlined.Person,
-                    summary = settings.user.ifBlank { "未填写" },
-                    onClick = { editing = WebdavField.USER },
-                    enabled = settings.enabled,
-                    showDivider = true,
-                )
-                SettingsNavRow(
-                    title = "密码",
-                    icon = Icons.Outlined.Lock,
-                    summary = if (settings.password.isEmpty()) "未填写" else "已保存",
-                    onClick = { editing = WebdavField.PASSWORD },
-                    enabled = settings.enabled,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-            ) {
-                SecondaryButton(
-                    enabled = ready,
-                    onClick = { scope.launch { viewModel.testWebdav() } },
-                ) { Text("测试连接") }
-            }
-
-            SettingSection(
-                title = "备份",
-                modifier = Modifier.padding(top = Spacing.sm),
-                hint = "按日期保存，同一天只保留一份。含收藏、分组、作品标题与封面地址 —— " +
-                    "它以明文存在你自己的服务器上；不含图片和阅读进度。",
-            ) {
-                val hasSuccess = last?.hasSuccess == true
-                LabeledRow(
-                    label = "上次备份",
-                    value = if (hasSuccess) webdavStamp(last!!.okAt) else "还没有备份过",
-                    valueEmphasis = hasSuccess,
-                )
-                if (hasSuccess) {
-                    HintRow("收藏 ${last!!.favorites} 本 · 分组 ${last.groups} 个")
-                } else {
-                    HintRow("备份文件会按日期命名，例如 2026-09-20.json。同一天再备份会覆盖当天那份。")
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsSwitchRow(
+                        title = "启用 WebDAV 备份",
+                        checked = settings.enabled,
+                        onCheckedChange = viewModel::setWebdavEnabled,
+                    )
                 }
-                SettingsNavRow(
-                    title = "从备份恢复",
-                    icon = Icons.Outlined.CloudDownload,
-                    onClick = onOpenRestore,
-                    enabled = ready,
-                )
+                // ⚠️ 二级页的行**一律不配图标**：同一类字段逐行加彩色圆底会构成视觉噪声。
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsRow(
+                        title = "服务器地址",
+                        valueText = settings.url.ifBlank { "未填写" },
+                        onClick = { editing = WebdavField.URL },
+                        enabled = settings.enabled,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsRow(
+                        title = "文件夹",
+                        valueText = webdavFolderLabel(settings.folder),
+                        onClick = onOpenFolderPicker,
+                        // ⚠️ 列目录需能连上服务器，故必须已填地址与账号；否则进入后
+                        // 只能看到连接失败的空白页。
+                        enabled = settings.enabled && browseReady,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsRow(
+                        title = "账号",
+                        valueText = settings.user.ifBlank { "未填写" },
+                        onClick = { editing = WebdavField.USER },
+                        enabled = settings.enabled,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsRow(
+                        title = "密码",
+                        valueText = if (settings.password.isEmpty()) "未填写" else "已保存",
+                        onClick = { editing = WebdavField.PASSWORD },
+                        enabled = settings.enabled,
+                    )
+                }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                PrimaryButton(enabled = ready, onClick = viewModel::startBackup) {
-                    Text(if (running == null) "立即备份" else "正在${running?.label}…")
+            // ⚠️ 分组与它的主动作按钮之间用 12dp，比组间距 28dp 紧，按钮才看得出属于上面那一组。
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "备份",
+                        // ⚠️ 保留「明文」：数据以明文放在用户自己的服务器上，是数据后果。
+                        subtitle = "收藏与分组，每天一份，明文存放。不含图片。",
+                    )
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        val hasSuccess = last?.hasSuccess == true
+                        SettingsRow(
+                            title = "上次备份",
+                            subtitle = if (hasSuccess) {
+                                "收藏 ${last!!.favorites} 本 · 分组 ${last.groups} 个"
+                            } else {
+                                null
+                            },
+                            valueText = if (hasSuccess) webdavStamp(last!!.okAt) else "还没有备份过",
+                            valueEmphasis = hasSuccess,
+                            onClick = null,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "从备份恢复",
+                            onClick = onOpenRestore,
+                            enabled = ready,
+                        )
+                    }
                 }
+
+                // 页面级主动作：通栏、直接铺在页面底上，不再包卡片（见 `PageActionButton`）。
+                PageActionButton(
+                    text = if (running == null) "立即备份" else "正在${running?.label}…",
+                    enabled = ready,
+                    onClick = viewModel::startBackup,
+                )
             }
         }
     }
@@ -217,8 +209,8 @@ fun WebdavBackupScreen(
             onDismiss = { editing = null },
             onConfirm = { value ->
                 if (field == WebdavField.URL && isInsecureHttp(value)) {
-                    // ⚠️ **不关掉输入框** —— 用户在风险确认里选「改用 https」时要退回到它，
-                    // 刚敲进去的那串字还在。
+                    // ⚠️ **不得关闭输入框**：在风险确认中选择「改用 https」时需退回该框，
+                    // 已输入的内容仍然保留。
                     insecureCandidate = value
                 } else {
                     field.save(viewModel, value)
@@ -232,15 +224,8 @@ fun WebdavBackupScreen(
         AlertDialog(
             onDismissRequest = { insecureCandidate = null },
             title = { Text("确定用 http:// 吗？") },
-            text = {
-                Text(
-                    "Basic 认证只是把「账号:密码」做一次 Base64 编码，**不是加密**。" +
-                        "用 http:// 的时候它在网络上等同于明文 —— 同一个 Wi-Fi 里的人、" +
-                        "或者中间任何一个节点都能读到你的账号密码。\n\n" +
-                        "局域网里的 NAS 往往只能这样，那是你自己划的安全边界；" +
-                        "但只要服务器支持 https://，就应该用它。",
-                )
-            },
+            // ⚠️ 保留：这是安全后果。局域网 NAS 常常只能 http，所以给「仍然使用」而不是硬拦。
+            text = { Text("账号密码会明文传输，同一网络里的设备都能看到。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -248,7 +233,7 @@ fun WebdavBackupScreen(
                         insecureCandidate = null
                         editing = null
                     },
-                ) { Text("我知道风险，仍然使用") }
+                ) { Text("仍然使用") }
             },
             dismissButton = {
                 TextButton(onClick = { insecureCandidate = null }) { Text("改用 https") }
@@ -268,7 +253,7 @@ fun WebdavBackupScreen(
     }
 }
 
-/** 三个可编辑的字段。差异只在标题、校验和往哪写。 */
+/** 三个可编辑字段，差异仅在标题、校验规则与写入目标。 */
 private enum class WebdavField {
     URL,
     USER,
@@ -290,14 +275,14 @@ private enum class WebdavField {
     fun error(value: String): String? = when (this) {
         URL -> webdavUrlError(value)
         USER -> webdavUserError(value)
-        // 密码允许留空：有些 WebDAV 服务对本网开放
+        // 密码允许留空：部分 WebDAV 服务对本网开放访问
         PASSWORD -> null
     }
 
     fun hint(value: String): String = when (this) {
-        URL -> "填到文件夹，例如 https://dav.jianguoyun.com/dav/wnacg/"
-        USER -> "多数网盘要用「应用密码」而不是登录密码"
-        PASSWORD -> "留空表示不发送密码"
+        URL -> "例如 https://dav.jianguoyun.com/dav/"
+        USER -> "多数网盘要用「应用密码」"
+        PASSWORD -> "可留空"
     }
 
     fun save(viewModel: SettingsViewModel, value: String) = when (this) {
@@ -307,12 +292,7 @@ private enum class WebdavField {
     }
 }
 
-/**
- * 三个字段共用的输入弹层。形态照 `GroupNameDialog`：`supportingText` 行内校验 +
- * 有错时确认键直接禁用。
- *
- * 密码**不 `trim`** 之外，另两个字段的去空白交给 `WebdavStore` 的 setter 做。
- */
+/** 三个字段共用的输入弹层：`supportingText` 行内校验，有错时确认键直接禁用。 */
 @Composable
 private fun WebdavFieldDialog(
     field: WebdavField,
@@ -323,7 +303,7 @@ private fun WebdavFieldDialog(
     var text by remember(field) { mutableStateOf(initial) }
     var revealed by remember(field) { mutableStateOf(false) }
     val error = field.error(text)
-    // 刚打开时别先骂一句「不能为空」—— 那一刻用户什么都还没做
+    // 初始状态不显示「不能为空」：用户此时尚未执行任何操作
     val showError = error != null && text.isNotEmpty()
     val secret = field == WebdavField.PASSWORD
 
@@ -337,9 +317,8 @@ private fun WebdavFieldDialog(
                     onValueChange = { text = it },
                     singleLine = true,
                     isError = showError,
-                    // ⚠️ 密码框必须留一个「显示一下」的出口。这个功能里密码错的表现是
-                    // 「备份失败」或「用户名或密码不对」，而用户没法自查那串圆点 ——
-                    // 没这个按钮他就只能整段重打一遍。
+                    // ⚠️ 密码框必须提供「显示」入口：密码错误时无法核对掩码字符，
+                    // 只能整段重新输入。
                     visualTransformation = if (secret && !revealed) {
                         PasswordVisualTransformation()
                     } else {

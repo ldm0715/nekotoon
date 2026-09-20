@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,60 +44,50 @@ import com.wnacgreader.app.data.storage.shareOf
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.LoadingBox
-import com.wnacgreader.app.ui.common.SecondaryButton
-import com.wnacgreader.app.ui.common.SettingSection
+import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.SettingsCard
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
+import com.wnacgreader.app.ui.common.SettingsOptionRow
 import com.wnacgreader.app.ui.common.formatBytes
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
-/** 缓存上限的档位。一行一个 `ChoiceRow` —— 设置模块里没有滑杆，也不该为此新造一个。 */
+/** 缓存上限的档位。每档一行选项行：设置模块未提供滑杆，不应为此新增该控件。 */
 private val CACHE_TIERS_MB = listOf(128, 256, 512, 1024, 2048)
 
-/** 小于这个数就认为「没什么可清的」，把按钮置灰。 */
+/** 低于此值时视为「无缓存可清」，按钮置灰。 */
 private const val NEGLIGIBLE_CACHE_BYTES = 1L shl 20
 
 /**
- * 顶部那条整体比例条的高度。比卡片里那种行内进度条（4dp）厚不少 ——
- * 它要一次装下五个分类，太细了相邻两段根本分不开。
+ * 顶部整体比例条的高度，高于卡片内的行内进度条（4dp）：需容纳五个分段，
+ * 过细则相邻分段无法区分。
  */
 private val USAGE_BAR_HEIGHT = Spacing.md
 
-/** 段与段之间的缝。窄于这个值，相邻两段会糊成一片。 */
+/** 分段之间的间隔。小于此值时相邻分段无法区分。 */
 private val USAGE_BAR_GAP = 2.dp
 
 /**
- * 五个分类的色阶。
- *
- * ⚠️ **只有蓝色一个色相**，靠透明度拉开 —— 项目设计系统明确定了「全局唯一的强调色」
- * （`Colors.kt` 的类注释第 3 条），四个分类没有四色可用。这不是偷懒，
- * 是**不能**为了一个存储页去破掉整套配色的规矩（那也是当初否掉饼图的理由之一）。
- *
- * 五档在深浅两种主题下都能分开，因为透明度是叠在卡片底色上的。
+ * 五个分类的色阶。⚠️ **仅使用蓝色单一色相**，通过透明度区分 —— 项目设计系统只允许
+ * 一个强调色（`Colors.kt`）。五档在深浅两种主题下均可区分，因为透明度叠加在卡片底色之上。
  */
 private val SEGMENT_ALPHAS = listOf(1f, 0.72f, 0.52f, 0.36f, 0.22f)
 
+/** 分类圆点的直径。属于**尺寸**而非间距，单独命名。 */
+private val DOT_SIZE = 10.dp
+
+/** 百分比列的固定宽度，使各行数值右对齐成一列，便于纵向扫读。 */
+private val PERCENT_WIDTH = 40.dp
+
 /**
- * 存储管理。
+ * 存储管理。三组：存储占用、缓存上限、清除缓存。
  *
- * ## 版面
- *
- * 三块，各有标题：**存储占用**（整体比例条 + 明细）/ **缓存上限** / **清除缓存**。
- *
- * ## 它只统计应用私有目录，不等于系统设置里那个「应用」
- *
- * 安装包 + 图片缓存 + 已下载作品 + 数据库 + 设置。系统那边还含 odex / vdex 等应用看不到的部分，
- * 两个数字对不上是正常的 —— 页面上要写出来，不写用户会以为这里算错了。
- *
- * ## 下载的作品不能从这里清
- *
- * 它是用户主动要的离线内容，不是缓存。这里只显示占用 + 给一个去下载页的入口
- * （逐条 / 多选删除在那边，链路已经完整）。理由见 `docs/changes/storage-management.md`。
- *
- * ## 清缓存的反馈就是数字变成 0
- *
- * 项目里没有 Snackbar / Toast 通道（`GroupNameDialog` 的注释明确写过这一点），
- * 不为此新加一条。清完重新量一遍，占用自己掉下去，比弹一句「已清除」更有说服力。
+ * ⚠️ 仅统计应用私有目录，与系统设置中的「应用大小」不一致属正常现象。
+ * ⚠️ 下载的作品**不得在此清除**（属用户离线内容而非缓存），此处仅提供前往下载页的入口。
  */
 @Composable
 fun StorageScreen(
@@ -116,12 +105,12 @@ fun StorageScreen(
     var confirming by remember { mutableStateOf(false) }
 
     suspend fun remeasure() {
-        // ⚠️ 「已下载作品」这一项**不能**由 context 算出来：下载位置可以由用户改成
-        // SAF 文件夹，而且迁移期间源和目标同时有数据（见 `measureStorage` 的说明）。
+        // ⚠️ 「已下载作品」**不得**由 `context` 计算：下载位置可改为 SAF 文件夹，
+        // 且迁移期间源与目标同时存在数据。
         usage = measureStorage(context, viewModel::downloadsBytes)
     }
 
-    // 进页面量一次。量的时候要递归走目录，期间显示转圈 —— 下载多的话不是瞬间能回来的。
+    // 进入页面时测量一次。测量需递归遍历目录，非瞬时完成，期间显示加载态。
     LaunchedEffect(Unit) { remeasure() }
 
     Column(Modifier.fillMaxSize()) {
@@ -134,88 +123,100 @@ fun StorageScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    // 左右 16dp 内边距由**页面**提供，卡片自身不带
+                    .padding(horizontal = Spacing.lg)
+                    .padding(bottom = Spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
             ) {
-                SettingSection(
-                    title = "存储占用",
-                    modifier = Modifier.padding(top = Spacing.sm),
-                    hint = if (migrating) {
-                        // ⚠️ 迁移中源和目标**同时**有数据，上面那个数字是两边之和 ——
-                        // 不写明的话用户会以为占用凭空翻倍了。
-                        "下载位置正在迁移，这里把原位置和新位置的占用**合在一起**算。" +
-                            "搬完之后会回到正常。"
-                    } else {
-                        "只统计应用自己的数据。系统设置里的「应用大小」还包括解压出来的代码等，" +
-                            "两边对不上是正常的。"
-                    },
-                ) {
-                    UsageBar(
-                        items = current.items,
-                        total = current.total,
-                        modifier = Modifier.padding(
-                            start = Spacing.lg,
-                            end = Spacing.lg,
-                            top = Spacing.md,
-                            bottom = Spacing.sm,
-                        ),
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "存储占用",
+                        // ⚠️ 迁移期间源目录与目标目录同时存在数据，数值为两者之和；
+                        // 不说明会被理解为占用异常翻倍。平时不需要说明。
+                        subtitle = if (migrating) "迁移中，新旧位置合并计算。" else null,
                     )
-                    current.items.forEach { item ->
-                        UsageRow(
-                            kind = item.kind,
-                            bytes = item.bytes,
+
+                    // 明细表整体置于单张卡片内：五行若各占一张卡片，将占据大半屏。
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        UsageBar(
+                            items = current.items,
                             total = current.total,
+                            modifier = Modifier.padding(
+                                start = Spacing.lg,
+                                end = Spacing.lg,
+                                top = Spacing.md,
+                                bottom = Spacing.sm,
+                            ),
                         )
+                        current.items.forEach { item ->
+                            UsageRow(
+                                kind = item.kind,
+                                bytes = item.bytes,
+                                total = current.total,
+                            )
+                        }
                     }
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(start = Spacing.lg),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = Spacing.lg, end = Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "共 ${formatBytes(current.total)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        // 下载不是缓存，这里只给入口，删除动作留在下载页（那边有完整的
-                        // 逐条 / 多选链路，也有写清了代价的二次确认）
-                        AppTextButton(onClick = onOpenDownloads) { Text("去下载页管理") }
+
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = Spacing.lg, end = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "共 ${formatBytes(current.total)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = Spacing.md),
+                            )
+                            // 下载内容不属于缓存，此处仅提供入口；删除操作保留在下载页
+                            // （该处具备完整的逐条 / 多选链路与二次确认）。
+                            AppTextButton(onClick = onOpenDownloads) { Text("去下载页管理") }
+                        }
                     }
                 }
 
-                SettingSection(
-                    title = "缓存上限",
-                    modifier = Modifier.padding(top = Spacing.lg),
-                    // ⚠️ 这句是必须的。Coil 的 DiskCache.maxSize 是 val，运行时改不了 ——
-                    // 不写明的话用户会以为设了没生效。
-                    hint = "下次打开应用时生效。已经缓存的部分不会立刻变，" +
-                        "超出新上限后会自动淘汰最久没用过的。",
-                ) {
-                    CACHE_TIERS_MB.forEachIndexed { index, mb ->
-                        val isDefault = mb == DEFAULT_CACHE_LIMIT_MB
-                        ChoiceRow(
-                            title = if (isDefault) "${mb.label()}（默认）" else mb.label(),
-                            description = null,
-                            selected = cacheLimitMb == mb,
-                            onClick = { viewModel.setCacheLimitMb(mb) },
-                            showDivider = index < CACHE_TIERS_MB.lastIndex,
+                // ⚠️ 分组与它的主动作按钮之间用 12dp，比组间距 28dp 紧，按钮才看得出属于上面那一组。
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    SettingsGroup {
+                        SettingsHeaderCard(
+                            position = SettingsCardPosition.FIRST,
+                            title = "图片缓存上限",
+                            // ⚠️ 此说明为必需项：Coil 的 `DiskCache.maxSize` 为 `val`，运行时不可修改，
+                            // 不说明会被理解为设置未生效。
+                            subtitle = "下次启动生效。",
                         )
+                        CACHE_TIERS_MB.forEachIndexed { index, mb ->
+                            val isDefault = mb == DEFAULT_CACHE_LIMIT_MB
+                            SettingsCard(settingsCardPosition(index + 1, CACHE_TIERS_MB.size + 1)) {
+                                SettingsOptionRow(
+                                    title = if (isDefault) "${mb.label()}（默认）" else mb.label(),
+                                    description = null,
+                                    selected = cacheLimitMb == mb,
+                                    onClick = { viewModel.setCacheLimitMb(mb) },
+                                )
+                            }
+                        }
                     }
-                }
 
-                SettingSection(
-                    title = "清除缓存",
-                    modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.lg),
-                ) {
-                    ClearCacheBlock(
-                        cacheBytes = current.bytesOf(StorageKind.IMAGE_CACHE),
-                        clearing = clearing,
-                        onClear = { confirming = true },
+                    // 页面级动作：通栏、直接铺在页面底上（见 `PageActionButton`）。
+                    // 破坏性操作用描边按钮，不用主色。无内容可清除时禁用。
+                    val cacheBytes = current.bytesOf(StorageKind.IMAGE_CACHE)
+                    val hasSomething = cacheBytes >= NEGLIGIBLE_CACHE_BYTES
+                    PageActionButton(
+                        text = when {
+                            clearing -> "正在清除…"
+                            hasSomething -> "清除图片缓存（${formatBytes(cacheBytes)}）"
+                            else -> "清除图片缓存"
+                        },
+                        primary = false,
+                        enabled = hasSomething && !clearing,
+                        onClick = { confirming = true },
                     )
                 }
             }
@@ -227,13 +228,8 @@ fun StorageScreen(
         AlertDialog(
             onDismissRequest = { confirming = false },
             title = { Text("清除图片缓存？") },
-            text = {
-                Text(
-                    "会删掉已缓存的 ${formatBytes(cacheBytes)} 图片，下次浏览时要重新下载。" +
-                        // ⚠️ 这句不能省：用户最怕的就是把下好的作品一起清了
-                        "已下载的作品不受影响。",
-                )
-            },
+            // ⚠️ 「已下载的作品不受影响」不得省略：不写会被理解为下载的书也一起没了。
+            text = { Text("删掉 ${formatBytes(cacheBytes)} 缓存图片。已下载的作品不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -254,21 +250,6 @@ fun StorageScreen(
     }
 }
 
-/** 分类圆点的直径。和 `SectionHeader` 的竖线一样属于**尺寸**而不是间距，单独命名。 */
-private val DOT_SIZE = 10.dp
-
-/** 百分比那一列的固定宽度，让五个数字右对齐成一列 —— 参差的数字列很难扫读。 */
-private val PERCENT_WIDTH = 40.dp
-
-/**
- * 这一块该用哪一档蓝。顺序 = [StorageKind.entries] 的声明顺序。
- *
- * 这个颜色**必须**和顶部整体比例条里对应那一段用的完全一致 ——
- * 那是把图例和明细对上的唯一线索。
- */
-private fun StorageKind.segmentColor(base: Color): Color =
-    base.copy(alpha = SEGMENT_ALPHAS.getOrElse(StorageKind.entries.indexOf(this)) { 1f })
-
 private fun Int.label(): String = when {
     this >= 1024 -> "${this / 1024} GB"
     else -> "$this MB"
@@ -283,14 +264,17 @@ private fun StorageKind.label(): String = when (this) {
 }
 
 /**
- * 顶部那条**整体**比例条：一条里按占比分成五段。
+ * 该分类使用的色阶档位，序号对应 [StorageKind.entries] 的声明顺序。
+ * ⚠️ 颜色**必须**与顶部整体比例条中对应分段一致：该对应关系是关联图例与明细的唯一依据。
+ */
+private fun StorageKind.segmentColor(base: Color): Color =
+    base.copy(alpha = SEGMENT_ALPHAS.getOrElse(StorageKind.entries.indexOf(this)) { 1f })
+
+/**
+ * 顶部**整体**比例条：按占比划分为若干分段，用于呈现各分类的相对量级。
  *
- * 它回答的是「一眼看上去，大头是谁」；下面的明细回答「具体多少」。
- * 两者解决的不是同一个问题，都要有 —— 只有明细的话，几行小字里那个 92%
- * 和 3% 的差别要靠读数字才发现。
- *
- * ⚠️ 占比为 0 的分类**不进这条**：`Modifier.weight(0f)` 会直接抛。
- * 那条分类在下面的明细里仍然保留（显示 0 B / 0%），只是不占地方。
+ * ⚠️ 占比为 0 的分类**不参与构成**：`Modifier.weight(0f)` 会抛出异常。
+ * 该分类在下方明细中仍然保留（显示 0 B / 0%）。
  */
 @Composable
 private fun UsageBar(
@@ -321,12 +305,11 @@ private fun UsageBar(
 }
 
 /**
- * 一行占用：色块 + 名称 + 字节数 + 百分比。
+ * 明细表中的一行：色块 + 名称 + 字节数 + 百分比。已下载作品一行不提供删除入口
+ * （属用户内容而非缓存），统一入口位于合计行。
  *
- * 色块的颜色和上面那条整体比例条里的对应段**必须一致** —— 那是把图例和明细对上的唯一线索。
- *
- * 已下载作品那行不给「删除」入口（它是用户内容不是缓存），只在卡片底部有一个
- * 统一跳去下载页的按钮。
+ * ⚠️ 色块颜色**必须**与上方比例条中的对应分段一致；几何参数对齐 `SettingsRowShell`
+ * （水平 16dp、垂直 8dp）。
  */
 @Composable
 private fun UsageRow(kind: StorageKind, bytes: Long, total: Long) {
@@ -340,7 +323,7 @@ private fun UsageRow(kind: StorageKind, bytes: Long, total: Long) {
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(DOT_SIZE)
                 .clip(CircleShape)
                 .background(kind.segmentColor(MaterialTheme.colorScheme.primary)),
         )
@@ -361,45 +344,11 @@ private fun UsageRow(kind: StorageKind, bytes: Long, total: Long) {
             text = percentText(share),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            // 固定宽度，让四个百分比右对齐成一列 —— 参差的数字列很难扫读
+            // 固定宽度，使百分比右对齐成一列
             textAlign = TextAlign.End,
             modifier = Modifier
                 .padding(start = Spacing.sm)
                 .width(PERCENT_WIDTH),
         )
-    }
-}
-
-/**
- * 清缓存。**破坏性动作走 `SecondaryButton` 描边中性色**（同 `DownloadRow` 的删除），
- * 不给主色。
- */
-@Composable
-private fun ClearCacheBlock(cacheBytes: Long, clearing: Boolean, onClear: () -> Unit) {
-    // 没有东西可清就不给点。同 `AlbumActions` 里那条「一字节都没下就别拿破坏性弹窗吓人」。
-    val hasSomething = cacheBytes >= NEGLIGIBLE_CACHE_BYTES
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Text(
-            text = if (hasSomething) {
-                "把已缓存的图片删掉，腾出 ${formatBytes(cacheBytes)}。"
-            } else {
-                "现在没有可清的缓存。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SecondaryButton(
-            onClick = onClear,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = hasSomething && !clearing,
-        ) {
-            Text(if (clearing) "正在清除…" else "清除图片缓存")
-        }
     }
 }

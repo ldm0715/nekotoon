@@ -84,6 +84,74 @@ enum class AlbumViewMode { GRID, LIST }
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
 /**
+ * 配色的**来源**。
+ *
+ * ⚠️ 与 [ThemeMode]（深浅）是两件正交的事：来源决定「色相从哪来」，
+ * 模式决定「用明还是暗」，两者可任意组合。
+ */
+enum class ThemeSource {
+    /**
+     * 跟随系统取色（Material You，取自壁纸）。
+     *
+     * ⚠️ **仅 Android 12（API 31）及以上存在**。以下版本回落到 [DEFAULT_THEME_SEED_ARGB]，
+     * 不回落到 M3 的紫色基线 —— 那会让低版本机器上的 App 变成一个和本项目毫无关系的颜色。
+     */
+    SYSTEM,
+
+    /** 用户自选种子色 + 配色风格。**默认值**，保证 App 的辨识度不被壁纸接管。 */
+    CUSTOM,
+}
+
+/**
+ * 默认种子色 `#528AD2`。改造前那个固定强调色，保证「没动过设置」的观感不变。
+ *
+ * ⚠️ 全项目只此一份（`ui/theme/Palette.kt` 的 `DefaultSeedArgb` 引用它）。
+ */
+const val DEFAULT_THEME_SEED_ARGB: Int = 0xFF528AD2.toInt()
+
+/** 默认配色风格，对应 `PaletteStyle.TonalSpot`。存的是枚举的 `name`。 */
+const val DEFAULT_THEME_STYLE: String = "TonalSpot"
+
+/**
+ * 旧版「预设色板 id」→（种子色, 风格名）。
+ *
+ * ⚠️ **不要删**。改造前主题只有 7 套固定色板，存量设备的 DataStore 里存的是
+ * `blue` / `teal` / … 这样的 id；新版存的是种子色。不做这层映射的话，老用户升级后
+ * 会被静默拉回默认蓝 —— 他没动过设置，颜色却变了。
+ *
+ * 色值与风格逐条取自改造前的 `AppPalettes.All`，不得改动。
+ * ⚠️ 「中性」必须带 `Neutral` 风格：用 `TonalSpot` 会把彩度归一化，派生出的 primary
+ * 与默认蓝几乎一致（#31628D vs #3C608F），用户会以为切换没生效。
+ */
+internal val LEGACY_PALETTE_SEEDS: Map<String, Pair<Int, String>> = mapOf(
+    "blue" to (0xFF528AD2.toInt() to "TonalSpot"),
+    "teal" to (0xFF3F8F86.toInt() to "TonalSpot"),
+    "green" to (0xFF4E8348.toInt() to "TonalSpot"),
+    "purple" to (0xFF7A5FA8.toInt() to "TonalSpot"),
+    "pink" to (0xFFB0527E.toInt() to "TonalSpot"),
+    "orange" to (0xFFB26638.toInt() to "TonalSpot"),
+    "graphite" to (0xFF5A6068.toInt() to "Neutral"),
+)
+
+/**
+ * 解析种子色：**新键优先，其次旧色板 id，最后默认值**。
+ *
+ * 抽成纯函数是为了能在 JVM 单测里钉住这条迁移（`SettingsStore` 本身要 Context，测不了），
+ * 与 [parseReaderMode] 同一做法。
+ *
+ * @param stored `THEME_SEED` 的值；`null` = 从未存过（旧版本或全新安装）。
+ * @param legacyPaletteId `THEME_PALETTE` 的值，改造前的色板 id。
+ */
+fun resolveThemeSeed(stored: Int?, legacyPaletteId: String?): Int =
+    stored ?: LEGACY_PALETTE_SEEDS[legacyPaletteId]?.first ?: DEFAULT_THEME_SEED_ARGB
+
+/** 解析配色风格名。规则同 [resolveThemeSeed]。 */
+fun resolveThemeStyle(stored: String?, legacyPaletteId: String?): String =
+    stored?.takeIf { it.isNotBlank() }
+        ?: LEGACY_PALETTE_SEEDS[legacyPaletteId]?.second
+        ?: DEFAULT_THEME_STYLE
+
+/**
  * 工作场合模式 —— 防止在工位等公共场合暴露 18+ 内容。
  *
  * ⚠️ [MOSAIC] 只糊**渲染结果**，原图**仍然会被下载并写进 Coil 的磁盘缓存**。
@@ -119,6 +187,10 @@ class SettingsStore(
         val READER_MODE = stringPreferencesKey("reader_mode")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        val THEME_SOURCE = stringPreferencesKey("theme_source")
+        val THEME_SEED = intPreferencesKey("theme_seed")
+        val THEME_STYLE = stringPreferencesKey("theme_style")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val READER_ZOOM = booleanPreferencesKey("reader_zoom")
         val WORK_MODE = stringPreferencesKey("work_mode")
@@ -218,7 +290,137 @@ class SettingsStore(
                 .getOrDefault(ThemeMode.SYSTEM)
         }
 
-    suspend fun setThemeMode(mode: ThemeMode) = edit { it[Keys.THEME_MODE] = mode.name }
+    suspend fun setThemeMode(mode: ThemeMode) {
+        mirror(mode = mode.name)
+        edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    /**
+     * 配色来源。默认 [ThemeSource.CUSTOM] —— 不让壁纸接管 App 的辨识度，
+     * 要系统取色得用户自己去主题页关掉「自定义主题」。
+     */
+    val themeSource: Flow<ThemeSource> =
+        context.dataStore.data.map { prefs ->
+            runCatching { ThemeSource.valueOf(prefs[Keys.THEME_SOURCE].orEmpty()) }
+                .getOrDefault(ThemeSource.CUSTOM)
+        }
+
+    suspend fun setThemeSource(source: ThemeSource) {
+        mirror(source = source.name)
+        edit { it[Keys.THEME_SOURCE] = source.name }
+    }
+
+    /**
+     * 自定义配色的种子色（ARGB）。
+     *
+     * ⚠️ 读取时会**就地迁移**改造前的色板 id（见 [resolveThemeSeed]）：不写回，
+     * 每次读都算一遍。这样老用户即使一直不进主题页，颜色也不会变。
+     */
+    val themeSeed: Flow<Int> =
+        context.dataStore.data.map { prefs ->
+            resolveThemeSeed(prefs[Keys.THEME_SEED], prefs[Keys.THEME_PALETTE])
+        }
+
+    suspend fun setThemeSeed(argb: Int) {
+        mirror(seed = argb)
+        edit { it[Keys.THEME_SEED] = argb }
+    }
+
+    /** 配色风格名（`PaletteStyle.name`）。迁移规则同 [themeSeed]。 */
+    val themeStyle: Flow<String> =
+        context.dataStore.data.map { prefs ->
+            resolveThemeStyle(prefs[Keys.THEME_STYLE], prefs[Keys.THEME_PALETTE])
+        }
+
+    suspend fun setThemeStyle(name: String) {
+        mirror(style = name)
+        edit { it[Keys.THEME_STYLE] = name }
+    }
+
+    // ---------- 主题的同步镜像 ----------
+
+    /**
+     * 主题选择的**同步**镜像，只为冷启动的窗口底色服务。
+     *
+     * ## 为什么需要它
+     *
+     * 窗口底色必须在 `setContent` **之前**设好（`Activity` 窗口创建 → Compose 画第一帧
+     * 之间那几帧会露出 `windowBackground`）。而 DataStore 是异步 + Flow 的，
+     * `onCreate` 里拿不到值 —— 用 `collectAsStateWithLifecycle(initialValue = 默认值)`
+     * 的后果是：改过配色的用户，每次冷启动都会先闪一帧默认色再跳过去。
+     *
+     * `SharedPreferences` 的读取是同步的、且首次加载后由框架缓存在进程内存里，
+     * 在 `onCreate` 里读的代价可以忽略。
+     *
+     * ## 为什么不做「读 DataStore 时回填镜像」
+     *
+     * 不需要：主题只能在本 App 内改，而每个 setter 都写了镜像（见 [mirror]），
+     * 所以镜像在任何一次改动之后都是最新的。
+     *
+     * ⚠️ 首装 / 刚升级时镜像为空 —— 此时 [mirroredTheme] 会回落到**旧色板 id 的迁移结果**，
+     * 与 [themeSeed] 同一套规则，所以不会闪错色。
+     */
+    private val themeMirror: android.content.SharedPreferences by lazy {
+        context.getSharedPreferences("theme_mirror", Context.MODE_PRIVATE)
+    }
+
+    private fun mirror(
+        mode: String? = null,
+        source: String? = null,
+        seed: Int? = null,
+        style: String? = null,
+    ) {
+        themeMirror.edit().apply {
+            mode?.let { putString(MIRROR_MODE, it) }
+            source?.let { putString(MIRROR_SOURCE, it) }
+            seed?.let { putInt(MIRROR_SEED, it) }
+            style?.let { putString(MIRROR_STYLE, it) }
+        }.apply()
+    }
+
+    /** 冷启动时同步读回的主题四元组。 */
+    data class MirroredTheme(
+        val mode: ThemeMode,
+        val source: ThemeSource,
+        val seedArgb: Int,
+        val styleName: String,
+    )
+
+    /**
+     * 同步读回主题选择。**只给 `MainActivity.onCreate` 的窗口底色用** ——
+     * 界面上的主题状态一律走 [themeMode] / [themeSource] / [themeSeed] / [themeStyle]
+     * 四个 Flow，不要读这里，否则会出现「界面用 Flow、底色用镜像」两套状态。
+     *
+     * ⚠️ 镜像里没有种子色时（首装 / 刚从旧版升级），回落到旧色板 id 的迁移结果，
+     * 与 [themeSeed] 保持一致。旧版的镜像里存过 `palette` 这个键，正好拿来当 id 用。
+     */
+    fun mirroredTheme(): MirroredTheme {
+        val mode = runCatching {
+            ThemeMode.valueOf(themeMirror.getString(MIRROR_MODE, null).orEmpty())
+        }.getOrDefault(ThemeMode.SYSTEM)
+
+        val source = runCatching {
+            ThemeSource.valueOf(themeMirror.getString(MIRROR_SOURCE, null).orEmpty())
+        }.getOrDefault(ThemeSource.CUSTOM)
+
+        val legacyId = themeMirror.getString(MIRROR_LEGACY_PALETTE, null)
+        val seed = themeMirror.getInt(MIRROR_SEED, 0)
+            .takeIf { it != 0 }
+            .let { resolveThemeSeed(it, legacyId) }
+        val style = resolveThemeStyle(themeMirror.getString(MIRROR_STYLE, null), legacyId)
+
+        return MirroredTheme(mode = mode, source = source, seedArgb = seed, styleName = style)
+    }
+
+    private companion object {
+        const val MIRROR_MODE = "mode"
+        const val MIRROR_SOURCE = "source"
+        const val MIRROR_SEED = "seed"
+        const val MIRROR_STYLE = "style"
+
+        /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */
+        const val MIRROR_LEGACY_PALETTE = "palette"
+    }
 
     /** 高速模式：用 `lq` 低画质图替代原图，省流量、加载快。 */
     val highSpeed: Flow<Boolean> =
