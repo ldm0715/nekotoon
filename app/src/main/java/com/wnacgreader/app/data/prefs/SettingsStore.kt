@@ -8,7 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.wnacgreader.app.data.net.DohDns
+import com.wnacgreader.app.data.net.DohProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -184,6 +184,7 @@ class SettingsStore(
         val PINNED_IMG_DOMAIN = stringPreferencesKey("pinned_img_domain")
         val LAST_COVER_SAMPLE = stringPreferencesKey("last_cover_sample")
         val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
+        val DOH_PROVIDER = stringPreferencesKey("doh_provider")
         val READER_MODE = stringPreferencesKey("reader_mode")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -247,23 +248,23 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.LAST_COVER_SAMPLE] }
 
     /**
-     * DoH 端点。
+     * DoH 服务商。五项固定单选，见 [DohProvider]。
      *
-     * ⚠️ **没存过时必须回落到 [DohDns.DEFAULT_ENDPOINTS]**，不能返回空列表。
-     * 之前 `.orEmpty()` 直接给了空列表，于是设置页显示「0 个」、输入框是空的 ——
-     * 但运行时 `DohDns` 实际用的是三个默认端点（由 `AppContainer` 注入）。
-     * 界面和实际行为对不上，最坏会误导用户以为没配 DoH。
+     * ⚠️ 没存过时回落到 [DohProvider.DEFAULT]。「没读过」和「选了关」必须由这里区分，
+     * 否则界面会先显示「关」再跳到默认值。
      *
-     * `setDohEndpoints()` 会过滤空串并拒绝空列表，所以**空列表不是合法状态**，
-     * 「空 = 默认」是安全的。
+     * 旧版本存的是 `dohEndpoints`（逗号拼接、可增删）。读到旧 key 时按第一条地址反查服务商，
+     * 反查不到（用户当年手敲的）就落回默认值；写入新值时清掉旧 key。
      */
-    val dohEndpoints: Flow<List<String>> =
+    val dohProvider: Flow<DohProvider> =
         context.dataStore.data.map { prefs ->
-            prefs[Keys.DOH_ENDPOINTS]
-                ?.split(',')
-                ?.filter { it.isNotBlank() }
-                ?.takeIf { it.isNotEmpty() }
-                ?: DohDns.DEFAULT_ENDPOINTS
+            prefs[Keys.DOH_PROVIDER]
+                ?.let { name -> DohProvider.entries.firstOrNull { it.name == name } }
+                ?: prefs[Keys.DOH_ENDPOINTS]
+                    ?.substringBefore(',')
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { DohProvider.ofEndpoint(it) }
+                ?: DohProvider.DEFAULT
         }
 
     val readerMode: Flow<ReaderMode> =
@@ -584,8 +585,10 @@ class SettingsStore(
         it[Keys.IMG_DOMAINS] = domains.joinToString(",")
     }
 
-    suspend fun setDohEndpoints(endpoints: List<String>) = edit {
-        it[Keys.DOH_ENDPOINTS] = endpoints.joinToString(",")
+    suspend fun setDohProvider(provider: DohProvider) = edit { prefs ->
+        prefs[Keys.DOH_PROVIDER] = provider.name
+        // 旧版本的端点列表随这次写入作废，见 `dohProvider` 的 KDoc。
+        prefs.remove(Keys.DOH_ENDPOINTS)
     }
 
     suspend fun setReaderMode(mode: ReaderMode) = edit { it[Keys.READER_MODE] = mode.name }

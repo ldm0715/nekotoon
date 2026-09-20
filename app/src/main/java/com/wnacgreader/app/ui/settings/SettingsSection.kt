@@ -26,8 +26,6 @@ enum class SettingsSection(val id: String, val title: String) {
     /** 接口线路与图片线路合并为一页。 */
     LINES("lines", "切换线路"),
 
-    DOH("doh", "DoH 端点"),
-
     /** 存储占用、缓存上限与清除缓存。 */
     STORAGE("storage", "存储管理"),
 

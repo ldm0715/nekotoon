@@ -64,8 +64,9 @@ fun RouteListItem(
             // 透明：非卡片，页面底色直接透出
             color = Color.Transparent,
         ) {
-            // ⚠️ 行间**不绘制分割线**，由行高分隔（故上下取 [Spacing.lg]，16dp 而非 12dp）；
-            // 补回 `HorizontalDivider` 会在卡片内形成一排短线。
+            // ⚠️ 行间**不绘制分割线**，由行高分隔；补回 `HorizontalDivider` 会在卡片内形成一排短线。
+            // 上下 8dp + 右侧 48dp 的测速按钮 = 64dp，与设置行等高。再大就只是空白，
+            // 一屏放不下几条线路。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -75,7 +76,7 @@ fun RouteListItem(
                             drawRect(color = barColor, size = Size(3.dp.toPx(), size.height))
                         }
                     }
-                    .padding(start = Spacing.lg, top = Spacing.lg, bottom = Spacing.lg),
+                    .padding(start = Spacing.lg, top = Spacing.sm, bottom = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {

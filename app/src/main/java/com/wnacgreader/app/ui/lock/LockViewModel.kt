@@ -32,6 +32,11 @@ internal const val MAX_ATTEMPTS = 5
  * [unlocked] 必须活到进程结束 —— 它是「这次前台会话已经验过了」的记号，
  * 跟着锁屏那一层的重组丢掉的话，每次切走再回来都会被重新问一次。
  *
+ * ⚠️ **设置页里改锁不影响本次会话**：门禁读的是冷启动快照
+ * （`AppContainer.lockStateAtLaunch`），所以这里不需要「会话中凭据变了就放行」那套逻辑。
+ * 早先有一套（`markUnlocked` / `relockOnNextStart`），但门禁的状态一变就会让
+ * `content()` 被拆掉重建 —— 拨一下开关整个应用刷新一遍。改成快照之后一并删掉了。
+ *
  * ## 输错次数**不持久化**
  *
  * 第 5 次错了就退出，下次进来重新从 [MAX_ATTEMPTS] 开始。持久化会把自己
@@ -149,15 +154,5 @@ class LockViewModel : ViewModel() {
         unlocked = false
         error = null
         clearInput()
-    }
-
-    /**
-     * 直接置为已解锁。
-     *
-     * 只有一种用途：凭据是**用户在运行期间现场设的**（`AppLockGate` 看到状态从
-     * `Off` 变成 `On`）。不这么做的话，刚设完密码的人会立刻被自己的锁挡在外面。
-     */
-    fun markUnlocked() {
-        unlocked = true
     }
 }

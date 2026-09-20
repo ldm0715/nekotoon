@@ -17,11 +17,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.net.ProxyStatus
 import com.wnacgreader.app.data.net.detectProxy
 import com.wnacgreader.app.ui.common.AppTopBar
+import com.wnacgreader.app.ui.common.DisabledCardAlpha
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsGroup
@@ -35,7 +37,9 @@ import kotlinx.coroutines.withContext
 /**
  * 「代理检测」二级页：一个开关 + 当前系统状态。
  *
- * 状态区**始终显示**：该区域同时承担诊断作用，开关关闭时仍需确认代理是否生效。
+ * 开关是**总闸**：关掉时下面的状态区整块置灰、不可重测 —— 但**仍然显示**，
+ * 因为该区域同时承担诊断作用，用户需要能确认代理到底有没有生效。
+ *
  * ⚠️ 应用仅能获取 VPN 通道与 HTTP 代理两类信号，路由器等设备上完成的转发无法检测，必须说明。
  */
 @Composable
@@ -67,53 +71,63 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "启动时检查代理",
-                        subtitle = "没开代理就拦一道提醒",
+                        subtitle = "没开代理就拦一道提醒。下次启动才生效。",
                         checked = enabled,
                         onCheckedChange = viewModel::setProxyGuard,
                     )
                 }
             }
 
-            SettingsGroup {
-                // 头部卡承载结论与「重新检测」动作（标题 + 右侧动作 + 副标题）。
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "当前状态",
-                    subtitle = when {
-                        status == null -> "正在检测…"
-                        status!!.detected -> "已检测到代理"
-                        else -> "没有检测到代理"
-                    },
-                    action = {
-                        TextButton(onClick = { refreshKey++ }) { Text("重新检测") }
-                    },
-                )
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    // 只读行（`onClick = null`）。值**不设颜色**：该状态属于安全状态，
-                    // 使用红绿标识会被理解为「未开启」为错误项。结论由头部卡给出。
-                    SettingsRow(
-                        title = "VPN",
-                        valueText = statusLabel(status?.vpn),
-                        onClick = null,
+            // 总闸关闭时整块置灰。用 0.45 的整卡档而不是隐藏：这些读数一屏就能看完，
+            // 藏起来反而让用户不知道关掉的是什么。
+            Column(
+                modifier = Modifier.alpha(if (enabled) 1f else DisabledCardAlpha),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+            ) {
+                SettingsGroup {
+                    // 头部卡承载结论与「重新检测」动作（标题 + 右侧动作 + 副标题）。
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "当前状态",
+                        subtitle = when {
+                            status == null -> "正在检测…"
+                            status!!.detected -> "已检测到代理"
+                            else -> "没有检测到代理"
+                        },
+                        action = {
+                            TextButton(
+                                onClick = { refreshKey++ },
+                                enabled = enabled,
+                            ) { Text("重新检测") }
+                        },
                     )
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        // 只读行（`onClick = null`）。值**不设颜色**：该状态属于安全状态，
+                        // 使用红绿标识会被理解为「未开启」为错误项。结论由头部卡给出。
+                        SettingsRow(
+                            title = "VPN",
+                            valueText = statusLabel(status?.vpn),
+                            onClick = null,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "HTTP 代理",
+                            valueText = statusLabel(status?.httpProxy),
+                            onClick = null,
+                        )
+                    }
                 }
-                SettingsCard(SettingsCardPosition.LAST) {
-                    SettingsRow(
-                        title = "HTTP 代理",
-                        valueText = statusLabel(status?.httpProxy),
-                        onClick = null,
-                    )
-                }
-            }
 
-            // ⚠️ 保留：这是功能**检测不到的范围**。路由器上做的代理这里会显示「未开启」，
-            // 不说明会被理解为「我没走代理」。
-            Text(
-                text = "只能读到系统的 VPN 与 HTTP 代理，路由器上的代理检测不到。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
+                // ⚠️ 保留：这是功能**检测不到的范围**。路由器上做的代理这里会显示「未开启」，
+                // 不说明会被理解为「我没走代理」。
+                Text(
+                    text = "只能读到系统的 VPN 与 HTTP 代理，路由器上的代理检测不到。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            }
         }
     }
 }

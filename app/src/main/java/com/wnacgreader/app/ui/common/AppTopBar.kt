@@ -25,7 +25,8 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 标题统一为 `headlineSmall`（24sp）；设置主页传入 `onBack = null`。
  *
  * ⚠️ 高度固定为 [Sizes.TouchTarget]（48dp），不因是否含返回键而变化。否则设置主页与
- * 二级页的标题纵向位置存在差异，切换页面时标题会发生位移。
+ * 二级页的标题纵向位置存在差异，切换页面时标题会发生位移。下方另留 [Spacing.md] 空白：
+ * 顶栏紧贴第一张卡片时，标题看起来像卡片的附注而不是这一页的标题。
  *
  * ⚠️ 采用普通 `Row` 而非 `TopAppBar`：外层 `Scaffold` 已将状态栏高度让给内容区，
  * 二级页也通过 `pageChrome()` 处理系统栏，再嵌套 `TopAppBar` 会重复计算内边距。
@@ -47,7 +48,12 @@ fun AppTopBar(
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
             // 含返回键时外缘留 4dp：IconButton 自带 12dp 内边距，箭头的视觉左边缘恰好位于 16dp
-            .padding(start = if (onBack == null) Spacing.lg else Spacing.xs, end = Spacing.xs),
+            .padding(
+                start = if (onBack == null) Spacing.lg else Spacing.xs,
+                end = Spacing.xs,
+                // 在 heightIn 之后，故不压缩 48dp 的触达区，只是把整条顶栏撑高
+                bottom = Spacing.md,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {

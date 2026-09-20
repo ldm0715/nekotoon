@@ -11,10 +11,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.data.download.DownloadScheduler
-import com.wnacgreader.app.data.net.DohDns
+import com.wnacgreader.app.data.net.DohProvider
 import com.wnacgreader.app.data.net.RemoteBackup
 import com.wnacgreader.app.data.net.RemoteFolder
-import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.BackupStamp
@@ -95,9 +94,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val lockBiometric: StateFlow<Boolean> = container.lockStore.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /** DoH 端点。系统 DNS 优先，全部失败时才使用。 */
-    val dohEndpoints: StateFlow<List<String>> = container.settings.dohEndpoints
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DohDns.DEFAULT_ENDPOINTS)
+    /** DoH 服务商。系统 DNS 优先，失败时才用它兜底。 */
+    val dohProvider: StateFlow<DohProvider> = container.settings.dohProvider
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DohProvider.DEFAULT)
 
     init {
         // ⚠️ 仅恢复持久化状态，**不探测**。全项目不存在自动探测点 ——
@@ -353,41 +352,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 修改 DoH 端点。
+     * 修改 DoH 服务商。
      *
-     * ⚠️ `AppContainer.init` 仅在启动时读取一次 DataStore，因此写入后必须**显式回灌**
-     * `DohDns` 实例，否则需重启应用方可生效。
+     * ⚠️ `AppContainer.init` 只在启动时读一次 DataStore，写入后必须**显式回灌**
+     * `DohDns`，否则要重启应用才生效。
      */
-    fun setDohEndpoints(list: List<String>) {
-        val cleaned = list.map(String::trim).filter(String::isNotBlank)
-        if (cleaned.isEmpty()) return
+    fun setDohProvider(provider: DohProvider) {
         viewModelScope.launch {
-            container.settings.setDohEndpoints(cleaned)
-            container.dohDns.updateEndpoints(cleaned)
-            // 更换端点后立即按新端点重新解析，不等待缓存 TTL 到期
+            container.settings.setDohProvider(provider)
+            container.dohDns.updateEndpoint(provider.endpoint)
+            // 换端点后按新端点重新解析，不等缓存 TTL 到期
             container.dohDns.clearCache()
         }
-    }
-
-    fun resetDohEndpoints() = setDohEndpoints(DohDns.DEFAULT_ENDPOINTS)
-
-    /** 新增 DoH 端点。空值、无法归一化的值及重复项（忽略大小写）均在此拦截，界面不再各自处理。 */
-    fun addDohEndpoint(raw: String) {
-        val value = normalizeDohEndpoint(raw) ?: return
-        val current = dohEndpoints.value
-        if (current.any { it.equals(value, ignoreCase = true) }) return
-        setDohEndpoints(current + value)
-    }
-
-    /**
-     * 删除一条。
-     *
-     * ⚠️ **最后一条不可删除。** `SettingsStore.dohEndpoints` 的语义为「空 = 使用内置默认」，
-     * 删除最后一条将静默回落至内置端点，而非得到空列表：用户以为已清空，实际换回了默认值。
-     */
-    fun removeDohEndpoint(value: String) {
-        if (dohEndpoints.value.size <= 1) return
-        setDohEndpoints(dohEndpoints.value - value)
     }
 
     // ---- WebDAV 备份 ----
@@ -460,8 +436,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      *
      * ⚠️ 使用**已保存的**配置而非界面正在编辑的值：待测地址为 `入口地址 + 选中的文件夹`，
      * 仅测入口地址时选中不存在的文件夹也会报告「连接正常」。
+     *
+     * @return 是否连通。界面据此决定要不要把总开关关掉（配置弹窗的「确定」= 存盘 + 测试）。
      */
-    suspend fun testWebdav() {
+    suspend fun testWebdav(): Boolean {
         val settings = webdavSettings.value
         val result = container.backupRepo.probe(
             url = settings.url,
@@ -475,6 +453,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             // （401 / 403 / 404 / 405 / 301 / 超时等），添加前缀会把真实原因移至第二行。
             onFailure = { it.message ?: it.javaClass.simpleName },
         )
+        return result.isSuccess
     }
 
     fun startBackup() {

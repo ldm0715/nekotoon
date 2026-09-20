@@ -50,11 +50,11 @@ private enum class GateState {
  * `AppLockState.Unknown` 那个坑），也**不能**当成 `Warn`（会在没开这个功能的
  * 用户面前弹一个他们没要求过的全屏提醒）。
  *
- * ## 检测只做一次
+ * ## 开关只在冷启动时读一次
  *
- * `LaunchedEffect(enabled)` 的 key 是开关本身，所以整个进程里检测最多跑两次
- * （一次是配置读回来、值为 true 时）。用户点「仍然继续」后 [ProxyGateViewModel.confirmed]
- * 生效，状态机直接落到 `Allowed`，**不会**再测。切后台再回来不重触发 —— 原因见 ViewModel。
+ * `LaunchedEffect(enabled)` 的 key 是开关本身，而 `enabled` 来自
+ * [AppContainer.proxyGuardAtLaunch] 这个**启动快照**。用户在设置页改开关不会影响本次会话，
+ * 否则门禁会当场跑检测、把正显示着的设置页换成警告页。改动于下次冷启动生效。
  *
  * @param onExit 「退出应用」按钮和被拦时的返回键都走它。门本身不持有 Activity。
  */
@@ -69,8 +69,7 @@ fun ProxyGate(
     val context = LocalContext.current
 
     // ⚠️ 初值必须是 null（「还没读回来」），不能是 false —— 那等于替用户先决定「功能没开」。
-    val enabled by container.settings.proxyGuard
-        .collectAsStateWithLifecycle<Boolean?>(initialValue = null)
+    val enabled by container.proxyGuardAtLaunch.collectAsStateWithLifecycle()
 
     var status by remember { mutableStateOf<ProxyStatus?>(null) }
     LaunchedEffect(enabled) {

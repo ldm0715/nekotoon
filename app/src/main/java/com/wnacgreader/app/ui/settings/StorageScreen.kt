@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,26 +45,53 @@ import com.wnacgreader.app.data.storage.StorageUsage
 import com.wnacgreader.app.data.storage.measureStorage
 import com.wnacgreader.app.data.storage.percentText
 import com.wnacgreader.app.data.storage.shareOf
-import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.LoadingBox
-import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.RowChevron
+import com.wnacgreader.app.ui.common.SettingsActionRow
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsGroup
 import com.wnacgreader.app.ui.common.SettingsHeaderCard
-import com.wnacgreader.app.ui.common.SettingsOptionRow
+import com.wnacgreader.app.ui.common.SettingsSliderRow
+import com.wnacgreader.app.ui.common.SettingsValueBadge
 import com.wnacgreader.app.ui.common.formatBytes
-import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-/** 缓存上限的档位。每档一行选项行：设置模块未提供滑杆，不应为此新增该控件。 */
-private val CACHE_TIERS_MB = listOf(128, 256, 512, 1024, 2048)
+/**
+ * 缓存上限滑杆的取值域与档距。取自 AVBox `PreloadSettingsPage` 的「缓存容量」
+ * （128MB 起、128MB 一档、到 4GB），故 [DEFAULT_CACHE_LIMIT_MB] 正好落在档位上。
+ */
+private const val CACHE_MIN_MB = 128
+private const val CACHE_MAX_MB = 4096
+private const val CACHE_STEP_MB = 128
+private val CACHE_RANGE_MB = CACHE_MIN_MB.toFloat()..CACHE_MAX_MB.toFloat()
 
-/** 低于此值时视为「无缓存可清」，按钮置灰。 */
-private const val NEGLIGIBLE_CACHE_BYTES = 1L shl 20
+/** M3 的 `steps` 数的是「两个端点**之间**」的档数，(31 段 - 1) = 30。 */
+private const val CACHE_STEPS = (CACHE_MAX_MB - CACHE_MIN_MB) / CACHE_STEP_MB - 1
+
+/**
+ * 把滑杆的浮点位置吸附到 128MB 的整档上。
+ *
+ * ⚠️ 即便 `steps` 已经声明了档位也要再吸一次：`Slider` 算出的是浮点值，
+ * 落到 `Int` 上可能差一（`255.99998`），存进去就再也不是任何一档了。
+ */
+private fun snapCacheMb(raw: Float): Int =
+    ((raw - CACHE_MIN_MB) / CACHE_STEP_MB).roundToInt() * CACHE_STEP_MB + CACHE_MIN_MB
+
+/**
+ * 低于此值就视为「没有可清的东西」，整行置灰。
+ *
+ * ⚠️ 这条规则**必须同时写进副标题**（见下面那一行）：大小就挂在标题行右端，
+ * 显示着「512 KB」却点不动、又不写为什么，读出来就是自相矛盾（用户当场报过）。
+ * 两个数字从同一个常量派生，别再各写一遍。
+ */
+private const val MIN_CLEAR_MB = 1
+private val MIN_CLEAR_BYTES = MIN_CLEAR_MB.toLong() shl 20
 
 /**
  * 顶部整体比例条的高度，高于卡片内的行内进度条（4dp）：需容纳五个分段，
@@ -103,6 +134,14 @@ fun StorageScreen(
     var usage by remember { mutableStateOf<StorageUsage?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
+
+    /**
+     * 缓存上限滑杆的**草稿值**：拖动期间只改它，松手才落盘。
+     *
+     * `remember(cacheLimitMb)` 让落盘后的草稿跟随磁盘值；而拖动过程中 `cacheLimitMb`
+     * 不变，所以草稿不会被中途重置、手势不会被打断。
+     */
+    var cacheDraft by remember(cacheLimitMb) { mutableStateOf(cacheLimitMb) }
 
     suspend fun remeasure() {
         // ⚠️ 「已下载作品」**不得**由 `context` 计算：下载位置可改为 SAF 文件夹，
@@ -160,64 +199,78 @@ fun StorageScreen(
                     }
 
                     SettingsCard(SettingsCardPosition.LAST) {
-                        Row(
+                        // 单行文字也走「行」的几何：最小 64dp、垂直居中、只留左右内边距。
+                        // **靠右**：全 App 的「取值」都在右边（行尾取值、药丸），
+                        // 这一个靠左会读成一句没写完的说明。
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = Spacing.lg, end = Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .heightIn(min = Sizes.SettingsRowMin)
+                                .padding(horizontal = Spacing.lg),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.End,
                         ) {
                             Text(
                                 text = "共 ${formatBytes(current.total)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = Spacing.md),
                             )
-                            // 下载内容不属于缓存，此处仅提供入口；删除操作保留在下载页
-                            // （该处具备完整的逐条 / 多选链路与二次确认）。
-                            AppTextButton(onClick = onOpenDownloads) { Text("去下载页管理") }
                         }
                     }
                 }
 
-                // ⚠️ 分组与它的主动作按钮之间用 12dp，比组间距 28dp 紧，按钮才看得出属于上面那一组。
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    SettingsGroup {
-                        SettingsHeaderCard(
-                            position = SettingsCardPosition.FIRST,
-                            title = "图片缓存上限",
-                            // ⚠️ 此说明为必需项：Coil 的 `DiskCache.maxSize` 为 `val`，运行时不可修改，
-                            // 不说明会被理解为设置未生效。
-                            subtitle = "下次启动生效。",
+                // 「清除图片缓存」与「去下载页管理」都是本页的动作，合成一组。
+                // ⚠️ 前者原来是页面底部那颗通栏按钮 —— 按钮悬在页面底上时，
+                // 看不到它清的是多少，也没法和别的动作并排比较。
+                val cacheBytes = current.bytesOf(StorageKind.IMAGE_CACHE)
+                val canClear = cacheBytes >= MIN_CLEAR_BYTES && !clearing
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsActionRow(
+                            title = "清除图片缓存",
+                            icon = Icons.Outlined.DeleteSweep,
+                            // 规则写在说明里：大小挂在右上角，不说明「为什么点不动」就是自相矛盾
+                            subtitle = "小于 $MIN_CLEAR_MB MB 就不能清。",
+                            // 大小与下面「容量」那颗药丸是**同一个件**，位置也一样（标题行右端）
+                            titleTrailing = { SettingsValueBadge(formatBytes(cacheBytes)) },
+                            enabled = canClear,
+                            trailing = { RowChevron(enabled = canClear) },
+                            onClick = { confirming = true },
                         )
-                        CACHE_TIERS_MB.forEachIndexed { index, mb ->
-                            val isDefault = mb == DEFAULT_CACHE_LIMIT_MB
-                            SettingsCard(settingsCardPosition(index + 1, CACHE_TIERS_MB.size + 1)) {
-                                SettingsOptionRow(
-                                    title = if (isDefault) "${mb.label()}（默认）" else mb.label(),
-                                    description = null,
-                                    selected = cacheLimitMb == mb,
-                                    onClick = { viewModel.setCacheLimitMb(mb) },
-                                )
-                            }
-                        }
                     }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        // 下载内容不属于缓存，此处仅提供入口；删除操作保留在下载页
+                        // （该处具备完整的逐条 / 多选链路与二次确认）。
+                        SettingsActionRow(
+                            title = "去下载页管理",
+                            icon = Icons.Outlined.Download,
+                            subtitle = "跳转到下载界面",
+                            trailing = { RowChevron() },
+                            onClick = onOpenDownloads,
+                        )
+                    }
+                }
 
-                    // 页面级动作：通栏、直接铺在页面底上（见 `PageActionButton`）。
-                    // 破坏性操作用描边按钮，不用主色。无内容可清除时禁用。
-                    val cacheBytes = current.bytesOf(StorageKind.IMAGE_CACHE)
-                    val hasSomething = cacheBytes >= NEGLIGIBLE_CACHE_BYTES
-                    PageActionButton(
-                        text = when {
-                            clearing -> "正在清除…"
-                            hasSomething -> "清除图片缓存（${formatBytes(cacheBytes)}）"
-                            else -> "清除图片缓存"
-                        },
-                        primary = false,
-                        enabled = hasSomething && !clearing,
-                        onClick = { confirming = true },
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "图片缓存上限",
+                        // ⚠️ 此说明为必需项：Coil 的 `DiskCache.maxSize` 为 `val`，运行时不可修改，
+                        // 不说明会被理解为设置未生效。
+                        subtitle = "下次启动生效。",
                     )
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsSliderRow(
+                            title = "容量",
+                            value = cacheDraft.toFloat(),
+                            valueText = cacheDraft.label(),
+                            valueRange = CACHE_RANGE_MB,
+                            steps = CACHE_STEPS,
+                            onValueChange = { cacheDraft = snapCacheMb(it) },
+                            // 只在松手时落盘：拖动过程中每帧写 DataStore 是白费的
+                            onValueChangeFinished = { viewModel.setCacheLimitMb(cacheDraft) },
+                        )
+                    }
                 }
             }
         }

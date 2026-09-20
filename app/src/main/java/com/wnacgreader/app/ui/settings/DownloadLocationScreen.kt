@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,17 +31,22 @@ import com.wnacgreader.app.data.download.DownloadMigrationWorker
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.RowChevron
+import com.wnacgreader.app.ui.common.SettingsActionRow
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsContentCard
 import com.wnacgreader.app.ui.common.SettingsGroup
 import com.wnacgreader.app.ui.common.SettingsHeaderCard
-import com.wnacgreader.app.ui.common.SettingsRow
+import com.wnacgreader.app.ui.common.SettingsValueBadge
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 下载位置：当前位置与切换目标文件夹的入口。
+ * 下载位置。两行：**恢复默认位置**（上）与**选择文件夹**（下）。
+ *
+ * 「文件到底放哪儿」由「选择文件夹」那一行的副标题直接回答（就是路径本身），
+ * 「哪一档」则由标题行右端的小标记给出 —— 原先这两件事各占一整行。
  *
  * 独立成页 —— 本页需在运行中修改路径、弹确认框并展示可失败的迁移，并入只读的「存储管理」
  * 会使其承担状态机职责；迁移进度仅在本页展示，可中断续跑，被系统终止不构成数据事故。
@@ -59,6 +67,7 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 
     val migrat = location.migration
+    val isPrivate = location.treeUri == null
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.DOWNLOAD_LOCATION.title)
@@ -78,77 +87,43 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 )
             }
 
-            // ⚠️ 分组与它的主动作按钮之间用 12dp，**比组间距 28dp 紧**：两者若同为 28dp，
-            // 按钮夹在两组之间会看不出属于上面还是下面那一组。
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                SettingsGroup {
-                    SettingsHeaderCard(
-                        position = SettingsCardPosition.FIRST,
-                        title = "当前位置",
-                        subtitle = "更改位置会把已下载内容一并迁走，原位置不留副本。",
-                        // 「恢复默认」是次级动作，放头卡右侧；主动作「选择文件夹」在组下方通栏。
-                        // ⚠️ 始终显示、已是默认时置灰 —— 与线路页的 ResetButton 同一条约定：
-                        // 「按钮不存在」和「当前已是默认」两种状态无法区分。
-                        action = {
-                            AppTextButton(
-                                enabled = migrat == null && location.treeUri != null,
-                                onClick = { confirmTo = PendingChoice.ToPrivate },
-                            ) { Text("恢复默认") }
-                        },
+            SettingsGroup {
+                SettingsCard(SettingsCardPosition.FIRST) {
+                    // ⚠️ 始终显示、已在私有目录时置灰 —— 与线路页的 ResetButton 同一条约定：
+                    // 「按钮不存在」和「当前已是默认」两种状态无法区分。
+                    // ⚠️ 迁移结束前不允许修改：pending 保存的是**一对**（源, 目标），
+                    // 中途更换会使已迁移条目的来源无法判定；退出路径是先「放弃迁移」。
+                    SettingsActionRow(
+                        title = "恢复默认位置",
+                        icon = Icons.Outlined.Restore,
+                        // ⚠️ 保留：卸载即删除是数据后果，从「应用私有目录」这个名字看不出来。
+                        // 挂在**这一行**上而不是另起一张说明卡：这一行就是「搬去私有目录」
+                        // 这个动作本身。
+                        subtitle = "卸载应用会一并删除已下载的作品。",
+                        enabled = migrat == null && !isPrivate,
+                        trailing = { RowChevron(enabled = migrat == null && !isPrivate) },
+                        onClick = { confirmTo = PendingChoice.ToPrivate },
                     )
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        // 只读行：`onClick = null`，不显示尖括号且不可点击；「位置」以
-                        // `valueEmphasis` 强调，它是本页的主项。
-                        SettingsRow(
-                            title = "位置",
-                            valueText = label,
-                            valueEmphasis = true,
-                            onClick = null,
-                        )
-                    }
-                    SettingsCard(
-                        // 私有目录档位末尾另有一张说明卡，故「类型」不是末行
-                        if (location.treeUri == null) {
-                            SettingsCardPosition.MIDDLE
-                        } else {
-                            SettingsCardPosition.LAST
-                        },
-                    ) {
-                        SettingsRow(
-                            title = "类型",
-                            valueText = if (location.treeUri == null) {
-                                "应用私有目录"
-                            } else {
-                                "自定义文件夹"
-                            },
-                            onClick = null,
-                        )
-                    }
-                    if (location.treeUri == null) {
-                        SettingsCard(SettingsCardPosition.LAST) {
-                            Text(
-                                // ⚠️ 保留：卸载即删除是数据后果，从「应用私有目录」这个名字看不出来。
-                                text = "卸载应用会一并删除这些内容。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(Spacing.lg),
-                            )
-                        }
-                    }
                 }
-
-                // 页面级主动作：通栏、直接铺在页面底上，不再包一层卡片（见 `PageActionButton`）。
-                // ⚠️ 迁移结束前不允许修改：pending 保存的是**一对**（源, 目标），
-                // 中途更换目标会使已迁移条目的来源无法判定；退出路径是先「放弃迁移」。
-                PageActionButton(
-                    text = "选择文件夹",
-                    enabled = migrat == null,
-                    onClick = { confirmTo = PendingChoice.ToFolder },
-                )
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsActionRow(
+                        title = "选择文件夹",
+                        icon = Icons.Outlined.FolderOpen,
+                        // 副标题就是路径本身 —— 这一行要回答的就是「文件放在哪儿」
+                        subtitle = label,
+                        titleTrailing = {
+                            SettingsValueBadge(downloadKindLabel(location.treeUri))
+                        },
+                        enabled = migrat == null,
+                        trailing = { RowChevron(enabled = migrat == null) },
+                        onClick = { confirmTo = PendingChoice.ToFolder },
+                    )
+                }
             }
 
             if (migrat != null) {
                 val failed = work?.state == WorkInfo.State.FAILED
+                // 破坏性动作与它所属的分组之间用 12dp，比组间距 28dp 紧
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     SettingsGroup {
                         SettingsHeaderCard(
@@ -172,7 +147,8 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         }
                     }
 
-                    // 破坏性动作用描边按钮，不用主色（同存储页的「清除图片缓存」）。
+                    // 不用主色（破坏性动作不抢主色），但要是**实心**的 ——
+                    // 描边按钮在设置页会被读成「不能点」，同存储页的「清除图片缓存」。
                     PageActionButton(
                         text = "放弃迁移",
                         primary = false,
@@ -286,3 +262,13 @@ private fun MigrationProgress(work: WorkInfo?, source: String?, target: String?)
 private fun sourceLabel(treeUri: String?): String = if (treeUri == null) "应用私有目录" else "原来的文件夹"
 
 private enum class PendingChoice { ToFolder, ToPrivate }
+
+/**
+ * 下载位置的「档位」文案。**全项目唯一一份** —— 设置主页那一行的取值与
+ * 本页「选择文件夹」行右端的小标记共用它，两边各写一遍迟早会不一致。
+ *
+ * ⚠️ 路径（`内部存储 / Documents / wnacg`）**不进主页那一行**：长字符串会把标题挤没，
+ * 而它只有在这一页的副标题上才读得懂。
+ */
+internal fun downloadKindLabel(treeUri: String?): String =
+    if (treeUri == null) "应用私有目录" else "自定义文件夹"

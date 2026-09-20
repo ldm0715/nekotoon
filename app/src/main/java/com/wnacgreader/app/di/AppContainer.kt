@@ -17,6 +17,7 @@ import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.HttpClients
 import com.wnacgreader.app.data.net.ImageDomainProbe
 import com.wnacgreader.app.data.net.LineManager
+import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.wnacgreader.app.data.prefs.LockStore
 import com.wnacgreader.app.data.prefs.SettingsStore
@@ -33,6 +34,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -101,6 +105,27 @@ class AppContainer(context: Context) {
      * 反过来的话，解析 DoH 端点自身又要走 DoH —— 死循环。
      */
     private val bootstrapClient: OkHttpClient = HttpClients.bootstrap()
+
+    /**
+     * **冷启动那一刻**的「启动时检查代理」。`null` = 还没读回来。
+     *
+     * ⚠️ 必须是快照。门禁（`ProxyGate`）挂在 `MainActivity` 最外层，若直接订阅
+     * `settings.proxyGuard`，用户在设置页一打开开关就会当场跑检测、用警告页替换掉
+     * 正显示着的设置页，看起来像应用被重启了。改动只应影响下一次冷启动。
+     */
+    private val _proxyGuardAtLaunch = MutableStateFlow<Boolean?>(null)
+    val proxyGuardAtLaunch: StateFlow<Boolean?> = _proxyGuardAtLaunch.asStateFlow()
+
+    /**
+     * **冷启动那一刻**的启动密码状态。`Unknown` = 还没读回来。
+     *
+     * ⚠️ 必须是快照。门禁（`AppLockGate`）挂在 `MainActivity` 最外层，若直接订阅
+     * `lockStore.state`，用户在设置页一开/一关密码，门的 `when` 分支就会翻一次 ——
+     * Compose 把整个 `content()` 拆掉重建，表现是**拨一下开关整个应用刷新一遍**
+     * （导航回首页、列表重新加载）。运行时改的锁一律下次冷启动生效。
+     */
+    private val _lockStateAtLaunch = MutableStateFlow<AppLockState>(AppLockState.Unknown)
+    val lockStateAtLaunch: StateFlow<AppLockState> = _lockStateAtLaunch.asStateFlow()
 
     val dohDns = DohDns(bootstrapClient)
 
@@ -306,12 +331,23 @@ class AppContainer(context: Context) {
     )
 
     init {
-        // 把用户在设置里改过的 DoH 端点灌回去；没改过就保持默认
+        // 「启动时检查代理」只取冷启动那一刻的值，见 [proxyGuardAtLaunch]
         scope.launch {
-            runCatching { settings.dohEndpoints.first() }
+            runCatching { settings.proxyGuard.first() }
                 .getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { dohDns.updateEndpoints(it) }
+                ?.let { _proxyGuardAtLaunch.value = it }
+        }
+        // 启动密码同理，见 [lockStateAtLaunch]
+        scope.launch {
+            runCatching { lockStore.state.first() }
+                .getOrNull()
+                ?.let { _lockStateAtLaunch.value = it }
+        }
+        // 把用户在设置里改过的 DoH 服务商灌回去；没改过就是默认值
+        scope.launch {
+            runCatching { settings.dohProvider.first() }
+                .getOrNull()
+                ?.let { dohDns.updateEndpoint(it.endpoint) }
         }
         // 冷启动先把持久化的线路 / 图片域名恢复出来。**不在这里探测** ——
         // 探测会打 7 个请求，让它由设置页和需要它的地方显式触发。

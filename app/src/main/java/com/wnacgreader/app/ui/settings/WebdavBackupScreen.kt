@@ -2,7 +2,6 @@ package com.wnacgreader.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,6 +9,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -20,38 +23,50 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.wnacgreader.app.data.net.normalizeBase
-import com.wnacgreader.app.data.net.urlOrNull
-import com.wnacgreader.app.data.prefs.WebdavSettings
-import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.NoticeTone
-import com.wnacgreader.app.ui.common.PageActionButton
+import com.wnacgreader.app.ui.common.RowChevron
+import com.wnacgreader.app.ui.common.SettingsActionRow
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsGroup
-import com.wnacgreader.app.ui.common.SettingsHeaderCard
-import com.wnacgreader.app.ui.common.SettingsRow
 import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.common.WarningBanner
 import com.wnacgreader.app.ui.theme.Spacing
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** 等配置落盘的上限。DataStore 写失败时不能让「确定」永远卡在「正在连接…」。 */
+private const val FLUSH_TIMEOUT_MS = 3_000L
 
 /**
- * WebDAV 备份：连接配置与「立即备份」入口。恢复位于单独的二级页
- * （[SettingsSection.WEBDAV_RESTORE]），该页需先列出服务器上的备份供用户选择。
+ * WebDAV 备份。四行，自上而下就是使用顺序：
  *
- * ⚠️ 就地生效的控件一律置于二级页：主页入口行宽度受限，追加 `Switch` 会使标题折行。
+ * ```
+ * [启用 WebDAV 备份   (开关)]
+ * [配置              > ]  ← 点开弹窗填地址 / 文件夹 / 账号 / 密码
+ * [立即备份            ]  ← 副标题 = 最近一次备份的时间与数量
+ * [从备份中恢复      > ]
+ * ```
+ *
+ * 四行都用**朴素行首图标**（`SettingsActionRow`，非主页那种彩色圆底）；
+ * 尖括号只给「点了会去别处」的两行 —— 「立即备份」是就地触发，画尖括号是假话。
+ *
+ * ⚠️ **「确定」= 存盘 + 测试连接。** 单独摆一个「测试连接」按钮是多余的：
+ * 用户填完配置本来就要点确定，确定之后再要他点一次「测试」是同一个动作做两遍。
  */
 @Composable
 fun WebdavBackupScreen(
@@ -66,15 +81,84 @@ fun WebdavBackupScreen(
     val notice by viewModel.webdavNotice.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var editing by remember { mutableStateOf<WebdavField?>(null) }
-    var insecureCandidate by remember { mutableStateOf<String?>(null) }
+    var configOpen by rememberSaveable { mutableStateOf(false) }
+    var urlDraft by rememberSaveable { mutableStateOf("") }
+    var folderDraft by rememberSaveable { mutableStateOf("") }
+    var userDraft by rememberSaveable { mutableStateOf("") }
+    var passwordDraft by rememberSaveable { mutableStateOf("") }
+    var revealPassword by rememberSaveable { mutableStateOf(false) }
+
+    /** 正在测连接。期间弹窗不关、按钮禁用 —— 否则用户看不到「确定」被按下去了。 */
+    var testing by remember { mutableStateOf(false) }
 
     val configured = webdavConfigured(settings)
-    val idle = running == null
-    val ready = settings.enabled && configured && idle
-    // 浏览文件夹的门槛低于「可用」：只需能连上服务器，尚未选择文件夹也可进入
-    val browseReady = normalizeBase(settings.url).urlOrNull() != null && settings.user.isNotBlank()
+    val ready = settings.enabled && configured && running == null
     val last = stamp
+
+    // 从「选择文件夹」返回时，把选中的目录同步进草稿。不同步的话，回来一点「确定」
+    // 就会把它覆盖回打开弹窗时那份旧值。
+    //
+    // ⚠️ 只有弹窗开着才同步：否则用户在弹窗里手敲的文件夹会被任何一次落盘冲掉。
+    LaunchedEffect(settings.folder) {
+        if (configOpen) folderDraft = settings.folder
+    }
+
+    fun openConfig() {
+        urlDraft = settings.url
+        folderDraft = settings.folder
+        userDraft = settings.user
+        passwordDraft = settings.password
+        revealPassword = false
+        configOpen = true
+    }
+
+    /**
+     * 草稿落盘，并**等它真的写进去**。
+     *
+     * ⚠️ 必须等。VM 那四个 setter 走 `viewModelScope`，是异步的；不等的话：
+     * - 「确定」之后的测试读到的是**上一份**配置 —— 测了个寂寞，结果与用户刚填的内容无关；
+     * - 「浏览」跳过去时，文件夹页拿到的是旧地址（它的 `rootUrl` 只跟着 `settings.url` 走）。
+     *
+     * ⚠️ **只写真正变了的字段。** `setWebdavUrl` / `setWebdavFolder` 会清掉「上次备份」
+     * 时间戳（换了位置，那个时间戳就不指向这份备份了）—— 原样确认一遍不该把它抹掉。
+     */
+    suspend fun commitAndAwait(url: String, folder: String, user: String, password: String) {
+        if (url != settings.url) viewModel.setWebdavUrl(url)
+        if (folder != settings.folder) viewModel.setWebdavFolder(folder)
+        if (user != settings.user) viewModel.setWebdavUser(user)
+        if (password != settings.password) viewModel.setWebdavPassword(password)
+
+        // 超时兜底：DataStore 写失败时不能让「确定」永远卡在「正在连接…」
+        withTimeoutOrNull(FLUSH_TIMEOUT_MS) {
+            viewModel.webdavSettings.first {
+                it.url == url && it.folder == folder &&
+                    it.user == user && it.password == password
+            }
+        }
+    }
+
+    fun confirmConfig() {
+        val url = urlDraft.trim()
+        val folder = folderDraft.trim()
+        val user = userDraft.trim()
+        testing = true
+        scope.launch {
+            commitAndAwait(url, folder, user, passwordDraft)
+            // 测的是**已落盘**的配置：待测地址是「入口地址 + 文件夹」，拿草稿测会连到
+            // 一个还没保存的地方。`testWebdav` 自己就是读 store 的。
+            val ok = viewModel.testWebdav()
+            testing = false
+            configOpen = false
+            if (ok) {
+                // 成功不弹窗：弹窗关掉本身就是「配置被接受」的信号
+                viewModel.consumeWebdavNotice()
+            } else {
+                // ⚠️ 测试失败必须把总开关一起关掉：否则界面显示「已启用」，实际根本连不上。
+                // 失败原因留在 `webdavNotice` 里，由下面那个弹窗说明。
+                viewModel.setWebdavEnabled(false)
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.WEBDAV.title)
@@ -103,141 +187,93 @@ fun WebdavBackupScreen(
                 )
             }
 
+            // 开关一组、其余三个动作一组：同一组里放「要不要用」和「怎么用」，
+            // 四行会被读成平级的四个选项。
             SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "连接",
-                    subtitle = "仅支持 Basic 认证。",
-                    // 「测试连接」是次级动作，放头卡右侧，与其他页的重置类动作同一位置。
-                    action = {
-                        AppTextButton(
-                            enabled = ready,
-                            onClick = { scope.launch { viewModel.testWebdav() } },
-                        ) { Text("测试连接") }
-                    },
-                )
-                SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "启用 WebDAV 备份",
+                        // ⚠️ 保留「明文」：数据以明文放在用户自己的服务器上，是数据后果。
+                        subtitle = "收藏与分组，每天一份，明文存放。",
                         checked = settings.enabled,
                         onCheckedChange = viewModel::setWebdavEnabled,
                     )
                 }
-                // ⚠️ 二级页的行**一律不配图标**：同一类字段逐行加彩色圆底会构成视觉噪声。
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    SettingsRow(
-                        title = "服务器地址",
-                        valueText = settings.url.ifBlank { "未填写" },
-                        onClick = { editing = WebdavField.URL },
+            }
+
+            SettingsGroup {
+                SettingsCard(SettingsCardPosition.FIRST) {
+                    SettingsActionRow(
+                        title = "配置",
+                        icon = Icons.Outlined.Tune,
+                        subtitle = "输入 WebDAV 配置",
+                        // 进弹窗也是「去别处」，照样给尖括号
                         enabled = settings.enabled,
+                        trailing = { RowChevron(enabled = settings.enabled) },
+                        onClick = ::openConfig,
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
-                    SettingsRow(
-                        title = "文件夹",
-                        valueText = webdavFolderLabel(settings.folder),
-                        onClick = onOpenFolderPicker,
-                        // ⚠️ 列目录需能连上服务器，故必须已填地址与账号；否则进入后
-                        // 只能看到连接失败的空白页。
-                        enabled = settings.enabled && browseReady,
-                    )
-                }
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    SettingsRow(
-                        title = "账号",
-                        valueText = settings.user.ifBlank { "未填写" },
-                        onClick = { editing = WebdavField.USER },
-                        enabled = settings.enabled,
+                    // 动作行不用 `SettingsRow`：那个会给可跳转的行画尖括号，
+                    // 而这里只是就地触发一次备份。**也不给尖括号**，见 `RowChevron`。
+                    SettingsActionRow(
+                        title = "立即备份",
+                        icon = Icons.Outlined.CloudUpload,
+                        subtitle = when {
+                            running != null -> "正在${running?.label}…"
+                            last?.hasSuccess == true -> buildString {
+                                append("最近备份：")
+                                append(webdavStamp(last!!.okAt))
+                                append(" · 收藏 ${last!!.favorites} 本")
+                                append(" · 分组 ${last!!.groups} 个")
+                            }
+                            else -> "还没有备份过"
+                        },
+                        enabled = ready,
+                        onClick = viewModel::startBackup,
                     )
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
-                    SettingsRow(
-                        title = "密码",
-                        valueText = if (settings.password.isEmpty()) "未填写" else "已保存",
-                        onClick = { editing = WebdavField.PASSWORD },
-                        enabled = settings.enabled,
+                    SettingsActionRow(
+                        title = "从备份中恢复",
+                        icon = Icons.Outlined.CloudDownload,
+                        enabled = ready,
+                        trailing = { RowChevron(enabled = ready) },
+                        onClick = onOpenRestore,
                     )
                 }
-            }
-
-            // ⚠️ 分组与它的主动作按钮之间用 12dp，比组间距 28dp 紧，按钮才看得出属于上面那一组。
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                SettingsGroup {
-                    SettingsHeaderCard(
-                        position = SettingsCardPosition.FIRST,
-                        title = "备份",
-                        // ⚠️ 保留「明文」：数据以明文放在用户自己的服务器上，是数据后果。
-                        subtitle = "收藏与分组，每天一份，明文存放。不含图片。",
-                    )
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        val hasSuccess = last?.hasSuccess == true
-                        SettingsRow(
-                            title = "上次备份",
-                            subtitle = if (hasSuccess) {
-                                "收藏 ${last!!.favorites} 本 · 分组 ${last.groups} 个"
-                            } else {
-                                null
-                            },
-                            valueText = if (hasSuccess) webdavStamp(last!!.okAt) else "还没有备份过",
-                            valueEmphasis = hasSuccess,
-                            onClick = null,
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsRow(
-                            title = "从备份恢复",
-                            onClick = onOpenRestore,
-                            enabled = ready,
-                        )
-                    }
-                }
-
-                // 页面级主动作：通栏、直接铺在页面底上，不再包卡片（见 `PageActionButton`）。
-                PageActionButton(
-                    text = if (running == null) "立即备份" else "正在${running?.label}…",
-                    enabled = ready,
-                    onClick = viewModel::startBackup,
-                )
             }
         }
     }
 
-    editing?.let { field ->
-        WebdavFieldDialog(
-            field = field,
-            initial = field.current(settings),
-            onDismiss = { editing = null },
-            onConfirm = { value ->
-                if (field == WebdavField.URL && isInsecureHttp(value)) {
-                    // ⚠️ **不得关闭输入框**：在风险确认中选择「改用 https」时需退回该框，
-                    // 已输入的内容仍然保留。
-                    insecureCandidate = value
-                } else {
-                    field.save(viewModel, value)
-                    editing = null
+    if (configOpen) {
+        WebdavConfigDialog(
+            url = urlDraft,
+            onUrlChange = { urlDraft = it },
+            folder = folderDraft,
+            onFolderChange = { folderDraft = it },
+            user = userDraft,
+            onUserChange = { userDraft = it },
+            password = passwordDraft,
+            onPasswordChange = { passwordDraft = it },
+            revealed = revealPassword,
+            onToggleReveal = { revealPassword = !revealPassword },
+            busy = testing,
+            // 浏览要**先落盘并等一等**：文件夹页读的是 store 里的地址与账号，
+            // 草稿还没写进去的话它会拿着上一份配置去连。
+            onBrowse = {
+                scope.launch {
+                    commitAndAwait(
+                        urlDraft.trim(),
+                        folderDraft.trim(),
+                        userDraft.trim(),
+                        passwordDraft,
+                    )
+                    onOpenFolderPicker()
                 }
             },
-        )
-    }
-
-    insecureCandidate?.let { url ->
-        AlertDialog(
-            onDismissRequest = { insecureCandidate = null },
-            title = { Text("确定用 http:// 吗？") },
-            // ⚠️ 保留：这是安全后果。局域网 NAS 常常只能 http，所以给「仍然使用」而不是硬拦。
-            text = { Text("账号密码会明文传输，同一网络里的设备都能看到。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.setWebdavUrl(url)
-                        insecureCandidate = null
-                        editing = null
-                    },
-                ) { Text("仍然使用") }
-            },
-            dismissButton = {
-                TextButton(onClick = { insecureCandidate = null }) { Text("改用 https") }
-            },
+            onConfirm = ::confirmConfig,
+            onDismiss = { configOpen = false },
         )
     }
 
@@ -253,105 +289,61 @@ fun WebdavBackupScreen(
     }
 }
 
-/** 三个可编辑字段，差异仅在标题、校验规则与写入目标。 */
-private enum class WebdavField {
-    URL,
-    USER,
-    PASSWORD,
-    ;
-
-    fun label(): String = when (this) {
-        URL -> "服务器地址"
-        USER -> "账号"
-        PASSWORD -> "密码"
-    }
-
-    fun current(settings: WebdavSettings): String = when (this) {
-        URL -> settings.url
-        USER -> settings.user
-        PASSWORD -> settings.password
-    }
-
-    fun error(value: String): String? = when (this) {
-        URL -> webdavUrlError(value)
-        USER -> webdavUserError(value)
-        // 密码允许留空：部分 WebDAV 服务对本网开放访问
-        PASSWORD -> null
-    }
-
-    fun hint(value: String): String = when (this) {
-        URL -> "例如 https://dav.jianguoyun.com/dav/"
-        USER -> "多数网盘要用「应用密码」"
-        PASSWORD -> "可留空"
-    }
-
-    fun save(viewModel: SettingsViewModel, value: String) = when (this) {
-        URL -> viewModel.setWebdavUrl(value)
-        USER -> viewModel.setWebdavUser(value)
-        PASSWORD -> viewModel.setWebdavPassword(value)
-    }
-}
-
-/** 三个字段共用的输入弹层：`supportingText` 行内校验，有错时确认键直接禁用。 */
+/**
+ * 连接配置弹窗：地址 / 文件夹 / 账号 / 密码四个输入框 + 取消 / 确定。
+ *
+ * 控件与校验沿用的是原来的单字段弹窗（`OutlinedTextField` + `supportingText` 行内校验 +
+ * 密码「显示」开关），只是把四次输入合并到一次 —— 四个字段本来就属于同一件事，
+ * 逐个弹窗要开关四遍。
+ *
+ * ⚠️ **没有「测试连接」按钮**：「确定」就是测试。
+ */
 @Composable
-private fun WebdavFieldDialog(
-    field: WebdavField,
-    initial: String,
-    onConfirm: (String) -> Unit,
+private fun WebdavConfigDialog(
+    url: String,
+    onUrlChange: (String) -> Unit,
+    folder: String,
+    onFolderChange: (String) -> Unit,
+    user: String,
+    onUserChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    busy: Boolean,
+    onBrowse: () -> Unit,
+    onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember(field) { mutableStateOf(initial) }
-    var revealed by remember(field) { mutableStateOf(false) }
-    val error = field.error(text)
-    // 初始状态不显示「不能为空」：用户此时尚未执行任何操作
-    val showError = error != null && text.isNotEmpty()
-    val secret = field == WebdavField.PASSWORD
+    val urlError = webdavUrlError(url)
+    val userError = webdavUserError(user)
+    // 初始为空时不显示「不能为空」：用户此时尚未执行任何操作
+    val urlProblem = urlError?.takeIf { url.isNotEmpty() }
+    val userProblem = userError?.takeIf { user.isNotEmpty() }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(field.label()) },
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("连接配置") },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    value = url,
+                    onValueChange = onUrlChange,
                     singleLine = true,
-                    isError = showError,
-                    // ⚠️ 密码框必须提供「显示」入口：密码错误时无法核对掩码字符，
-                    // 只能整段重新输入。
-                    visualTransformation = if (secret && !revealed) {
-                        PasswordVisualTransformation()
-                    } else {
-                        VisualTransformation.None
-                    },
-                    trailingIcon = if (secret) {
-                        {
-                            IconButton(onClick = { revealed = !revealed }) {
-                                Icon(
-                                    imageVector = if (revealed) {
-                                        Icons.Outlined.VisibilityOff
-                                    } else {
-                                        Icons.Outlined.Visibility
-                                    },
-                                    contentDescription = if (revealed) "隐藏密码" else "显示密码",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = when (field) {
-                            WebdavField.URL -> KeyboardType.Uri
-                            WebdavField.USER -> KeyboardType.Email
-                            WebdavField.PASSWORD -> KeyboardType.Password
-                        },
-                    ),
+                    enabled = !busy,
+                    isError = urlProblem != null,
+                    label = { Text("服务器地址") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     supportingText = {
                         Text(
-                            text = if (showError) error.orEmpty() else field.hint(text),
-                            color = if (showError) {
+                            text = when {
+                                urlProblem != null -> urlProblem
+                                // ⚠️ 保留：这是安全后果。局域网 NAS 常常只能 http，
+                                // 所以只提示不硬拦。
+                                isInsecureHttp(url) -> "http:// 会把账号密码明文发出去。"
+                                else -> "例如 https://dav.jianguoyun.com/dav/"
+                            },
+                            color = if (urlProblem != null) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -359,14 +351,86 @@ private fun WebdavFieldDialog(
                         )
                     },
                 )
+
+                OutlinedTextField(
+                    value = folder,
+                    onValueChange = onFolderChange,
+                    singleLine = true,
+                    enabled = !busy,
+                    label = { Text("文件夹") },
+                    // 手敲路径很难猜，所以留着从服务器逐层点选的入口
+                    trailingIcon = {
+                        IconButton(onClick = onBrowse, enabled = !busy) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = "浏览服务器上的文件夹",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    supportingText = { Text("留空 = 直接用入口地址") },
+                )
+
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = onUserChange,
+                    singleLine = true,
+                    enabled = !busy,
+                    isError = userProblem != null,
+                    label = { Text("账号") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    supportingText = {
+                        Text(
+                            text = userProblem ?: "多数网盘要用「应用密码」",
+                            color = if (userProblem != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    singleLine = true,
+                    enabled = !busy,
+                    label = { Text("密码") },
+                    // ⚠️ 密码框必须提供「显示」入口：密码错误时无法核对掩码字符，
+                    // 只能整段重新输入。
+                    visualTransformation = if (revealed) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = onToggleReveal, enabled = !busy) {
+                            Icon(
+                                imageVector = if (revealed) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                                contentDescription = if (revealed) "隐藏密码" else "显示密码",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    supportingText = { Text("可留空") },
+                )
             }
         },
         confirmButton = {
+            // 「确定」= 存盘 + 测试连接，所以文案随测试状态走
             TextButton(
-                onClick = { onConfirm(text.trim()) },
-                enabled = error == null,
-            ) { Text("确定") }
+                onClick = onConfirm,
+                enabled = !busy && urlError == null && userError == null,
+            ) { Text(if (busy) "正在连接…" else "确定") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
+        },
     )
 }

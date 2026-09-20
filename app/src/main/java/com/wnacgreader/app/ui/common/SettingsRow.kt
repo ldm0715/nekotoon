@@ -1,7 +1,9 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -10,9 +12,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -68,15 +76,60 @@ fun SettingsRow(
             )
         }
 
-        // ⚠️ 不设置 size 与 padding，与 AVBox 一致，使用 Material 图标的默认边长。
         // ⚠️ 必须使用 `ChevronRight`（粗 V 形），不得改用 `KeyboardArrowRight`（细箭头带竖线）。
         if (onClick != null) {
-            Icon(
-                imageVector = Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            RowChevron(enabled = enabled)
         }
+    }
+}
+
+/**
+ * 卡片内一行**滑杆**设置：标题 + 右侧取值药丸 + 下方滑杆。取自 AVBox `SettingsSliderRow`。
+ *
+ * 用于取值连续、档位多的设置 —— 档位少（≤5）时应改用 [SettingsOptionRow] 逐个列出：
+ * 滑杆看不见「都有哪些档」，选项行能。
+ *
+ * ⚠️ 拖动期间**不要**调 `onValueChangeFinished` 之外的回调去落盘：取值来自
+ * `onValueChange`，落盘只在松手时发生（由调用方持有草稿值，见 StorageScreen）。
+ */
+@Composable
+fun SettingsSliderRow(
+    title: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    valueText: String? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowTitle(title = title, enabled = true, modifier = Modifier.weight(1f))
+            if (valueText != null) {
+                Spacer(Modifier.width(Spacing.lg))
+                SettingsValueBadge(valueText)
+            }
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            steps = steps,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.sm),
+        )
     }
 }
 
@@ -94,6 +147,11 @@ fun SettingsRow(
  *
  * ⚠️ 几何与 [SettingsRowShell] 一致（左右 16dp、上下 8dp、最小 64dp），
  * 否则同一组内的卡片高度不齐。
+ *
+ * @param subtitle 与 [SettingsRow] 同一套几何（标题下 4dp）。用于「立即备份」这类
+ *   需要带一句状态说明的动作行。
+ * @param titleTrailing 与 [SettingsSliderRow] 的取值药丸同一个位置：**标题那一行的右端**。
+ *   传 [SettingsValueBadge] 即可得到「跟缓存大小一样的标记」。副标题在下一行，不受影响。
  */
 @Composable
 fun SettingsActionRow(
@@ -102,18 +160,30 @@ fun SettingsActionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    subtitle: String? = null,
+    titleTrailing: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     SettingsRowShell(onClick = onClick, enabled = enabled, modifier = modifier) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            // ⚠️ 跟着禁用态一起变灰：行灰了、图标还是亮的，读出来就是「这一行能点」——
+            // 和 `RowChevron` 是同一条，两处必须一起改。
+            tint = disabledAware(MaterialTheme.colorScheme.onSurfaceVariant, enabled),
             modifier = Modifier
                 .padding(end = Spacing.md)
                 .size(Sizes.IconRow),
         )
-        RowTitle(title = title, enabled = enabled, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RowTitle(title = title, enabled = enabled, modifier = Modifier.weight(1f))
+                titleTrailing?.invoke()
+            }
+            if (!subtitle.isNullOrBlank()) {
+                RowSubtitle(text = subtitle, enabled = enabled)
+            }
+        }
         trailing?.invoke()
     }
 }

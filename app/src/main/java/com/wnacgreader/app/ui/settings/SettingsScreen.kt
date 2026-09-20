@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.data.net.DohProvider
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
@@ -78,16 +79,15 @@ fun SettingsScreen(
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
-    val dohEndpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
+    val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
-    val downloadLocationLabel by viewModel.downloadLocationLabel.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
-    val lastBackup by viewModel.lastBackup.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
     val uriHandler = LocalUriHandler.current
 
     // 「显示级别」抽屉的显示状态
     var workModeSheet by remember { mutableStateOf(false) }
+    var dohSheet by remember { mutableStateOf(false) }
 
     val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -158,10 +158,15 @@ fun SettingsScreen(
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
                         SettingsSwitchRow(
-                            title = "最近任务里隐藏",
+                            title = "最近任务隐藏内容",
                             icon = Icons.Outlined.Lock,
-                            // 开关本身已表达状态，仅在不可用时说明原因
-                            subtitle = if (recentsAvailable) null else "需要 Android 13",
+                            // 开关本身已表达状态。不可用时改说原因 —— 那时最需要知道的
+                            // 是「为什么开不了」，而不是「它本来能干什么」。
+                            subtitle = if (recentsAvailable) {
+                                "不显示 App 内的画面"
+                            } else {
+                                "需要 Android 13"
+                            },
                             checked = hideRecents,
                             onCheckedChange = viewModel::setHideRecents,
                             enabled = recentsAvailable,
@@ -182,12 +187,13 @@ fun SettingsScreen(
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
+                        // 五项固定单选，用抽屉而不开二级页
                         SettingsRow(
-                            title = "DoH 端点",
+                            title = "DoH",
                             icon = Icons.Outlined.Security,
                             subtitle = "加密 DNS 解析",
-                            valueText = "${dohEndpoints.size} 个",
-                            onClick = { onOpenSection(SettingsSection.DOH) },
+                            valueText = dohProvider.label,
+                            onClick = { dohSheet = true },
                         )
                     }
                 }
@@ -200,12 +206,14 @@ fun SettingsScreen(
                             title = "下载位置",
                             icon = Icons.Outlined.FolderOpen,
                             subtitle = "作品下载到哪里",
-                            // 仅报告「位置」与「是否正在迁移」，**不报告实际占用**：统计需
-                            // 遍历整个下载目录（SAF 下为多次 IPC），不得在每次进入设置页时执行。
+                            // 只报**档位**，不报路径：路径是长字符串，会把标题挤没，
+                            // 而它只在二级页里读得懂（那一页的副标题就是路径）。
+                            // ⚠️ 「迁移中…」必须盖过档位 —— 迁移期间 store 还指着**源**，
+                            // 这时报新档位是假话。
                             valueText = if (downloadLocation.migration != null) {
                                 "迁移中…"
                             } else {
-                                downloadLocationLabel
+                                downloadKindLabel(downloadLocation.treeUri)
                             },
                             onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
                         )
@@ -230,13 +238,10 @@ fun SettingsScreen(
                             title = "WebDAV 备份",
                             icon = Icons.Outlined.CloudSync,
                             subtitle = "备份到自己的服务器",
-                            // 该行是备份状态的唯一无意可见入口，因此失败信息必须显示，
-                            // 即使文案较短。
-                            valueText = webdavSummary(
-                                webdavSettings,
-                                lastBackup,
-                                System.currentTimeMillis(),
-                            ),
+                            // 只报「开没开」。备份成功/失败/还没填完这些只在二级页说 ——
+                            // 主页这一行要一眼看完，塞进「上次备份 3 天前 · 建议备份」这种
+                            // 摘要会把标题挤没，也让人以为这一行能直接备份。
+                            valueText = if (webdavSettings.enabled) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.WEBDAV) },
                         )
                     }
@@ -246,14 +251,13 @@ fun SettingsScreen(
             item("about") {
                 SettingsGroup {
                     SettingsCard(SettingsCardPosition.SINGLE) {
-                        // 跳转外部浏览器。**摘要仅写 `owner/repo`**，不写完整 URL：摘要格
-                        // 末尾省略，完整 URL 将被截断为 `https://github.com/ldm0715/wnacg…`，
-                        // 截去的正是仓库名。
+                        // 跳转外部浏览器。**不给 `valueText`** —— 行尾写完整 URL 会被截成
+                        // `https://github.com/ldm0715/wnacg…`，截掉的正是仓库名，
+                        // 留着等于写了个看不全的地址。
                         SettingsRow(
                             title = "GitHub 仓库",
                             icon = Icons.Outlined.Code,
-                            subtitle = "查看源代码",
-                            valueText = GITHUB_REPO,
+                            subtitle = "访问 GitHub 代码仓库",
                             // ⚠️ 必须捕获异常：`AndroidUriHandler.openUri` 直接调用
                             // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
                             // `ActivityNotFoundException`。
@@ -274,7 +278,28 @@ fun SettingsScreen(
             onDismiss = { workModeSheet = false },
         )
     }
+
+    if (dohSheet) {
+        SettingsOptionSheet(
+            title = "DoH",
+            options = DohProvider.entries.map { SettingsOption(label = it.label) },
+            selectedIndex = DohProvider.entries.indexOf(dohProvider),
+            onSelect = { viewModel.setDohProvider(DohProvider.entries[it]) },
+            onDismiss = { dohSheet = false },
+            footnote = DOH_HELP,
+        )
+    }
 }
+
+/**
+ * DoH 抽屉的脚注。原本挂在二级页顶栏的 ⓘ 里，那一页取消后挪到这里。
+ *
+ * ⚠️ 第二句不能删：图片域名不可达是**域名本身不存在**，不是 DNS 被污染，
+ * 与本页的设置无关 —— 不说明的话，换了 DoH 仍加载不出封面会被当成这项没生效。
+ */
+private const val DOH_HELP =
+    "仅当系统 DNS 解析失败时用它兜底。\n" +
+        "图片域名本来就不存在于 DNS，走的是「切换线路」里的域名替换，与这里无关。"
 
 /**
  * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸。**取自 AVBox**。
@@ -339,14 +364,16 @@ private fun AppInfoCard(version: String) {
 /**
  * 「显示级别」的选项。
  *
- * ⚠️ 「马赛克」那条说明不得删：原图仍会下载并写入磁盘缓存，这从名字上看不出来，
- * 而它正是「马赛克」与「不出图」的区别 —— 顾虑是「这台机器上不能留东西」的人得选后者。
+ * ⚠️ 「马赛克」那条**不再提原图仍会缓存**（用户 2026-09-20 明确要求删掉）。
+ * 「马赛克」与「不出图」的差别现在只由后者自己那句话（「不下载任何图片」）承担 ——
+ * 首次启动那个向导（`WorkModeDialog`）里还留着完整说明，顾虑「本机不能留东西」的人
+ * 在那里仍看得见。
  */
 private fun workModeOptions(): List<SettingsOption> = listOf(
-    SettingsOption(label = WorkMode.OFF.summary()),
+    SettingsOption(label = WorkMode.OFF.summary(), description = "正常加载图片"),
     SettingsOption(
         label = WorkMode.MOSAIC.summary(),
-        description = "封面打码、标题脱敏。原图仍会下载到缓存。",
+        description = "封面打码、标题脱敏。",
     ),
     SettingsOption(
         label = WorkMode.NO_IMAGES.summary(),
@@ -409,6 +436,3 @@ private fun rememberAppVersion(): String {
  * 修改仓库地址时只需修改此处。
  */
 private const val GITHUB_URL = "https://github.com/ldm0715/wnacgReader"
-
-/** 行摘要中显示的 `owner/repo`，由 [GITHUB_URL] 截取，避免两处字面量不一致。 */
-private val GITHUB_REPO = GITHUB_URL.removePrefix("https://github.com/")

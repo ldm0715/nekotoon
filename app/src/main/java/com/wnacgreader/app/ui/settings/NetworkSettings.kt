@@ -1,51 +1,37 @@
 package com.wnacgreader.app.ui.settings
 
 import android.os.SystemClock
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.wnacgreader.app.data.net.DohDns
 import com.wnacgreader.app.data.net.LineManager
-import com.wnacgreader.app.data.net.normalizeDohEndpoint
 import com.wnacgreader.app.ui.common.AppTopBar
-import com.wnacgreader.app.ui.common.NoticeTone
 import com.wnacgreader.app.ui.common.RouteListItem
-import com.wnacgreader.app.ui.common.SettingsActionRow
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsGroup
@@ -60,7 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 线路页（接口线路与图片线路合并为一页）与 DoH 页。
+ * 线路页（接口线路与图片线路合并为一页）。
  *
  * 两组配置**相互独立**：接口使用哪条线路与图片使用哪个域名互不影响，该关系仅记录在顶栏 ⓘ 中。
  * 各组的 ↻ 位于头部卡的 `action` 槽（[SettingsHeaderCard]），顶栏只保留返回与 ⓘ。
@@ -88,13 +74,9 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            // ⚠️ 保留且使用 `Caution` 档：反复测速会被限流，这条从按钮本身看不出来。
-            // 出错时另起一条 `Warning` 档横幅，权重高于常驻提醒。
-            // 两条横幅之间只留 8dp，它们是同一块「提示区」，不是两个分组。
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                WarningBanner(text = "反复测速会被限流，出问题时再测。", tone = NoticeTone.Caution)
-                lines.lastError?.let { WarningBanner(it) }
-            }
+            // 只在真的出错时出现。原先常驻的「反复测速会被限流」提示已移除 ——
+            // 那句话对日常使用只是噪声，理由写在顶栏 ⓘ 里。
+            lines.lastError?.let { WarningBanner(text = it) }
 
             SettingsGroup {
                 SettingsHeaderCard(
@@ -184,201 +166,6 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 }
 
-@Composable
-internal fun DohSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
-    val endpoints by viewModel.dohEndpoints.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<String?>(null) }
-
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(
-            onBack = onBack,
-            title = SettingsSection.DOH.title,
-            actions = { HelpDialogButton(DOH_HELP) },
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 内边距由**页面**提供，卡片自身不带
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
-            SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "端点",
-                    subtitle = "从上到下依次尝试，长按删除。",
-                    // 「恢复默认」是次级动作，放头卡右侧，与线路页的 ↺ 同一位置。
-                    // ⚠️ 始终显示、已是默认时置灰：「按钮不存在」与「当前已是默认」两种状态无法区分。
-                    action = {
-                        ResetButton(
-                            enabled = endpoints != DohDns.DEFAULT_ENDPOINTS,
-                            description = "恢复默认端点",
-                            onClick = viewModel::resetDohEndpoints,
-                        )
-                    },
-                )
-                endpoints.forEachIndexed { index, endpoint ->
-                    // 末尾还有一行「添加端点」，故列表行都不是 LAST
-                    SettingsCard(settingsCardPosition(index + 1, endpoints.size + 2)) {
-                        DohRow(
-                            order = index + 1,
-                            value = endpoint,
-                            // ⚠️ 最后一条**不可删除**：`dohEndpoints` 的语义为「空 = 使用内置默认」，
-                            // 删除最后一条不会得到空列表，而是静默恢复为默认值。
-                            onLongClick = if (endpoints.size > 1) {
-                                { deleting = endpoint }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-                // 「添加一项」统一做成列表卡的最后一行，不做悬在卡片里的按钮（见 `SettingsActionRow`）。
-                SettingsCard(SettingsCardPosition.LAST) {
-                    SettingsActionRow(
-                        title = "添加端点",
-                        icon = Icons.Outlined.Add,
-                        onClick = { adding = true },
-                    )
-                }
-            }
-        }
-    }
-
-    if (adding) {
-        AddDohDialog(
-            onDismiss = { adding = false },
-            onAdd = { raw ->
-                viewModel.addDohEndpoint(raw)
-                adding = false
-            },
-        )
-    }
-
-    deleting?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("删除这个端点？") },
-            text = { Text(target) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.removeDohEndpoint(target)
-                        deleting = null
-                    },
-                ) { Text("删除") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text("取消") }
-            },
-        )
-    }
-}
-
-/**
- * 端点列表中的一行：序号 + 地址。序号承载「自上而下依次尝试」的顺序语义。
- * [onLongClick] 为 `null` 时整行不可交互（即最后一条）；短按无响应。
- *
- * ⚠️ 几何参数对齐 `SettingsRowShell`（水平 16dp、垂直 8dp、最小 64dp）；分组内**不得绘制分割线**，
- * 行间距由 2dp 卡缝提供。**不得重新引入 `HorizontalDivider`**。
- */
-@Composable
-private fun DohRow(
-    order: Int,
-    value: String,
-    onLongClick: (() -> Unit)?,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = Sizes.SettingsRowMin)
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        onClick = {},
-                        onLongClickLabel = "删除",
-                        onLongClick = onLongClick,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "$order",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(ORDER_WIDTH),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = Spacing.sm),
-        )
-    }
-}
-
-/** 序号列的宽度。两位数以内足够。 */
-private val ORDER_WIDTH = 16.dp
-
-/**
- * 「添加端点」对话框。输入框 + 行内提示 + 确认键按校验结果禁用，与 `ui/common/GroupNameDialog.kt` 一致。
- *
- * ⚠️ 默认提示必须说明「不写协议时会自动补全」：否则输入 `doh.pub/dns-query` 后
- * 列表显示 `https://doh.pub/dns-query`，会被理解为内容遭到修改。
- */
-@Composable
-private fun AddDohDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    // 界面与 ViewModel 均使用**同一**规范化函数判空，不会出现按钮可点却无法添加的情况。
-    val normalized = normalizeDohEndpoint(text)
-    val blank = text.isBlank()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("添加 DoH 端点") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                placeholder = { Text("doh.example.com/dns-query") },
-                // ⚠️ 非空时回显规范化结果：不写协议会自动补 https://，不回显会被理解为内容被改了。
-                supportingText = if (blank) {
-                    null
-                } else {
-                    {
-                        Text(
-                            text = normalized ?: "地址无效",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { normalized?.let(onAdd) },
-                enabled = normalized != null,
-            ) { Text("添加") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
-
 /**
  * 分组标题右侧的测速按钮。三种状态共用同一个 48dp 槽位（宽度不变）：转圈、剩余秒数、↻。
  *
@@ -456,8 +243,6 @@ private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Un
     }
 }
 
-// ---------------- 折叠的说明文字 ----------------
-
 /**
  * 接口线路与图片线路共用一份说明：顶栏只有一个 ⓘ，而「两组配置相互独立」这一信息
  * 必须保留在页面上。
@@ -473,10 +258,4 @@ private val LINES_HELP = """
 
 「可达」只表示能连上，不代表接口返回成功。
 图片域名会自动拼上原图子域，这里只显示裸域名。
-""".trimIndent()
-
-private val DOH_HELP = """
-仅在系统 DNS 失败时使用。
-
-图片域名（wnacg.download 一类）本身就不存在于 DNS，靠的是上一页的域名替换，与 DoH 无关。
 """.trimIndent()

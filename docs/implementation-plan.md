@@ -187,6 +187,11 @@ wnacgReader/
         │       │                             内容包在两层启动门里，由外到内：
         │       │                             `AppLockGate` → `ProxyGate` → `AppNavHost`
         │       │                             （两层都是**替换**内容而不是叠加，见 app-lock.md / proxy-guard.md）
+        │       │                          ⚠️ 两层都读**冷启动快照**（`AppContainer.lockStateAtLaunch` /
+        │       │                             `proxyGuardAtLaunch`），不实时订阅 store —— 实时值会让门的
+        │       │                             `when` 分支翻转，而 `Off`/`On` 是两个分支组，Compose 会把整个
+        │       │                             `content()` 拆掉重建（拨一下开关整个应用刷新一遍）。
+        │       │                             `content()` 在那个 `when` 里**只能出现一次**
         │       ├── di/AppContainer.kt     手写依赖容器（不用 Hilt）
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
@@ -350,14 +355,20 @@ wnacgReader/
         │           │                      DownloadsViewModel · DownloadsUiState
         │           └── settings/          SettingsScreen（入口行列表，6 组：
         │                                  外观 / 隐私 / 网络 / 存储 / 备份 / 关于）
-        │                                  ⚠️「关于」= 版本（灰行）+ GitHub 仓库（跳浏览器），
+        │                                  ⚠️「关于」= GitHub 仓库（跳浏览器），
         │                                     仓库地址是 `GITHUB_URL` 一个字面量、无第二来源
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
-        │                                  各自标题右侧一个 ↻；DoH 端点 = 列表 + 长按删 + 添加弹窗）
-        │                                  ProxyGuardScreen（代理检测）· StorageScreen ★（存储管理：
-        │                                  整体堆叠条 + 明细 + 缓存上限 + 清缓存）
-        │                                  WebdavBackupScreen ★（配置 + 「立即备份」）/ WebdavRestoreScreen ★
+        │                                  各自标题右侧一个 ↻；DoH 走设置主页的抽屉，五项固定单选）
+        │                                  ProxyGuardScreen（代理检测，★ 开关与当前状态**分两组**）
+        │                                  StorageScreen ★（存储管理：堆叠条 + 五行明细 + 「共 X」（靠右）
+        │                                  + 清除图片缓存行（大小是右端药丸）+ 去下载页管理行
+        │                                  + 缓存上限滑杆）
+        │                                  DownloadLocationScreen ★（只有两行：恢复默认位置 / 选择文件夹，
+        │                                  档位是标题行右端的小标记、路径是副标题；迁移进度另起一组）
+        │                                  WebdavBackupScreen ★（四行两组：启用开关 / 配置 · 立即备份 ·
+        │                                  从备份中恢复；「配置」是一个弹窗填四个字段，**确定即测试**）
+        │                                  WebdavRestoreScreen ★
         │                                  WebdavFolderScreen ★（从入口地址逐层浏览 + MKCOL 新建文件夹）
         │                                  WebdavFormat ★（摘要 / 相对日期 / 行内校验，**全纯函数**）
         │                                  ⚠️ 备份这一组是**手动**的：没有任何自动触发。
@@ -368,7 +379,13 @@ wnacgReader/
         │                                     不是禁止；https 之外的路径上一次都没有
         │                                  SettingsSection（二级页枚举）· SettingsViewModel
         │                                  ⚠️ 主页**只放入口行**，就地生效的控件一律进二级页
+        │                                  主页两行只报「分类」：下载位置报档位、WebDAV 报开/关
         │                                  ⚠️ 二级页用 SettingSection 分区（弱色小标题 + 卡片）
+        │                                  ⚠️ **间距与行高各自只有一个值**：标题↔说明 4dp
+        │                                     (`RowSubtitle`)、行高 64dp (`Sizes.SettingsRowMin`)。
+        │                                     内容卡上下 8dp（`SettingsContentCard`），只有主题页传 16dp。
+        │                                     说明文字过长**换行撑开**，不省略号
+        │                                  ⚠️ 要「松一点」加**卡片**的边距，不要动里面的元素尺寸
         │                                  ⚠️ 探测方法一律 `suspend`，由页面用
         │                                     `rememberCoroutineScope()` 起 —— 离开页面就停
         │                                  ⚠️ 备份/恢复**不走 viewModelScope 走 appScope** ——
@@ -382,7 +399,6 @@ wnacgReader/
             ├── data/net/ImageCacheKeyTest.kt
             ├── data/net/ImageHostMapperTest.kt
             ├── data/net/OrderedImgDomainsTest.kt
-            ├── data/net/DohEndpointTest.kt       ⚠️ 端点规范化：空输入、自动补协议、不校验主机名
             ├── data/net/ProxyStatusTest.kt        ⚠️ 钉死 fail-safe 方向：读不到系统状态＝照常拦
             ├── data/net/RetryBackoffTest.kt
             ├── data/prefs/ReaderModeParseTest.kt
@@ -466,7 +482,7 @@ wnacgReader/
 ```kotlin
 class DohDns(
     private val client: OkHttpClient,        // 必须是**不挂本 Dns 的**独立 client
-    initialEndpoints: List<String> = DEFAULT_ENDPOINTS,
+    initialEndpoint: String? = DohProvider.DEFAULT.endpoint,
     private val bootstrap: Dns = Dns.SYSTEM,
     private val ttlMillis: Long = 5 * 60_000,
 ) : Dns {
@@ -474,7 +490,7 @@ class DohDns(
         // ① 系统 DNS 优先 —— 快，且本机网络下够用
         runCatching { bootstrap.lookup(hostname) }.getOrNull()
             ?.takeIf { it.isNotEmpty() }?.let { return cache(hostname, it) }
-        // ② 逐个 DoH 端点兜底，全失败才抛 UnknownHostException
+        // ② 用户选中的那一个 DoH 端点兜底；端点为 null（选了「关」）就直接抛
         ...
     }
 }
@@ -484,7 +500,10 @@ class DohDns(
 
 - **DoH 端点本身要先用系统 DNS 解析**（bootstrap），否则死循环
 - 解析结果**带 TTL 缓存**，不要每次请求都打 DoH
-- 端点**可配置**（存 DataStore，运行时能换），默认国内端点在前、`1.1.1.1` 垫底
+- 端点是**单个、用户可换**（存 DataStore）。设置页只有五项固定单选（`DohProvider`），
+  **不提供手敲 / 增删** —— 曾经的「列表 + 长按删 + 添加弹窗」已废弃
+- 「关」是**合法配置**：此时本解析器退化成纯系统 DNS 透传。不要再塞默认端点兜底，
+  那会让设置页上的「关」变成骗人的选项
 - 同时挂到 API 的 OkHttpClient **和** Coil 的 ImageLoader 上
 - 用 RFC 8484 的 **DNS wire format**（`application/dns-message`），别依赖某家的 JSON 方言
 

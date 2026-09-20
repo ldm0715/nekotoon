@@ -5,11 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -44,6 +40,9 @@ private const val LOCK_AFTER_MS = 60_000L
  * - [AppLockState.Off] —— 确实没设锁，直接进。
  * - [AppLockState.On] —— 看 [LockViewModel.unlocked]。
  *
+ * ⚠️ **三个分支都写在一个 `when` 里，而 `content()` 只出现一次。** 见下面那段注释：
+ * 让 `Off` 和 `On` 各自调一次 `content()`，状态一变整个内容就被拆掉重建。
+ *
  * @param onExit 输错满 5 次时调用。由宿主传进来（`finish()`），门本身不持有 Activity。
  */
 @Composable
@@ -54,24 +53,14 @@ fun AppLockGate(
     content: @Composable () -> Unit,
 ) {
     val viewModel: LockViewModel = viewModel()
-    val state by container.lockStore.state
-        .collectAsStateWithLifecycle(initialValue = AppLockState.Unknown)
+    // ⚠️ 读的是**冷启动快照**（`AppContainer.lockStateAtLaunch`），不是实时的 `lockStore.state`。
+    // 实时值会让下面的 `when` 分支在用户拨设置页那个开关时翻一次，
+    // Compose 把整个 `content()` 拆掉重建 —— 表现就是「一开/一关启动密码，应用刷新一遍」。
+    // 运行时改的锁一律**下次冷启动生效**，和「启动时检查代理」同一套。
+    val state by container.lockStateAtLaunch.collectAsStateWithLifecycle()
     val biometricEnabled by container.lockStore.biometricEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val biometric = rememberBiometricUnlock()
-
-    /**
-     * 首帧读回来之前先不管；**第一次**拿到确定值只记一笔，之后再变就是用户在现场改的。
-     *
-     * 为什么需要这个：用户在设置里**刚设好**密码时，`state` 会从 `Off` 变成 `On`。
-     * 不特殊处理的话 `unlocked` 还是 false，门会当场把刚设完密码的用户锁在外面 ——
-     * 明明他一秒前还在用这个 App。运行期间发生的状态变化一律当成「他自己改的」。
-     */
-    var initialStateResolved by remember { mutableStateOf(false) }
-    LaunchedEffect(state) {
-        if (state == AppLockState.Unknown) return@LaunchedEffect
-        if (initialStateResolved) viewModel.markUnlocked() else initialStateResolved = true
-    }
 
     // 离开超过 LOCK_AFTER_MS 再回来 → 重新上锁。
     //
@@ -95,25 +84,25 @@ fun AppLockGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val on = state as? AppLockState.On
+
     Box(modifier.fillMaxSize()) {
-        when (val current = state) {
+        // ⚠️ `content()` **只能有这一个调用点**。写成
+        // `when (state) { Off -> content(); is On -> if (unlocked) content() else LockScreen() }`
+        // 会让 `Off` 与 `On` 落在两个不同的分支组里：状态一变，整个内容就被拆掉重建。
+        when {
             // 还没读回来 —— 空着。主题那层 Surface 已经铺了底色，看起来就是启动闪一下
-            AppLockState.Unknown -> Unit
+            state == AppLockState.Unknown -> Unit
 
-            AppLockState.Off -> content()
+            on != null && !viewModel.unlocked -> LockScreen(
+                viewModel = viewModel,
+                credential = on.credential,
+                onExit = onExit,
+                biometric = biometric,
+                biometricEnabled = biometricEnabled,
+            )
 
-            is AppLockState.On ->
-                if (viewModel.unlocked) {
-                    content()
-                } else {
-                    LockScreen(
-                        viewModel = viewModel,
-                        credential = current.credential,
-                        onExit = onExit,
-                        biometric = biometric,
-                        biometricEnabled = biometricEnabled,
-                    )
-                }
+            else -> content()
         }
     }
 }

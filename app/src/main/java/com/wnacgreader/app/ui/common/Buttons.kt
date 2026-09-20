@@ -3,6 +3,7 @@ package com.wnacgreader.app.ui.common
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,29 @@ fun SecondaryButton(
     )
 }
 
+/**
+ * **实心但不用主色**的按钮：`secondaryContainer` 底 + `onSecondaryContainer` 字。
+ *
+ * 用于「破坏性 / 中途取消」这类**不该抢主色、但必须一眼看出是个按钮**的动作。
+ * 这类动作原先是描边（空心的），在设置页上被读成「不能点」—— 空心的边缘在一屏实心卡片里
+ * 太像置灰。要「更轻」请用 [AppTextButton]（文字按钮），**不要**退回描边。
+ */
+@Composable
+fun TonalButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = AppShapes.Button,
+        content = content,
+    )
+}
+
 /** 文字按钮同理 —— 形状不影响外观，但影响涟漪的裁切范围。 */
 @Composable
 fun AppTextButton(
@@ -76,7 +100,9 @@ fun AppTextButton(
  * 视觉断层（这是本次重构要消除的问题）。次级动作（重置等）放分区头卡右侧
  * （[SettingsHeaderCard] 的 `action`）。
  *
- * @param primary `true` 用主色实心按钮；`false` 用描边按钮（破坏性 / 次要动作）。
+ * @param primary `true` 用主色实心按钮；`false` 用 **tonal 实心按钮**（破坏性 / 中途取消）。
+ *   ⚠️ **不要改回描边按钮**：设置页上「空心」会被读成「这一项不能点」（用户当场报过，
+ *   见 `download-location-saf.md`）。tonal 一样不用主色，但它是实心的。
  */
 @Composable
 fun PageActionButton(
@@ -91,7 +117,7 @@ fun PageActionButton(
             Text(text)
         }
     } else {
-        SecondaryButton(onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled) {
+        TonalButton(onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled) {
             Text(text)
         }
     }

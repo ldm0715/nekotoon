@@ -36,6 +36,8 @@ data class SettingsOption(
  * （浅色 tone 100），面板会比卡片还亮，卡片反而塌进面板。
  *
  * 选中态由文字主色化与右侧单选圈共同表达，不使用底色。
+ *
+ * @param footnote 选项之下的一段说明。用于承载原本挂在二级页顶栏 ⓘ 里的文字。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +47,7 @@ fun SettingsOptionSheet(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
+    footnote: String? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -87,6 +90,19 @@ fun SettingsOptionSheet(
                     }
                 }
             }
+
+            if (!footnote.isNullOrBlank()) {
+                Text(
+                    text = footnote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = Spacing.lg,
+                        end = Spacing.lg,
+                        top = Spacing.lg,
+                    ),
+                )
+            }
         }
     }
 }
@@ -94,11 +110,14 @@ fun SettingsOptionSheet(
 /**
  * 抽屉内的单选项行：标题、可选说明与右侧单选圈。取自 AVBox。
  *
- * ⚠️ 最小行高为 56dp，低于常规设置行的 64dp：本组件没有图标底与副标题，
- * 按 64dp 排布会留出过多空白。
+ * 行高与其它设置行同为 [Sizes.SettingsRowMin]，**不另设更矮的一档** ——
+ * 同一屏里混着两种行高，看起来就是「有几条莫名奇妙高一截」。
  *
  * ⚠️ 不配置圆形图标底。同类选项逐行添加图标会产生视觉噪声。单选圈的 `onClick`
  * 传 `null`，避免整行与单选圈各自触发一次。
+ *
+ * @param enabled 传 `false` 时整行不可点，文字与单选圈一并置灰。用于被上级开关挡住、
+ *   但仍需让用户看见的选项：直接不绘制会让用户不知道关掉总开关后少的是什么。
  */
 @Composable
 fun SettingsOptionRow(
@@ -107,12 +126,12 @@ fun SettingsOptionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     description: String? = null,
+    enabled: Boolean = true,
 ) {
     SettingsRowShell(
         onClick = onClick,
-        enabled = true,
+        enabled = enabled,
         modifier = modifier,
-        minHeight = Sizes.SettingsOptionRowMin,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -120,21 +139,23 @@ fun SettingsOptionRow(
                 style = MaterialTheme.typography.titleMedium,
                 // 同 RowTitle：本项目的 titleMedium 为 SemiBold，此处覆盖回 AVBox 的 Medium
                 fontWeight = FontWeight.Medium,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+                color = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    selected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
                 },
             )
             if (!description.isNullOrBlank()) {
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (enabled) 1f else 0.38f,
+                    ),
                     modifier = Modifier.padding(top = Spacing.xs),
                 )
             }
         }
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
     }
 }

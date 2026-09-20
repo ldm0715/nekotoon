@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -34,13 +33,12 @@ import com.wnacgreader.app.data.prefs.patternError
 import com.wnacgreader.app.data.prefs.pinError
 import com.wnacgreader.app.data.prefs.verify
 import com.wnacgreader.app.ui.common.AppTopBar
-import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
-import com.wnacgreader.app.ui.common.SettingsContentCard
 import com.wnacgreader.app.ui.common.SettingsGroup
 import com.wnacgreader.app.ui.common.SettingsOptionRow
 import com.wnacgreader.app.ui.common.SettingsSwitchRow
+import com.wnacgreader.app.ui.common.settingsCardPosition
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,6 +61,9 @@ private enum class Stage {
 
 /**
  * 启动密码的设置流程。整页自成一级（`SettingsSection.APP_LOCK`），自带顶栏。
+ *
+ * 页面 = 顶上一个总开关 + 三种解锁方式（数字 / 手势 / 指纹），关掉总开关时后三行整块置灰。
+ * 总开关代表「有没有锁」，所以在真正存下凭据之前它只是一段临时状态（[pendingEnable]）。
  *
  * ⚠️ **已设置过时必须先验证原凭据** —— 否则持有已解锁设备者可直接进入设置关闭该锁；
  * 连续失败 5 次退出本页。整个流程仅在最后一步落盘，返回键一律直接退出。
@@ -89,6 +90,16 @@ fun LockSetupScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var verifyLeft by remember { mutableIntStateOf(MAX_ATTEMPTS) }
     var confirmDisable by remember { mutableStateOf(false) }
+
+    /**
+     * 总开关已打开、但还没设过凭据的中间态。
+     *
+     * 开关表达的是「有没有锁」，落到持久化上就是 [current] 是否存在。用户打开了开关却没挑
+     * 解锁方式就退出，本页连同这个标记一起销毁，开关自然回到关闭 —— 不会留下
+     * 「开关开着但没有密码」这种进不去的状态。
+     */
+    var pendingEnable by remember { mutableStateOf(false) }
+    val lockEnabled = current != null || pendingEnable
 
     /** 正在计算哈希。PBKDF2 为同步阻塞，期间需阻止重复提交。 */
     var verifying by remember { mutableStateOf(false) }
@@ -180,6 +191,15 @@ fun LockSetupScreen(
         if (stage == Stage.CHOOSE) {
             ChooseStage(
                 current = current,
+                lockEnabled = lockEnabled,
+                onToggleEnabled = { want ->
+                    when {
+                        want -> pendingEnable = true
+                        // 已经设过锁，关掉等于删除凭据，必须二次确认
+                        current != null -> confirmDisable = true
+                        else -> pendingEnable = false
+                    }
+                },
                 biometricEnabled = biometricEnabled,
                 biometricAvailable = biometric?.isAvailable() == true,
                 onPick = { picked ->
@@ -189,7 +209,6 @@ fun LockSetupScreen(
                     stage = Stage.ENTER
                 },
                 onBiometricChange = onBiometricChange,
-                onDisable = { confirmDisable = true },
             )
         } else {
             // 输入步骤内容居中，使视线落在输入区；「选择方式」步骤为顶对齐列表
@@ -279,17 +298,20 @@ fun LockSetupScreen(
 /**
  * 选择解锁方式。版式同 `ThemeSection`：**一行一张卡，卡间 2dp**。
  *
- * 「方式」与「指纹」分为两组：前者是主凭据（必需、二选一），后者是从属的快捷方式
- * （可选）；并入同一组会被读作三个平级选项。
+ * **分为两组**：总开关一组，三种解锁方式一组。开关是「这一页要不要锁」，
+ * 下面三行是「用什么解锁」—— 同一组里放这两件事，四行会被读成平级的四个选项。
+ *
+ * @param lockEnabled 总开关。传 `false` 时下面三行整块置灰不可点。
  */
 @Composable
 private fun ChooseStage(
     current: LockCredential?,
+    lockEnabled: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
     onPick: (LockMethod) -> Unit,
     onBiometricChange: (Boolean) -> Unit,
-    onDisable: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -299,47 +321,56 @@ private fun ChooseStage(
         verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
     ) {
         SettingsGroup {
-            SettingsCard(SettingsCardPosition.FIRST) {
+            SettingsCard(SettingsCardPosition.SINGLE) {
+                SettingsSwitchRow(
+                    title = "开启启动密码",
+                    // ⚠️ 必须写明「下次启动才生效」：门禁读的是冷启动快照（见 `AppLockGate`），
+                    // 本次会话内开关不会改变已经进来的这趟 —— 不写用户会以为它没生效。
+                    subtitle = "打开应用时验证身份。下次启动才生效。",
+                    checked = lockEnabled,
+                    onCheckedChange = onToggleEnabled,
+                )
+            }
+        }
+
+        // 指纹那一行只在设备录了指纹时出现，故行数在运行期确定
+        val rowCount = if (biometricAvailable) 3 else 2
+        SettingsGroup {
+            SettingsCard(settingsCardPosition(0, rowCount)) {
                 SettingsOptionRow(
                     title = "数字密码",
                     description = "六位数字。不能是全同或连号。",
                     selected = current?.lockMethod == LockMethod.PIN,
+                    enabled = lockEnabled,
                     onClick = { onPick(LockMethod.PIN) },
                 )
             }
-            SettingsCard(SettingsCardPosition.LAST) {
+            SettingsCard(settingsCardPosition(1, rowCount)) {
                 SettingsOptionRow(
                     title = "手势密码",
                     description = "九宫格，至少连 $PATTERN_MIN_DOTS 个点。",
                     selected = current?.lockMethod == LockMethod.PATTERN,
+                    enabled = lockEnabled,
                     onClick = { onPick(LockMethod.PATTERN) },
                 )
             }
-        }
-
-        // 指纹仅在**已设置主凭据**时有效，且任何情况下都不能作为唯一凭据
-        if (current != null && biometricAvailable) {
-            SettingsGroup {
-                SettingsCard(SettingsCardPosition.SINGLE) {
+            if (biometricAvailable) {
+                SettingsCard(settingsCardPosition(2, rowCount)) {
                     SettingsSwitchRow(
                         title = "指纹解锁",
-                        subtitle = "开锁屏时优先停在指纹那一栏；识别不了随时可以切回主密码。",
+                        // 指纹只是快捷方式，**主凭据不能省**（见 `app-lock.md`）。
+                        // ⚠️ 所以开关的启用条件是「真的存了凭据」，不是「总开关开着」——
+                        // 后者在「刚打开总开关、还没挑方式」时也成立，会做出
+                        // 「开着指纹却没有密码」这种说不通的状态。
+                        subtitle = if (current != null) {
+                            "使用设备录入的指纹"
+                        } else {
+                            "先设置数字密码或手势密码"
+                        },
                         checked = biometricEnabled,
                         onCheckedChange = onBiometricChange,
+                        enabled = current != null,
                     )
-                }
-            }
-        }
-
-        if (current != null) {
-            SettingsGroup {
-                SettingsContentCard(position = SettingsCardPosition.SINGLE) {
-                    SecondaryButton(
-                        onClick = onDisable,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("关闭启动密码")
-                    }
                 }
             }
         }

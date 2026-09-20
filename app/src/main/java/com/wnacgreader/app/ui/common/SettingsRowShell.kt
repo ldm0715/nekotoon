@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,6 +25,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
@@ -105,15 +110,19 @@ internal fun RowTitle(title: String, enabled: Boolean, modifier: Modifier = Modi
     )
 }
 
-/** 行的副标题：说明该项的用途。文字应简短，较长的说明移入二级页。 */
+/**
+ * 行的副标题：说明该项的用途。
+ *
+ * ⚠️ **不设 `maxLines`**：说明写长一点就换行、把行撑高，不要省略号。
+ * 被截掉的恰恰是「这条要说明什么」，而说明本身就是这一行的信息量所在。
+ * 标题仍然单行省略 —— 标题是可以从上下文认出来的，说明不行。
+ */
 @Composable
 internal fun RowSubtitle(text: String, enabled: Boolean, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = disabledAware(MaterialTheme.colorScheme.onSurfaceVariant, enabled),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(top = Spacing.xs),
     )
 }
@@ -146,5 +155,57 @@ internal fun RowValue(
 }
 
 /** 禁用时将透明度降至 0.38。取自 AVBox。 */
-private fun disabledAware(color: Color, enabled: Boolean): Color =
+internal fun disabledAware(color: Color, enabled: Boolean): Color =
     if (enabled) color else color.copy(alpha = 0.38f)
+
+/**
+ * 行内的小**取值标记**：一颗圆角药丸，跟标题同一行、靠右。
+ *
+ * ⚠️ 底色必须是 `secondaryContainer` —— **全 App 的药丸都是它**
+ * （卡片角标、列表工具条、分组胶囊、Caution 横幅）。换一个槽位，这颗就会
+ * 和其他药丸不同色。
+ *
+ * ⚠️ 也**不能**用 `surfaceVariant`：本项目把那个槽位映射成了卡片底色，
+ * 浅色下药丸会和卡片糊成一片。
+ *
+ * ⚠️ 更不能用 `surfaceContainerHigh` 这类**中性族**槽位（这里用过一版）：
+ * `remapNeutrals` 把整个中性族钉在固定彩度上，换「配色风格」它纹丝不动 ——
+ * 而配色风格是用户在这一页刚刚挑过的东西，药丸不跟着变就是没生效的样子。
+ *
+ * ⚠️ 与滑杆行的取值药丸是**同一个件**（[SettingsSliderRow] 也调它）——
+ * 「跟缓存大小一样的标记」这句话就是靠这一点成立的，别在页面里另写一颗。
+ */
+@Composable
+internal fun SettingsValueBadge(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = AppShapes.Chip,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 2.dp),
+        )
+    }
+}
+
+/**
+ * 行尾的尖括号。**只在「点了会去别处」的行上画** —— 就地触发的动作行画它，
+ * 等于告诉用户「这里能进去」，而进去的其实是别的地方（见 [SettingsRow] 的 KDoc）。
+ *
+ * ⚠️ 行禁用时它**必须一起变灰**。灰掉的行还挂着一个亮色箭头，读出来就是「这一行能点」，
+ * 和禁用态自相矛盾 —— 反过来说，能点的行**没有**箭头，用户就会以为点不了（踩过）。
+ *
+ * ⚠️ 必须用 `ChevronRight`（粗 V 形），不得改用 `KeyboardArrowRight`（细箭头带竖线）。
+ * ⚠️ 不设 `size` 与 `padding`，与 AVBox 一致，用 Material 图标的默认边长。
+ */
+@Composable
+internal fun RowChevron(enabled: Boolean = true) {
+    Icon(
+        imageVector = Icons.Filled.ChevronRight,
+        contentDescription = null,
+        tint = disabledAware(MaterialTheme.colorScheme.onSurfaceVariant, enabled),
+    )
+}

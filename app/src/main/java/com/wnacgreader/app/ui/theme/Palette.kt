@@ -133,6 +133,8 @@ private const val TONE_BRIGHT_DARK = 24
  */
 private val schemeCache = ConcurrentHashMap<Triple<Int, PaletteStyle, Boolean>, ColorScheme>()
 
+private val rawSchemeCache = ConcurrentHashMap<Triple<Int, PaletteStyle, Boolean>, ColorScheme>()
+
 /**
  * 从种子色派生整套配色。纯函数 + 缓存，可在任意线程调用。
  *
@@ -144,12 +146,30 @@ internal fun appColorSchemeFor(
     style: PaletteStyle,
     dark: Boolean,
 ): ColorScheme = schemeCache.getOrPut(Triple(seedArgb, style, dark)) {
-    val base = dynamicColorScheme(
+    remapNeutrals(
+        base = rawColorSchemeFor(seedArgb, style, dark),
+        dark = dark,
+        hue = Hct.fromInt(seedArgb).hue,
+    )
+}
+
+/**
+ * 未经 [remapNeutrals] 处理的**原始** M3 配色，供预设色卡缩略图使用。
+ *
+ * ⚠️ 色卡不能改用 [appColorSchemeFor]：它的 `surfaceContainer` 被 remap 成卡片色
+ * （浅色下即纯白），八张色卡会长得一模一样，看起来像「色卡没生效」。
+ * AVBox 的色卡底色取的就是 `dynamicColorScheme` 直接产出的 `surfaceContainer`。
+ */
+internal fun rawColorSchemeFor(
+    seedArgb: Int,
+    style: PaletteStyle,
+    dark: Boolean,
+): ColorScheme = rawSchemeCache.getOrPut(Triple(seedArgb, style, dark)) {
+    dynamicColorScheme(
         seedColor = Color(seedArgb),
         isDark = dark,
         style = style,
     )
-    remapNeutrals(base = base, dark = dark, hue = Hct.fromInt(seedArgb).hue)
 }
 
 /**

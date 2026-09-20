@@ -3,13 +3,12 @@ package com.wnacgreader.app.ui.settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -69,8 +69,8 @@ import com.wnacgreader.app.ui.theme.PaletteStyles
 import com.wnacgreader.app.ui.theme.PresetSeeds
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-import com.wnacgreader.app.ui.theme.appColorSchemeFor
 import com.wnacgreader.app.ui.theme.paletteStyleOf
+import com.wnacgreader.app.ui.theme.rawColorSchemeFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -99,7 +99,6 @@ fun SettingsDetailScreen(
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
-            SettingsSection.DOH -> DohSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
             SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)
             SettingsSection.WEBDAV ->
@@ -207,8 +206,9 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 /**
  * 主题页里承载**非行内容**的卡片（分段控件、色卡网格、风格胶囊）。
  *
- * 几何取自 AVBox `ThemeSettingsPage.ThemeCard`：最小 64dp、内边距 16/12、垂直居中 ——
- * 与相邻的行卡片等高。等同于 [SettingsContentCard]，只是多了 AVBox 的禁用档。
+ * 几何取自 AVBox `ThemeSettingsPage.ThemeCard`：最小 64dp、垂直居中 ——
+ * 与相邻的行卡片等高。等同于 [SettingsContentCard] 加一个 AVBox 的禁用档，
+ * 外加**更松的上下内边距**（16dp，见下）。
  *
  * ⚠️ 禁用时降的是**整卡** 0.45（[com.wnacgreader.app.ui.common.SettingsCardPosition] 一节
  * 记过的两档禁用态中的整卡档），不是行内文字的 0.38。
@@ -219,7 +219,15 @@ private fun ThemeCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsContentCard(position = position, enabled = enabled, content = content)
+    SettingsContentCard(
+        position = position,
+        enabled = enabled,
+        // ⚠️ 这一页装的是一整块控件（分段控件 / 色卡网格 / 风格胶囊），比一行文字高得多，
+        // 用默认那档 8dp 会显得元素被卡片四边夹住。**加的是卡片，不是元素** ——
+        // 里面那些控件该多大还多大。
+        verticalPadding = Spacing.lg,
+        content = content,
+    )
 }
 
 /** 深浅模式。三段互斥、需一眼看全，用分段控件而非抽屉。 */
@@ -231,7 +239,8 @@ private fun ThemeModeRow(current: ThemeMode, onSelect: (ThemeMode) -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(Spacing.sm))
+        // 标题与下方控件之间 4dp，同 `RowSubtitle` 与标题的间距（全 App 只有一个「说明间距」）
+        Spacer(Modifier.height(Spacing.xs))
         CapsuleSegmentedButton(
             options = listOf(
                 SegmentOption("自动", ThemeMode.SYSTEM, Icons.Outlined.BrightnessAuto),
@@ -272,8 +281,7 @@ private fun CustomSeedRow(seedArgb: Int, enabled: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** 配色风格。九种，横向滚动的胶囊。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 配色风格。九种，一行横向滚动。 */
 @Composable
 private fun StyleSelectorBlock(
     current: PaletteStyle,
@@ -286,13 +294,14 @@ private fun StyleSelectorBlock(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(Spacing.sm))
-        // 用 FlowRow 而非 AVBox 的横向滚动：九个胶囊横滚时后半截没有可见提示，
-        // 折行能一次看全。
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+        Spacer(Modifier.height(Spacing.xs))
+        // 一行横滚，取自 AVBox `VariantSelectorRow`。折行会把这张卡撑得比上下两张加起来还高，
+        // 而配色风格是「挑一个」的动作，横滑比折行更顺手。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PaletteStyles.forEach { (style, label) ->
                 FilterChip(
@@ -326,7 +335,7 @@ private fun PresetSeedsBlock(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(Spacing.md))
+        Spacer(Modifier.height(Spacing.xs))
         PresetSeeds.chunked(PRESET_COLUMNS).forEachIndexed { rowIndex, rowItems ->
             if (rowIndex > 0) Spacer(Modifier.height(Spacing.md))
             Row(
@@ -352,11 +361,23 @@ private fun PresetSeedsBlock(
     }
 }
 
-/** 每行几张色卡。四张时每张约 64dp 见方，缩略图里的三条色带仍分得清。 */
+/** 每行几张色卡。**四张**是 AVBox 的值，也是这一页的宽度分得最匀的档。 */
 private const val PRESET_COLUMNS = 4
 
 /**
+ * 色卡自身的圆角。**取自 AVBox**（`ThemeSettingsPage` 的 `RoundedCornerShape(16.dp)`）。
+ *
+ * ⚠️ 别用 [AppShapes.GroupCard]（28dp）：那是**设置分组卡**的尺度，一行一张、一屏七八行时
+ * 才松弛得好看；色卡一屏十来个，同样的 28dp 会把四个角啃掉一大块，看起来像圆形按钮。
+ */
+private val PRESET_CARD_RADIUS = 16.dp
+
+
+/**
  * 一张预设色卡：方形缩略图，里面用该配色的 primary / secondary / tertiary 画三条色带。
+ *
+ * ⚠️ 底色取 [rawColorSchemeFor] 的 `surfaceContainer`（原始配色，未被 remap 钉成白/灰），
+ * 理由见该函数的 KDoc。
  *
  * ⚠️ 选中态用**主色描边 + 右上角勾**，不靠色块本身的深浅：色卡本来就五颜六色，
  * 明度方案在这里必然失效。
@@ -374,17 +395,17 @@ private fun PresetSeedCard(
 ) {
     val fallback = MaterialTheme.colorScheme
     val preview by produceState(initialValue = fallback, seedArgb, style, dark) {
-        value = withContext(Dispatchers.Default) { appColorSchemeFor(seedArgb, style, dark) }
+        value = withContext(Dispatchers.Default) { rawColorSchemeFor(seedArgb, style, dark) }
     }
 
-    val shape = AppShapes.GroupCard
+    val shape = RoundedCornerShape(PRESET_CARD_RADIUS)
     Surface(
         modifier = modifier
             .aspectRatio(1f)
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick),
         shape = shape,
-        color = preview.surfaceBright,
+        color = preview.surfaceContainer,
         border = BorderStroke(
             2.dp,
             if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,

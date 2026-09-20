@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
@@ -139,13 +140,21 @@ fun SettingsGroup(
 /**
  * 用于承载**非行内容**的卡片：色板、占用条、按钮组、进度块等。
  *
- * 自带内边距与最小行高：其内容不是行组件，不会自行撑开。几何取自 AVBox
- * `ThemeSettingsPage` 的 `ThemeCard`（最小 64dp、内边距 16/12、垂直居中），
- * 以与相邻的行卡片等高。
+ * 自带内边距与最小行高：其内容不是行组件，不会自行撑开。最小 [Sizes.SettingsRowMin]、
+ * 左右 16dp、**上下 8dp**、垂直居中。
+ *
+ * ⚠️ 上下取 8dp 而不是 12dp，是为了让**每一种**内容卡都正好落在 64dp：
+ * 行卡片本身就 64dp，而内容卡的实测高度是 `max(64, 内容 + 2×上下)`——
+ * 上下 12dp 时，「一个 48dp 的图标按钮」那种头卡（线路页的 ↻ / ↺）会撑到 **72dp**，
+ * 比它下面那组行高出 8dp，看着就是「这张莫名其妙大了一截」。
+ * 8dp 让 48dp 的内容正好得 64dp，标题型内容则由 64dp 下限兜住。
  *
  * ⚠️ 不得用于包裹 [SettingsRow] / [SettingsSwitchRow] / [SettingsOptionRow]：
  * 这些行组件自带行高与内边距，重复包裹会产生嵌套卡片。
  *
+ * @param verticalPadding 上下内边距。默认 [Spacing.sm]（见上一条：让 48dp 的内容
+ *   正好落在 64dp）。**主题页传 [Spacing.lg]**，那几页装的是一整块控件（分段控件、
+ *   色卡网格、风格胶囊），元素本身不改，靠卡片自身变高来留出余量。
  * @param enabled 传 `false` 时整卡降至 [DisabledCardAlpha]。该档仅适用于非行内容。
  */
 @Composable
@@ -153,6 +162,7 @@ fun SettingsContentCard(
     position: SettingsCardPosition,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    verticalPadding: Dp = Spacing.sm,
     color: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -165,7 +175,7 @@ fun SettingsContentCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = Sizes.SettingsRowMin)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                .padding(horizontal = Spacing.lg, vertical = verticalPadding),
             verticalArrangement = Arrangement.Center,
             content = content,
         )
@@ -177,6 +187,10 @@ fun SettingsContentCard(
  *
  * 取代了将标题绘制在卡片外部的旧做法。较长的说明文字应放入 `subtitle`，
  * 不得常驻于行内。
+ *
+ * ⚠️ 标题与副标题用的是与行组件**同一对** [RowTitle] / [RowSubtitle]，
+ * 不要在这里另写一套 `Text`：早先那版副标题紧贴标题（间距 0dp），
+ * 而页面上其它行的说明都是 4dp，两者挨着看就露馅。
  *
  * @param action 标题右侧的动作，如测速按钮、重置按钮、说明图标。
  */
@@ -193,20 +207,13 @@ fun SettingsHeaderCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                RowTitle(title = title, enabled = true)
+                if (!subtitle.isNullOrBlank()) {
+                    RowSubtitle(text = subtitle, enabled = true)
+                }
+            }
             action?.invoke()
-        }
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

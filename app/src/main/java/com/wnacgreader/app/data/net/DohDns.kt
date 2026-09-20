@@ -25,25 +25,28 @@ import okhttp3.Request
  * 所以 DoH 的定位是**异常网络的兜底**，不是主路径。
  *
  * ## 实现要点
- * - 端点**可配置**，逐个尝试，全失败才抛 [UnknownHostException]
+ * - 端点为**单个、可配置**（设置页五项固定单选，见 [DohProvider]）；系统 DNS 与它都失败才抛
  * - 结果带 TTL 缓存，不每次请求都打 DoH
  * - 解析 DoH 端点自身用的是 [bootstrap]（系统 DNS），避免死循环
  * - [client] 必须是**不挂本 Dns 的**独立 OkHttpClient
+ *
+ * ⚠️ 端点为 `null` 是合法配置（用户选了「关」），此时退化为纯系统 DNS 透传。
+ * 不要再塞默认端点兜底 —— 那会让设置页上的「关」变成骗人的选项。
  */
 class DohDns(
     private val client: OkHttpClient,
-    initialEndpoints: List<String> = DEFAULT_ENDPOINTS,
+    initialEndpoint: String? = DohProvider.DEFAULT.endpoint,
     private val bootstrap: Dns = Dns.SYSTEM,
     private val ttlMillis: Long = DEFAULT_TTL_MILLIS,
 ) : Dns {
 
-    /** 端点可在运行时替换（用户在设置里改）。 */
+    /** 当前端点（用户在设置里改）。`null` = 关。 */
     @Volatile
-    var endpoints: List<String> = initialEndpoints
+    var endpoint: String? = initialEndpoint
         private set
 
-    fun updateEndpoints(list: List<String>) {
-        if (list.isNotEmpty()) endpoints = list
+    fun updateEndpoint(value: String?) {
+        endpoint = value
     }
 
     private class Entry(val addresses: List<InetAddress>, val expiresAt: Long)
@@ -71,18 +74,19 @@ class DohDns(
             ?.takeIf { it.isNotEmpty() }
             ?.let { return put(hostname, it) }
 
-        // ② DoH 兜底 —— 逐个端点尝试
-        for (endpoint in endpoints) {
-            val addrs = runCatching { resolveViaDoh(endpoint, hostname) }
-                .onFailure { Log.d(TAG, "DoH $endpoint 解析 $hostname 失败: ${it.message}") }
-                .getOrNull()
-            if (!addrs.isNullOrEmpty()) {
-                Log.i(TAG, "系统 DNS 失败，DoH $endpoint 解析 $hostname -> $addrs")
-                return put(hostname, addrs)
-            }
+        // ② DoH 兜底 —— 只有用户选中了某个服务商时才有这一步
+        val ep = endpoint
+            ?: throw UnknownHostException("$hostname 解析失败（系统 DNS 无结果，DoH 已关闭）")
+
+        val addrs = runCatching { resolveViaDoh(ep, hostname) }
+            .onFailure { Log.d(TAG, "DoH $ep 解析 $hostname 失败: ${it.message}") }
+            .getOrNull()
+        if (!addrs.isNullOrEmpty()) {
+            Log.i(TAG, "系统 DNS 失败，DoH $ep 解析 $hostname -> $addrs")
+            return put(hostname, addrs)
         }
 
-        throw UnknownHostException("$hostname 解析失败（系统 DNS 与 ${endpoints.size} 个 DoH 端点均无结果）")
+        throw UnknownHostException("$hostname 解析失败（系统 DNS 与 DoH $ep 均无结果）")
     }
 
     private fun put(hostname: String, addresses: List<InetAddress>): List<InetAddress> {
@@ -191,43 +195,5 @@ class DohDns(
         private const val TYPE_AAAA = 28
         private const val DNS_MESSAGE = "application/dns-message"
         private const val DEFAULT_TTL_MILLIS = 5 * 60 * 1000L
-
-        /**
-         * 国内端点在前（实测可达），`1.1.1.1` 兜底放最后
-         * —— 官方 App 字符串表里只有它，但在本机网络下不可达。
-         */
-        val DEFAULT_ENDPOINTS = listOf(
-            "https://dns.alidns.com/dns-query",
-            "https://doh.pub/dns-query",
-            "https://doh.360.cn/dns-query",
-            "https://1.1.1.1/dns-query",
-        )
-    }
-}
-
-/**
- * 把用户在设置页手敲的一行整理成一个端点，**整理不出来就返回 `null`**。
- *
- * 「整理」只有两件事：
- *
- * 1. 去掉首尾空白；空串 → `null`
- * 2. **没写协议就补 `https://`** —— 输入法是英文的，没人会自觉敲那八个字符，
- *    而缺了协议的地址在 OkHttp 里会直接抛 `IllegalArgumentException`，
- *    症状是「加进去了但解析从来没成功过」，非常难查
- *
- * 抽成顶层纯函数是为了能单测 —— 它守着「用户敲进来的字符串」变成「真实请求的 URL」
- * 这一步，是这一页唯一会产生畸形数据的地方。
- *
- * ⚠️ **不校验主机名、不校验路径**。DoH 端点是什么形状由服务端说了算，
- * 这里拦一道只会挡住将来可能合法的写法（比如带端口的 `https://host:8443/dns-query`）。
- * 敲错了的症状是「这个端点永远解析失败，后面的接着用」—— 那是可接受的失败方式。
- */
-internal fun normalizeDohEndpoint(raw: String): String? {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return null
-    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-        trimmed
-    } else {
-        "https://$trimmed"
     }
 }

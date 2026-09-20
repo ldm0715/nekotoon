@@ -7,12 +7,14 @@
 
 ## 改了什么
 
-- `SettingsScreen.kt` 顶部两个私有常量：
+- `SettingsScreen.kt` 顶部一个私有常量：
 
   ```kotlin
   private const val GITHUB_URL = "https://github.com/ldm0715/wnacgReader"
-  private val GITHUB_REPO = GITHUB_URL.removePrefix("https://github.com/")
   ```
+
+  2026-09-20 起**没有 `GITHUB_REPO` 了**：说明文字改成「访问 GitHub 代码仓库」，
+  行尾那格不再显示 `owner/repo`，见下。
 
 - 「关于」组在「版本」下面加一行 `SettingsNavRow(title = "GitHub 仓库", icon = Icons.Outlined.Code)`，
   `onClick` 走 `LocalUriHandler.current.openUri(GITHUB_URL)`。
@@ -37,11 +39,12 @@ onClick = { runCatching { uriHandler.openUri(GITHUB_URL) } }
 失败时静默吞掉是**有意的**：设置页没有 snackbar 宿主，为这个弹层或 Toast 不值 ——
 点了没反应，用户会再点一次或者放弃，没有更坏的结果。
 
-## 为什么摘要只写 `owner/repo`
+## 行尾为什么不显示地址
 
-`SettingsNavRow` 的摘要那一格带 `weight(1f)` 且**末尾省略**，放整条 URL 会被截成
-`https://github.com/ldm0715/wnacg…` —— 截掉的恰好是唯一能认人的仓库名。
-`GITHUB_REPO` 从 `GITHUB_URL` 上截出来，不另写一个字面量。
+`SettingsRow` 的取值那一格宽度上限 120dp（`Sizes.SettingsValueMaxWidth`）且**末尾省略**，
+放整条 URL 会被截成 `https://github.com/ldm0715/wnacg…` —— 截掉的恰好是唯一能认人的仓库名。
+曾经用 `GITHUB_REPO` 截出 `owner/repo` 绕开这一点，2026-09-20 干脆整格去掉：
+说明文字写「访问 GitHub 代码仓库」已经说清了这一行是干什么的，再挂一串库名只是噪声。
 
 ## 为什么地址是硬编码的
 
@@ -59,15 +62,15 @@ onClick = { runCatching { uriHandler.openUri(GITHUB_URL) } }
 - **`runCatching` 不能删。** 没有浏览器的设备上会崩。理由见上。
 - **不要为了这一行给 `AndroidManifest` 加 `<queries>`。** 现在的写法不需要；
   加了不会坏，但会掩盖"其实不用加"这件事，下一个人会照抄。
-- **摘要不要改成整条 URL。** 会被省略号截掉仓库名。
-- **`GITHUB_REPO` 不要另写一个字面量。** 两个各写一遍，改一处漏一处。
+- **行尾不要加回地址。** 会被省略号截掉仓库名。
 
 ## 验收清单
 
 **通过的样子：**
 
 1. 设置页拉到底，「关于」组里两行：**版本**（灰、不可点、带分割线）+ **GitHub 仓库**。
-2. 点「GitHub 仓库」→ 跳出应用，浏览器打开 `https://github.com/ldm0715/wnacgReader`。
+2. 那一行是「GitHub 仓库 / 访问 GitHub 代码仓库」，**行尾没有地址**。
+3. 点它 → 跳出应用，浏览器打开 `https://github.com/ldm0715/wnacgReader`。
 3. 摘要显示 `ldm0715/wnacgReader`，**没有被省略号截断**。
 4. 从浏览器返回 App，还在设置页（不是被重建到首页）。
 
