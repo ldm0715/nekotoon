@@ -42,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DoneRow
 import com.wnacgreader.app.data.db.DownloadEntity
@@ -62,13 +61,8 @@ import com.wnacgreader.app.ui.common.formatBytes
 import com.wnacgreader.app.ui.common.formatDate
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/** 行内按钮上那个图标的边长。和下载页同一档，见 `DownloadsScreen.BUTTON_ICON_SIZE`。 */
-private val BUTTON_ICON_SIZE = 16.dp
-
-/** 网格卡片上信息的图标边长。和 `AlbumRow` 的元信息图标同一档。 */
-private val CARD_ICON_SIZE = 14.dp
 
 /**
  * 书架「已缓存」tab。
@@ -131,8 +125,8 @@ fun CachedTab(
     if (viewMode == AlbumViewMode.LIST) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             items(items, key = { it.download.aid }) { row ->
                 CachedRow(
@@ -189,7 +183,7 @@ private fun CachedRow(
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.medium
+    val shape = AppShapes.Card
 
     Surface(
         modifier = Modifier
@@ -218,7 +212,7 @@ private fun CachedRow(
             AlbumCover(
                 coverUrl = coverUrl(item.cover, imgDomains),
                 albumId = item.aid,
-                iconSize = 20.dp,
+                iconSize = Sizes.IconRow,
                 // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
                 selected = selected,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
@@ -258,12 +252,13 @@ private fun CachedRow(
                 // 和下载页同一对按钮的分工：左边是这一行的主动作（填充主色），
                 // 右边是破坏性动作（描边中性色）。下载页左边是「暂停 / 开始」，
                 // 这里没有任务可管，所以是「阅读」。
+                // 两个按钮里的图标和下载页同一档（`Sizes.IconInline`）
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     PrimaryButton(onClick = onOpen, modifier = Modifier.weight(1f)) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
                             contentDescription = null,
-                            modifier = Modifier.size(BUTTON_ICON_SIZE),
+                            modifier = Modifier.size(Sizes.IconInline),
                         )
                         Spacer(Modifier.width(Spacing.xs))
                         Text("阅读")
@@ -272,7 +267,7 @@ private fun CachedRow(
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = null,
-                            modifier = Modifier.size(BUTTON_ICON_SIZE),
+                            modifier = Modifier.size(Sizes.IconInline),
                         )
                         Spacer(Modifier.width(Spacing.xs))
                         Text("删除")
@@ -302,7 +297,7 @@ private fun CachedCard(
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.medium
+    val shape = AppShapes.Card
     var menuOpen by remember { mutableStateOf(false) }
 
     // 菜单要有锚点才挂在卡片旁边而不是屏幕角落

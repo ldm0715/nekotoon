@@ -22,26 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.SectionHeader
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/**
- * 胶囊的**视觉**高度。与 `ListToolbar.FILTER_HEIGHT` 取同一个值 ——
- * 全 App 的 chip 都是这个高度。
- */
-private val CHIP_HEIGHT = 32.dp
-
-/**
- * 单个胶囊的宽度上限。超过就省略号收尾。
- *
- * 放在 `Surface` 上（而不是 `Text` 上），这样胶囊自己的左右 padding 也算在额度里。
- * 不给上限的话，一个 60 字的搜索词会独占一整行，把后面几个短词全挤到下一行 ——
- * 20 条历史能铺满好几屏。
- */
-private val CHIP_MAX_WIDTH = 200.dp
 
 /**
  * 搜索历史区块：左「搜索历史」+ 右「清空」，下面是可换行的胶囊堆。
@@ -133,10 +118,14 @@ private fun HistoryChip(
 ) {
     Surface(
         modifier = Modifier
-            .height(CHIP_HEIGHT)
+            // 与 `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的 chip 都是这个高度
+            .height(Sizes.ChipHeight)
             // 视觉 32dp / 触达 48dp —— M3 的 `FilterChip` 自己也是这么做的
             .minimumInteractiveComponentSize()
-            .widthIn(max = CHIP_MAX_WIDTH)
+            // 宽度上限放在 `Surface` 上（而不是 `Text` 上），这样胶囊自己的左右 padding
+            // 也算在额度里。不给上限的话，一个 60 字的搜索词会独占一整行，
+            // 把后面几个短词全挤到下一行 —— 20 条历史能铺满好几屏。
+            .widthIn(max = Sizes.ChipMaxWidth)
             // ⚠️ clip 必须在 combinedClickable **之前**：
             // Surface 的 shape 只画自己的底色，水波纹是 combinedClickable 的
             // indication 节点画在**自己的**节点边界内的 —— 不先裁的话，

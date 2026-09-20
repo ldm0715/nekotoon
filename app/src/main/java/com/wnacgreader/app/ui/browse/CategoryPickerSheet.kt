@@ -34,6 +34,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.dto.CategoryNode
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
 
 /**
  * 分类选择器 —— **Finder 分栏视图（Miller columns）**。
@@ -122,7 +124,7 @@ private fun CategoryColumns(
         Text(
             text = "选择分类",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.md),
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -205,7 +207,7 @@ private fun ColumnItem(
                 },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -225,14 +227,14 @@ private fun ColumnItem(
                 imageVector = Icons.Filled.Check,
                 contentDescription = "已选中",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(Sizes.IconRow),
             )
         } else if (hasChildren) {
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowRight,
                 contentDescription = "有子分类",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(Sizes.IconRow),
             )
         }
     }

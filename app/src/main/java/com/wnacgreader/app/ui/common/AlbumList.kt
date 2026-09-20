@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,18 +37,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -63,15 +64,6 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 图标本身用 `Density.toDp()` 换算成 dp 再 `size()`，两边才是同一个物理尺寸。
  */
 private val META_ICON_SIZE = 14.sp
-
-/**
- * 列表行封面上角标的直径。
- *
- * 16dp 是 72dp 宽的缩略图能容下的上限：两个角标并排 16 + 4 + 16 = 36dp，
- * 正好是封面宽度的一半。用 `AlbumCover` 默认的 22dp 会占掉六成，
- * 而且盖住标题区上方的整片图。
- */
-private val THUMB_BADGE_SIZE = 16.dp
 
 /**
  * 元信息片段之间的间隔 + 图标与它自己的值之间的间隔。
@@ -104,7 +96,7 @@ private const val LOAD_MORE_THRESHOLD = 5
  * 拆成片段而不是拼一个字符串，是因为**每一段前面要挂一个图标**：
  * 以前那行 `24P · 3 评论 · 收藏 2734 · 2024-09-17` 是一串等权重的小字，
  * 扫读时分不出哪段是什么。改成「图标 + 值」之后，图标承担了原来那两个字的信息，
- * 省下来的横向空间正好抵消封面从 56dp 涨到 72dp 的代价。
+ * 省下来的横向空间正好抵消封面从 56dp 一路涨到 88dp 的代价。
  *
  * [icon] 为 `null` 时只渲染文字 —— 调用方给的是自己的文案（书架那行「读到 12 / 67」）
  * 时用得上。
@@ -118,12 +110,24 @@ data class AlbumMeta(val text: String, val icon: ImageVector? = null)
  * 更是从来没露过面。这一行把它们都摊开：
  *
  * ```
- * ┌──────┬──────────────────────────────────────┐
- * │      │ 标题（最多两行）                       │
- * │ 封面 │ ⌸ 同人誌／漢化                         │
- * │      │ ≡ 24P  💬 3  ♡ 2734  📅 2024-09-17    │
- * └──────┴──────────────────────────────────────┘
+ * ┌────────┬──────────────────────────────────────┐
+ * │        │ 标题（16sp SemiBold，固定两行）        │
+ * │▒ 封面 ▒ │ ≡ 24P  💬 3  ♡ 2734  📅 2024-09-17   │
+ * │▒[同人誌]│ ▓▓▓▓▓░░░░░  读到 12/67（有进度才画）    │
+ * └────────┴──────────────────────────────────────┘
  * ```
+ *
+ * ## 和网格卡片共用一套语言
+ *
+ * 类别**压在封面底部的胶囊里**（`AlbumCover.captionStart`），
+ * 和网格卡片是同一个元素 —— 连着那条底部渐变一起。这一条不是装饰：
+ * 网格卡片是「封面铺满 + 图上压字」，列表行如果还是「白卡 + 缩略图 + 深色小字」，
+ * 同一个 App 切一下视图就成了两套设计。
+ * 标题也相应从 14sp 常规提到 **16sp SemiBold** —— 网格那边是 14sp **Bold 白字**，
+ * 字重层级要对得上。列表里没有图可压，就靠字号补回来。
+ *
+ * ⚠️ 列表行**不传 `title`**（88dp 的缩略图压不下标题），也不传 `captionEnd`
+ * （页数在右栏的元信息行里已经有了）。
  *
  * ## 为什么左侧没有排名数字
  *
@@ -176,7 +180,7 @@ fun AlbumRow(
 ) {
     val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultAlbumMeta(album)
 
-    val shape = MaterialTheme.shapes.medium
+    val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
 
     Surface(
@@ -207,17 +211,22 @@ fun AlbumRow(
                 coverUrl = coverUrl(album.cover, imgDomains),
                 albumId = album.id,
                 // 缩略图不大，占位图标要跟着缩，否则会顶满整格
-                iconSize = 20.dp,
+                iconSize = Sizes.IconRow,
                 favorite = showFavoriteBadge && album.id in ids.favorites,
                 cached = album.id in ids.cached,
                 queued = album.id in ids.queued,
-                // 缩略图只有 72dp 宽：默认的 22dp 角标两个并排会占掉六成宽度。
-                // 选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
-                badgeSize = THUMB_BADGE_SIZE,
+                // `Sizes.BadgeList` 的 16dp 下两个并排 16 + 4 + 16 = 36dp，
+                // 正好是缩略图宽度的一半以内。选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
+                badgeSize = Sizes.BadgeList,
                 selected = selected,
+                // 类别压在缩略图底部 —— **和网格卡片是同一套语言**（半透明黑胶囊 + 底部渐变）。
+                // 它替代了原来右栏里那行 `MetaInline(Category, …)`：那条既和这里的胶囊重复，
+                // 又让列表看起来像另一个 App（网格是"图上压字"，列表是"白卡配深色小字"）。
+                // 传了它 `AlbumCover` 就会同时画上渐变，两边观感才接得上。
+                captionStart = album.category.ifBlank { "未分类" },
                 modifier = Modifier
-                    .width(THUMB_WIDTH)
-                    .aspectRatio(COVER_ASPECT)
+                    .width(Sizes.ThumbRowTall)
+                    .aspectRatio(Sizes.CoverAspect)
                     .clip(AppShapes.Cover),
             )
 
@@ -230,16 +239,17 @@ fun AlbumRow(
             ) {
                 Text(
                     text = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                    style = MaterialTheme.typography.bodyMedium,
+                    // 和网格卡片的标题同属一级：那边是 14sp Bold 白字压在图上，
+                    // 这边没有图可压，就用更大一号 + 半粗把它拉到同一层级。
+                    // 原来的 `bodyMedium`(14sp) 常规字重在列表里太轻，标题和元信息分不出主次。
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    // ⚠️ `minLines = 2`：标题占满两行，**行高才会恒定**。
+                    // 只给 `maxLines` 的话，一行标题的行会比两行的矮一截 ——
+                    // 那正是「有的卡片大有的卡片小」在列表形态下的版本。
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                )
-
-                // 类别：一个图标 + 文字。图标取 `onSurfaceVariant` 而不是主色 ——
-                // 一行里已经有好几个图标了，全上主色会变成一屏彩色噪点。
-                MetaInline(
-                    icon = Icons.Outlined.Category,
-                    text = album.category.ifBlank { "未分类" },
                 )
 
                 // 一段都没有时**整行不渲染** —— 渲染一条空的 `Text` 仍会吃掉
@@ -268,8 +278,17 @@ fun AlbumRow(
  * `internal` 而不是 `private`：网格卡片的 `AlbumCard` 也用它，见 `AlbumGrid.kt`。
  */
 @Composable
-internal fun MetaInline(icon: ImageVector?, text: String) {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
+internal fun MetaInline(
+    icon: ImageVector?,
+    text: String,
+    /**
+     * 图标与文字的颜色。默认是次要文字色（列表行走这个）。
+     *
+     * ⚠️ 网格卡片要传**白色** —— 它的元信息压在封面底部的黑色渐变上，
+     * 用主题的次要色会在深色封面上直接消失（同 `AlbumCover` 里角标用固定白的理由）。
+     */
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     val iconSize = with(LocalDensity.current) { META_ICON_SIZE.toDp() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
@@ -457,7 +476,7 @@ fun AlbumList(
  * ## 为什么不再写「3 评论」「收藏 2734」
  *
  * 图标已经把「这是什么」说完了，后面那两个字是重复的。省下来的横向空间
- * 正好抵消封面从 56dp 涨到 72dp 的代价 —— 两件事必须一起做，
+ * 正好抵消封面从 56dp 一路涨到 88dp 的代价 —— 两件事必须一起做，
  * 只放大封面不改文案的话，这一行会常年被省略号截断。
  *
  * ⚠️ **「0」和「没有」是两回事**，这里靠可空类型区分，具体见 `AlbumBrief` 的说明：

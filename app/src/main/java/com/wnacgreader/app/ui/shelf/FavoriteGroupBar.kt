@@ -49,6 +49,7 @@ import com.wnacgreader.app.ui.common.FILTER_HEIGHT
 import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.isolateHorizontalScroll
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -250,7 +251,10 @@ private fun GroupFilterChip(
         modifier = Modifier
             .height(FILTER_HEIGHT)
             .minimumInteractiveComponentSize()
-            .widthIn(max = CHIP_MAX_WIDTH)
+            // 分组名最长 12 个汉字（`GroupNameDialog.MAX_GROUP_NAME`），按这个倒推需要
+            // 230dp 出头 —— 所以这里用**分组专用的** `GroupChipMaxWidth`(240)，
+            // 不是普通胶囊的 200。两者约束不同，别合并。
+            .widthIn(max = Sizes.GroupChipMaxWidth)
             .clip(AppShapes.Chip)
             .combinedClickable(
                 onClick = onClick,
@@ -293,10 +297,3 @@ private fun GroupFilterChip(
         }
     }
 }
-
-/**
- * 条上胶囊的宽度上限。**从 `GroupNameDialog.MAX_GROUP_NAME`（12 个字）倒推**：
- * 12 个汉字在 `labelLarge` 下约 168dp，加上勾、计数和左右内边距刚好 230dp 出头。
- * 再小的话合法的分组名会被省略号吃掉。
- */
-private val CHIP_MAX_WIDTH = 240.dp

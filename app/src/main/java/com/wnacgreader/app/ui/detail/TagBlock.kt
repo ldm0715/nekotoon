@@ -30,24 +30,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlin.math.min
-
-/**
- * 胶囊的**视觉**高度。与 `SearchHistoryBlock.CHIP_HEIGHT`、
- * `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的可点胶囊都是这个高度。
- *
- * 这里曾经是 24dp（标签还不可点、纯展示的时候）。改成「点标签去搜」之后必须
- * 换回来：24dp 点不准，而且触达区要 48dp，32dp 视觉 + 上下各 8dp 透明边正好。
- */
-private val TAG_HEIGHT = 32.dp
-
-/** 单个胶囊的宽度上限。超过就省略号收尾，理由同 `SearchHistoryBlock.CHIP_MAX_WIDTH`。 */
-private val TAG_MAX_WIDTH = 200.dp
 
 /** 折叠时最多显示几行。 */
 private const val TAG_LINES = 2
@@ -74,7 +62,8 @@ private const val TAG_LINES = 2
  * `Spacing.sm`，视觉间距 24dp。这里用 `Spacing.xs` 压到 20dp。再小就得动触达区，
  * 而 48dp 是「点得准不准」的下限，不能动。
  *
- * ⚠️ 别再把 [TAG_HEIGHT] 改回 24dp。那样触达区跟着缩到 24dp 就点不准；
+ * ⚠️ 别再把 [Sizes.ChipHeight] 改回 24dp（标签还不可点、纯展示的时候它曾经是 24dp）。
+ * 那样触达区跟着缩到 24dp 就点不准；
  * 而如果想「24dp 视觉 + 48dp 触达」，行距反而还是 20dp（8+4+8），
  * 白白把胶囊做小一圈、可读性更差。
  *
@@ -118,12 +107,12 @@ fun TagBlock(
             val availablePx = with(density) { maxWidth.toPx() }
             val gapPx = with(density) { Spacing.sm.toPx() }
             val paddingPx = with(density) { Spacing.md.toPx() }
-            val maxChipPx = with(density) { TAG_MAX_WIDTH.toPx() }
+            val maxChipPx = with(density) { Sizes.ChipMaxWidth.toPx() }
             val labelStyle = MaterialTheme.typography.labelLarge
             val measurer = rememberTextMeasurer()
 
             /**
-             * 一个胶囊占多宽：文字宽 + 左右内边距，再按 [TAG_MAX_WIDTH] 截顶。
+             * 一个胶囊占多宽：文字宽 + 左右内边距，再按 [Sizes.ChipMaxWidth] 截顶。
              *
              * 量出来的字宽和真正渲染的一致 —— 实测过：点「展开」后前两行的排布
              * 和收起时完全相同，说明这套估算没有偏大或偏小。
@@ -230,10 +219,11 @@ private fun TagChip(
 ) {
     Surface(
         modifier = Modifier
-            .height(TAG_HEIGHT)
+            // 与 `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的可点胶囊都是这个高度
+            .height(Sizes.ChipHeight)
             // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
             .minimumInteractiveComponentSize()
-            .widthIn(max = TAG_MAX_WIDTH)
+            .widthIn(max = Sizes.ChipMaxWidth)
             .clip(AppShapes.Chip)
             .clickable(onClick = onClick),
         shape = AppShapes.Chip,

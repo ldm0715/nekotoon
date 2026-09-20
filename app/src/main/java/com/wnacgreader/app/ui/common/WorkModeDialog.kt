@@ -7,8 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.prefs.WorkMode
+import com.wnacgreader.app.ui.theme.Spacing
 
 /**
  * 首次启动时的「是否在工作场合」询问。
@@ -24,7 +24,7 @@ fun WorkModeDialog(onChoose: (WorkMode) -> Unit) {
         onDismissRequest = { /* 必须显式选择 */ },
         title = { Text("现在是工作场合吗？") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Text(
                     "本应用的内容为 18+。选一个显示级别，之后可以在「设置」里随时改。",
                     style = MaterialTheme.typography.bodyMedium,

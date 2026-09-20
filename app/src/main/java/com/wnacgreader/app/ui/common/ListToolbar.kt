@@ -29,13 +29,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
-/** 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。 */
-internal val TOOLBAR_HEIGHT = 48.dp
+/**
+ * 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。
+ *
+ * 值以 [Sizes.ToolbarHeight] 为准，这里只是别名 —— 保留这个名字是因为
+ * `ui/common` 之外还有调用点（下载页 / 书架的收藏分组条）。
+ */
+internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
 
-/** 筛选按钮的**视觉**高度。比触达热区小，靠外层 48dp 撑开。 */
-internal val FILTER_HEIGHT = 32.dp
+/** 筛选按钮的**视觉**高度。比触达热区小，靠外层 48dp 撑开。值以 [Sizes.ChipHeight] 为准。 */
+internal val FILTER_HEIGHT = Sizes.ChipHeight
 
 /**
  * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
@@ -97,7 +103,7 @@ fun ListToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(TOOLBAR_HEIGHT)
+            .height(Sizes.ToolbarHeight)
             .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -181,7 +187,7 @@ internal fun ChipButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(FILTER_HEIGHT),
+        modifier = modifier.height(Sizes.ChipHeight),
         shape = AppShapes.Chip,
         color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer

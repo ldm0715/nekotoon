@@ -21,12 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.dto.RankingType
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
 
 /**
  * 榜单选择器。把原来横占一整行的 5 个 `FilterChip` 收进底部弹层。
  *
  * 样式是 [com.wnacgreader.app.ui.browse.CategoryPickerSheet] 的那一套：
- * 标题 20dp 缩进 + `titleMedium`、`HorizontalDivider` 分割、选中项
+ * 标题 16dp 缩进 + `titleMedium`、`HorizontalDivider` 分割、选中项
  * **变主色 + 尾部一个 `Check`**。两个弹层在同一个 App 里必须是同一副长相。
  *
  * ⚠️ 选项列表**故意用普通 `Column` 而不是 `LazyColumn`**：本 App 的
@@ -49,8 +51,8 @@ fun RankingBoardSheet(
                 text = "选择榜单",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(
-                    start = 20.dp,
-                    end = 20.dp,
+                    start = Spacing.lg,
+                    end = Spacing.lg,
                     top = 4.dp,
                     bottom = 12.dp,
                 ),
@@ -74,7 +76,7 @@ private fun BoardItem(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -94,7 +96,7 @@ private fun BoardItem(label: String, selected: Boolean, onClick: () -> Unit) {
                 imageVector = Icons.Filled.Check,
                 contentDescription = "已选中",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(Sizes.IconRow),
             )
         }
     }

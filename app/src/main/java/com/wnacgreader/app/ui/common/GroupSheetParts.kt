@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -51,8 +52,11 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 不适合「几十个里找一个」或「在 N 个里挑几个」。）
  */
 
-/** 弹层左右内边距。和 `RankingBoardSheet` / `CategoryPickerSheet` 的 20dp 对齐。 */
-internal val SHEET_PADDING = 20.dp
+/**
+ * 弹层左右内边距 —— 也就是弹层内容的左右沟槽，**刻意取页面边距同一个值**
+ * （[Spacing.lg]，16dp）：弹层里的卡片和页面上的卡片左右对齐，看起来才是同一套。
+ */
+internal val SHEET_PADDING = Spacing.lg
 
 /** 多选弹层里可滚动区的高度上限（占屏幕比例）。 */
 private const val GROUP_MAX_RATIO = 0.5f
@@ -65,12 +69,6 @@ private const val GROUP_MAX_RATIO = 0.5f
  * 在那之前扫一眼比打字快。
  */
 internal const val GROUP_SEARCH_THRESHOLD = 8
-
-/** 行的最小高度。比设置页的行高一点 —— 这里是勾选，手指要落在整行上。 */
-private val ROW_MIN_HEIGHT = 52.dp
-
-/** 分割线的左缩进：和文字对齐（16dp 行内边距 + 40dp 勾选框）。 */
-private val DIVIDER_INSET = 56.dp
 
 /** 可滚动区的高度上限。**弹层里的滚动区都必须带上它**，理由见 [GroupScroll]。 */
 @Composable
@@ -153,14 +151,16 @@ internal fun GroupScroll(content: @Composable ColumnScope.() -> Unit) {
  * 整行可点（`Checkbox(onCheckedChange = null)`，同下载页的多选行）是这一版相对
  * 胶囊堆的主要改动：胶囊视觉高只有 32dp、相邻又近，点歪一个就加错分组，
  * 而且看不出来。整行 52dp 高、通栏宽，没有这个余地。
+ *
+ * ⚠️ 卡片内的行**不画分割线**（分组卡片改版后统一如此，见 `docs/miuix-migration-plan.md`）——
+ * [GroupPickRow] / [GroupSelectRow] / [NewGroupRow] 三行都靠 [Sizes.ListRowMin] 的行高分开。
+ * 行尾**不要**再补 `HorizontalDivider`：既破版式，又会跟卡片自己的边缘叠成两条。
  */
 @Composable
 internal fun GroupPickRow(
     label: String,
     checked: Boolean,
     onClick: () -> Unit,
-    /** 最后一行的 [showDivider] 传 false，否则会跟卡片自己的下边缘叠成两条。 */
-    showDivider: Boolean,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -168,7 +168,7 @@ internal fun GroupPickRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .heightIn(min = ROW_MIN_HEIGHT)
+                .heightIn(min = Sizes.ListRowMin)
                 .padding(end = Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -190,13 +190,6 @@ internal fun GroupPickRow(
                 trailing()
             }
         }
-
-        if (showDivider) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = DIVIDER_INSET),
-            )
-        }
     }
 }
 
@@ -215,7 +208,6 @@ internal fun GroupSelectRow(
     count: Int,
     selected: Boolean,
     onClick: () -> Unit,
-    showDivider: Boolean,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -223,7 +215,7 @@ internal fun GroupSelectRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .heightIn(min = ROW_MIN_HEIGHT)
+                .heightIn(min = Sizes.ListRowMin)
                 .padding(start = Spacing.lg, end = if (trailing == null) Spacing.lg else Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -253,19 +245,12 @@ internal fun GroupSelectRow(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .padding(start = Spacing.md, end = if (trailing == null) 0.dp else Spacing.xs)
-                        .size(18.dp),
+                        .size(Sizes.IconRow),
                 )
             }
             if (trailing != null) {
                 trailing()
             }
-        }
-
-        if (showDivider) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = Spacing.lg),
-            )
         }
     }
 }
@@ -277,13 +262,13 @@ internal fun GroupSelectRow(
  * 摆成按钮就会和底部的「保存」抢主次。
  */
 @Composable
-internal fun NewGroupRow(draftName: String?, showDivider: Boolean, onClick: () -> Unit) {
+internal fun NewGroupRow(draftName: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
-                .heightIn(min = ROW_MIN_HEIGHT)
+                .heightIn(min = Sizes.ListRowMin)
                 .padding(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +277,7 @@ internal fun NewGroupRow(draftName: String?, showDivider: Boolean, onClick: () -
                 imageVector = Icons.Filled.Add,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(Sizes.IconRow),
             )
             Text(
                 text = if (draftName.isNullOrBlank()) "新建分组" else "新建「$draftName」",
@@ -300,13 +285,6 @@ internal fun NewGroupRow(draftName: String?, showDivider: Boolean, onClick: () -
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        if (showDivider) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(start = DIVIDER_INSET),
             )
         }
     }
@@ -324,7 +302,7 @@ internal fun GroupSearchField(query: String, onQueryChange: (String) -> Unit, sh
         onValueChange = onQueryChange,
         singleLine = true,
         leadingIcon = {
-            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(Sizes.IconRow))
         },
         placeholder = { Text("搜索分组") },
         modifier = Modifier.fillMaxWidth(),

@@ -125,7 +125,6 @@ fun FavoriteGroupPickerSheet(
                                         checkedIds + item.id!!
                                     }
                                 },
-                                showDivider = true,
                             )
                         }
 
@@ -135,7 +134,6 @@ fun FavoriteGroupPickerSheet(
                                 label = name,
                                 checked = true,
                                 onClick = { pending = pending - name },
-                                showDivider = true,
                                 trailing = {
                                     Text(
                                         text = "待新建",
@@ -148,7 +146,6 @@ fun FavoriteGroupPickerSheet(
 
                         NewGroupRow(
                             draftName = query.takeIf { it.isNotBlank() },
-                            showDivider = false,
                         ) {
                             draft = query.trim()
                             naming = true

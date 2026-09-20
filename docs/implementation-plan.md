@@ -96,36 +96,46 @@
 
 **版本策略**：用 Gradle Version Catalog（`gradle/libs.versions.toml`）集中管理。
 
-### 版本矩阵 —— 已实测锁定（2026-09-17）
+### 版本矩阵 —— 已实测锁定（2026-09-20，随界面改造升级）
 
 | 组件 | 版本 | 为什么是这个 |
 |---|---|---|
-| Gradle | 8.14.3 | wrapper 指向腾讯镜像（官方源在本机不稳） |
-| AGP | **8.13.2** | 8.x 末版；其默认 build-tools 正是本机已装的 `36.0.0` |
-| Kotlin | **2.3.21** | 不用 2.4.x —— KSP 目前只到 `2.3.x`，给 Phase 4 的 Room 留空间 |
-| KSP | **2.3.12** | Phase 4 引入。**KSP 已改用独立版本号**，不再有 `2.3.21-1.0.x` 那种形式；2.3.12 基于 `kotlin-stdlib 2.3.20`，与 Kotlin 2.3.21 实测兼容 |
+| Gradle | **9.7.1** | AGP 9.3.2 的下限是 Gradle 9.1；9.7.1 是与 AVBox 对齐并实测通过的组合。wrapper 指向腾讯镜像（官方源在本机不稳） |
+| AGP | **9.3.2** | 拿 material3 1.5.0-alpha 必须 **AGP ≥ 9.2**（新版 Compose 的 AAR 硬性要求），且 AGP 9.0 支持的最高 API 只到 36.1 —— 做不了 compileSdk 37 |
+| Kotlin | **2.3.21** | 升到 material3 1.5.0-alpha28 后**实测仍然够用**，不需要 2.4.x。且 AGP 9 内置 Kotlin 固定绑 KGP 2.2.10，所以关掉内置 Kotlin 自己钉版本（见 `gradle.properties`） |
+| KSP | **2.3.12** | **KSP 已改用独立版本号**，不再有 `2.3.21-1.0.x` 那种形式；2.3.12 基于 `kotlin-stdlib 2.3.20`，与 Kotlin 2.3.21 实测兼容 |
 | Room | **2.8.5** | `room-runtime-android` 的 minCompileSdk 是 34 ✅。**2.7 起只支持 KSP2，且不要加 `room-ktx`**（已并入 runtime，2.8.5 的 ktx artifact 是空壳） |
 | WorkManager | **2.11.2** | minCompileSdk 35、minAGP 8.6.0 ✅。**不要加 `work-runtime-ktx`**，`CoroutineWorker` 就在 `work-runtime` 里 |
-| Compose BOM | **2026.06.01** | 见下 |
-| compileSdk / targetSdk | **36** | |
-| buildToolsVersion | `"36.0.0"` | 显式指定，免得 AGP 去下没装的 35.0.0 |
+| Compose BOM | **2026.09.00** | foundation/ui/runtime 1.12.1，要求 compileSdk 37 + AGP 9.1 ✅ |
+| **material3** | **1.5.0-alpha28** | **显式覆盖 BOM**（BOM 里是 1.4.0）。Material 3 Expressive 只存在于 alpha 线，没有稳定版。⚠️ 会把 foundation / runtime / ui **整条拉到 `1.13.0-alpha01`**；⚠️ alpha 之间 API 会变，升级要逐个改、不要用区间 |
+| **materialKolor** | **5.0.1** | 由种子色派生整套配色（主题页的多套预设色板）。在 Maven Central，**不需要 jitpack** |
+| compileSdk / targetSdk | **37 / 36** | ⚠️ `targetSdk` **刻意留在 36** —— 升它只带来运行期行为变化，与本次目标无关 |
+| `compileSdkMinor` | **0** | ⚠️ **不能省**：Google 从 API 37 起按小版本发布平台包，只有 `android-37.0/37.1/37.2`，而 AGP 把 `compileSdk = 37` 解析成 hash 字符串 `android-37`，不写这个会报 `Failed to find target with hash string 'android-37'` |
+| buildToolsVersion | `"36.0.0"` | AGP 9.x 的默认值也是 `36.0.0`，保留是防御性的 |
 | minSdk | 26 | |
-| Coil | **3.5.0** | 见下 |
-| OkHttp | **5.4.0** | 见下 |
+| Coil | **3.5.0** | compileSdk 37 只**解锁**它的上限，不是要求升（见下） |
+| OkHttp | **5.4.0** | 同上 |
 
-⚠️ **三个「不能升到最新」的坑**（都是 AAR metadata 里的 `minCompileSdk` / `minAgpVersion` 卡的）：
+⚠️ **两个 AGP 9 的 opt-out 开关是技术债**（`gradle.properties`）：
+`android.builtInKotlin=false` + `android.newDsl=false`。AGP 9 把这两个默认值翻成了 `true`，
+且内置 Kotlin 固定绑 KGP 2.2.10。**官方说它们会在 AGP 10（2026 年中）移除。**
 
-| 库 | 最新版要求 | 本项目能用的最高 |
+**原来的三条「不能升到最新」的坑已经解除** —— compileSdk 37 之后
+`foundation 1.12.x` / `coil 3.6.x` / `okhttp 5.5.0` 都装得下了：
+
+| 库 | 最新版要求 | 现在的选择 |
 |---|---|---|
-| `androidx.compose.foundation` | 1.12.0 要求 **compileSdk 37 + AGP 9.1** | BOM `2026.06.01`（foundation 1.11.4） |
-| `io.coil-kt.coil3` | 3.6.0+ 要求 compileSdk 37 | 3.5.0 |
-| `com.squareup.okhttp3` | 5.5.0 要求 compileSdk 37 | 5.4.0 |
+| `androidx.compose.foundation` | 1.12.0 要求 compileSdk 37 + AGP 9.1 | ✅ 已随 BOM 2026.09.00 升到 1.12.1 |
+| `io.coil-kt.coil3` | 3.6.0+ 要求 compileSdk 37 | **刻意留在 3.5.0** —— Coil 升级牵动 `reader-perf-regression-and-placeholder.md` 记录的三个 `*CoroutineContext` 与内存缓存同步命中，是独立课题 |
+| `com.squareup.okhttp3` | 5.5.0 要求 compileSdk 37 | **刻意留在 5.4.0** —— 同一次改动里少一个变量 |
 
-> 想升级这三者，必须整体迁到 **AGP 9.x + compileSdk 37**（`platforms;android-37.0`）。
-> 届时 Kotlin / KSP 也要一起动。
+> ⚠️ **「上限被解锁」不等于「应该升」。** 每一次升级都引入一个独立变量，
+> 而本次改动已经同时动了 AGP、Gradle、compileSdk、Compose BOM 和 material3。
+> 其余依赖保持原值，是为了让失败可归因。见 `changes/ui-refresh.md`。
 >
-> 排查方法：直接读 AAR 里的 `META-INF/com/android/build/gradle/aar-metadata.properties`，
-> 里面有 `minCompileSdk` 和 `minAgpVersion`，比反复试构建快得多。
+> 排查方法（仍然有效）：直接读 AAR 里的
+> `META-INF/com/android/build/gradle/aar-metadata.properties`，里面有 `minCompileSdk`
+> 和 `minAgpVersion`，比反复试构建快得多。
 > KMP 库要看 `-android` 变体（如 `foundation-android`、`coil-compose-android`）。
 
 **还有一条**：material3 1.4 起**不再传递依赖图标库**，但 `NavigationBarItem` 必须有 icon。

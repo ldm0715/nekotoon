@@ -15,12 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/** 假输入框的高度。48dp 是无障碍触达下限，别再往下压。 */
-private val BAR_HEIGHT = 48.dp
 
 /**
  * 「点一下跳走」的假输入框 —— 首页顶部的搜索入口。
@@ -31,7 +28,8 @@ private val BAR_HEIGHT = 48.dp
  * 通栏假输入框把首屏内容压得太低。这条注释保留是因为那套尺寸（16/10/14/11/18/8）
  * 的来历还在：之前两处各写了一遍近似实现，逐值相同，改一处漏一处。
  *
- * 高度固定 [BAR_HEIGHT]：之前靠内边距撑，实际高度随字体大小浮动，
+ * 高度固定 `Sizes.ToolbarHeight`（48dp，无障碍触达下限，别再往下压）：
+ * 之前靠内边距撑，实际高度随字体大小浮动，
  * 系统字体调大后会明显变高。
  */
 @Composable
@@ -48,7 +46,7 @@ fun BarButton(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-            .height(BAR_HEIGHT),
+            .height(Sizes.ToolbarHeight),
         shape = AppShapes.Button,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -63,7 +61,7 @@ fun BarButton(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(Sizes.IconRow),
                 )
             }
             Text(
@@ -81,7 +79,7 @@ fun BarButton(
                     imageVector = trailingIcon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(Sizes.IconRow),
                 )
             }
         }

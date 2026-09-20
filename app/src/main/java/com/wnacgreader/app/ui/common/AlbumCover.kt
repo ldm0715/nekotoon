@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,14 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /** 封面槽位的三种状态。 */
@@ -75,22 +79,34 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  * ⚠️ [coverUrl] 必须是**换过域名的** URL（见 `coverUrl(...)`）——
  * 原始域名 `*.wnacg.download` 是 NXDOMAIN，直接用会全部加载失败。
  *
- * @param iconSize 占位图标的边长。100+dp 的网格卡片用默认值，
- *   56dp 的下载缩略图要调小。
+ * @param iconSize 占位图标的边长。160dp 的网格卡片用默认值（[Sizes.IconEmpty]），
+ *   88dp 的列表 / 下载缩略图要调到 [Sizes.IconRow]，否则图标会顶满整格。
  * @param favorite 已收藏就画一个 ♥ 角标。
  * @param cached 已下完就画一个 ⬇✓ 角标（**`DONE` 才算**，下载中的不算 ——
  *   见 `DownloadRepo.observeDoneIds`）。
  * @param queued 已加入下载队列、但**还没下完**，画一个 ⬇ 角标。
  *   ⚠️ 和 [cached] **共用右上角同一个位置**：两者互斥（`DONE` vs 非 `DONE`），
  *   [cached] 优先。见 `DownloadRepo.observeQueuedIds`。
- * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 115dp 宽）；
- *   列表视图的缩略图只有 72dp 宽，那里要传 16.dp。**多选标记也用它** ——
+ * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 160dp 宽）；
+ *   列表视图的缩略图 88dp 宽，那里要传 16.dp。**多选标记也用它** ——
  *   同一张封面上两个叠加物得一样大。
  * @param selected 多选态。**`null` = 不在多选态**；否则左上角画一个选中标记。
- * @param captionStart 底部**左侧**的文字胶囊，网格卡片传类别。`null` = 不画。
+ * @param title 压在封面底部渐变上的标题。`null` = 不画。
+ *   ⚠️ **必须是已经过 [maskedTitle] 的字符串** —— 脱敏是调用方的责任，
+ *   这个组件只负责画。`WorkSafeGuardTest` 扫的是「渲染 `xxx.title` 的文件有没有调
+ *   `maskedTitle`」，所以脱敏留在调用方（`AlbumGrid` / `AlbumList`）那里是正确的位置。
+ *   ⚠️ **列表行的缩略图不传它** —— 那是 88dp 宽，压不下标题。
+ *   列表的标题在右栏，用 16sp SemiBold 表达同一层级。
+ * @param captionStart 底部**左侧**的文字胶囊。**网格卡片传类别，列表行也传** ——
+ *   这是两个视图共用「封面压字」这套语言的抓手，别只在网格那边传。
  * @param captionEnd 底部**右侧**的文字胶囊，网格卡片传页数（`67P`）。`null` = 不画。
- *   两块都 `null` 时整条不出现。**列表视图的缩略图不要传** —— 只有 72dp 宽，
- *   叠上去的字和右边文字栏的信息完全重复。
+ *   两块都 `null` 时整条不出现。
+ *   ⚠️ **列表行只传 [captionStart]，不传它**：缩略图只有 88dp 宽，
+ *   左边已经压了类别，右边再挂一个 `67P` 会挤成两截省略号；
+ *   页数在右栏的元信息行里已经有了，本来也是重复。
+ * @param overlay 底部渐变块里的额外内容（网格卡片的元信息 / 阅读进度）。
+ *   画在标题与胶囊**之下**，所以内容要自带浅色前景 —— 它压在黑渐变上。
+ *   `null` = 不画。
  */
 @Composable
 fun AlbumCover(
@@ -98,14 +114,16 @@ fun AlbumCover(
     albumId: Long,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    iconSize: Dp = 32.dp,
+    iconSize: Dp = Sizes.IconEmpty,
     favorite: Boolean = false,
     cached: Boolean = false,
     queued: Boolean = false,
-    badgeSize: Dp = 22.dp,
+    badgeSize: Dp = Sizes.BadgeGrid,
     selected: Boolean? = null,
+    title: String? = null,
     captionStart: String? = null,
     captionEnd: String? = null,
+    overlay: (@Composable () -> Unit)? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -189,38 +207,77 @@ fun AlbumCover(
             }
         }
 
-        // 底部文字胶囊：类别靠左、页数靠右。
+        // 底部文字块：渐变底 + 标题 + 类别/页数胶囊。
         //
         // 底部那条是**唯一**一条空着的边 —— 左上角多选时被勾选标记占、右上角被
-        // 收藏 / 下载角标占。类别放这里比放封面下面那行显眼得多（那边是 11sp 弱色小字，
-        // 和标题挤在一起，扫列表时基本不参与判断）。
+        // 收藏 / 下载角标占。
         //
-        // ⚠️ 只有左边那块带 `weight(1f, fill = false)`，右边那块**不带**：
-        // 两块都带 weight 时 `Row` 把可用宽度**均分**，类别会被压在半个封面宽以内，
-        // 明明放得下也被省略号截掉（`MetaLine` 的 KDoc 记过同一个坑）。
-        // 右边不设权重 → 先按内容量出它需要多少，剩下的才是类别的上限；
-        // `fill = false` 让类别短的时候胶囊贴着文字，不撑成一整条。
-        if (captionStart != null || captionEnd != null) {
-            Row(
-                // 外围 `Spacing.xs` 的贴合是算过的：卡片圆角 12dp，距左边 4dp 处曲面
-                // 下界在 `h - 3.06`，而胶囊下沿在 `h - 4`（更高），不会被圆角切到。
-                // 和角标同一个值，不要改。
+        // ⚠️ **整块自适应高度，但卡片高度不受它影响** —— 卡片用的是
+        // `aspectRatio(CoverAspect)`，标题一行还是两行都不会改变卡片尺寸。
+        // 这个性质是**刻意**的：标题原来在卡片下方用 `Text(maxLines = 2)`，
+        // 而 `LazyVerticalGrid` 的项按内容定高，于是「一行标题的卡片」和
+        // 「两行标题的卡片」在网格里高矮不一 —— 那正是「有的卡片大有的卡片小」
+        // 的来源。改成压在封面内之后卡片高度只由宽高比决定，天然等高。
+        if (title != null || captionStart != null || captionEnd != null || overlay != null) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomStart)
-                    .padding(Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
+                    // 渐变在**下**,透明在**上**：上方那截透明是给文字留的呼吸区，
+                    // 没有它，黑底会从标题上沿切出一条硬边。
+                    // 用固定黑而不是主题色 —— 它压的是**图片**，浅色主题和深色主题
+                    // 看到的是同一张图，渐变就该是同一个样子（同 CoverBadge 的理由）。
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.78f),
+                        ),
+                    )
+                    .padding(
+                        start = Spacing.sm,
+                        end = Spacing.sm,
+                        top = Spacing.xl,
+                        bottom = Spacing.sm,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                if (captionStart != null) {
-                    CoverCaption(captionStart, Modifier.weight(1f, fill = false))
-                } else {
-                    // 只有页数时靠右对齐 —— 否则它会贴在左边，和别的卡片对不齐
-                    Spacer(Modifier.weight(1f))
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (captionEnd != null) {
-                    CoverCaption(captionEnd)
+
+                if (captionStart != null || captionEnd != null) {
+                    // ⚠️ 只有左边那块带 `weight(1f, fill = false)`，右边那块**不带**：
+                    // 两块都带 weight 时 `Row` 把可用宽度**均分**，类别会被压在半个封面宽以内，
+                    // 明明放得下也被省略号截掉（`MetaLine` 的 KDoc 记过同一个坑）。
+                    // 右边不设权重 → 先按内容量出它需要多少，剩下的才是类别的上限；
+                    // `fill = false` 让类别短的时候胶囊贴着文字，不撑成一整条。
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (captionStart != null) {
+                            CoverCaption(captionStart, Modifier.weight(1f, fill = false))
+                        } else {
+                            // 只有页数时靠右对齐 —— 否则它会贴在左边，和别的卡片对不齐
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (captionEnd != null) {
+                            CoverCaption(captionEnd)
+                        }
+                    }
                 }
+
+                // 网格卡片塞进来的元信息 / 阅读进度。放在最后 = 画在最下面，
+                // 也就是渐变最深的那一段，白字对比度最高。
+                overlay?.invoke()
             }
         }
     }
@@ -229,7 +286,7 @@ fun AlbumCover(
 /**
  * 封面左上角的选中标记。
  *
- * **不用 M3 的 `Checkbox`**：它自带 48dp 的触达热区，压在一张 72dp 宽的缩略图
+ * **不用 M3 的 `Checkbox`**：它自带 48dp 的触达热区，压在一张 88dp 宽的缩略图
  * （或 115dp 宽的卡片）上会占掉一大块。这里要的只是一个**状态显示** ——
  * 点击是整行 / 整张卡片的事，所以自己画个小圆，和 [CoverBadge] 同一套做法。
  *

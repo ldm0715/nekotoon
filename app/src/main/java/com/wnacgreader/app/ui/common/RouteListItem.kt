@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,28 +27,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.Motion
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 「线路」类设置项的统一样式 —— 接口线路、图片线路共用。
+ * 「线路」类设置项的统一样式，供接口线路与图片线路共用。
  *
- * 之前两者是各写一份的同构代码：每条线路一张 20dp 圆角卡片，
- * 选中态整张铺 `primaryContainer`。列表一长就是一片色块，
- * 而且"选中"这一语义在同一个页面里跟别处长得不一样。
+ * **不是卡片**（行间不绘制分隔线，由行高分隔），选中态仅以**左侧 3dp 色条 + 标题加重**
+ * 表达，因此调用方不得在 `subtitle` 中重复写入「当前使用中」。
  *
- * 现在：**不是卡片**（靠分割线分组），选中态只用**左侧 3dp 色条 + 标题加重**。
- *
- * @param selected 当前生效的那一条。**选中态已经由左侧 3dp 色条 + 标题加重表达了** ——
- *   所以调用方不要再在 `subtitle` 里写一遍「当前使用中」，那是重复的。
- * @param trailing 右侧的延迟数字之类的状态。不可达时配合 [trailingIsError]。
- * @param trailingColor 右侧文字的语义色（测速分档用）。`null` 时回落到
- *   `selected` 的强调色 / 普通次要色。**优先级低于 [trailingIsError]** ——
- *   红是"出错了"，比"快慢"高一级。
- * @param onTest 传 `null` 就不显示测速按钮。
- * @param testing 这一条正在测。按钮换成转圈并禁用 ——
- *   **不要写成「在测」这种文字**，转圈本身就说明了状态。
- * @param showDivider 行尾是否画分割线。由调用方按 `index < lastIndex` 传 ——
- *   最后一行不画，否则会跟区块自己的尾部分割线叠成两条。
+ * @param trailingColor 右侧文字的语义色（测速分档）。`null` 时回落到 `selected` 的强调色
+ *   或次要色；**优先级低于 [trailingIsError]**。
+ * @param onTest 传 `null` 则不显示测速按钮；[testing] 时按钮替换为进度指示并禁用。
  */
 @Composable
 fun RouteListItem(
@@ -64,29 +53,29 @@ fun RouteListItem(
     onTest: (() -> Unit)? = null,
     testEnabled: Boolean = true,
     testing: Boolean = false,
-    showDivider: Boolean = false,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
     val barColor = if (selected) accent else Color.Transparent
 
     Column(modifier.fillMaxWidth()) {
         Surface(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth(),
-            // 透明：不做卡片，页面底色直接透出来
+            // 透明：非卡片，页面底色直接透出
             color = Color.Transparent,
         ) {
+            // ⚠️ 行间**不绘制分割线**，由行高分隔（故上下取 [Spacing.lg]，16dp 而非 12dp）；
+            // 补回 `HorizontalDivider` 会在卡片内形成一排短线。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // drawBehind 必须在 padding 之前 —— 色条要占满整行高度
+                    // drawBehind 必须在 padding 之前，否则色条不能占满整行高度
                     .drawBehind {
                         if (barColor != Color.Transparent) {
                             drawRect(color = barColor, size = Size(3.dp.toPx(), size.height))
                         }
                     }
-                    .padding(start = Spacing.lg, top = Spacing.md, bottom = Spacing.md),
+                    .padding(start = Spacing.lg, top = Spacing.lg, bottom = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -110,8 +99,7 @@ fun RouteListItem(
                 }
 
                 if (trailing != null) {
-                    // 淡入淡出而不是直接换字：测速结果是一条一条回来的，
-                    // 数字"落下来"比"啪一下变掉"更容易看出哪一行刚更新过。
+                    // 采用淡入淡出而非直接换字：测速结果逐条返回，渐变可表明哪一行刚更新
                     AnimatedContent(
                         targetState = trailing,
                         transitionSpec = {
@@ -124,7 +112,7 @@ fun RouteListItem(
                             style = MaterialTheme.typography.labelLarge,
                             color = when {
                                 trailingIsError -> MaterialTheme.colorScheme.error
-                                // 分档色压过 selected 的强调色 —— 这里的颜色是**信息**不是装饰
+                                // 分档色优先于 `selected` 的强调色：此处的颜色是**信息**而非装饰
                                 trailingColor != null -> trailingColor
                                 selected -> accent
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -137,12 +125,11 @@ fun RouteListItem(
                 if (onTest != null) {
                     IconButton(onClick = onTest, enabled = testEnabled && !testing) {
                         if (testing) {
-                            // ⚠️ 是 `strokeWidth` 不是 `size` —— 用 `size` 会把图标撑成大方块。
-                            // 这里额外给 `Modifier.size` 是为了把转圈**缩小**到和图标同级，
-                            // 不是为了改线宽。
+                            // ⚠️ 线宽须用 `strokeWidth` 而非 `size`（后者会将指示器撑成方块）；
+                            // 此处的 `Modifier.size` 仅用于把指示器缩小到与图标同级。
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(Sizes.IconRow),
                             )
                         } else {
                             Icon(
@@ -154,14 +141,6 @@ fun RouteListItem(
                     }
                 }
             }
-        }
-
-        if (showDivider) {
-            HorizontalDivider(
-                color = dividerColor,
-                // 左边缩进跟文字对齐（色条 3dp + 起始内边距），不要顶到行首
-                modifier = Modifier.padding(start = Spacing.lg),
-            )
         }
     }
 }

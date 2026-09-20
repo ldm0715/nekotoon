@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
@@ -55,7 +55,7 @@ fun SearchBar(
         onValueChange = onQueryChange,
         singleLine = true,
         leadingIcon = {
-            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(Sizes.IconRow))
         },
         trailingIcon = {
             IconButton(onClick = onClose) {

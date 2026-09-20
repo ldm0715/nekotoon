@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.ui.common.AlbumListPane
@@ -151,7 +150,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { viewModel.applySuggestion(word) }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                         )
                     }
                 }

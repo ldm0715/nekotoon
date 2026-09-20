@@ -54,6 +54,7 @@ import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.FavoriteToggle
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.maskedTitle
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -80,9 +81,6 @@ private const val CHROME_ALPHA = 0.95f
  */
 private const val SEEK_THROTTLE_MS = 100L
 private const val SEEK_SETTLE_MS = 120L
-
-/** 进度条的触达高度。和 M3 `Slider` 的默认一致，换成自绘之后视觉不变。 */
-private val BAR_TOUCH_HEIGHT = 48.dp
 
 /** 进度条轨道的粗细与滑块半径（自绘，见 [PageProgressBar]）。 */
 private val BAR_TRACK_HEIGHT = 4.dp
@@ -252,7 +250,8 @@ fun ReaderBottomPanel(
                     // 决定 —— 进度条自己写的 `.height(48.dp)` 会被 `constraints.constrain`
                     // 压回 17dp，触达区白白缩水三分之二。M3 的 `Slider` 靠
                     // `minimumInteractiveComponentSize` 绕开了这一点，自绘版没有。
-                    modifier = Modifier.fillMaxWidth().height(BAR_TOUCH_HEIGHT),
+                    // 高度取 Sizes.TouchTarget（48dp）：和 M3 `Slider` 的默认一致，换成自绘之后视觉不变。
+                    modifier = Modifier.fillMaxWidth().height(Sizes.TouchTarget),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PageProgressBar(
@@ -323,7 +322,7 @@ fun ReaderBottomPanel(
                             Icon(
                                 imageVector = Icons.Filled.Bolt,
                                 contentDescription = null,
-                                modifier = Modifier.size(SEGMENT_ICON_SIZE),
+                                modifier = Modifier.size(Sizes.IconRow),
                             )
                         },
                     )
@@ -337,7 +336,7 @@ fun ReaderBottomPanel(
                             Icon(
                                 imageVector = Icons.Filled.ZoomIn,
                                 contentDescription = null,
-                                modifier = Modifier.size(SEGMENT_ICON_SIZE),
+                                modifier = Modifier.size(Sizes.IconRow),
                             )
                         },
                     )
@@ -346,7 +345,7 @@ fun ReaderBottomPanel(
                     Icon(
                         imageVector = Icons.Outlined.Tune,
                         contentDescription = null,
-                        modifier = Modifier.size(SEGMENT_ICON_SIZE),
+                        modifier = Modifier.size(Sizes.IconRow),
                     )
                     Text("画面", modifier = Modifier.padding(start = Spacing.xs))
                 }
@@ -355,7 +354,8 @@ fun ReaderBottomPanel(
     }
 }
 
-private val SEGMENT_ICON_SIZE = 18.dp
+// 分段控件 / 「画面」按钮的图标取 `Sizes.IconRow`（20dp）：
+// 统一图标尺寸时由 18dp 提到 20dp —— 和设置行的行首图标同一档，不再单开一档。
 
 /**
  * 进度条。**自己接管指针，不用 M3 的 `Slider`** —— 这是被一个具体的坑逼的。
@@ -407,7 +407,7 @@ private fun PageProgressBar(
 
     Box(
         modifier = modifier
-            .height(BAR_TOUCH_HEIGHT)
+            .height(Sizes.TouchTarget)
             // `pointerInput(Unit)`：手势块只建一次，里面靠 `rememberUpdatedState` 拿最新的回调。
             .pointerInput(Unit) {
                 awaitEachGesture {

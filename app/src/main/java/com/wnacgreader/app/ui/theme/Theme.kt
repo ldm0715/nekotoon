@@ -4,94 +4,50 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.materialkolor.PaletteStyle
+import com.wnacgreader.app.data.prefs.ThemeSource
 
 /**
- * 分组卡片风格的主题。配色见 [Colors.kt]，圆角见 [Shape.kt]，
- * 间距见 [Spacing]，排版见 [Type.kt]。
+ * 应用主题。
  *
- * ⚠️ **刻意不支持 Material You 动态取色**。
- * 这是一套有明确取向的配色（单一降饱和蓝 + 中性分组底），
- * 动态取色会把它整个覆盖掉 —— 开了就等于没做这套主题。
+ * 配色由 [source] 决定来源（系统取色 / 自选种子色），见 `Palette.kt`；
+ * 圆角见 [Shape.kt]，间距见 [Spacing]，尺寸见 [Sizes]，排版见 [Type.kt]。
+ *
+ * ## 关于系统动态取色（Material You）
+ *
+ * 本项目**曾经刻意不接**系统动态取色，理由是「配色被壁纸接管、App 辨识度归零，
+ * 且 Android 12 以下没有、等于两套观感」。现在改成**由用户选**（主题页的
+ * 「自定义主题」开关），原来那两条顾虑分别这样处理：
+ *
+ * - **辨识度**：默认仍是 [ThemeSource.CUSTOM] + [DefaultSeedArgb]，即改造前的蓝。
+ *   要壁纸取色得用户自己去关那个开关。
+ * - **版本差异**：Android 12 以下选了 [ThemeSource.SYSTEM] 也不会退化成 M3 紫基线，
+ *   而是回落 [DefaultSeedArgb] —— 低版本机器上看到的是本项目的蓝，不是一套陌生配色。
+ *
+ * ⚠️ 无论哪种来源，中性族都要过 `remapNeutrals`（见 `Palette.kt`）。系统给的 scheme
+ * **不能原样用**：M3 浅色下 `surface` 与 `surfaceBright` 同为 tone 98，设置卡片会与
+ * 页面底同色而整个消失。
  */
-private val LightColors = lightColorScheme(
-    primary = AccentPrimary,
-    onPrimary = AccentOnPrimary,
-    primaryContainer = AccentPrimaryContainer,
-    onPrimaryContainer = AccentOnPrimaryContainer,
-    secondary = AccentSecondary,
-    onSecondary = AccentOnSecondary,
-    secondaryContainer = AccentSecondaryContainer,
-    onSecondaryContainer = AccentOnSecondaryContainer,
-    tertiary = AccentTertiary,
-    onTertiary = AccentOnTertiary,
-    tertiaryContainer = AccentTertiaryContainer,
-    onTertiaryContainer = AccentOnTertiaryContainer,
-
-    // 页面底色
-    background = GroupedBg,
-    onBackground = OnSurfaceLight,
-    surface = GroupedBg,
-    onSurface = OnSurfaceLight,
-
-    // 关键：把 surfaceVariant 让给卡片色，Card 才不会染上 primary 的色调
-    surfaceVariant = GroupedCard,
-    onSurfaceVariant = OnSurfaceVariantLight,
-
-    surfaceContainerLowest = GroupedBg,
-    surfaceContainerLow = GroupedCard,
-    surfaceContainer = GroupedCard,
-    surfaceContainerHigh = GroupedCardElevated,
-    surfaceContainerHighest = GroupedCardElevated,
-
-    outline = NeutralOutlineLight,
-    outlineVariant = NeutralOutlineLight,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = AccentPrimaryDark,
-    onPrimary = AccentOnPrimaryDark,
-    primaryContainer = AccentPrimaryContainerDark,
-    onPrimaryContainer = AccentOnPrimaryContainerDark,
-    secondary = AccentSecondaryDark,
-    onSecondary = AccentOnSecondaryDark,
-    secondaryContainer = AccentSecondaryContainerDark,
-    onSecondaryContainer = AccentOnSecondaryContainerDark,
-    // ⚠️ 这四条以前是缺的 —— 缺了就会回落到 M3 默认的**紫色**
-    tertiary = AccentTertiaryDark,
-    onTertiary = AccentOnTertiaryDark,
-    tertiaryContainer = AccentTertiaryContainerDark,
-    onTertiaryContainer = AccentOnTertiaryContainerDark,
-
-    background = GroupedBgDark,
-    onBackground = OnSurfaceDark,
-    surface = GroupedBgDark,
-    onSurface = OnSurfaceDark,
-
-    surfaceVariant = GroupedCardDark,
-    onSurfaceVariant = OnSurfaceVariantDark,
-
-    surfaceContainerLowest = GroupedBgDark,
-    surfaceContainerLow = GroupedCardDark,
-    surfaceContainer = GroupedCardDark,
-    surfaceContainerHigh = GroupedCardElevatedDark,
-    surfaceContainerHighest = GroupedCardElevatedDark,
-
-    outline = NeutralOutlineDark,
-    outlineVariant = NeutralOutlineDark,
-)
-
 @Composable
 fun WnacgReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    source: ThemeSource = ThemeSource.CUSTOM,
+    seedArgb: Int = DefaultSeedArgb,
+    style: PaletteStyle = DefaultPaletteStyle,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val colorScheme = remember(source, seedArgb, style, darkTheme, context) {
+        appColorScheme(context, source, seedArgb, style, darkTheme)
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colorScheme,
         shapes = M3Shapes,
         typography = AppTypography,
     ) {
@@ -114,9 +70,12 @@ fun WnacgReaderTheme(
             //   都渲染成**纯黑**：亮色下碰巧正常，暗色下黑底黑字直接看不见。
             //   搜索页的联想词就是这么"消失"的。
             //
-            //   ⚠️ 必须包住**全部 content**，不能只包二级页 —— 阅读器自己铺纯黑
+            // ⚠️ 必须包住**全部 content**，不能只包二级页 —— 阅读器自己铺纯黑
             //   （`ReaderScreen`），它的浮层回落到纯黑同样看不见。
             //   `pageChrome()` 负责的是二级页的**底色**，这里补的是它的另一半。
+            //
+            // ⚠️ 换配色时这层会跟着重组，**不要**给它加 `key(...)` 之类的优化 ——
+            //   它在链路上是 contentColor 的唯一来源，重建代价远小于搞错的风险。
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,

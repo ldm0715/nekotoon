@@ -54,16 +54,8 @@ import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.common.freeTextSuppressed
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/** 首屏封面的宽度。竖版，配合 [COVER_ASPECT] 定高。 */
-private val COVER_WIDTH = 126.dp
-
-/**
- * 阅读按钮那个前导图标。18dp 是 Material 对按钮内前导图标的规格，
- * 视觉上正好和 `labelLarge` 的字高齐平。
- */
-private val READ_ICON_SIZE = 18.dp
 
 /**
  * 作品详情页。
@@ -226,7 +218,7 @@ private fun DetailContent(
                 coverUrl = coverUrl(detail.cover, imgDomains),
                 albumId = detail.id,
                 modifier = Modifier
-                    .width(COVER_WIDTH)
+                    .width(Sizes.CoverDetail)
                     .aspectRatio(COVER_ASPECT)
                     .clip(AppShapes.Cover),
             )
@@ -244,6 +236,7 @@ private fun DetailContent(
 
                 // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
                 // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
+                // 这里的 2dp 是**刻意**的：四行元信息要贴成一块，不是漏掉的间距令牌
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     detailMeta(detail).forEach { (label, value) ->
                         MetaRow(label = label, value = value)
@@ -261,7 +254,8 @@ private fun DetailContent(
                 // 和书架那两处「页数」meta 同一个书形图标，全 App 只有这一个「读书」语义
                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                 contentDescription = null,
-                modifier = Modifier.size(READ_ICON_SIZE),
+                // 走全 App 四档图标尺寸里的「行首」一档，不单开一个按钮专用值
+                modifier = Modifier.size(Sizes.IconRow),
             )
             Text(
                 text = if (resumePage != null) {
@@ -403,7 +397,7 @@ private fun DownloadStatusRow(item: DownloadEntity, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(

@@ -61,7 +61,7 @@ fun ImageAdjustSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = Spacing.lg)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {

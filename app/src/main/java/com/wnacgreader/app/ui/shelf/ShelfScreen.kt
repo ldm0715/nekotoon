@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
@@ -220,18 +219,23 @@ fun ShelfScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                // 标题与 tab 都直接画在**页面底色**上 —— 原来这层是 `surfaceContainerLow`
+                // （卡片面），靠"卡片头 + 分割线"和内容区拉开。四个 tab 共用那套版式，
+                // 是"翻到哪页都像同一页"的主因。现在的层次由字号建立，见
+                // `docs/changes/ui-refresh.md`。
+                .background(MaterialTheme.colorScheme.background),
         ) {
             Column(
                 modifier = Modifier.padding(
                     start = Spacing.lg,
                     end = Spacing.lg,
                     top = Spacing.lg,
-                    bottom = Spacing.md,
+                    bottom = Spacing.sm,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                Text("书架", style = MaterialTheme.typography.titleLarge)
+                // 页面大标题：全 App 唯一一档（原为 titleLarge 22sp）
+                Text("书架", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     text = "收藏点开是作品详情，浏览记录点开直接接着读。",
                     style = MaterialTheme.typography.bodySmall,
@@ -242,7 +246,8 @@ fun ShelfScreen(
             PrimaryTabRow(
                 selectedTabIndex = tabPager.index,
                 divider = {},
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                // 跟着头部一起落到页面底色上，否则这一条会是突兀的白色横带
+                containerColor = MaterialTheme.colorScheme.background,
             ) {
                 SHELF_TABS.forEachIndexed { index, label ->
                     Tab(
@@ -256,10 +261,6 @@ fun ShelfScreen(
                 }
             }
         }
-
-        // 头部块与内容区的分界。深色下 `surfaceContainerLow`(#1A1C1E) 和页面底
-        // (#101112) 只差一点，光靠明度差不够，补一条细线把边界钉住。
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
         // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。
@@ -632,7 +633,7 @@ private fun ShelfTab(
      * 是否显示封面右上角那个 ♥ 角标。
      *
      * 「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
-     * 是纯噪声，而且会盖住 72dp 缩略图的右上角。⬇ 角标不受这个开关影响：
+     * 是纯噪声，而且会盖住 88dp 缩略图的右上角。⬇ 角标不受这个开关影响：
      * 「这本下没下过」在收藏列里仍然是有信息量的。
      */
     showFavoriteBadge: Boolean = true,

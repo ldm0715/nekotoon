@@ -1,6 +1,5 @@
 package com.wnacgreader.app.ui.downloads
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.db.DownloadEntity
@@ -62,24 +59,8 @@ import com.wnacgreader.app.ui.common.sizeText
 import com.wnacgreader.app.ui.common.statusIcon
 import com.wnacgreader.app.ui.common.statusText
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/**
- * 行内按钮上那个图标的边长。
- *
- * 16dp 而不是默认的 24dp：两个按钮挤在文字列里，每个只分到约 104dp 宽，
- * 而按钮自带的左右内边距加起来就有 48dp —— 留给「图标 + 间隔 + 两个字」的
- * 只剩 50dp 出头。图标再大就要把「暂停」两个字挤断行了。
- */
-private val BUTTON_ICON_SIZE = 16.dp
-
-/**
- * 状态行那个图标的边长。
- *
- * 16dp，和 `labelSmall`（11sp）配着看不会喧宾夺主 —— 它是给「扫一眼」用的，
- * 不需要和按钮图标一样重。
- */
-private val STATUS_ICON_SIZE = 16.dp
 
 /**
  * 下载页。底部导航的第三个 tab。
@@ -112,8 +93,6 @@ fun DownloadsScreen(
     Column(modifier.fillMaxSize()) {
         DownloadsHeader()
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
         DownloadsToolbar(
             selecting = state.selecting,
             selectedCount = state.selectedCount,
@@ -134,8 +113,8 @@ fun DownloadsScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     items(state.queue, key = { it.aid }) { item ->
                         DownloadRow(
@@ -195,11 +174,11 @@ private fun DownloadsHeader() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text("下载", style = MaterialTheme.typography.titleLarge)
+        // 页面大标题：全 App 唯一一档，直接画在页面底色上（原来是 titleLarge + 卡片头 + 分割线）
+        Text("下载", style = MaterialTheme.typography.headlineSmall)
         Text(
             text = "在详情页加进队列只是排队，这里点「开始」才会真下。下完的会去书架的「已缓存」。",
             style = MaterialTheme.typography.bodySmall,
@@ -302,7 +281,7 @@ private fun DownloadRow(
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = AppShapes.Card,
         // 多选态给选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
         color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
@@ -334,7 +313,7 @@ private fun DownloadRow(
             AlbumCover(
                 coverUrl = coverUrl(item.cover, imgDomains),
                 albumId = item.aid,
-                iconSize = 20.dp,
+                iconSize = Sizes.IconRow,
                 // 和 AlbumCard 一样用竖版封面比例，避免不同条目高度参差
                 modifier = Modifier
                     .width(THUMB_WIDTH_TALL)
@@ -361,6 +340,8 @@ private fun DownloadRow(
                 // 体积跟在后面而不是单开一行：这一列再加一行就又要回头放大封面
                 // （见 `THUMB_WIDTH_TALL` 的说明），而这里右边本来就有富余。
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 16dp（`Sizes.IconInline`）：和 `labelSmall`（11sp）配着看不会喧宾夺主 ——
+                    // 它是给「扫一眼」用的，不需要和按钮图标一样重。
                     Icon(
                         imageVector = item.statusIcon(),
                         contentDescription = null,
@@ -371,7 +352,7 @@ private fun DownloadRow(
                         },
                         modifier = Modifier
                             .padding(end = Spacing.xs)
-                            .size(STATUS_ICON_SIZE),
+                            .size(Sizes.IconInline),
                     )
                     Text(
                         text = "${item.statusText()} · ${item.sizeText()}",
@@ -410,6 +391,10 @@ private fun DownloadRow(
                     val running = item.status == DownloadStatus.RUNNING ||
                         item.status == DownloadStatus.QUEUED
 
+                    // 两个按钮里的图标都走 `Sizes.IconInline`（16dp）而不是默认的 24dp：
+                    // 两个按钮挤在文字列里，每个只分到约 104dp 宽，而按钮自带的左右内边距
+                    // 加起来就有 48dp —— 留给「图标 + 间隔 + 两个字」的只剩 50dp 出头。
+                    // 图标再大就要把「暂停」两个字挤断行了。
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         PrimaryButton(
                             onClick = if (running) onPause else onStart,
@@ -422,7 +407,7 @@ private fun DownloadRow(
                                     Icons.Filled.PlayArrow
                                 },
                                 contentDescription = null,
-                                modifier = Modifier.size(BUTTON_ICON_SIZE),
+                                modifier = Modifier.size(Sizes.IconInline),
                             )
                             Spacer(Modifier.width(Spacing.xs))
                             Text(if (running) "暂停" else "开始")
@@ -432,7 +417,7 @@ private fun DownloadRow(
                             Icon(
                                 imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = null,
-                                modifier = Modifier.size(BUTTON_ICON_SIZE),
+                                modifier = Modifier.size(Sizes.IconInline),
                             )
                             Spacer(Modifier.width(Spacing.xs))
                             Text("删除")

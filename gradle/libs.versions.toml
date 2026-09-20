@@ -1,9 +1,17 @@
 [versions]
-agp = "8.13.2"
+agp = "9.3.2"
 kotlin = "2.3.21"
-# 2026.08.00+ 的 foundation 1.12.x 要求 compileSdk 37 + AGP 9.1；本机 AGP 8.13.2 / compileSdk 36，
-# 2026.06.01（foundation 1.11.4，minCompileSdk 35）是这条线上能用的最新 BOM。
-composeBom = "2026.06.01"
+# 2026.09.00 → foundation/ui/runtime 1.12.1（要求 compileSdk 37 + AGP 9.1，本机已满足）。
+# 2026.06.01（foundation 1.11.4）是 compileSdk 36 那条线上能用的最后一版。
+composeBom = "2026.09.00"
+# 显式覆盖 BOM（BOM 里 material3 仍是 1.4.0）。
+# Material 3 Expressive 只存在于 1.5.0-alpha 线上，**没有稳定版** —— 这是本次 UI 改造的目标。
+# ⚠️ 副作用：alpha28 的 POM 依赖会把 foundation / foundation-layout / animation / runtime
+#    拉到 1.13.0-alpha01，而 ui / ui-text 留在 BOM 的 1.12.1（一条混编的 alpha 列车）。
+#    这个组合与 AVBox 一致，是已验证可用的；若真机上撞到 NoSuchMethodError，正解是
+#    把 foundation 也显式钉到同一条 alpha 线上，而不是退 BOM。
+# ⚠️ alpha 之间 API 会变：升级必须**逐个 alpha** 手动改，不要用区间。
+material3 = "1.5.0-alpha28"
 
 coreKtx = "1.17.0"
 activityCompose = "1.12.4"
@@ -39,6 +47,13 @@ work = "2.11.2"
 
 junit = "4.13.2"
 
+# 由种子色生成整套 M3 配色（明暗两套 + 各级容器）。
+# 选它而不是手写 6–8 套色板：一套配色有 20+ 个槽位，明暗各一份就是 400+ 个色值，
+# 手写必然出现对比度不达标的组合；由算法从种子色派生能保证色调关系一致。
+# 与 AVBox 用的是同一个库、同一个大版本。minCompileSdk = 37（本机已满足）。
+# 在 Maven Central，**不需要 jitpack**（settings.gradle.kts 里没有也加不了 jitpack 源）。
+materialKolor = "5.0.1"
+
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -55,7 +70,7 @@ compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
 compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 # material3 1.4 起不再传递依赖图标库，但底部导航必须给 icon，所以显式加图标库。
 compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 # ⚠️ extended 已被 Google **冻结在 1.7.8**（官方停止发布更新，并从最新的 Material 3 里移出，
@@ -81,6 +96,8 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime", version.ref = "work" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }
 
 # WebdavClient 的测试。**本项目唯一一个非 junit 的测试依赖。**
 #

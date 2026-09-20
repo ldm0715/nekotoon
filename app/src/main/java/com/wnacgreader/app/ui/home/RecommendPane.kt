@@ -35,6 +35,7 @@ import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.PullableState
 import com.wnacgreader.app.ui.common.SectionHeader
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /** 每块显示几行。列数直接取 [DEFAULT_COLUMNS]，与分类页的网格保持一致。 */
@@ -44,7 +45,11 @@ private const val ROWS = 2
  * 首页「推荐」tab —— `act=home` 返回的分组，每组一个 [ROWS]×[DEFAULT_COLUMNS] 的固定网格。
  *
  * 用 `Column` + `Row` 手搭而不是嵌套 `LazyVerticalGrid`：
- * 后者塞进 `LazyColumn` 会拿到无限高约束直接崩，而每组只有 6 个，本来也不需要懒加载。
+ * 后者塞进 `LazyColumn` 会拿到无限高约束直接崩，而每组的条目数本来也不多，不需要懒加载。
+ *
+ * ⚠️ 列数跟着 [DEFAULT_COLUMNS] 走（现在是 **2**，卡片改成封面铺满之后 3 列太窄、
+ * 露不出画面 —— 见那个常量的说明）。所以每组是 2×2 = **4 个**，不是以前的 6 个。
+ * 卡片变大、每组的条目数变少是这次改动的**预期结果**，不是 bug。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +126,7 @@ private fun SectionGrid(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(Sizes.IconInline),
                     )
                 }
             },

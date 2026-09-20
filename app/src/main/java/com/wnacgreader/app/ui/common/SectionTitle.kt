@@ -11,11 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
-
-/** 图标尺寸。`titleMedium` 是 16sp，18dp 的图标比它高一点点，视觉上和首字齐平。 */
-private val TITLE_ICON_SIZE = 18.dp
 
 /**
  * 页内小标题：**图标 + `titleMedium` 文字**，右侧可选动作。
@@ -31,6 +28,10 @@ private val TITLE_ICON_SIZE = 18.dp
  *
  * 图标取 `primary`（和 [SectionHeader] 的强标题竖线同一个色）——
  * 它们表达的是同一件事：**这里是上一段和下一段的交界**。
+ *
+ * ⚠️ 图标尺寸用 `Sizes.IconRow`（20dp）：统一图标尺寸时从 18dp 提到了 20dp，
+ * 和设置行 / 区块标题的**行首图标**同一档。`titleMedium` 是 16sp，
+ * 20dp 的图标仍和首字齐平。
  */
 @Composable
 fun SectionTitle(
@@ -44,7 +45,7 @@ fun SectionTitle(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(TITLE_ICON_SIZE),
+            modifier = Modifier.size(Sizes.IconRow),
         )
         Spacer(Modifier.width(Spacing.xs))
         Text(

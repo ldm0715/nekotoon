@@ -20,8 +20,14 @@ val hasReleaseSigning = releaseKeystore.getProperty("RELEASE_STORE_FILE") != nul
 
 android {
     namespace = "com.wnacgreader.app"
-    compileSdk = 36
-    // 显式指定，避免 AGP 去下载未安装的 35.0.0
+    // ⚠️ API 37 起 Google 改成**按小版本发布平台包**：SDK 里只有 `android-37.0` /
+    // `android-37.1` / `android-37.2`，**没有** `android-37`（见 repository2-3.xml）。
+    // 只写 `compileSdk = 37` 时 AGP 会去找 hash 字符串 `android-37`，报
+    // "Failed to find target with hash string 'android-37'" —— 必须配 `compileSdkMinor`。
+    compileSdk = 37
+    compileSdkMinor = 0
+    // 显式指定，避免 AGP 去下载未安装的版本。AGP 9.x 的默认 build-tools 也是 36.0.0，
+    // 保留是防御性的；本机 build-tools 只有 36.0.0，不需要装新的。
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
@@ -140,6 +146,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.work.runtime)
+
+    // 由种子色派生整套 M3 配色（主题页的多套预设色板）。
+    implementation(libs.material.kolor)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

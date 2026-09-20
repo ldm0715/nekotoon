@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -634,11 +635,30 @@ private fun TabBar(selected: Int, onSelect: (Int) -> Unit) {
                         contentDescription = tab.label,
                     )
                 },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                label = {
+                    // ⚠️ 选中态**同时**靠颜色和字重表达。
+                    //
+                    // 颜色已经在 `colors` 里给了（primary），但四个 tab 是白底上四个
+                    // 小图标，只靠颜色时「选中了哪一个」要逐个数才看得出来。
+                    // 加一档字重是 AVBox 的做法（它是加粗 + 从不透明到全不透明），
+                    // 代价为零、扫一眼就能定位。
+                    //
+                    // 字号从 `labelSmall`(11sp) 提到 `labelMedium`(12sp) ——
+                    // 11sp 在中文下偏小，而底栏 80dp 的高度完全放得下 12sp。
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
                     // 选中态用**低饱和的近底色**，而不是默认的 secondaryContainer。
                     // 默认值是一整块明显的色块，在只有四个 tab 的底栏上太抢眼，
                     // 视觉重点应该留给图标和文字。
+                    //
+                    // ⚠️ 这是一条**保留**的既有决定，不要翻回 secondaryContainer ——
+                    // 见 `docs/changes/settings-ia-and-screen-polish.md`（「底栏太重」
+                    // 的来源就是 indicator 太抢眼 + 图标风格不统一，那两条已解决）。
                     indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     selectedTextColor = MaterialTheme.colorScheme.primary,

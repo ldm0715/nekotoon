@@ -40,15 +40,14 @@ import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.ReaderPageImage
 import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.common.imagesSuppressed
+import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Motion
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /** 3 列。8 张缩略图 + 1 个「查看全部」正好填满 3×3。 */
 private const val COLUMNS = 3
 private const val MAX_THUMBS = 8
-
-/** 格子比例。和封面一致用竖版，整片看过去才是齐的。 */
-private const val CELL_ASPECT = 0.72f
 
 /**
  * 内容预览九宫格：作品开头的几张页图，让用户进阅读器之前就知道这本是什么。
@@ -193,8 +192,8 @@ private fun ThumbCell(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.aspectRatio(CELL_ASPECT),
-        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.aspectRatio(Sizes.CoverAspect),
+        shape = AppShapes.Card,
         // 占位色只能用 outlineVariant：surfaceVariant 在本主题里被让给了卡片色（浅色下是白）
         color = MaterialTheme.colorScheme.outlineVariant,
     ) {
@@ -232,8 +231,8 @@ private fun OpenAllCell(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.aspectRatio(CELL_ASPECT),
-        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.aspectRatio(Sizes.CoverAspect),
+        shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(

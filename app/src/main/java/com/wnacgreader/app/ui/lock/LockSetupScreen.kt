@@ -36,8 +36,11 @@ import com.wnacgreader.app.data.prefs.verify
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.SettingsCard
-import com.wnacgreader.app.ui.settings.ChoiceRow
-import com.wnacgreader.app.ui.settings.SwitchRow
+import com.wnacgreader.app.ui.common.SettingsCardPosition
+import com.wnacgreader.app.ui.common.SettingsContentCard
+import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsOptionRow
+import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,41 +48,27 @@ import kotlinx.coroutines.withContext
 
 /** 设置流程走到哪一步了。 */
 private enum class Stage {
-    /** 已经设过：先验当前凭据。 */
+    /** 已设置：先验证当前凭据。 */
     VERIFY,
 
-    /** 选方式。 */
+    /** 选择解锁方式。 */
     CHOOSE,
 
-    /** 输第一遍。 */
+    /** 首次输入。 */
     ENTER,
 
-    /** 再输一遍确认。 */
+    /** 二次输入确认。 */
     CONFIRM,
 }
 
 /**
  * 启动密码的设置流程。整页自成一级（`SettingsSection.APP_LOCK`），自带顶栏。
  *
- * ## 版式照 `ThemeSection` / `WorkModeSection`
+ * ⚠️ **已设置过时必须先验证原凭据** —— 否则持有已解锁设备者可直接进入设置关闭该锁；
+ * 连续失败 5 次退出本页。整个流程仅在最后一步落盘，返回键一律直接退出。
  *
- * 选项行**必须装在 `SettingsCard` 里** —— M3 的设置列表是成组的行放在一个容器里，
- * 裸铺在页面灰底上就是一堆悬空的文字（`SettingsCard` 的 KDoc 专门写了这一条）。
- * 「选方式」和「指纹」是两组不同的语义，所以是两张卡。
- *
- * ## 已设过就必须先验旧的
- *
- * 没有这一步的话，任何拿到**已解锁手机**的人都能进设置把这个锁关掉 ——
- * 那这个功能就只剩下"防自己"了。验证不过 5 次直接退出这一页，
- * 和锁屏那边同一个数量级。
- *
- * ## 中途返回 = 丢弃
- *
- * 整个流程只有**最后一步**才落盘。所以返回键一律直接退出，没有半保存状态 ——
- * 同这个 App 里所有弹层的「取消即丢弃」惯例。
- *
- * @param current 当前凭据；`null` = 还没设过。
- * @param onSave [secret] 是 PIN 原文，或手势的 [encodePattern] 结果。
+ * @param current 当前凭据；`null` 表示尚未设置。
+ * @param onSave [secret] 为 PIN 原文，或手势的 [encodePattern] 结果。
  */
 @Composable
 fun LockSetupScreen(
@@ -101,7 +90,7 @@ fun LockSetupScreen(
     var verifyLeft by remember { mutableIntStateOf(MAX_ATTEMPTS) }
     var confirmDisable by remember { mutableStateOf(false) }
 
-    /** 正在算哈希。PBKDF2 是同步阻塞的，期间要挡住重复提交。 */
+    /** 正在计算哈希。PBKDF2 为同步阻塞，期间需阻止重复提交。 */
     var verifying by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -112,14 +101,12 @@ fun LockSetupScreen(
         path = emptyList()
     }
 
-    /** 一遍输入完成。PIN 满六位、手势抬手都走这里。 */
+    /** 单次输入完成。PIN 满六位与手势抬手均进入此处。 */
     fun accept(secret: String) {
         when (stage) {
             Stage.VERIFY -> {
-                // ⚠️ **不能在这里直接 `verify(...)`**。PBKDF2 是同步阻塞的，
-                // 在主线程上跑会把 UI 冻住几百毫秒 —— 表现就是"输完密码卡一下"。
-                // 锁屏那边（`LockViewModel.submit`）一直是丢到 `Dispatchers.Default` 的，
-                // 这一页漏了同样的处理。
+                // ⚠️ **不得在此直接调用 `verify(...)`**：PBKDF2 为同步阻塞，在主线程执行
+                // 会造成数百毫秒的 UI 冻结，须交由 `Dispatchers.Default` 处理。
                 if (current == null || verifying) return
                 verifying = true
                 scope.launch {
@@ -146,11 +133,10 @@ fun LockSetupScreen(
 
             Stage.CONFIRM -> {
                 if (secret == firstSecret) {
-                    // 哈希在 SettingsViewModel 里算，那边已经丢到 Default 上了
+                    // 哈希在 SettingsViewModel 中计算，已切换至 `Dispatchers.Default`
                     onSave(method, secret)
                 } else {
-                    // 不一致就退回第一步重来 —— 只清确认那一次的话，用户会分不清
-                    // 到底哪一遍打错了
+                    // 不一致时退回第一步：仅清除确认输入会使用户无法判断出错的是哪一遍
                     clearInput()
                     firstSecret = null
                     stage = Stage.ENTER
@@ -166,8 +152,8 @@ fun LockSetupScreen(
         if (verifying || pin.length < PIN_LENGTH) return
         val problem = pinError(pin)
         if (problem != null && stage != Stage.VERIFY) {
-            // ⚠️ 弱口令只在**设置新密码**时拦。验证旧密码时不能拦 ——
-            // 规则是后来才加的，老密码可能正好踩中，那就再也改不掉了。
+            // ⚠️ 弱口令仅在**设置新密码**时拦截：该规则为后续新增，验证旧密码时拦截会
+            // 导致既有的弱口令无法再修改。
             clearInput()
             error = problem.message()
             return
@@ -206,7 +192,7 @@ fun LockSetupScreen(
                 onDisable = { confirmDisable = true },
             )
         } else {
-            // 输入那几步把内容居中，视线落在输入区上；「选方式」那一步是顶对齐的列表
+            // 输入步骤内容居中，使视线落在输入区；「选择方式」步骤为顶对齐列表
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -219,7 +205,7 @@ fun LockSetupScreen(
                     textAlign = TextAlign.Center,
                 )
 
-                // 提示区占固定高度：有没有错误都一样高，否则出错时整块内容会跳一下
+                // 提示区固定高度：有无错误时高度一致，否则出错时整块内容会跳动
                 Column(
                     modifier = Modifier.height(56.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -291,10 +277,10 @@ fun LockSetupScreen(
 }
 
 /**
- * 选解锁方式。版式同 `ThemeSection`：**一组行共用一张卡**。
+ * 选择解锁方式。版式同 `ThemeSection`：**一行一张卡，卡间 2dp**。
  *
- * 「方式」和「指纹」分成两张卡，因为它们是两件事 —— 前者是主凭据（必需、二选一），
- * 后者是快捷方式（可选、从属于主凭据）。塞进同一张卡会读成"三个平级选项"。
+ * 「方式」与「指纹」分为两组：前者是主凭据（必需、二选一），后者是从属的快捷方式
+ * （可选）；并入同一组会被读作三个平级选项。
  */
 @Composable
 private fun ChooseStage(
@@ -305,46 +291,55 @@ private fun ChooseStage(
     onBiometricChange: (Boolean) -> Unit,
     onDisable: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        SettingsCard(modifier = Modifier.padding(top = Spacing.sm)) {
-            ChoiceRow(
-                title = "数字密码",
-                description = "六位数字。不能是全同或连号。",
-                selected = current?.lockMethod == LockMethod.PIN,
-                onClick = { onPick(LockMethod.PIN) },
-                showDivider = true,
-            )
-            ChoiceRow(
-                title = "手势密码",
-                description = "九宫格，至少连 $PATTERN_MIN_DOTS 个点。",
-                selected = current?.lockMethod == LockMethod.PATTERN,
-                onClick = { onPick(LockMethod.PATTERN) },
-            )
-        }
-
-        // 指纹只在**已经设了主凭据**时才有意义，而且没有任何一种情况能让它当唯一凭据
-        if (current != null && biometricAvailable) {
-            SettingsCard(modifier = Modifier.padding(top = Spacing.xl)) {
-                SwitchRow(
-                    title = "指纹解锁",
-                    description = "开锁屏时优先停在指纹那一栏；识别不了随时可以切回主密码。",
-                    checked = biometricEnabled,
-                    onCheckedChange = onBiometricChange,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            // 左右 16dp 由**页面**提供，卡片自身不带
+            .padding(horizontal = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+    ) {
+        SettingsGroup {
+            SettingsCard(SettingsCardPosition.FIRST) {
+                SettingsOptionRow(
+                    title = "数字密码",
+                    description = "六位数字。不能是全同或连号。",
+                    selected = current?.lockMethod == LockMethod.PIN,
+                    onClick = { onPick(LockMethod.PIN) },
+                )
+            }
+            SettingsCard(SettingsCardPosition.LAST) {
+                SettingsOptionRow(
+                    title = "手势密码",
+                    description = "九宫格，至少连 $PATTERN_MIN_DOTS 个点。",
+                    selected = current?.lockMethod == LockMethod.PATTERN,
+                    onClick = { onPick(LockMethod.PATTERN) },
                 )
             }
         }
 
+        // 指纹仅在**已设置主凭据**时有效，且任何情况下都不能作为唯一凭据
+        if (current != null && biometricAvailable) {
+            SettingsGroup {
+                SettingsCard(SettingsCardPosition.SINGLE) {
+                    SettingsSwitchRow(
+                        title = "指纹解锁",
+                        subtitle = "开锁屏时优先停在指纹那一栏；识别不了随时可以切回主密码。",
+                        checked = biometricEnabled,
+                        onCheckedChange = onBiometricChange,
+                    )
+                }
+            }
+        }
+
         if (current != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Spacing.lg),
-            ) {
-                SecondaryButton(
-                    onClick = onDisable,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("关闭启动密码")
+            SettingsGroup {
+                SettingsContentCard(position = SettingsCardPosition.SINGLE) {
+                    SecondaryButton(
+                        onClick = onDisable,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("关闭启动密码")
+                    }
                 }
             }
         }

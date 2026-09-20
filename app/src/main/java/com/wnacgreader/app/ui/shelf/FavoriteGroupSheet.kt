@@ -126,7 +126,6 @@ fun FavoriteGroupSheet(
                                 count = defaultItem.count,
                                 selected = selectedId == null,
                                 onClick = { onSelect(null) },
-                                showDivider = true,
                             )
                         }
 
@@ -136,9 +135,6 @@ fun FavoriteGroupSheet(
                                 count = item.count,
                                 selected = item.id == selectedId,
                                 onClick = { onSelect(item.id) },
-                                // 每一行都画分隔线；紧跟其后的「新建」行不画，
-                                // 所以卡片底边不会多出一条
-                                showDivider = true,
                                 trailing = {
                                     ManageMenu(
                                         name = item.name,
@@ -153,7 +149,6 @@ fun FavoriteGroupSheet(
 
                         NewGroupRow(
                             draftName = query.takeIf { it.isNotBlank() },
-                            showDivider = false,
                             onClick = { naming = true },
                         )
                     }

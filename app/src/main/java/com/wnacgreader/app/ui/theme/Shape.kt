@@ -24,8 +24,21 @@ object AppShapes {
     /** 卡片。原来是 20dp。 */
     val Card = RoundedCornerShape(12.dp)
 
-    /** 底部弹层 / 对话框。 */
-    val Sheet = RoundedCornerShape(24.dp)
+    /**
+     * **设置分组卡**。**直接取自 AVBox 的 `SettingsCard`**（`RoundedCornerShape(28.dp)`）。
+     *
+     * ⚠️ 分组卡和内容卡（`AlbumCard` 那些）**故意不同值**，别去「统一」它们：
+     * 设置行高 64dp、一屏只有七八行，圆角大才显得松弛；作品卡片要在一屏里
+     * 塞下十几个封面，同样的大圆角会把封面边角吃掉太多。
+     *
+     * ⚠️ **不要为了"看起来小一点"去缩它** —— 缩过一次（24dp），连同行高、圆底
+     * 一起缩，比例没变所以什么都没解决。「看起来偏大」的真正原因是系统字号
+     * （`font_scale`），见 `docs/changes/ui-refresh.md`。
+     */
+    val GroupCard = RoundedCornerShape(28.dp)
+
+    /** 底部弹层 / 对话框。原来是 24dp —— 与 Button(10) / Card(12) 差距过大，收到 20。 */
+    val Sheet = RoundedCornerShape(20.dp)
 }
 
 /**
