@@ -8,13 +8,30 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Download
@@ -26,10 +43,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,9 +53,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,6 +93,9 @@ import com.wnacgreader.app.ui.settings.SettingsViewModel
 import com.wnacgreader.app.ui.shelf.ShelfScreen
 import com.wnacgreader.app.ui.shelf.ShelfViewModel
 import com.wnacgreader.app.ui.theme.Motion
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.cardContainer
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -612,60 +633,136 @@ fun AppNavHost(
 }
 
 /**
- * 底部导航栏。选中态由 [selected]（= pager 的当前页）驱动，不再读路由 ——
- * 切 tab 早就不是一次导航了。
+ * 底部导航栏：一条**浮起的胶囊**，里面四个 tab。选中态由 [selected]（= pager 的当前页）
+ * 驱动，不再读路由 —— 切 tab 早就不是一次导航了。
+ *
+ * ## 为什么是胶囊，以及为什么它留在 `Scaffold` 的 `bottomBar` slot 里
+ *
+ * 形状与结构抄自 AVBox 的 `FloatingBottomBar`（`AVBox/.../ui/navbar/`），
+ * 但**不含液态玻璃**（blur / lens / vibrancy）—— 那要引 `kyant/backdrop`，
+ * 而且 blur 压在滚动列表之上在这台 60Hz 设备上是明确的性能风险。
+ * 抄的是外形：浮起的胶囊 + 每 tab「图标 + 文字」+ 一块滑动的高亮胶囊。
+ *
+ * ⚠️ **AVBox 把底栏放在 `Box` 里当浮层（`align(BottomCenter)`），我们故意不那样做。**
+ * 它的代价是内容内边距要**手算常量**再逐页传下去（它给每页加了个 `pageBottomPadding`），
+ * 而本项目靠 `Scaffold` 量出的 `inner.bottom` 给 tab 层 pager 让位 ——
+ * 那是四个 tab 页不被底栏压住的**唯一**保证，四个页面自己没有任何为底栏留的 padding。
+ * 留在 slot 里 → 内边距免费，四个页面一个字不用改。
+ * **观感上不亏**：胶囊是不透明的，内容从它下面滚过去也看不见。
+ *
+ * ## 选中态：`secondaryContainer` 胶囊 + `onSecondaryContainer`
+ *
+ * ⚠️ 这**推翻了**此前的一条既有决定（原话是「不要翻回 secondaryContainer」，
+ * 见 `settings-ia-and-screen-polish.md`）。那条理由建立在
+ * **「底栏是一条通栏色带」**这个前提上 —— 「一整块明显的色块，在只有四个 tab 的
+ * 底栏上太抢眼」。换成浮起的胶囊之后，指示器是胶囊里的一枚小药丸，
+ * 不再是一整条色带上的色块，前提不成立了。
+ *
+ * 选中**图标与文字**跟着取 `onSecondaryContainer`（AVBox 就是这么取的），
+ * **不是**原来的 `primary`。这不只是「抄得像」：`secondaryContainer` 上的 `primary`
+ * 对比度不保证，而 `onSecondaryContainer` 是 M3 按构造配对的那一个。
+ *
+ * ## 两条容易漏的
+ *
+ * - **`.navigationBarsPadding()` 必须自己加**。`NavigationBar` 自带
+ *   `windowInsets = NavigationBarDefaults.windowInsets`，换成自绘 `Surface` 之后这一层没了。
+ * - **不要给这个 `Surface` 任何 elevation**：`tonalElevation` 默认 3dp 会把 `surfaceTint`
+ *   （= primary）染一层淡蓝上来，和这套「靠明度差分层」的主题冲突。
  */
 @Composable
 private fun TabBar(selected: Int, onSelect: (Int) -> Unit) {
-    // ⚠️ `tonalElevation` 必须归零：它默认是 3dp，会把 `surfaceTint`
-    // （= primary，蓝）叠在底栏上形成一层淡蓝染色。
-    // 这套主题是靠底色明度差分层的，不用色调叠加。
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
+    // 外面这层留白就是「浮起」的全部：左右 16dp、离底边 12dp。
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
     ) {
-        TABS.forEachIndexed { index, tab ->
-            val isSelected = index == selected
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onSelect(index) },
-                icon = {
-                    Icon(
-                        imageVector = if (isSelected) tab.iconSelected else tab.icon,
-                        contentDescription = tab.label,
-                    )
-                },
-                label = {
-                    // ⚠️ 选中态**同时**靠颜色和字重表达。
-                    //
-                    // 颜色已经在 `colors` 里给了（primary），但四个 tab 是白底上四个
-                    // 小图标，只靠颜色时「选中了哪一个」要逐个数才看得出来。
-                    // 加一档字重是 AVBox 的做法（它是加粗 + 从不透明到全不透明），
-                    // 代价为零、扫一眼就能定位。
-                    //
-                    // 字号从 `labelSmall`(11sp) 提到 `labelMedium`(12sp) ——
-                    // 11sp 在中文下偏小，而底栏 80dp 的高度完全放得下 12sp。
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    // 选中态用**低饱和的近底色**，而不是默认的 secondaryContainer。
-                    // 默认值是一整块明显的色块，在只有四个 tab 的底栏上太抢眼，
-                    // 视觉重点应该留给图标和文字。
-                    //
-                    // ⚠️ 这是一条**保留**的既有决定，不要翻回 secondaryContainer ——
-                    // 见 `docs/changes/settings-ia-and-screen-polish.md`（「底栏太重」
-                    // 的来源就是 indicator 太抢眼 + 图标风格不统一，那两条已解决）。
-                    indicatorColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Sizes.NavBarHeight),
+            // 整胶囊。`percent = 50` 在 64dp 高的条上就是两端半圆，
+            // 与 Kyant 的 `ContinuousCapsule`（超椭圆）肉眼无差，不值得为它引一个库。
+            shape = RoundedCornerShape(percent = 50),
+            // 浮起来靠的是明度差（`surfaceBright` 深色下比页面底亮一整档）+ 这一圈细描边。
+            // **不加阴影** —— 全项目零阴影，见 `Colors.kt`。
+            color = MaterialTheme.colorScheme.cardContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val tabWidth = maxWidth / TABS.size
+
+                // 高亮胶囊。动画用 `Motion.Snappy` —— 它的 KDoc 点名了这档是给
+                // 「小元素（色条、指示器、进度条）」的：不过冲、比页面转场快。
+                // 动的是**0..n 的比例**再乘 `tabWidth`，因为 `Motion` 里那几个 spec
+                // 都是 `SpringSpec<Float>`，而 `animateDpAsState` 要的是 `Dp` 的 spec。
+                val progress by animateFloatAsState(
+                    targetValue = selected.toFloat(),
+                    animationSpec = Motion.Snappy,
+                    label = "tabIndicator",
+                )
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = tabWidth * progress)
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        // 四周比格子小一圈，胶囊才不会顶到容器边
+                        .padding(Spacing.xs)
+                        // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在胶囊圆角外面
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                )
+
+                Row(Modifier.fillMaxSize()) {
+                    TABS.forEachIndexed { index, tab ->
+                        TabItem(
+                            tab = tab,
+                            selected = index == selected,
+                            onClick = { onSelect(index) },
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RowScope.TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+    // 选中态**同时**靠颜色和字重表达。颜色已经由上面那块胶囊给了，
+    // 但四个 tab 只靠色块时「选中了哪一个」要逐个数才看得出来；
+    // 加一档字重是 AVBox 的做法，代价为零、扫一眼就能定位。
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(role = Role.Tab, onClick = onClick),
+        // 图标与标签之间留 2dp：24dp 图标 + 16dp 行高在 56dp 的内高里本来就紧，
+        // 紧贴着会糊成一坨。用 `Spacing.hairline`（2dp）—— `Spacing` 里最细的一档。
+        verticalArrangement = Arrangement.spacedBy(Spacing.hairline, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = if (selected) tab.iconSelected else tab.icon,
+            contentDescription = null,      // 标签紧跟着，读屏不必念两遍
+            tint = tint,
+            modifier = Modifier.size(Sizes.IconBar),
+        )
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }

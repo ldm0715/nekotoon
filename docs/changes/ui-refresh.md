@@ -88,6 +88,12 @@
 2. **浮动玻璃底栏**（`capsule` + `backdrop`）。是 AVBox 最有辨识度的一处，
    但用户明确选择了「换视觉 + 照搬页面语言」，不含骨架级的底栏改造。
    真要做是独立一步，届时再引依赖。
+   > **2026-09-21 更新**：底栏已经换成**胶囊**形态了，但**不含玻璃** ——
+   > 只抄外形（浮起的胶囊 + 滑动的高亮指示器），形状用 `RoundedCornerShape(percent = 50)`
+   > 而不是 `ContinuousCapsule`，**一个新依赖都没引**。
+   > 本文这条否决针对的「玻璃」部分**仍然成立**：blur / lens 要 `backdrop`，
+   > 而且压在滚动列表之上在 60Hz 设备上是明确的性能风险。
+   > 见 [`capsule-bottom-bar.md`](capsule-bottom-bar.md)。
 3. **底栏 indicator 改回 `secondaryContainer`**。`settings-ia-and-screen-polish.md`
    记录过：默认的 `secondaryContainer` 是一整块明显的色块，在只有四个 tab 的底栏上太抢眼，
    所以改成了低饱和的 `surfaceContainerHighest` —— **那条理由仍然成立**。

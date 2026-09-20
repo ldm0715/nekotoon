@@ -67,6 +67,14 @@ object Sizes {
     /** 32dp：胶囊的高度（筛选、标签、搜索历史）。 */
     val ChipHeight = 32.dp
 
+    /**
+     * 64dp：底栏那个**浮动胶囊**的高度。取自 AVBox（它的外条 64dp、内部再留 4dp）。
+     *
+     * ⚠️ 比 M3 `NavigationBar` 默认的 **80dp 矮**，这是有意的：胶囊形态本身已经
+     * 把它和内容分开了，不需要靠高度占位；省下的 16dp 还给内容。
+     */
+    val NavBarHeight = 64.dp
+
     /** 52dp：分组选择行的最小高度（弹层里的分组列表）。 */
     val ListRowMin = 52.dp
 

@@ -138,7 +138,10 @@
 > 和 `minAgpVersion`，比反复试构建快得多。
 > KMP 库要看 `-android` 变体（如 `foundation-android`、`coil-compose-android`）。
 
-**还有一条**：material3 1.4 起**不再传递依赖图标库**，但 `NavigationBarItem` 必须有 icon。
+**还有一条**：material3 1.4 起**不再传递依赖图标库**。
+（触发这条的是底栏的 tab —— 那时它是 `NavigationBarItem`，必须有 icon；
+2026-09-21 换成自绘的胶囊底栏之后这个具体理由不成立了，但别处仍有大量图标调用点，
+结论不变。）
 `material-icons-core` 由 BOM 管版本，但它**只有 49 个图标** ——
 `FilterList` / `Download` / `Bookmarks` / `Speed` 一个都没有。需要它们时加
 `material-icons-extended`（**显式钉 `1.7.8`**，该 artifact 已被 Google 冻结、
