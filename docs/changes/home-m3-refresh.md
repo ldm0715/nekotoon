@@ -83,6 +83,13 @@ tab 切换条**没有换组件**。核实过一件事：原来的 `PrimaryTabRow
 
 ### 4. 分类 / 排行筛选控件 → M3 `FilterChip`
 
+> ⚠️ **2026-09-21 更新：`filterStyle` 开关和自绘的 `ChipButton` 都已删除。**
+> 当时只允许动分类 / 排行两页，所以留了个开关让书架 / 搜索页走旧路径；
+> 后来书架收藏列也加了筛选，「同一个筛选两副长相」就露出来了 ——
+> 现在是 **M3 `FilterChip` 一条路径**。见
+> [`shelf-and-downloads-polish.md`](shelf-and-downloads-polish.md) §六。
+> 下面这段描述的是当时的过渡做法。
+
 `ListToolbar` 新增 `filterStyle` 参数 + `enum class FilterStyle { Compact, Material }`，
 **默认 `Compact`**。分类 / 排行传 `Material`，搜索页 / 书架页一个字符没改。
 
@@ -118,10 +125,16 @@ tab 切换条**没有换组件**。核实过一件事：原来的 `PrimaryTabRow
 （那三样取值就是它自己的），同时不背弃用 API、不碰展开状态机，
 连「点一下会不会弹键盘」这个未知数一并消掉了。
 
-### 3. 把 `ChipButton` 直接换成 `FilterChip`
+### 3. ~~把 `ChipButton` 直接换成 `FilterChip`~~ —— **后来还是这么做了**
 
-`ChipButton` 不只是筛选按钮 —— 下载页的「全部开始 / 全部暂停」也在用它。
-全量替换会把范围外的页面一起改掉。所以加参数而不是换组件。
+当时的顾虑是 `ChipButton` 还被下载页的「全部开始 / 全部暂停」用着，
+全量替换会波及范围外的页面，所以加参数而不是换组件。
+
+⚠️ **这两个前提后来都不成立了**：下载页那两个按钮本身用错了组件
+（借的是筛选控件的壳，见 [`shelf-and-downloads-polish.md`](shelf-and-downloads-polish.md) §三），
+已经被换成真正的 `PrimaryButton` / `TonalButton`；书架收藏列也加了筛选。
+于是 `ChipButton` 的调用点只剩 `ListToolbar` 自己 ——
+**2026-09-21 整个删掉了**，筛选只剩 M3 `FilterChip` 一条路径。
 
 ### 4. `SecondaryTabRow`（选中标签背后一块胶囊）★ 试过，退回了
 
@@ -157,8 +170,7 @@ tab 切换条**没有换组件**。核实过一件事：原来的 `PrimaryTabRow
 1. **点了要点两次才跳转。** 写法用的是 M3 的 `Surface(onClick = …)` 重载 ——
    换成和 `AlbumCard` 一样的「普通 `Surface` + `clip().clickable()`」之后就好了
    （这才是全 App「列表里的可点卡片」的统一样板）。
-   ⚠️ **新加可点卡片时照 `AlbumCard` / `FavoriteGroupBar.GroupFilterChip` 的写法抄，
-   别用 `Surface(onClick = …)`。**
+   ⚠️ **新加可点卡片时照 `AlbumCard` 的写法抄，别用 `Surface(onClick = …)`。**
 2. **发现性反而更差。** 得先横滑过 6 张卡才看得到那个入口，
    而标题行右侧的「更多 →」是一步可达、且**一直可见**的。
    这是最终退回它的决定性理由。
@@ -189,8 +201,8 @@ tab 切换条**没有换组件**。核实过一件事：原来的 `PrimaryTabRow
 2. **`divider = {}` 不能省**（`PrimaryTabRow` 默认画一条通栏 `HorizontalDivider`）。
 3. **`Tab` 的 `selectedContentColor` / `unselectedContentColor` 必须显式传** ——
    默认两者相同，三个标签会全是一个颜色。
-4. **`FilterStyle` 的默认值必须留在 `Compact`。** 改成 `Material` 会**同时**改掉搜索页与书架页，
-   而那两页不在本次范围内。
+4. ~~`FilterStyle` 的默认值必须留在 `Compact`。~~ **该开关已于 2026-09-21 删除** ——
+   现在只有一个 `FilterChip` 实现，没有默认值可选。
 5. **`RecommendPane` 的 `rememberLazyListState()` 必须声明在任何提前返回之前**，别挪回分支里。
 6. **推荐页横向行末位不要再加卡片。** 那张「查看更多」卡片试过、退回了，
    理由见「被否掉的方案」6。真要加可点卡片，高度靠 `aspectRatio(Sizes.CoverAspect)`

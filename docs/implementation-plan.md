@@ -337,7 +337,7 @@ wnacgReader/
         │           │                      AppTopBar · Buttons · SettingsCard
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
         │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；
-        │           │                        `FilterStyle` 决定筛选是自绘胶囊还是 M3 FilterChip）
+        │           │                        筛选**只有 M3 FilterChip 一条路径**）
         │           │                      SegmentedButton ★（CapsuleSegmentedButton，
         │           │                        建在 Expressive 的 ToggleButton 上）
         │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★

@@ -219,7 +219,7 @@ private fun TagChip(
 ) {
     Surface(
         modifier = Modifier
-            // 与 `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的可点胶囊都是这个高度
+            // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的可点胶囊都是这个高度
             .height(Sizes.ChipHeight)
             // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
             .minimumInteractiveComponentSize()

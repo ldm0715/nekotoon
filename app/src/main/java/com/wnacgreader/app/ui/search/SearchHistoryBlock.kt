@@ -118,7 +118,7 @@ private fun HistoryChip(
 ) {
     Surface(
         modifier = Modifier
-            // 与 `ListToolbar.FILTER_HEIGHT` 取同一个值 —— 全 App 的 chip 都是这个高度
+            // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的 chip 都是这个高度
             .height(Sizes.ChipHeight)
             // 视觉 32dp / 触达 48dp —— M3 的 `FilterChip` 自己也是这么做的
             .minimumInteractiveComponentSize()

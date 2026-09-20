@@ -17,7 +17,7 @@ import com.wnacgreader.app.data.repo.DEFAULT_GROUP_NAME
  * 分组名长度上限。
  *
  * 12 个字是**显示约束**倒推出来的：分组名要挤在书架左上角那个筛选胶囊里
- * （`ListToolbar.ChipButton`），胶囊只能用剩余宽度、超了走省略号。
+ * （`ListToolbar.FilterChipButton`），胶囊只能用剩余宽度、超了走省略号。
  * 本机屏宽约 395dp，扣掉页面边距和右边的视图切换键，12 个汉字已经是能读全的上限。
  */
 private const val MAX_GROUP_NAME = 12

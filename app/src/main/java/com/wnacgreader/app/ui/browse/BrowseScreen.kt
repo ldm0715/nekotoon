@@ -15,7 +15,6 @@ import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.CategoryNode
 import com.wnacgreader.app.ui.common.AlbumListPane
 import com.wnacgreader.app.ui.common.ErrorBox
-import com.wnacgreader.app.ui.common.FilterStyle
 import com.wnacgreader.app.ui.common.ListToolbar
 
 /**
@@ -51,9 +50,6 @@ fun BrowseScreen(
             filterActive = selectedCateId != 0,
             leadingIcon = Icons.Filled.Category,
             onFilterClick = { sheetOpen = true },
-            // 首页的两页用 M3 标准 FilterChip；默认值是 Compact，
-            // 搜索页 / 书架页不受影响（见 FilterStyle 的说明）。
-            filterStyle = FilterStyle.Material,
         )
 
         when {

@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.RankingType
 import com.wnacgreader.app.ui.common.AlbumListPane
-import com.wnacgreader.app.ui.common.FilterStyle
 import com.wnacgreader.app.ui.common.ListToolbar
 
 internal val TYPE_LABELS = mapOf(
@@ -57,8 +56,6 @@ fun RankingScreen(
             filterActive = type != RankingType.WEEK,
             // 不带前置图标：「周榜」两个字已经说清楚了，再加个图形是噪声
             onFilterClick = { sheetOpen = true },
-            // 同 `BrowseScreen`：首页的这一页用 M3 标准 FilterChip。
-            filterStyle = FilterStyle.Material,
         )
         AlbumListPane(
             page = page,
