@@ -42,6 +42,7 @@ class DownloadRepoTest {
         override fun observeQueue(): Flow<List<DownloadEntity>> = error("不该被调用")
         override fun observeDone(): Flow<List<DoneRow>> = error("不该被调用")
         override fun observeDoneIds(): Flow<List<Long>> = error("不该被调用")
+        override fun observeQueuedIds(): Flow<List<Long>> = error("不该被调用")
         override suspend fun get(aid: Long): DownloadEntity? = null
         override suspend fun delete(aid: Long) = error("不该被调用")
         override suspend fun updateProgress(aid: Long, doneCount: Int, pageCount: Int, bytes: Long, at: Long) =
