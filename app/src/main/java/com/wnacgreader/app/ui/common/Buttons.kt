@@ -1,16 +1,19 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import com.wnacgreader.app.ui.theme.AppShapes
 
 /**
@@ -46,11 +49,21 @@ fun PrimaryButton(
     )
 }
 
+/**
+ * 描边按钮。
+ *
+ * @param contentPadding 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
+ *   ⚠️ 窄容器里必须传小它 —— 列表行尾那一对按钮各只分到约 115dp，默认值会让标签
+ *   折行或被省略号吞掉。那里传 [Spacing.sm]。
+ * @param border 描边。默认是 M3 的 `outline`；列表行尾要传 [lightButtonBorder] —— 见那里的说明。
+ */
 @Composable
 fun SecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    border: BorderStroke = ButtonDefaults.outlinedButtonBorder(enabled),
     content: @Composable RowScope.() -> Unit,
 ) {
     OutlinedButton(
@@ -58,9 +71,23 @@ fun SecondaryButton(
         modifier = modifier,
         enabled = enabled,
         shape = AppShapes.Button,
+        contentPadding = contentPadding,
+        border = border,
         content = content,
     )
 }
+
+/**
+ * 列表行尾按钮的**浅描边**：`outlineVariant` 而不是 M3 默认的 `outline`。
+ *
+ * 一屏十几行 × 两条深描边，加起来足够把注意力从封面和标题上抢走。换成和封面占位底
+ * 同色的 `outlineVariant` 之后按钮退到背景里，但边界仍然看得见 —— 这正是它和
+ * 无边框文字按钮的区别。宽度沿用 M3 那一档，只换颜色。
+ */
+@Composable
+internal fun lightButtonBorder(): BorderStroke = ButtonDefaults
+    .outlinedButtonBorder(enabled = true)
+    .copy(brush = SolidColor(MaterialTheme.colorScheme.outlineVariant))
 
 /**
  * **实心但不用主色**的按钮：`secondaryContainer` 底 + `onSecondaryContainer` 字。
@@ -71,7 +98,8 @@ fun SecondaryButton(
  *
  * @param contentPadding 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
  *   ⚠️ 窄容器里必须传小它：列表行尾那种「两个按钮平分一个约 239dp 的文字列」的场景，
- *   每个按钮只有 115dp，24dp 两侧就吃掉 48dp，再减掉图标，剩下的放不下四个汉字 ——
+ *   列表行尾那种「两个按钮挤在一个约 239dp 的文字列」的场景，每个按钮只有 115dp，
+ *   24dp 两侧就吃掉 48dp，再减掉图标，剩下的放不下四个汉字 ——
  *   表现是**标签被省略号吞掉、看上去像按钮上没字**。那里传 [Spacing.md]。
  */
 @Composable

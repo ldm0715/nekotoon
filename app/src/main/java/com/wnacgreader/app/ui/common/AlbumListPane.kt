@@ -101,7 +101,7 @@ fun AlbumListPane(
     viewMode: AlbumViewMode = AlbumViewMode.GRID,
     emptyText: String = "没有内容",
     /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
-    metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
+    metaOf: (AlbumBrief) -> List<String>? = { null },
     /**
      * 列表行尾的两个动作，透传给 [AlbumList]。`null` = 该页不给这两个入口。
      *
@@ -167,8 +167,6 @@ fun AlbumListPane(
                 onLoadMore = onLoadMore,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 metaOf = metaOf,
-                // 分页没到底时最后一行不封底 —— 否则加载下一页的那一刻行尾会闪一下圆角。
-                hasMore = page.hasMore,
                 onAddDownload = onAddDownload,
                 onAddFavorite = onAddFavorite,
                 onRemoveFavorite = onRemoveFavorite,

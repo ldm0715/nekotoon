@@ -14,12 +14,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +42,6 @@ import com.wnacgreader.app.data.repo.FavoriteGroupItem
 import com.wnacgreader.app.data.repo.toBrief
 import com.wnacgreader.app.ui.common.AlbumGrid
 import com.wnacgreader.app.ui.common.AlbumList
-import com.wnacgreader.app.ui.common.AlbumMeta
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
@@ -144,6 +140,18 @@ fun ShelfScreen(
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val selectedGroupId by viewModel.selectedGroupId.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
+
+    // 收藏分组名，卡片左下角那个胶囊用它。
+    //
+    // ⚠️ **一本可以同时属于多个分组**，卡片上放不下全部 —— 取 `groups` 顺序里的**第一个**。
+    // 用 `groups` 的顺序而不是 `Set` 的迭代顺序：后者不稳定，同一本会在两次重组之间
+    // 跳来跳去。`groups` 里「默认」那一项的 `id` 是 `null`，这里天然跳过。
+    val groupNameOf: (AlbumBrief) -> String? = remember(groups, memberships) {
+        { brief ->
+            val mine = memberships[brief.id].orEmpty()
+            groups.firstOrNull { g -> g.id?.let { it in mine } == true }?.name
+        }
+    }
 
     // 弹层的可见性归屏幕本地状态，不进 ViewModel —— 全 App 惯例（见 `DownloadsScreen` 的删除确认）
     var groupSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -368,11 +376,9 @@ fun ShelfScreen(
                         // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
                         showFavoriteBadge = false,
                         // 收藏列显示「什么时候收进来的」
-                        timeMetaOf = { row ->
-                            row.addedAt?.let {
-                                AlbumMeta(formatDate(it), Icons.Outlined.BookmarkAdded)
-                            }
-                        },
+                        timeMetaOf = { row -> row.addedAt?.let { "收藏：${formatDate(it)}" } },
+                        // 收藏列独有的：卡片左下角标出这本在哪个分组（列表视图只给图标）
+                        groupOf = groupNameOf,
                         // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
                         scrollKey = selectedGroupId,
                     )
@@ -402,11 +408,7 @@ fun ShelfScreen(
                         // ⚠️ 取的是 `lastSeenAt` 而不是 `viewedAt` —— 后者只是「进详情页那一刻」，
                         // 和这一列的排序表达式（`COALESCE(updatedAt, viewedAt)`）对不上，
                         // 会出现「排第 1 的写着三天前、排第 2 的写着刚刚」。
-                        timeMetaOf = { row ->
-                            row.lastSeenAt?.let {
-                                AlbumMeta(formatDate(it), Icons.Outlined.History)
-                            }
-                        },
+                        timeMetaOf = { row -> row.lastSeenAt?.let { "浏览：${formatDate(it)}" } },
                     )
 
                     else -> CachedTab(
@@ -644,20 +646,31 @@ private fun ShelfTab(
      * 是否显示封面右上角那个 ♥ 角标。
      *
      * 「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
-     * 是纯噪声，而且会盖住 88dp 缩略图的右上角。⬇ 角标不受这个开关影响：
+     * 是纯噪声，而且会盖住 100dp 缩略图的右上角。⬇ 角标不受这个开关影响：
      * 「这本下没下过」在收藏列里仍然是有信息量的。
      */
     showFavoriteBadge: Boolean = true,
     /**
-     * 行尾那个时间项取哪一个字段。
+     * 行尾那个时间项取哪一个字段，**返回整句带标签的文案**（如 `收藏：2026-09-17`）。
      *
      * **两个 tab 取的不是同一个时间**，所以由调用方给：
      * - 「收藏」→ `addedAt`（什么时候收进来的）
      * - 「浏览记录」→ `lastSeenAt`（最后一次看是什么时候）
      *
+     * 标签不能省：元信息行已经没有图标了，一个光秃秃的日期分不出是哪一个时间。
      * 返回 `null` 表示这一行没有时间可显示（比如收藏时间是空的），整项不出现。
      */
-    timeMetaOf: (ShelfRow) -> AlbumMeta? = { null },
+    timeMetaOf: (ShelfRow) -> String? = { null },
+    /**
+     * 这一本归属的**收藏分组名**。默认 null → 不画。
+     *
+     * 只有「收藏」tab 会传 —— 分组信息挂在收藏上，另外两列根本没有。
+     * 网格卡片显示**文字**，列表行只显示**图标**（缩略图放不下名字），
+     * 这个差别在 `AlbumCover` 里收口。
+     *
+     * ⚠️ 一本可以同时属于多个分组，这里取 `groups` 顺序里的**第一个**。
+     */
+    groupOf: (AlbumBrief) -> String? = { null },
     /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
     /** 透传给 `AlbumList` 的行内动作，见 `AlbumRow`。网格视图下没有按钮。 */
@@ -712,9 +725,6 @@ private fun ShelfTab(
             }
         }
     }
-    val progressOf: (AlbumBrief) -> List<AlbumMeta>? = { brief ->
-        progressTextOf(brief)?.let { listOf(AlbumMeta(it, Icons.AutoMirrored.Outlined.MenuBook)) }
-    }
 
     // 进度条。下完的下载行有进度条，这里光一行小字是同一件事的两种表现。
     // `hasProgress` 为假（还停在第 1 页）的行**不画** —— 一条几乎没动过的进度条
@@ -730,20 +740,17 @@ private fun ShelfTab(
 
     // 时间那一项由调用方给：收藏列是「收藏时间」，浏览记录列是「最后一次看的时间」。
     // 两个 tab 共用这一个 `ShelfTab`，但这两个时间不是一个字段 —— 见 [ShelfRow]。
-    val timeOf: (AlbumBrief) -> AlbumMeta? = { brief ->
+    val timeOf: (AlbumBrief) -> String? = { brief ->
         rowByAid[brief.id]?.let { timeMetaOf(it) }
     }
 
     val albums = rows.map { it.album.toBrief() }
 
-    // 同一个列表，两种渲染：列表行**并排在同一行**（`AlbumRow`），
-    // 网格卡片**一项一行**（`AlbumCard`）—— 卡片只有 100dp 宽的文字区，
-    // 「读到 12/67」和日期并排一定会把日期截掉。
-    //
-    // **不带类别**：书架的卡片以前显示的就是进度而不是类别（见 `AlbumCard` 的回退规则），
-    // 这里保持一致。两项都没有时返回空列表，`AlbumCard` 会回落到类别。
-    val metaOf: (AlbumBrief) -> List<AlbumMeta>? = { brief ->
-        (progressOf(brief).orEmpty() + listOfNotNull(timeOf(brief))).takeIf { it.isNotEmpty() }
+    // 元信息：**只有列表视图用**。网格卡的文字区放不下「读到 12/67 · 收藏：2026-09-17」
+    // 这一串（卡片只有 165dp 宽），那里只保留标题 + 一条进度条。
+    val metaOf: (AlbumBrief) -> List<String>? = { brief ->
+        (listOfNotNull(progressTextOf(brief)) + listOfNotNull(timeOf(brief)))
+            .takeIf { it.isNotEmpty() }
     }
 
     if (viewMode == AlbumViewMode.LIST) {
@@ -754,6 +761,7 @@ private fun ShelfTab(
             state = listState,
             metaOf = metaOf,
             progressOf = progressBarOf,
+            hasGroupOf = { groupOf(it) != null },
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,
@@ -768,8 +776,8 @@ private fun ShelfTab(
             imgDomains = imgDomains,
             onAlbumClick = { onClick(it.id) },
             state = gridState,
-            metaOf = metaOf,
             progressOf = progressBarOf,
+            groupOf = groupOf,
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,

@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
  * 卡片 20dp，chip / 按钮 / 输入框 / 卡片全挤在 12–20dp 这一小段里，
  * 所有东西看起来都是同一个圆润度的胶囊，界面没有结构层次。
  *
- * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 24dp）。
+ * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 20dp）。
  */
 object AppShapes {
     /** 标签 / Chip。小元素不需要圆角。 */
@@ -18,8 +18,15 @@ object AppShapes {
     /** 封面图。比卡片圆角小一点，免得出血后在卡片内显得"圆得不一样"。 */
     val Cover = RoundedCornerShape(8.dp)
 
-    /** 按钮 / 输入框。 */
-    val Button = RoundedCornerShape(10.dp)
+    /**
+     * 按钮 / 输入框。
+     *
+     * ⚠️ **和 [Chip] 同值（6dp）不是笔误。** 原来按钮是 10dp（也和输入框共用），
+     * 但一屏十几行的列表行尾各挂两个按钮时，10dp 的圆角加上 40dp 的高度看着太圆润，
+     * 把视觉焦点从封面和标题上抢走了。收到 6dp 之后它们读起来是一条横向的窄条。
+     * 元素够小的时候圆角本身也不该大 —— 同 [Chip] 的理由。
+     */
+    val Button = RoundedCornerShape(6.dp)
 
     /** 卡片。原来是 20dp。 */
     val Card = RoundedCornerShape(12.dp)

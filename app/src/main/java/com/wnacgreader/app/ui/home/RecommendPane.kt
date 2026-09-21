@@ -64,8 +64,8 @@ private const val ROW_ITEMS = 6
  *
  * ## 卡片宽度
  *
- * `Sizes.CardRow`，一屏露出约 2.5 张。**高度不用给定** —— `AlbumCard` 外层自带
- * `aspectRatio(Sizes.CoverAspect)`，所以每张卡等高。
+ * `Sizes.CardRow`，一屏露出约 2.5 张。**高度不用给定** —— `AlbumCard` 是
+ * 「封面（`aspectRatio(Sizes.CoverAspect)`）+ 固定两行的标题区」，所以每张卡等高。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,11 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,34 +76,41 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  * ⚠️ [coverUrl] 必须是**换过域名的** URL（见 `coverUrl(...)`）——
  * 原始域名 `*.wnacg.download` 是 NXDOMAIN，直接用会全部加载失败。
  *
- * @param iconSize 占位图标的边长。160dp 的网格卡片用默认值（[Sizes.IconEmpty]），
- *   88dp 的列表 / 下载缩略图要调到 [Sizes.IconRow]，否则图标会顶满整格。
- * @param favorite 已收藏就画一个 ♥ 角标。
+ * ## 叠加物按「四个角各占一边」排
+ *
+ * 版面照官方 App 的卡片：
+ *
+ * ```
+ * ┌──────────────────┐
+ * │ [✓][67P]  [类别] │  左上：多选标记 + 页码
+ * │                  │  右上：类别
+ * │      封面         │
+ * │                  │  左下：收藏分组名
+ * │ [分组]  [♥][⬇]  │  右下：收藏 / 缓存 / 队列角标
+ * └──────────────────┘
+ * ```
+ *
+ * 四块互不遮挡 —— 每一行都是**一条 `Row` + `SpaceBetween`**，不是各自 `align` 的
+ * 独立子项（后者在两块都很宽时会横向叠在一起）。
+ *
+ * 标题**不在这里**，由调用方画在卡片底面上（见 `AlbumGrid.AlbumCard`）。
+ *
+ * @param iconSize 占位图标的边长。网格卡（约 165~178dp 宽）用默认值
+ *   （[Sizes.IconEmpty]），100dp 的列表 / 下载缩略图要调到 [Sizes.IconRow]，
+ *   否则图标会顶满整格。
+ * @param favorite 已收藏就画一个 ♥ 角标（右下角）。
  * @param cached 已下完就画一个 ⬇✓ 角标（**`DONE` 才算**，下载中的不算 ——
  *   见 `DownloadRepo.observeDoneIds`）。
  * @param queued 已加入下载队列、但**还没下完**，画一个 ⬇ 角标。
- *   ⚠️ 和 [cached] **共用右上角同一个位置**：两者互斥（`DONE` vs 非 `DONE`），
+ *   ⚠️ 和 [cached] **共用右下角同一个位置**：两者互斥（`DONE` vs 非 `DONE`），
  *   [cached] 优先。见 `DownloadRepo.observeQueuedIds`。
- * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片（封面约 160dp 宽）；
- *   列表视图的缩略图 88dp 宽，那里要传 16.dp。**多选标记也用它** ——
- *   同一张封面上两个叠加物得一样大。
- * @param selected 多选态。**`null` = 不在多选态**；否则左上角画一个选中标记。
- * @param title 压在封面底部渐变上的标题。`null` = 不画。
- *   ⚠️ **必须是已经过 [maskedTitle] 的字符串** —— 脱敏是调用方的责任，
- *   这个组件只负责画。`WorkSafeGuardTest` 扫的是「渲染 `xxx.title` 的文件有没有调
- *   `maskedTitle`」，所以脱敏留在调用方（`AlbumGrid` / `AlbumList`）那里是正确的位置。
- *   ⚠️ **列表行的缩略图不传它** —— 那是 88dp 宽，压不下标题。
- *   列表的标题在右栏，用 16sp SemiBold 表达同一层级。
- * @param captionStart 底部**左侧**的文字胶囊。**网格卡片传类别，列表行也传** ——
- *   这是两个视图共用「封面压字」这套语言的抓手，别只在网格那边传。
- * @param captionEnd 底部**右侧**的文字胶囊，网格卡片传页数（`67P`）。`null` = 不画。
- *   两块都 `null` 时整条不出现。
- *   ⚠️ **列表行只传 [captionStart]，不传它**：缩略图只有 88dp 宽，
- *   左边已经压了类别，右边再挂一个 `67P` 会挤成两截省略号；
- *   页数在右栏的元信息行里已经有了，本来也是重复。
- * @param overlay 底部渐变块里的额外内容（网格卡片的元信息 / 阅读进度）。
- *   画在标题与胶囊**之下**，所以内容要自带浅色前景 —— 它压在黑渐变上。
- *   `null` = 不画。
+ * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片；列表视图的缩略图
+ *   100dp 宽，那里要传 16.dp。**多选标记也用它** —— 同一张封面上两个叠加物得一样大。
+ * @param selected 多选态。**`null` = 不在多选态**；否则左上角最左画一个选中标记。
+ * @param topStart 左上角胶囊：页码。网格卡传，列表行不传（页数在右栏元信息里）。
+ * @param topEnd 右上角胶囊：类别。网格卡和列表行都传。
+ * @param bottomStartText 左下角胶囊的文字：收藏分组名。只有书架「收藏」列有。
+ * @param bottomStartIcon 左下角胶囊的图标。列表行的缩略图放不下分组名，只给这一个。
  */
 @Composable
 fun AlbumCover(
@@ -120,10 +124,19 @@ fun AlbumCover(
     queued: Boolean = false,
     badgeSize: Dp = Sizes.BadgeGrid,
     selected: Boolean? = null,
-    title: String? = null,
-    captionStart: String? = null,
-    captionEnd: String? = null,
-    overlay: (@Composable () -> Unit)? = null,
+    /** 左上角胶囊：**页码**（`67P`）。多选态下勾选标记占最左，它往右让一格。 */
+    topStart: String? = null,
+    /** 右上角胶囊：**类别**。网格卡和列表行都传。 */
+    topEnd: String? = null,
+    /**
+     * 左下角的收藏**分组名**。`null` = 不画。
+     *
+     * 只有书架的「收藏」列有分组信息。和 [bottomStartIcon] 共用一个位置：
+     * 网格卡片给文字（放得下），列表行的缩略图只有 100dp 宽，**只给图标**。
+     */
+    bottomStartText: String? = null,
+    /** 左下角的收藏分组**图标**。见 [bottomStartText]。 */
+    bottomStartIcon: ImageVector? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -168,121 +181,81 @@ fun AlbumCover(
             }
         }
 
-        // 多选标记在**左上角**：右上角被收藏 / 缓存角标占了。
+        // ---- 四个角 ----
         //
-        // ⚠️ 和角标一样放在这个 `Box` 里，**不要**让调用方在外面叠 ——
-        // 列表行和网格卡片都试过自己叠一个，结果是两处各写一遍、还得各自处理
-        // 「用什么形状」「要不要垫底色」。收进来之后两边天然一致。
-        if (selected != null) {
-            CoverCheckMark(
-                checked = selected,
-                size = badgeSize,
-                modifier = Modifier.align(Alignment.TopStart).padding(Spacing.xs),
-            )
-        }
-
-        // 本地状态角标。**放在这个 Box 里**（而不是让调用方在外面再包一层）：
-        // 只有在这里才能保证它永远在封面的裁剪区内、永远压在图上。
+        // 版面照官方 App 的卡片：**页码左上、类别右上**、收藏分组左下、状态角标右下。
+        // 四块各占一边，互不遮挡。
+        //
+        // ⚠️ 每一行都是**一条 `Row` + `SpaceBetween`**，不是「两个各自 `align` 的
+        // `Box` 子项」—— 后者在两块都很宽时会横向叠在一起，谁也拦不住。
         //
         // ⚠️ 角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
-        // 一张什么都没有的封面右上角会挂一块看不见的空隙，反而更怪。
-        if (favorite || cached || queued) {
+        // 一张什么都没有的封面角上会挂一块看不见的空隙，反而更怪。
+
+        if (selected != null || topStart != null || topEnd != null) {
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    .fillMaxWidth()
+                    .align(Alignment.TopStart)
+                    .padding(Spacing.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (favorite) {
-                    CoverBadge(Icons.Filled.Favorite, "已收藏", badgeSize)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 多选标记在**左上角最左**，页码跟在它右边 —— 多选态下页码横移一格，
+                    // 但四个角的语义不变，不会挤掉任何信息。
+                    if (selected != null) {
+                        CoverCheckMark(checked = selected, size = badgeSize)
+                    }
+                    if (topStart != null) {
+                        CoverCaption(topStart)
+                    }
                 }
-                // ⚠️ `cached` 与 `queued` **共用这一个位置**，所以是 `else if` 而不是两个 `if`。
-                // 两者本来就互斥（`DONE` vs 非 `DONE`），拆成两个 `if` 等于在赌数据不会同时成立 ——
-                // 真出现的话会并排挂两个角标、把封面右上角撑开。
-                if (cached) {
-                    CoverBadge(Icons.Filled.DownloadDone, "已缓存", badgeSize)
-                } else if (queued) {
-                    CoverBadge(Icons.Filled.Download, "已加入队列", badgeSize)
+                if (topEnd != null) {
+                    // `weight(1f, fill = false)`：类别正常时贴右边缘；左边那组太宽时
+                    // 先截它自己，而不是把左边顶出去、或和它叠在一起。
+                    CoverCaption(topEnd, Modifier.weight(1f, fill = false))
                 }
             }
         }
 
-        // 底部文字块：渐变底 + 标题 + 类别/页数胶囊。
-        //
-        // 底部那条是**唯一**一条空着的边 —— 左上角多选时被勾选标记占、右上角被
-        // 收藏 / 下载角标占。
-        //
-        // ⚠️ **整块自适应高度，但卡片高度不受它影响** —— 卡片用的是
-        // `aspectRatio(CoverAspect)`，标题一行还是两行都不会改变卡片尺寸。
-        // 这个性质是**刻意**的：标题原来在卡片下方用 `Text(maxLines = 2)`，
-        // 而 `LazyVerticalGrid` 的项按内容定高，于是「一行标题的卡片」和
-        // 「两行标题的卡片」在网格里高矮不一 —— 那正是「有的卡片大有的卡片小」
-        // 的来源。改成压在封面内之后卡片高度只由宽高比决定，天然等高。
-        if (title != null || captionStart != null || captionEnd != null || overlay != null) {
-            Column(
+        if (bottomStartText != null || bottomStartIcon != null ||
+            favorite || cached || queued
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomStart)
-                    // 渐变在**下**,透明在**上**：上方那截透明是给文字留的呼吸区，
-                    // 没有它，黑底会从标题上沿切出一条硬边。
-                    // 用固定黑而不是主题色 —— 它压的是**图片**，浅色主题和深色主题
-                    // 看到的是同一张图，渐变就该是同一个样子（同 CoverBadge 的理由）。
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.78f),
-                        ),
-                    )
-                    .padding(
-                        start = Spacing.sm,
-                        end = Spacing.sm,
-                        top = Spacing.xl,
-                        bottom = Spacing.sm,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    .padding(Spacing.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (title != null) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                if (bottomStartText != null || bottomStartIcon != null) {
+                    CoverCaption(
+                        text = bottomStartText,
+                        modifier = Modifier.weight(1f, fill = false),
+                        icon = bottomStartIcon,
                     )
+                } else {
+                    // 没有分组时把角标顶到右边缘
+                    Spacer(Modifier.weight(1f))
                 }
-
-                if (captionStart != null || captionEnd != null) {
-                    // ⚠️ 只有左边那块带 `weight(1f, fill = false)`，右边那块**不带**：
-                    // 两块都带 weight 时 `Row` 把可用宽度**均分**，类别会被压在半个封面宽以内，
-                    // 明明放得下也被省略号截掉（`MetaLine` 的 KDoc 记过同一个坑）。
-                    // 右边不设权重 → 先按内容量出它需要多少，剩下的才是类别的上限；
-                    // `fill = false` 让类别短的时候胶囊贴着文字，不撑成一整条。
-                    //
-                    // ⚠️ **试过把这一行改成水平居中（`Arrangement.Center` + 去掉下面那个
-                    // `Spacer`），真机上更丑，已退回。** 原因是标题是左对齐的多行文字，
-                    // 上面左对齐、下面居中，两块对不齐；而且中文标题居中后右边缘参差。
-                    // 要动这一块，得连标题一起动 —— 别只改胶囊行。
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (captionStart != null) {
-                            CoverCaption(captionStart, Modifier.weight(1f, fill = false))
-                        } else {
-                            // 只有页数时靠右对齐 —— 否则它会贴在左边，和别的卡片对不齐
-                            Spacer(Modifier.weight(1f))
-                        }
-                        if (captionEnd != null) {
-                            CoverCaption(captionEnd)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    if (favorite) {
+                        CoverBadge(Icons.Filled.Favorite, "已收藏", badgeSize)
+                    }
+                    // ⚠️ `cached` 与 `queued` **共用这一个位置**，所以是 `else if` 而不是两个
+                    // `if`。两者本来就互斥（`DONE` vs 非 `DONE`），拆成两个 `if` 等于在赌
+                    // 数据不会同时成立 —— 真出现的话会并排挂两个角标、把角撑开。
+                    if (cached) {
+                        CoverBadge(Icons.Filled.DownloadDone, "已缓存", badgeSize)
+                    } else if (queued) {
+                        CoverBadge(Icons.Filled.Download, "已加入队列", badgeSize)
                     }
                 }
-
-                // 网格卡片塞进来的元信息 / 阅读进度。放在最后 = 画在最下面，
-                // 也就是渐变最深的那一段，白字对比度最高。
-                overlay?.invoke()
             }
         }
     }
@@ -291,8 +264,8 @@ fun AlbumCover(
 /**
  * 封面左上角的选中标记。
  *
- * **不用 M3 的 `Checkbox`**：它自带 48dp 的触达热区，压在一张 88dp 宽的缩略图
- * （或 115dp 宽的卡片）上会占掉一大块。这里要的只是一个**状态显示** ——
+ * **不用 M3 的 `Checkbox`**：它自带 48dp 的触达热区，压在一张 100dp 宽的缩略图
+ * （或网格卡片）上会占掉一大块。这里要的只是一个**状态显示** ——
  * 点击是整行 / 整张卡片的事，所以自己画个小圆，和 [CoverBadge] 同一套做法。
  *
  * 那层半透明黑底同样不能省：封面是任意图片，纯白图形压在浅色封面上会消失。
@@ -345,7 +318,7 @@ private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) 
 }
 
 /**
- * 封面底部的文字胶囊（类别 / 页数）。
+ * 封面上的文字胶囊（页码 / 类别 / 分组名）。
  *
  * 底下那层半透明黑和 [CoverBadge] 是同一个理由：封面是任意一张图，纯白文字压在
  * 浅色封面上会消失。用固定的黑而不是主题色，是因为它压的是**图片**不是界面 ——
@@ -356,21 +329,40 @@ private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) 
  *
  * ⚠️ `padding` 必须在 `background` **之后**：反过来的话内边距会落在底色外面，
  * 字贴着黑块的边，看着像底色没铺满。
+ *
+ * [text] 与 [icon] 至少给一个：只给图标是列表行缩略图的用法（那里放不下分组名）。
  */
 @Composable
-private fun CoverCaption(text: String, modifier: Modifier = Modifier) {
-    Box(
+private fun CoverCaption(
+    text: String?,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    if (text == null && icon == null) return
+    Row(
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.55f), AppShapes.Chip)
             .padding(horizontal = Spacing.xs, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+        }
+        if (text != null) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

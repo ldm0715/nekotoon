@@ -5,10 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
@@ -100,32 +99,44 @@ internal const val BIG_ALBUM_PAGES = 200
 /**
  * 列表行尾的一个动作按钮。
  *
- * ⚠️ [label] / [icon] 要**跟着状态走**（「加入收藏」↔「取消收藏」、「加入下载」↔「已下载」），
+ * ⚠️ [label] 要**跟着状态走**（「加入收藏」↔「取消收藏」、「加入下载」↔「已下载」），
  * 所以由调用方算好传进来，[RowActionBar] 自己不判断状态。
+ *
+ * ⚠️ **没有图标字段**：列表行尾的按钮不放图标，理由见 [RowActionBar]。
  */
 data class RowAction(
     val label: String,
-    val icon: ImageVector,
     val onClick: () -> Unit = {},
     /** 置灰。用于「已加入队列」「已下载」这类**只报状态、不给操作**的档。 */
     val enabled: Boolean = true,
 )
 
 /**
- * 列表行尾的动作按钮行：最多两项、各占一半宽、**统一 tonal 实心**。
+ * 列表行尾的动作按钮行：最多两项，**各占一半列宽**、浅描边、无图标。
  *
- * ## 为什么是 tonal 而不是主色实心
+ * ## 为什么是描边，不是实心
  *
- * 行的主目的是「看」，这两个动作都是附带的 —— 一屏十几行各挂一个主色实心按钮，
- * 主色就不再表示「这一屏的主动作」了。[TonalButton] 用的是 `secondaryContainer`，
- * 实心（不像描边那样会被读成「不能点」）、但不抢主色。
- * 这条规则来自 `settings-avbox-alignment.md`，下载页 / 缓存行的删除键也照它改了过来。
+ * 一屏十几行，每行两个 `secondaryContainer` 实心药丸 —— 加起来就是一片强调色，
+ * 而这一行的主目的是「看」，两个动作都是附带的。描边没有填充，视觉重量低得多。
+ *
+ * ⚠️ **不要退回实心 tonal**（原来就是这样，一屏一片紫）；也**不要用无边框的文字按钮**
+ * —— 那会让按钮的位置和边界都读不出来，用户第一眼找不到它们。
+ *
+ * ## 三处刻意压低它的存在感
+ *
+ * 1. **高度 [Sizes.ButtonRow]（32dp）**，不是 M3 默认的 40dp。
+ * 2. **描边用 [lightButtonBorder]**（`outlineVariant`），不是默认的 `outline`。
+ * 3. **不放图标** —— 「收藏 / 下载 / 分组」这三个词已经把意思说完了，
+ *    图标只是又一份视觉重量。下载页那两个按钮**反过来**，必须留图标：
+ *    那里图标本身带状态（▶ 还是 ⏸），两个字的标签分不出来。
+ *
+ * 主色实心（[PrimaryButton]）留给每行**唯一**那个主动作（下载页的「开始」、
+ * 缓存页的「阅读」），不在这里。
  *
  * ## ⚠️ 多选态下一律不渲染
  *
- * 两件事都要求如此：一是选中行的底色**也是** `secondaryContainer`，按钮会融进底色里；
- * 二是多选态下「点行 = 勾选」，整屏只该有一套操作（这条理由下载页的 KDoc 记过）。
- * 判断由调用方做（[AlbumRow] 收到 `selected != null` 就不传 actions）。
+ * 多选态下「点行 = 勾选」，整屏只该有一套操作。判断由调用方做
+ * （[AlbumRow] 收到 `selected != null` 就不传 actions）。
  */
 @Composable
 internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifier) {
@@ -136,29 +147,23 @@ internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         actions.forEach { action ->
-            TonalButton(
+            SecondaryButton(
                 onClick = action.onClick,
                 enabled = action.enabled,
-                // ⚠️ 必须传小它。列表行文字列约 227dp（页面 363 − 行内边距 24 − 缩略图 100
-                // − 间隔 12），两个按钮平分后各约 109.5dp：
+                // ⚠️ 必须传小它。列表行文字列约 239dp，两个按钮平分后各约 115.5dp：
                 //
-                //   109.5 − 内边距 − 图标 16 − 间隔 4 = 留给标签的
+                //   115.5 − 内边距 − 留给标签的
                 //
-                // M3 默认左右各 24dp 时只剩 **41.5dp**，四个汉字（约 70dp）直接消失；
-                // 12dp 时剩 65.5dp，三个汉字在大字体下会贴着截断线（用户当场报过
-                // 「三个字的按钮显示不出来了」）；**8dp 时剩 73.5dp**，三个汉字到
-                // fontScale ≈1.7 都放得下。
+                // 默认的左右各 24dp 时只剩 67.5dp，四个汉字（约 70dp）会被省略号吞掉；
+                // **8dp 时剩 99.5dp**，四个字到 fontScale ≈1.5 都放得下。
                 contentPadding = PaddingValues(horizontal = Spacing.sm),
-                modifier = Modifier.weight(1f),
+                border = lightButtonBorder(),
+                // 平分整列宽。不设权重的话两个按钮会贴着内容缩成一小团挤在左边，
+                // 右边空掉一大片 —— 那一版试过，退了。
+                modifier = Modifier
+                    .weight(1f)
+                    .height(Sizes.ButtonRow),
             ) {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = null,
-                    // 和下载页那两个按钮同一档：文字列里每个按钮只分到 100dp 出头，
-                    // 图标再大就要把字挤没了。
-                    modifier = Modifier.size(Sizes.IconInline),
-                )
-                Spacer(Modifier.width(Spacing.xs))
                 Text(
                     text = action.label,
                     maxLines = 1,

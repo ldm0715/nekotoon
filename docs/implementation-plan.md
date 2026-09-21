@@ -305,29 +305,18 @@ wnacgReader/
         │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
         │           │                         Scaffold 里）—— 见 secondary-page-content-color.md
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
-        │           │                      ⚠️ AlbumGrid.metaOf 与 AlbumList.metaOf 同名不同义：
-        │           │                      网格**一项一行**（且**默认空** —— 类别/页数在封面上）、
-        │           │                      列表**并排一行**（见 shelf-time-and-card-meta.md）
-        │           │                      ⚠️ 缩略图两档：THUMB_WIDTH(72dp) / THUMB_WIDTH_TALL(88dp)
-        │           │                      —— 依据是「右边那一列有没有按钮行」，不是页面（见 download-row-actions.md）
-        │           │                      DateFormat · DownloadFormat（statusText/statusIcon/sizeText/estimatedBytes）
-        │           │                      AlbumsPager · ListToolbar（筛选 + 搜索 + 多选 + 视图切换）
-        │           │                      SearchBar · SelectionToolbar · SelectionActionBar
-        │           │                      TitleFilter（标题匹配，纯函数有单测）
-        │           │                      PagerSwitch ★（switchTo：切换 pager 的统一入口）
-        │           │                      TabPager ★（rememberTabPager：页内 tab 的
-        │           │                        点/滑/visited 门禁，首页书架共用）
-        │           │                      GestureIsolation ★（isolateHorizontalScroll：
-        │           │                        某块区域独吞横向手势，不传给外层 pager）
-        │           │                      GroupSheetParts ★ · FavoriteGroupPickerSheet ★
-        │           │                      GroupNameDialog ★（收藏分组那三个，见 favorite-groups.md）
-        │           │                      StateViews · Errors
-        │           │                      AlbumCover ★（封面唯一入口，含占位三态 + 收藏/缓存角标
-        │           │                        + 底部类别/页数胶囊，见 cover-caption-category-and-pages.md）
-        │           │                      AlbumGrid · AlbumList ★（网格卡 / 列表行；
-        │           │                        列表是「整列一张大卡」，几何在 SettingsCard.kt 的
-        │           │                        ListCardCorner / groupedCardShape，
-        │           │                        见 card-and-list-redesign.md）
+        │           │                      ⚠️ metaOf 现在只有 `AlbumList` 有：一行**纯文字**、无图标（段间 ` · `）。
+        │           │                      网格卡**没有** meta 行（只有标题 + 一条进度条）—— 见 card-and-row-density.md
+        │           │                      ⚠️ 缩略图只有一档：`Sizes.ThumbRowTall`(100dp)，三处列表行
+        │           │                      （书架 / 缓存 / 下载）共用，不再分「右边有没有按钮行」—— 见 card-and-row-density.md
+        │           │                      AlbumCover ★（封面唯一入口：占位三态 + **四角叠加物**：
+        │           │                      左上多选标记/页码、右上类别、左下收藏分组名、右下收藏/缓存/队列角标；
+        │           │                      **不画标题、无渐变**（标题由调用方画在卡片底面），见 card-and-row-density.md）
+        │           │                      AlbumGrid · AlbumList ★（网格卡 / 列表行：
+        │           │                      网格卡 = 3:4 出血封面 + 卡面固定两行的标题区；
+        │           │                      列表行 = 每行独立 12dp 圆角、行间 8dp、缩略图出血贴卡片上左角。
+        │           │                      ⚠️ **右栏内容必须 ≤ 缩略图的 133dp**，否则卡片被文字撑高、
+        │           │                      缩略图下方露出卡片底色 —— 见 card-and-row-density.md）
         │           │                      AlbumUserActions ★（行内两个动作的落库：
         │           │                        addAlbumToQueue / addAlbumFavorite / removeAlbumFavorite）
         │           │                      AlbumActions ★（详情页那对 ♥ / ⬇ 开关 + 行内按钮的

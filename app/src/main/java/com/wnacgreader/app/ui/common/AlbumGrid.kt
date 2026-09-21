@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -29,7 +30,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.api.coverUrl
@@ -39,45 +40,33 @@ import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 
 /**
- * 网格列数。
+ * 网格列数。**2 列** —— 卡片约 165~178dp 宽，封面按 [Sizes.CoverAspect] 得 220~237dp 高。
  *
- * ## 为什么是 2 而不是 3
- *
- * 卡片改成「封面铺满 + 标题压在底部渐变上」之后，底部那块叠加物会吃掉卡片的
- * 一截高度，**比例是固定的**（标题两行 + 胶囊 + 渐变留白 ≈ 84dp）。
- * 卡片越窄，这一截占的比例越大，真正露出来的画面越少。
- *
- * ⚠️ **要更大的画面只有两条路：把卡片整体做大（减列数），或者把盒子拉高。**
- * 2026-09-20 走的是第二条 —— [Sizes.CoverAspect] 从 `0.72f` 改成 2:3，
- * 卡片整体变高（2 列时约 246dp → 266dp）。代价是**封面左右各裁掉约 3.7%**，
- * 理由与退路见那个常量的 KDoc。
- *
- * ⚠️ **不要靠改 [Sizes.CoverAspect] 继续把卡片拉高。** 那一条已经把可用的裁切量
- * 用掉了：再窄下去左右裁得更多，而漫画封面靠近左右边缘常有书名小字。
- * 还要更大就只能减列数。
+ * 卡片是「一段封面 + 一段卡片底面的文字区」（见 `AlbumCard`），文字区高度固定
+ * （标题两行 + 一条进度槽），所以竖向占高与标题一行还是两行无关。
  *
  * ⚠️ 这个常量只服务**网格**形态的四个调用点：分类 / 排行 / 搜索 / 书架。
- * 首页「推荐」tab 曾经也引用它（那时是手搭的网格），改成横向卡片行之后已经不再用，
- * 那边走 [Sizes.CardRow]。
+ * 首页「推荐」tab 走横向卡片行，用 [Sizes.CardRow]。
  */
 internal const val DEFAULT_COLUMNS = 2
 
 /**
- * 相册卡片：卡片底 + **出血封面** + 文字区，配合页面底色形成分组层次。
+ * 相册卡片：**出血封面** + 卡片底面的文字区。
  *
- * 封面出血（而不是像以前那样四周留 6dp）有两个好处：出血后封面反而更大
- * （115.7dp vs 106dp），文字区也跟封面左右对齐，卡片看起来是一块整体
- * 而不是"一张带相框的图"。
+ * 标题在**封面下方**，不在封面上。压在图上就得配一层黑渐变才读得出来，
+ * 而那一层会把封面底部压暗、把整张卡读成一块暗区。搬下来之后封面就是一张封面，
+ * 标题也回到正常的字色。
  *
  * ## 类别和页数在封面上，不在文字区
  *
  * 底部两枚文字胶囊：类别靠左（`未分类` 兜底）、页数靠右（`67P`，`pages > 0` 才出现）。
- * 放封面比放下面那行显眼得多 —— 文字区只有 100dp 宽，类别那行是 11sp 弱色小字，
- * 和标题挤在一起，扫列表时基本不参与判断。搬走之后文字区默认只剩标题，卡片矮一行，
- * 一屏能多看到内容。
+ * ⚠️ **别把类别加回文字区** —— 同一张卡上把同一件事说两遍。
  *
- * ⚠️ **别把类别加回文字区**（原来 `defaultCardMeta` 就在干这件事，已删）——
- * 同一张卡上把同一件事说两遍，而且换来的还是那行没存在感的小字。
+ * ## 高度恒定
+ *
+ * 网格项按内容定高，所以「一行标题的卡」不能比「两行标题的卡」矮：标题锁
+ * `minLines = 2`，进度条那格**无条件占位**（[Sizes.ProgressSlot]）。
+ * 两条缺任何一个，同一行两张卡的底边就会差一截。
  *
  * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
  * 工作场合模式靠它们生效。
@@ -99,16 +88,8 @@ fun AlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * 卡片底部的小字，**一项一行**。
-     *
-     * 默认空 —— 类别和页数搬到了封面的胶囊里（见 `AlbumCover` 的 `captionStart` /
-     * `captionEnd`），这里不再重复。目前只有书架传它，多给一行「读到 12/67」和一行时间。
-     */
-    meta: List<AlbumMeta>? = null,
-    /**
-     * 阅读进度 0f..1f。非 null 就在封面底部的渐变里补一条进度条，null 则整块不出现。
-     *
-     * 和 [meta] 一样画在渐变里（不是卡片下方）—— 卡片下方已经没有文字区了。
+     * 阅读进度 0f..1f。`null` = 不画这一条，但**那一格照样占位** ——
+     * 同屏里有的卡有进度、有的没有，不占位就会高矮不一。
      */
     progress: Float? = null,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
@@ -120,12 +101,19 @@ fun AlbumCard(
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     /**
-     * 封面左下角胶囊的文字。默认取 `album.category`（空串 → 「未分类」）。
+     * 封面**右上角**胶囊的文字：作品类别。默认取 `album.category`（空串 → 「未分类」）。
      *
      * 传 `null` = **整块不出现**。缓存页的数据源（`DownloadEntity`）**根本没有类别这一列**，
      * 给它显示「未分类」是在陈述一个我们并不掌握的字段。
      */
-    captionStart: String? = album.category.ifBlank { "未分类" },
+    category: String? = album.category.ifBlank { "未分类" },
+    /**
+     * 封面**左下角**胶囊的文字：**收藏分组名**。`null` = 不画。
+     *
+     * 只有书架「收藏」列能填 —— 分组信息挂在收藏上，别的列表没有。
+     * 列表视图里这个胶囊退化成只显示一个图标（缩略图放不下文字），见 `AlbumRow.hasGroup`。
+     */
+    groupLabel: String? = null,
     /**
      * 是否显示封面右上角那个 ⬇✓ 角标。默认 `true`。
      *
@@ -136,7 +124,6 @@ fun AlbumCard(
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
-    val metaItems = meta.orEmpty()
 
     Surface(
         modifier = modifier
@@ -148,73 +135,78 @@ fun AlbumCard(
                 onLongClick = onLongClick,
             ),
         shape = shape,
-        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）
+        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）。
+        // 以前封面铺满整张卡，这个颜色只从四角漏出来；标题移到卡片底面之后才是第一次真正可见。
         color = if (selected == true) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
-        // 封面铺满整张卡，标题压在底部渐变上 —— 见 `AlbumCover` 的 `title` 参数。
-        //
-        // ⚠️ 外层这个 `Box` 的 `aspectRatio` 就是**卡片的尺寸**，标题一行还是两行
-        // 都不改变它。原来标题在封面下方用 `Text(maxLines = 2)`，网格项按内容定高，
-        // 于是「一行标题的卡片」比「两行标题的卡片」矮 —— 那正是「有的卡片大有的
-        // 卡片小」的来源。改成压在封面内之后所有卡片天然等高。
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(Sizes.CoverAspect),
-        ) {
-            AlbumCover(
-                coverUrl = coverUrl(album.cover, imgDomains),
-                albumId = album.id,
-                favorite = showFavoriteBadge && album.id in ids.favorites,
-                cached = showDownloadBadge && album.id in ids.cached,
-                queued = showDownloadBadge && album.id in ids.queued,
-                selected = selected,
-                // 标题在这里脱敏 —— `WorkSafeGuardTest` 要求「渲染 xxx.title 的文件
-                // 必须调 maskedTitle」，而 AlbumCover 只负责画，脱敏留在调用方。
-                title = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                captionStart = captionStart,
-                // 取法和 `AlbumList.defaultAlbumMeta` 一致：`pages` 为 0 时整块不出现，
-                // 不写「0P」。0 表示「不知道」（见 `AlbumBrief` 的说明），不是「零页」。
-                captionEnd = "${album.pages}P".takeIf { album.pages > 0 },
-                // 默认**空**（类别 / 页数在封面胶囊里），现在只有书架传它。
-                overlay = if (metaItems.isEmpty() && progress == null) {
-                    null
-                } else {
-                    {
-                        metaItems.forEach { item ->
-                            MetaInline(icon = item.icon, text = item.text, color = CoverOverlayFg)
-                        }
-                        // 阅读进度。和下载行同一条 LinearProgressIndicator ——
-                        // 「读到哪里了」和「下到哪里了」是同一类信息，不该长成两个样子。
-                        // 颜色要显式给：默认取主题的 primary，压在这条黑渐变上对比度不够。
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = CoverOverlayFg,
-                                trackColor = Color.White.copy(alpha = 0.28f),
-                            )
-                        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(Sizes.CoverAspect),
+            ) {
+                AlbumCover(
+                    coverUrl = coverUrl(album.cover, imgDomains),
+                    albumId = album.id,
+                    favorite = showFavoriteBadge && album.id in ids.favorites,
+                    cached = showDownloadBadge && album.id in ids.cached,
+                    queued = showDownloadBadge && album.id in ids.queued,
+                    selected = selected,
+                    // 页码左上、类别右上、分组名左下、状态角标右下 —— 照官方卡片的版面。
+                    topStart = "${album.pages}P".takeIf { album.pages > 0 },
+                    topEnd = category,
+                    bottomStartText = groupLabel,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 左右 8dp 与封面胶囊的 `padding(Spacing.sm)` 同值 —— 标题左缘和胶囊左缘
+                    // 对齐。用 `md` 会错开 4dp，看着像没对齐。
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    // 标题在这里脱敏 —— `WorkSafeGuardTest` 要求「渲染 xxx.title 的文件
+                    // 必须调 maskedTitle」。
+                    text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                    // 与列表行的标题同档（`bodyMedium` SemiBold）：同一个 App 里
+                    // 「作品标题」不该因为页面不同而大一号小一号。
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    // 固定两行，卡片才能等高 —— 见函数的 KDoc。
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 进度槽无条件占位，所以「有没有进度」不影响卡片高度。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(Sizes.ProgressSlot),
+                ) {
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
+                            // 中性色。默认的 primary 一屏几十条会把强调色摊薄。
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // ⚠️ 默认轨道色是 `surfaceVariant`，而本主题把它**映射成了卡片色**
+                            // （浅色下就是白），轨道在卡面上等于隐形。换成 `outlineVariant`。
+                            trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        )
                     }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+                }
+            }
         }
     }
 }
-
-/**
- * 压在封面渐变上的文字 / 图形色。
- *
- * 固定的白而不是主题色 —— 它压的是**图片**，浅色主题和深色主题下看到的是同一张图，
- * 叠上去的东西就该是同一个样子（同 `AlbumCover` 里角标与胶囊的理由）。
- * 不是纯白是为了压住一点亮度，让标题和纯白的角标拉出层次。
- */
-private val CoverOverlayFg = Color.White.copy(alpha = 0.92f)
 
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
@@ -238,15 +230,17 @@ fun AlbumGrid(
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /**
-     * 每张卡片底部小字的取法。**默认 null → 没有小字行** —— 类别和页数在封面上，
-     * 这里只给书架用（「读到 12/67」+ 收藏 / 观看时间）。
+     * 每张卡片的阅读进度 0f..1f。默认 null → 不画条（槽位照样占）。
      *
-     * ⚠️ **返回的每一项渲染成一行**（[AlbumCard] 里），不是并排在同一行 ——
-     * 卡片宽度塞不下并排。这和 [AlbumList.metaOf] 的语义不一样，别混。
+     * 只有书架传它 —— 「读到哪儿了」是书架才有的信息。
      */
-    metaOf: (AlbumBrief) -> List<AlbumMeta>? = { null },
-    /** 每张卡片的阅读进度 0f..1f。默认 null → 不画进度条。只有书架会传。 */
     progressOf: (AlbumBrief) -> Float? = { null },
+    /**
+     * 每张卡片左下角的**收藏分组名**。默认 null → 不画。
+     *
+     * 只有书架「收藏」列会传 —— 分组信息挂在收藏上，别的列表没有。
+     */
+    groupOf: (AlbumBrief) -> String? = { null },
     /**
      * 是否显示封面右上角那个 ♥ 角标（⬇ 角标不受它管，恒定显示）。
      *
@@ -279,7 +273,10 @@ fun AlbumGrid(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        // 竖缝是横缝的两倍 —— 官方列表页实测就是这个比例（页边距 : 横缝 : 竖缝
+        // = 1 : 0.51 : 1.02）。两列之间贴得近、行与行之间拉开，扫读时才分得清「一张卡」
+        // 和「下一行」。
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         if (header != null) {
             item(span = { GridItemSpan(maxLineSpan) }) { header() }
@@ -289,7 +286,8 @@ fun AlbumGrid(
                 album = album,
                 imgDomains = imgDomains,
                 onClick = { onAlbumClick(album) },
-                meta = metaOf(album),                progress = progressOf(album),
+                progress = progressOf(album),
+                groupLabel = groupOf(album),
                 showFavoriteBadge = showFavoriteBadge,
                 selected = selectedOf(album),
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
