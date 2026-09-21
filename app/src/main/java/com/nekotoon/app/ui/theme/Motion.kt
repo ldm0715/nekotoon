@@ -1,0 +1,183 @@
+package com.nekotoon.app.ui.theme
+
+import androidx.compose.animation.core.AnimationVector4D
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing as ComposeEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
+
+/**
+ * 动效尺度。**只在这里取值**，不要在各页面现写 `tween(247)`。
+ *
+ * 在这之前全项目只有一个动画时长字面量（`AlbumCover` 的 `900`），
+ * 其余动画走的是 Navigation 的库默认值 —— 四个方向都是 `tween(700)` 的交叉淡化。
+ *
+ * ## 三条使用规则 ★
+ *
+ * 1. **位移 / 尺寸 / 缩放 → spring**（[Spatial] / [Snappy] / [Settle] / [Flight]）。
+ *    固定时长的曲线在任何一次手势打断下都会「从头重放」，弹簧是速度连续的 ——
+ *    这正是这次改造要的手感。
+ * 2. **透明度和颜色 → [fade]（tween）**。弹簧对这两个量没有物理意义，
+ *    而且过冲会让 alpha 越过 1 再弹回来，看起来是「闪一下」。
+ * 3. **跟手拖拽 → 不要用任何 spec**（直接赋值）。手指位置是**输入**不是动画终点：
+ *    `HorizontalPager` 的拖动、`ModalBottomSheet` 的拖拽、`Slider` 的拖动、
+ *    `ZoomablePage` 的 pinch/pan 都在此列。松手之后的吸附才用 spring。
+ *
+ * ## 只有这几处该用 tween / 不用动画
+ *
+ * | 场景 | 用什么 |
+ * |---|---|
+ * | 透明度、颜色、tint | [fade] |
+ * | 跟手拖拽中的位置 | 无 spec |
+ * | 阅读器纵向 seek（`ReaderScreen` 的 `scrollToItem`） | 无 spec —— **刻意**，跨几百项做滚动动画又慢又没意义 |
+ * | 进度条拖动中的页码文字 | 无 spec（每帧都变） |
+ * | 主题深浅切换的颜色 | **不做动画** —— 颜色是逐 token 从 `colorScheme` 读的，做过渡要给每个 token 接 `animateColorAsState` |
+ *
+ * 辅助功能：`tween` / `spring` 都会读系统的「动画时长缩放」，用户在开发者选项里
+ * 设为 0 时自动退化为瞬时切换，不需要额外代码。
+ *
+ * > **2026-09-21 更新：`MaterialTheme.motionScheme` 已经接上了** —— 但**只接在
+ * > 页面转场那一处**（`AppNav.pageTransitions()`）。原话是「刻意不接，它还挂着
+ * > `@ExperimentalMaterial3Api`，等稳定再一次性接」；用户为了和 M3 组件的动感一致
+ * > 明确要求用它，于是接受了那个实验 API。
+ * >
+ * > ⚠️ **本文件里那些手写的 spec 仍然有效**，服务的是**页面内部的小元素**
+ * > （指示器、色条、展开收起、阅读器上下栏）。那些地方 `motionScheme` 要么读不到
+ * > （非 composable 上下文），要么粒度不对（它只有 空间/效果 × 快中慢 六档）。
+ * > **两套并存是有意的**，别去「统一」成一套。
+ */
+object Motion {
+
+    /**
+     * 时长。只有 tween 用得上 —— spring 的「时长」由 `stiffness` 表达。
+     *
+     * 全部是 20 的倍数，和 [Spacing] 的 4 倍数同一套心算习惯。
+     */
+    object Duration {
+        /** 80ms：颜色、tint、图标 crossfade。再长会「黏手」。 */
+        const val Instant = 80
+
+        /** 160ms：淡入淡出、三态切换、网格/列表交叉淡入。 */
+        const val Fast = 160
+
+        /** 240ms：页面转场、底栏进出。 */
+        const val Medium = 240
+
+        /** 320ms：共享元素飞行。唯一允许「慢」的地方。 */
+        const val Slow = 320
+    }
+
+    /**
+     * 曲线。
+     *
+     * ⚠️ 类型标注写的是 `ComposeEasing`（`androidx.compose.animation.core.Easing`
+     * 的**导入别名**）—— 不别名的话，这个嵌套 object 会把同名的库类型整个遮住，
+     * `val Standard: Easing` 会解析成 `Motion.Easing` 而编译不过。
+     */
+    object Easing {
+        /** M3 标准曲线。tween 的默认选择。 */
+        val Standard: ComposeEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+        /** 减速：进场、展开动画的透明度部分。 */
+        val Decelerate: ComposeEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+        /** 加速：退场、收起。 */
+        val Accelerate: ComposeEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+    }
+
+    /**
+     * 位移 / 尺寸 / 缩放：默认。
+     *
+     * `dampingRatio = 0.9` 允许**极轻微**的过冲 —— 运动这才有「落点」。
+     * 整数页位移用更低的阻尼（< 0.7）会明显超调，整屏尺度上读作「飘」，
+     * 只有小元素（图标、chip）才吃得住那股劲。
+     */
+    val Spatial: SpringSpec<Float> =
+        spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+
+    /** 小元素（色条、指示器、进度条）：更快、且不过冲。 */
+    val Snappy: SpringSpec<Float> =
+        spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
+
+    /** 会「落」下来的东西（展开收起、底部操作条升起）：允许一点回弹。 */
+    val Settle: SpringSpec<Float> =
+        spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow)
+
+    /**
+     * 共享元素飞行。**唯一作用在 [Rect] 上的**：插值同时覆盖位置和尺寸。
+     *
+     * ⚠️ 不传 `visibilityThreshold` —— 它对 `Rect` 没有合适的常量，
+     * 传 `Rect.Zero` 会让收敛判据变成「四个分量都为 0」，动画永远结束不了。
+     */
+    val Flight: SpringSpec<Rect> =
+        spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+
+    /** 阅读器进出的内容缩放。比 [Spatial] 软一点，因为它是大画面的运动。 */
+    val Floor: SpringSpec<Float> =
+        spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)
+
+    /** 透明度 / 颜色：一律 tween，见类注释第 2 条。 */
+    fun <T> fade(durationMillis: Int = Duration.Fast): FiniteAnimationSpec<T> =
+        tween(durationMillis, easing = Easing.Standard)
+
+    // ⚠️ 这里原本还有一个 `Motion.page`，是页面转场的位移分量。
+    // 2026-09-21 页面转场改用 `MaterialTheme.motionScheme` 之后它就没人用了，已删。
+    // **不要因为「页面转场需要一个 spec」把它加回来** —— 那件事现在归 `pageTransitions()`。
+
+    /** 同上，给 `slideInHorizontally` / `slideInVertically` 用的整数偏移版本。 */
+    val pageOffset: FiniteAnimationSpec<IntOffset> =
+        tween(Duration.Medium, easing = Easing.Standard)
+
+    /**
+     * 同上，[Settle] 的 `IntOffset` 版 —— 给**可被打断的展开收起**用
+     * （浮起菜单从按钮背后升起）。
+     *
+     * 与 [pageOffset] 的差别就是规则 1 那条：tween 在连点时会从头重放，弹簧是速度连续的。
+     *
+     * ⚠️ `visibilityThreshold` 必须显式给：spring 靠它判定收敛，`IntOffset` 上不给会收敛不了。
+     */
+    val settleOffset: SpringSpec<IntOffset> = spring(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
+
+    /**
+     * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。
+     *
+     * 两个极端都不对：
+     * - 一律用 [Duration.Medium]：跨 3 页时 240ms 内要走 3 屏，中间页糊成一片，
+     *   看起来像是在抖而不是在滑。
+     * - 一律按距离线性放大：相邻 tab 也要等半秒，日常最高频的操作变得拖泥带水。
+     *
+     * 所以只对**跨页**加时间，且封顶在 [Duration.Slow] —— 跨 2 页和跨 3 页
+     * 花的时间一样，因为"更远"这件事已经由中间页飞过的数量表达出来了。
+     *
+     * @param distance 相隔的页数，相邻为 1
+     */
+    fun tabSwitch(distance: Int): FiniteAnimationSpec<Float> = tween(
+        durationMillis = (Duration.Medium + Duration.Instant * (distance - 1))
+            .coerceAtMost(Duration.Slow),
+        easing = Easing.Standard,
+    )
+}
+
+/**
+ * [Rect] 的 `TwoWayConverter`，给 `Animatable(Rect.Zero, RectConverter)` 和
+ * `Motion.Flight` 用。
+ *
+ * 手写而不是引用库里的 `Rect.VectorConverter`：那个扩展在哪个 artifact
+ * （`animation` 还是 `animation-core`）随版本变过，手写 10 行省掉一类
+ * 「升级后编译不过」的噪音。
+ */
+val RectConverter: TwoWayConverter<Rect, AnimationVector4D> = TwoWayConverter(
+    convertToVector = { AnimationVector4D(it.left, it.top, it.right, it.bottom) },
+    convertFromVector = { Rect(it.v1, it.v2, it.v3, it.v4) },
+)

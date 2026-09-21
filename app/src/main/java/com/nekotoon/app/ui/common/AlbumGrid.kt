@@ -1,0 +1,312 @@
+package com.nekotoon.app.ui.common
+
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nekotoon.app.data.api.coverUrl
+import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
+
+/**
+ * 网格列数。**2 列** —— 卡片约 165~178dp 宽，封面按 [Sizes.CoverAspect] 得 220~237dp 高。
+ *
+ * 卡片是「一段封面 + 一段卡片底面的文字区」（见 `AlbumCard`），文字区高度固定
+ * （标题两行 + 一条进度槽），所以竖向占高与标题一行还是两行无关。
+ *
+ * ⚠️ 这个常量只服务**网格**形态的四个调用点：分类 / 排行 / 搜索 / 书架。
+ * 首页「推荐」tab 走横向卡片行，用 [Sizes.CardRow]。
+ */
+internal const val DEFAULT_COLUMNS = 2
+
+/**
+ * 相册卡片：**出血封面** + 卡片底面的文字区。
+ *
+ * 标题在**封面下方**，不在封面上。压在图上就得配一层黑渐变才读得出来，
+ * 而那一层会把封面底部压暗、把整张卡读成一块暗区。搬下来之后封面就是一张封面，
+ * 标题也回到正常的字色。
+ *
+ * ## 类别和页数在封面上，不在文字区
+ *
+ * 底部两枚文字胶囊：类别靠左（`未分类` 兜底）、页数靠右（`67P`，`pages > 0` 才出现）。
+ * ⚠️ **别把类别加回文字区** —— 同一张卡上把同一件事说两遍。
+ *
+ * ## 高度恒定
+ *
+ * 网格项按内容定高，所以「一行标题的卡」不能比「两行标题的卡」矮：标题锁
+ * `minLines = 2`，进度条那格**无条件占位**（[Sizes.ProgressSlot]）。
+ * 两条缺任何一个，同一行两张卡的底边就会差一截。
+ *
+ * 标题强制走 [maskedTitle]，封面走 [AlbumCover] —— 两者都不能绕过，
+ * 工作场合模式靠它们生效。
+ *
+ * [onLongClick] 是**按 tab 变意思**的次要动作：书架「收藏」里是"选分组"，
+ * 「浏览记录」里是"看详情"（那里点按是直接接着读）。所以无障碍标签取通用的
+ * [LONG_CLICK_LABEL] 而不是写死某一个 —— 写死了在另外两个 tab 上就是错的。
+ * **不能**在可点击的 `Surface`
+ * 外面再套 `combinedClickable` —— 内层 `clickable` 会先吃掉事件。所以这里用的是
+ * **没有 `onClick` 的 `Surface`** 自己挂手势，`clip` 必须在 `combinedClickable` 之前
+ * （否则方形水波纹会盖在圆角外面，同 `SearchHistoryBlock.HistoryChip`）。
+ */
+internal const val LONG_CLICK_LABEL = "更多操作"
+
+@Composable
+fun AlbumCard(
+    album: AlbumBrief,
+    imgDomains: List<String>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /**
+     * 阅读进度 0f..1f。`null` = 不画这一条，但**那一格照样占位** ——
+     * 同屏里有的卡有进度、有的没有，不占位就会高矮不一。
+     */
+    progress: Float? = null,
+    /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
+    showFavoriteBadge: Boolean = true,
+    /**
+     * 多选态。**`null` = 不在多选态**；否则封面左上角出现一个选中标记
+     * （标记本身画在 `AlbumCover` 里，见那边的说明）。
+     */
+    selected: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
+    /**
+     * 封面**右上角**胶囊的文字：作品类别。默认取 `album.category`（空串 → 「未分类」）。
+     *
+     * 传 `null` = **整块不出现**。缓存页的数据源（`DownloadEntity`）**根本没有类别这一列**，
+     * 给它显示「未分类」是在陈述一个我们并不掌握的字段。
+     */
+    category: String? = album.category.ifBlank { "未分类" },
+    /**
+     * 封面**左下角**胶囊的文字：**收藏分组名**。`null` = 不画。
+     *
+     * 只有书架「收藏」列能填 —— 分组信息挂在收藏上，别的列表没有。
+     * 列表视图里这个胶囊退化成只显示一个图标（缩略图放不下文字），见 `AlbumRow.hasGroup`。
+     */
+    groupLabel: String? = null,
+    /**
+     * 是否显示封面右上角那个 ⬇✓ 角标。默认 `true`。
+     *
+     * 书架「已缓存」的网格传 `false` —— 那一列每一本都下完了，
+     * 给每张封面挂一个 ⬇✓ 是纯噪声（同 [showFavoriteBadge] 的理由）。
+     */
+    showDownloadBadge: Boolean = true,
+) {
+    val shape = AppShapes.Card
+    val ids = LocalLibraryIds.current
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
+                onLongClick = onLongClick,
+            ),
+        shape = shape,
+        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）。
+        // 以前封面铺满整张卡，这个颜色只从四角漏出来；标题移到卡片底面之后才是第一次真正可见。
+        color = if (selected == true) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(Sizes.CoverAspect),
+            ) {
+                AlbumCover(
+                    coverUrl = coverUrl(album.cover, imgDomains),
+                    albumId = album.id,
+                    favorite = showFavoriteBadge && album.id in ids.favorites,
+                    cached = showDownloadBadge && album.id in ids.cached,
+                    queued = showDownloadBadge && album.id in ids.queued,
+                    selected = selected,
+                    // 页码左上、类别右上、分组名左下、状态角标右下 —— 照官方卡片的版面。
+                    topStart = "${album.pages}P".takeIf { album.pages > 0 },
+                    topEnd = category,
+                    bottomStartText = groupLabel,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 左右 8dp 与封面胶囊的 `padding(Spacing.sm)` 同值 —— 标题左缘和胶囊左缘
+                    // 对齐。用 `md` 会错开 4dp，看着像没对齐。
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    // 标题在这里脱敏 —— `WorkSafeGuardTest` 要求「渲染 xxx.title 的文件
+                    // 必须调 maskedTitle」。
+                    text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                    // 与列表行的标题同档（`bodyMedium` SemiBold）：同一个 App 里
+                    // 「作品标题」不该因为页面不同而大一号小一号。
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    // 固定两行，卡片才能等高 —— 见函数的 KDoc。
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 进度槽无条件占位，所以「有没有进度」不影响卡片高度。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(Sizes.ProgressSlot),
+                ) {
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
+                            // 中性色。默认的 primary 一屏几十条会把强调色摊薄。
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // ⚠️ 默认轨道色是 `surfaceVariant`，而本主题把它**映射成了卡片色**
+                            // （浅色下就是白），轨道在卡面上等于隐形。换成 `outlineVariant`。
+                            trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
+ *
+ * 列数见 [DEFAULT_COLUMNS]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
+ * 这两个值跟首页推荐流的横向卡片行**必须一致**，否则同一张封面在两个 tab 上
+ * 会一边胖一边瘦。
+ *
+ * [state] 默认内部自己 remember。**由调用方传入的唯一场景是网格/列表视图切换** ——
+ * state 挂在父组件上才不会被子组件换掉时销毁，滚动位置才保得住（见 `AlbumListPane`）。
+ */
+@Composable
+fun AlbumGrid(
+    albums: List<AlbumBrief>,
+    imgDomains: List<String>,
+    onAlbumClick: (AlbumBrief) -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = DEFAULT_COLUMNS,
+    state: LazyGridState = rememberLazyGridState(),
+    header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    onLoadMore: (() -> Unit)? = null,
+    /**
+     * 每张卡片的阅读进度 0f..1f。默认 null → 不画条（槽位照样占）。
+     *
+     * 只有书架传它 —— 「读到哪儿了」是书架才有的信息。
+     */
+    progressOf: (AlbumBrief) -> Float? = { null },
+    /**
+     * 每张卡片左下角的**收藏分组名**。默认 null → 不画。
+     *
+     * 只有书架「收藏」列会传 —— 分组信息挂在收藏上，别的列表没有。
+     */
+    groupOf: (AlbumBrief) -> String? = { null },
+    /**
+     * 是否显示封面右上角那个 ♥ 角标（⬇ 角标不受它管，恒定显示）。
+     *
+     * 书架「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
+     * 是纯噪声。其余调用点保持默认。
+     */
+    showFavoriteBadge: Boolean = true,
+    /** 多选态。**`null` = 不在多选态**；否则每张卡片封面左上角出现一个勾选框。 */
+    selectedOf: (AlbumBrief) -> Boolean? = { null },
+    /** 长按卡片。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
+    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
+) {
+    val gridState = state
+
+    if (onLoadMore != null) {
+        val shouldLoadMore by remember {
+            derivedStateOf {
+                val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+                last >= gridState.layoutInfo.totalItemsCount - columns * 2
+            }
+        }
+        LaunchedEffect(gridState) {
+            snapshotFlow { shouldLoadMore }.collect { if (it) onLoadMore() }
+        }
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        state = gridState,
+        modifier = modifier.fillMaxSize(),
+        // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
+        // chip 与第一张卡片之间那 16dp（见 `ListToolbar` 的「上下留白是两边分着给的」）。
+        // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
+        contentPadding = PaddingValues(
+            start = Spacing.lg,
+            top = Spacing.sm,
+            end = Spacing.lg,
+            bottom = Spacing.lg + LocalBottomBarOverlap.current,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        // 竖缝是横缝的两倍 —— 官方列表页实测就是这个比例（页边距 : 横缝 : 竖缝
+        // = 1 : 0.51 : 1.02）。两列之间贴得近、行与行之间拉开，扫读时才分得清「一张卡」
+        // 和「下一行」。
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+    ) {
+        if (header != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        }
+        items(albums, key = { it.id }) { album ->
+            AlbumCard(
+                album = album,
+                imgDomains = imgDomains,
+                onClick = { onAlbumClick(album) },
+                progress = progressOf(album),
+                groupLabel = groupOf(album),
+                showFavoriteBadge = showFavoriteBadge,
+                selected = selectedOf(album),
+                // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
+                // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
+                onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+            )
+        }
+        if (footer != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { footer() }
+            }
+        }
+    }
+}

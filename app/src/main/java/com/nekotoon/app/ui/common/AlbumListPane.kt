@@ -1,0 +1,185 @@
+package com.nekotoon.app.ui.common
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.prefs.AlbumViewMode
+
+/**
+ * 分页相册列表的统一三态（加载中 / 出错 / 有内容）+ **下拉刷新**，
+ * 以及网格 / 列表两种呈现方式的分派点。分类、排行、搜索三处共用。
+ *
+ * ⚠️ 书架**不用这个组件**，那两列的数据源是 Room Flow 而不是 [AlbumsPageState]，
+ * 它在 `ShelfTab` 里自己分派 —— 但用的是同一对 [AlbumGrid] / [AlbumList]，
+ * 滚动位置的近似对齐逻辑也照抄这里。
+ *
+ * 下拉指示器绑的是 [AlbumsPageState.refreshing]，不是 `loading` ——
+ * 首屏加载和换条件也会走 loading，那时候转圈的应该是页面中央的 LoadingBox，
+ * 顶上一个转圈的下拉头会很怪。
+ *
+ * 三态都包了 [PullableState] —— **加载失败的时候恰恰最想下拉重试**，
+ * 早先只有列表能拉，接口一挂下拉就整个失效。
+ *
+ * ## 换视图为什么是**近似**保留位置
+ *
+ * 两个滚动 state 挂在**这里**而不是各自组件内部：换 [viewMode] 会把
+ * `AlbumGrid` / `AlbumList` 整棵子树销毁重建，state 若在里面就一起没了 ——
+ * 翻到第 5 页切一下视图会被丢回第 1 条。挂在这一层就不会，切换后
+ * 按另一边的下标对齐一次即可。
+ *
+ * ⚠️ **这只是 index 对齐，不保证像素级一致**。网格一行 ≈ 列表三条，
+ * 两种布局的行高差三倍，把同一个下标搬过去只能保证「落在这附近的作品上」，
+ * 做不到视觉落点一致。这是 v1 有意接受的近似 —— 不做带
+ * `firstVisibleItemScrollOffset` 的折算（那个偏移量是按**源条目**的像素量出来的，
+ * 搬到高度差三倍的条目上买不到多少精度），也不做下标映射表
+ * （要跟着字号、封面比例、有无排名数字走，维护成本远大于收益）。
+ *
+ * ## ⚠️ 为什么必须加 firstRun 标志 ★
+ *
+ * 这个对齐 effect **只在 [viewMode] 真的变化时才能跑**，首次组合必须跳过。
+ * 这里曾经写着「首次组合也会跑一次，此时两个 state 都是 index 0，
+ * `requestScrollToItem(0)` 写进去的就是当前值，**接受这次无害执行**」——
+ * **那个前提是错的，代价是一个很难查的 bug。**
+ *
+ * `rememberLazyGridState()` / `rememberLazyListState()` 内部都是
+ * `rememberSaveable`（foundation 1.11.4 `LazyGridState.kt:81`），
+ * 所以在**重新组合**（而不是全新组合）时它们会先把旧下标恢复回来。
+ * 从搜索页点进详情再返回，走的正是这条路：
+ *
+ * | | 恢复后的 index |
+ * |---|---|
+ * | `gridState`（当前用的那个） | **12**（用户刚才翻到的地方） |
+ * | `listState`（这轮没用过） | 0 |
+ *
+ * 于是那次「无害」的对齐一跑，就把 `gridState` 用 `listState` 的 0 覆盖掉了 ——
+ * 症状是**「搜索结果点进详情再返回，列表回到顶部」**。
+ *
+ * ⚠️ **同一个组件在分类 / 排行上却没有这个症状**，别被这一点带偏：
+ * 它们是 tab 层、四个页面常驻组合（`AppNav` 里 `beyondViewportPageCount = TABS.size - 1`），
+ * 从不经历保存 / 恢复，所以这个 effect 对它们真的只跑一次。
+ *
+ * 反过来也说明**不能用「源下标是 0 就跳过」来修** —— 那样在
+ * 「切过视图 + 两边都恢复了下标」的情况下，仍然会拿另一边的旧下标覆盖回来。
+ * 只有「区分首次组合」是准的。
+ *
+ * ## 这是有意的全量重组，不是性能缺陷
+ *
+ * `AlbumGrid` / `AlbumList` 是两棵不同的组合树，切换时整个列表子树重建。
+ * 位置靠上面 hoist 的 state 抵掉，所以用户感知不到代价。
+ * **不要把它「优化」成单棵树**（比如给 `LazyVerticalGrid` 传 `columns = 1`
+ * 再靠行内布局硬撑）：那样网格视图要么被列表布局的约束绑死，要么得在同一个
+ * item 里塞两套分支，两边的排版都会变糊。
+ *
+ * ## 但换条件必须回顶
+ *
+ * state 挂高之后的副作用：以前换分类 / 换关键词时，网格整个卸载，
+ * `rememberLazyGridState()` 跟着一起没，位置自然归零；现在它活着，
+ * 新条件的第一页会被旧的滚动下标顶到中段，甚至一到位就触发加载更多。
+ * 所以下面显式补一次归零。
+ *
+ * 用 `requestScrollToItem` 而不是 `scrollToItem` —— 后者是挂起的，
+ * 要等一次测量才能生效，而列表此刻正处在加载态、根本没进组合。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AlbumListPane(
+    page: AlbumsPageState,
+    imgDomains: List<String>,
+    onAlbumClick: (AlbumBrief) -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewMode: AlbumViewMode = AlbumViewMode.GRID,
+    emptyText: String = "没有内容",
+    /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
+    metaOf: (AlbumBrief) -> List<String>? = { null },
+    /**
+     * 列表行尾的两个动作，透传给 [AlbumList]。`null` = 该页不给这两个入口。
+     *
+     * ⚠️ 只有**列表视图**有按钮，网格视图没有 —— 网格卡片封面铺满、放不下。
+     * 这是有意的：同一个页面切视图后操作能力不同，但网格本来也不空。
+     */
+    onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
+    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+) {
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
+
+    // index 近似对齐，不是像素级还原 —— 理由见文件头。
+    //
+    // ⚠️ **必须跳过首次组合**，只在 viewMode 真的变化时才对齐 —— 见文件头
+    // 「为什么必须加 firstRun 标志」那一节。
+    val alignmentSettled = remember { mutableStateOf(false) }
+    LaunchedEffect(viewMode) {
+        if (!alignmentSettled.value) {
+            alignmentSettled.value = true
+            return@LaunchedEffect
+        }
+        when (viewMode) {
+            AlbumViewMode.LIST -> listState.requestScrollToItem(gridState.firstVisibleItemIndex)
+            AlbumViewMode.GRID -> gridState.requestScrollToItem(listState.firstVisibleItemIndex)
+        }
+    }
+
+    // `refresh()` 会把 albums 清空重来（下拉刷新不会，它保着旧列表原地替换），
+    // 这一支就是「换条件了」的信号。
+    val cleared = page.albums.isEmpty()
+    LaunchedEffect(cleared) {
+        if (cleared) {
+            gridState.requestScrollToItem(0)
+            listState.requestScrollToItem(0)
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = page.refreshing,
+        onRefresh = onRefresh,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        when {
+            page.error != null && page.albums.isEmpty() -> PullableState {
+                ErrorBox(page.error, onRetry = onRetry, modifier = Modifier.fillMaxWidth())
+            }
+
+            page.albums.isEmpty() && !page.loadedOnce -> PullableState {
+                LoadingBox(Modifier.fillMaxWidth())
+            }
+
+            page.albums.isEmpty() -> PullableState {
+                EmptyBox(emptyText, Modifier.fillMaxWidth())
+            }
+
+            viewMode == AlbumViewMode.LIST -> AlbumList(
+                albums = page.albums,
+                imgDomains = imgDomains,
+                onAlbumClick = onAlbumClick,
+                state = listState,
+                onLoadMore = onLoadMore,
+                footer = { LoadMoreRow(page.loading, page.hasMore) },
+                metaOf = metaOf,
+                onAddDownload = onAddDownload,
+                onAddFavorite = onAddFavorite,
+                onRemoveFavorite = onRemoveFavorite,
+            )
+
+            else -> AlbumGrid(
+                albums = page.albums,
+                imgDomains = imgDomains,
+                onAlbumClick = onAlbumClick,
+                state = gridState,
+                onLoadMore = onLoadMore,
+                footer = { LoadMoreRow(page.loading, page.hasMore) },
+            )
+        }
+    }
+}

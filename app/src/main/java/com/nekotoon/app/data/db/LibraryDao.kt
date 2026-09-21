@@ -1,0 +1,378 @@
+package com.nekotoon.app.data.db
+
+import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * 书架一行 = 作品元数据 + 可选的进度/时间。
+ *
+ * 用**左连接**取进度：没读过 / 没记录过的作品也要出现在列表里。
+ */
+data class ShelfRow(
+    @Embedded val album: AlbumEntity,
+    val pageIndex: Int? = null,
+    val pageCount: Int? = null,
+    /** 进度最后更新时间 */
+    val readAt: Long? = null,
+    /** 浏览记录时间（进详情页那一刻） */
+    val viewedAt: Long? = null,
+    /** 收藏时间。**只有 [observeFavorites] 会取**，浏览记录那条查询给的是 `NULL`。 */
+    val addedAt: Long? = null,
+) {
+    /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事。 */
+    val hasProgress: Boolean get() = (pageIndex ?: 0) > 0
+
+    /**
+     * 「最后一次看这本是什么时候」。
+     *
+     * 读过的按进度更新时间，没读过的才回落到进详情页的时间 ——
+     * **和 [observeHistory] 的 `ORDER BY COALESCE(p.updatedAt, h.viewedAt)` 是同一个表达式**。
+     * 不这么取的话，列表里显示的时间会和它自己的排序位置对不上
+     * （排在第 1 位的那本写着三天前，排第 2 位的写着刚刚）。
+     */
+    val lastSeenAt: Long? get() = readAt ?: viewedAt
+}
+
+/**
+ * ⚠️ 用 `abstract class` 而不是 `interface`：Room 对接口默认方法上的 `@Transaction`
+ * 支持依赖编译选项（`-Xjvm-default`），abstract class 上的 `open` 方法则是稳定路径。
+ *
+ * ⚠️ 全程用 `@Upsert` / `@Insert(IGNORE)`，**不要手写 SQL 的 `ON CONFLICT ... DO UPDATE`**：
+ * `minSdk 26` 对应 SQLite 3.18，UPSERT 语法要 3.24（API 30），手写会在 Android 8/9 上直接崩。
+ * `@Upsert` 生成的是「先 INSERT 捕获约束冲突再 UPDATE」的 Kotlin 代码，没有这个限制。
+ */
+@Dao
+abstract class LibraryDao {
+
+    // ---- 元数据 ----
+
+    @Upsert
+    abstract suspend fun upsertAlbum(album: AlbumEntity)
+
+    @Query("SELECT * FROM albums WHERE aid = :aid")
+    abstract suspend fun albumOf(aid: Long): AlbumEntity?
+
+    // ---- 浏览记录 ----
+
+    @Upsert
+    abstract suspend fun upsertHistory(history: HistoryEntity)
+
+    /**
+     * 记一笔浏览。两步必须同事务 —— 否则并发下可能留下「有历史但没有元数据」的行，
+     * 而列表用的是内连接，那一行会被整个丢掉。
+     */
+    @Transaction
+    open suspend fun recordViewed(album: AlbumEntity, at: Long) {
+        upsertAlbum(album)
+        upsertHistory(HistoryEntity(album.aid, at))
+    }
+
+    // ---- 进度 ----
+
+    @Upsert
+    abstract suspend fun upsertProgress(progress: ProgressEntity)
+
+    @Query("SELECT * FROM reading_progress WHERE aid = :aid")
+    abstract suspend fun progressOf(aid: Long): ProgressEntity?
+
+    // ---- 批量遗忘（书架「浏览记录」的多选删除）----
+
+    @Query("DELETE FROM browse_history WHERE aid IN (:aids)")
+    abstract suspend fun deleteHistory(aids: List<Long>)
+
+    @Query("DELETE FROM reading_progress WHERE aid IN (:aids)")
+    abstract suspend fun deleteProgress(aids: List<Long>)
+
+    /**
+     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
+     *
+     * 用户确认的就是这件事（「下次打开从第 1 页开始」）。只删 [deleteHistory] 的话，
+     * 那一行会从列表里消失，但详情页仍然写着「继续阅读（第 13 / 67 页）」——
+     * 用户以为删干净了，其实没删。
+     *
+     * ⚠️ **两步必须同事务**：只删了一半的话，表现的正是上面那种「看着删了其实没删」。
+     * 同 `setFavorite` / `setGroups`。
+     *
+     * ⚠️ **`aids` 必须非空**：Room 对空 `List` 会生成 `IN ()`，SQLite 直接语法错。
+     * 调用方（`ShelfScreen`）在选中集为空时根本不会走到这里，但别的地方要复用的话记住这条。
+     *
+     * 不动 `favorites` —— 「收藏」和「浏览记录」是两件事，删记录不该顺带取消收藏。
+     */
+    @Transaction
+    open suspend fun forgetAlbums(aids: List<Long>) {
+        deleteHistory(aids)
+        deleteProgress(aids)
+    }
+
+    // ---- 收藏 ----
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertFavorite(favorite: FavoriteEntity)
+
+    @Query("DELETE FROM favorites WHERE aid = :aid")
+    abstract suspend fun deleteFavorite(aid: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE aid = :aid)")
+    abstract fun observeFavorite(aid: Long): Flow<Boolean>
+
+    /**
+     * 全部收藏的 aid —— 给列表页的封面角标用。
+     *
+     * ⚠️ **不要用 [observeFavorites] 的输出去 `map { it.aid }` 代替这一条。**
+     * 那条是 `favorites JOIN albums LEFT JOIN reading_progress LEFT JOIN browse_history`，
+     * Room 会把后两张表也算成依赖 —— **每写一次阅读进度就重新发射一次**，
+     * 接进列表页的后果是「从阅读器退回列表时整页重组」。
+     * 这条只读 `favorites` 一张表，只在收藏 / 取消收藏时动。
+     */
+    @Query("SELECT aid FROM favorites")
+    abstract fun observeFavoriteIds(): Flow<List<Long>>
+
+    /** 收藏一个还没进过详情页的作品时，也得先把元数据补上，否则列表里看不到它。 */
+    @Transaction
+    open suspend fun setFavorite(album: AlbumEntity?, aid: Long, favorite: Boolean, at: Long) {
+        if (album != null) upsertAlbum(album)
+        if (favorite) {
+            insertFavorite(FavoriteEntity(aid, at))
+        } else {
+            deleteFavorite(aid)
+            // ⚠️ 必须**同事务**一起清掉分组归属。否则「取消收藏 → 再收藏」会把这本
+            // 悄悄放回它原来所有的分组里，而用户以为早就退出了。
+            deleteMembershipsOfAlbum(aid)
+        }
+    }
+
+    // ---- 分组 ----
+    //
+    // 「默认」不是这张表里的一行 —— 它是「全部收藏」这个虚拟分组，由
+    // `LibraryRepo.buildGroupItems` 合成、永远排第一。所以没有「新建分组时补一行默认」
+    // 的迁移负担，也不存在「默认分组被删掉」这个状态。
+
+    @Query("SELECT * FROM favorite_groups ORDER BY createdAt ASC, id ASC")
+    abstract fun observeGroups(): Flow<List<FavoriteGroupEntity>>
+
+    /**
+     * 全部成员关系。表很小（≈ 收藏数 × 平均分组数），一次取回在内存里过滤 ——
+     * 见 `ShelfViewModel`，那边有为什么不单开一条「按分组查收藏」的说明。
+     */
+    @Query("SELECT * FROM favorite_group_members")
+    abstract fun observeMemberships(): Flow<List<FavoriteGroupMemberEntity>>
+
+    /** 某一本已在的分组 id。详情页长按弹层的预勾选。 */
+    @Query("SELECT groupId FROM favorite_group_members WHERE aid = :aid")
+    abstract fun observeGroupIdsOf(aid: Long): Flow<List<Long>>
+
+    /** 返回新分组的 id。 */
+    @Insert
+    abstract suspend fun insertGroup(group: FavoriteGroupEntity): Long
+
+    @Query("UPDATE favorite_groups SET name = :name WHERE id = :id")
+    abstract suspend fun renameGroup(id: Long, name: String)
+
+    /**
+     * 钉住 / 取消钉住。钉住的才会出现在书架顶部的胶囊条上。
+     *
+     * 「默认」不在这张表里（它是合成的），所以这一列只对用户自己建的分组有意义。
+     */
+    /**
+     * 把这几本从**某一个**分组里移出。
+     *
+     * 只删成员行 —— **不动 `favorites`，也不碰别的分组**。
+     * 和 `deleteFavorite` 是两件事：那个是「取消收藏」，这个是「从这个分组里拿出来」。
+     *
+     * ⚠️ `aids` 必须非空：Room 对空 `List` 会生成 `IN ()`，SQLite 直接语法错。
+     */
+    @Query("DELETE FROM favorite_group_members WHERE groupId = :groupId AND aid IN (:aids)")
+    abstract suspend fun removeMembers(groupId: Long, aids: List<Long>)
+
+    /**
+     * 解散分组：先清成员再删行。
+     *
+     * ⚠️ **不碰 `favorites`** —— 里面的作品原样退回「默认」，删分组不是取消收藏。
+     */
+    @Transaction
+    open suspend fun deleteGroup(id: Long) {
+        deleteMembershipsOfGroup(id)
+        deleteGroupRow(id)
+    }
+
+    @Query("DELETE FROM favorite_groups WHERE id = :id")
+    abstract suspend fun deleteGroupRow(id: Long)
+
+    @Query("DELETE FROM favorite_group_members WHERE groupId = :groupId")
+    abstract suspend fun deleteMembershipsOfGroup(groupId: Long)
+
+    @Query("DELETE FROM favorite_group_members WHERE aid = :aid")
+    abstract suspend fun deleteMembershipsOfAlbum(aid: Long)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertMemberships(rows: List<FavoriteGroupMemberEntity>)
+
+    /**
+     * 保存某本作品的分组归属（长按弹层那一次保存）。
+     *
+     * ⚠️ 不变式：**在分组里 ⇒ 一定在收藏里**。所以 `all` 非空时顺手把收藏补上 ——
+     * 长按一本还没收藏的作品、勾上分组再保存，等于同时完成收藏。
+     * 顺序不能反：`observeFavorites()` 是内连接，先写成员会有一瞬间出现
+     * 「有分组但书架里看不见」的行。
+     *
+     * ⚠️ `ids` 与 `newNames` 都空 = 「保存成只留在默认」，这里**不删收藏** ——
+     * 取消收藏是 [setFavorite] 的事，两件事别混。
+     *
+     * ⚠️ 新建与勾选**同一个事务**：弹层上「＋新建分组」是一次动作，半途失败留下一个
+     * 空分组而作品没进去，用户会以为加失败了。
+     */
+    @Transaction
+    open suspend fun setGroups(
+        album: AlbumEntity?,
+        aid: Long,
+        ids: Set<Long>,
+        newNames: List<String>,
+        at: Long,
+    ) {
+        if (album != null) upsertAlbum(album)
+        val all = ids.toMutableSet()
+        newNames.forEach { all += insertGroup(FavoriteGroupEntity(name = it, createdAt = at)) }
+        // `insertFavorite` 是 IGNORE：本来就在收藏里的话不会刷新 `addedAt`，
+        // 所以这次保存不会把书顶到「默认」的最前面。
+        if (all.isNotEmpty()) insertFavorite(FavoriteEntity(aid, at))
+        // 先清后插，顺序不能反 —— 反了会把刚插进去的成员又删掉。
+        // `insertMemberships(emptyList())` 是空操作，没有 `IN ()` 那个坑。
+        deleteMembershipsOfAlbum(aid)
+        insertMemberships(all.map { FavoriteGroupMemberEntity(groupId = it, aid = aid) })
+    }
+
+    // ---- 备份 / 恢复 ----
+    //
+    // 链路是「读一份一致快照 → 在内存里算合并计划 → 一次事务写回」。
+    // 合并规则的取舍（为什么按名字认领分组、为什么只增不删）见 `data/repo/BackupPlan.kt`。
+
+    @Query("SELECT * FROM favorites")
+    abstract suspend fun allFavoritesOnce(): List<FavoriteEntity>
+
+    @Query("SELECT * FROM favorite_groups")
+    abstract suspend fun allGroupsOnce(): List<FavoriteGroupEntity>
+
+    @Query("SELECT * FROM favorite_group_members")
+    abstract suspend fun allMembershipsOnce(): List<FavoriteGroupMemberEntity>
+
+    /**
+     * 收藏过的那些作品的元数据。
+     *
+     * ⚠️ **必须用子查询，不能写 `WHERE aid IN (:aids)`。** 一枚 5000 本收藏的库会一次
+     * 传 5000 个绑定参数，而 SQLite 的默认上限是 999 —— 直接崩，且只有收藏多的人会撞到。
+     * （同族的坑这个文件里已经记过一次：空 `List` 会生成 `IN ()`，也是语法错。）
+     */
+    @Query("SELECT * FROM albums WHERE aid IN (SELECT aid FROM favorites)")
+    abstract suspend fun albumsOfFavorites(): List<AlbumEntity>
+
+    /**
+     * 导出用的**一致**快照。
+     *
+     * ⚠️ 四条查询必须同事务。分几次读的话，中途用户点一下取消收藏，导出的就是
+     * 「成员表里有、收藏表里没有」的半个状态 —— 那个坏状态会被原样搬到服务器上。
+     */
+    @Transaction
+    open suspend fun backupSnapshot(): BackupSnapshot = BackupSnapshot(
+        favorites = allFavoritesOnce(),
+        groups = allGroupsOnce(),
+        memberships = allMembershipsOnce(),
+        albums = albumsOfFavorites(),
+    )
+
+    /**
+     * 补写元数据。
+     *
+     * ⚠️ 用 `@Insert(IGNORE)` 而**不是** `upsertAlbum`：本地已有的元数据可能比备份里的新
+     * （备份是几天前的快照），只增不改。
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertAlbums(albums: List<AlbumEntity>)
+
+    /**
+     * 把一份合并计划落库。**只增不删**，所以整个操作是幂等的。
+     *
+     * ⚠️ 顺序是死的：**先插分组、再按名字查回 id 建成员** —— 新建的分组此刻才有 id。
+     * 同 `setGroups` 里的那两步。
+     *
+     * ⚠️ 查 id 时**同名的取 `createdAt` 最小的那个**，和 `planMerge` 认领的是同一个。
+     * 用 `associate {}` 的话留下的是最后一个（= 最晚建的），两边会对不上。
+     *
+     * ⚠️ `insertFavorite` / `insertMemberships` 都是 `IGNORE`：重复恢复同一份备份不会
+     * 报错，也不会刷新 `addedAt` 把书顶到列表最前面。
+     *
+     * ⚠️ 引用了不存在的分组名时**跳过**，不凭空造一个分组 —— `planMerge` 已经过滤过
+     * 一轮，这里是兜底。
+     */
+    @Transaction
+    open suspend fun mergeBackup(
+        newGroups: List<FavoriteGroupEntity>,
+        newFavorites: List<FavoriteEntity>,
+        newAlbums: List<AlbumEntity>,
+        membershipsByGroup: Map<String, List<Long>>,
+    ) {
+        insertAlbums(newAlbums)
+        newGroups.forEach { insertGroup(it) }
+        newFavorites.forEach { insertFavorite(it) }
+
+        if (membershipsByGroup.isEmpty()) return
+
+        val idByName = LinkedHashMap<String, Long>()
+        allGroupsOnce()
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { idByName.putIfAbsent(it.name, it.id) }
+
+        // `insertMemberships(emptyList())` 是空操作 —— 没有 `IN ()` 那个坑
+        insertMemberships(
+            membershipsByGroup.flatMap { (name, aids) ->
+                val groupId = idByName[name] ?: return@flatMap emptyList()
+                aids.map { FavoriteGroupMemberEntity(groupId = groupId, aid = it) }
+            },
+        )
+    }
+
+    // ---- 三条列表 ----
+
+    /**
+     * 浏览记录。**按「最近读过」排**：读过就按进度更新时间，没读过才回落到进详情页的时间。
+     * 这样「继续阅读」和「刚看过的」自然浮到顶上，不需要再单开一条查询。
+     */
+    @Query(
+        """
+        SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
+               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
+               NULL AS addedAt
+        FROM browse_history h
+        JOIN albums a ON a.aid = h.aid
+        LEFT JOIN reading_progress p ON p.aid = a.aid
+        ORDER BY COALESCE(p.updatedAt, h.viewedAt) DESC
+        """,
+    )
+    abstract fun observeHistory(): Flow<List<ShelfRow>>
+
+    /**
+     * 收藏列表。**取 `f.addedAt`** —— 这一列是 [ShelfRow.addedAt] 唯一的来源
+     * （浏览记录那条查询给的是 `NULL`，它要的是 `lastSeenAt`）。
+     *
+     * ⚠️ 加这一列会让「收藏」这条 Flow 多依赖 `favorites` 表，但那条查询本来就
+     * JOIN 着它，没有新增依赖。
+     */
+    @Query(
+        """
+        SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
+               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
+               f.addedAt AS addedAt
+        FROM favorites f
+        JOIN albums a ON a.aid = f.aid
+        LEFT JOIN reading_progress p ON p.aid = a.aid
+        LEFT JOIN browse_history h ON h.aid = a.aid
+        ORDER BY f.addedAt DESC
+        """,
+    )
+    abstract fun observeFavorites(): Flow<List<ShelfRow>>
+}

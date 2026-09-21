@@ -1,0 +1,115 @@
+package com.nekotoon.app.data.api
+
+import com.nekotoon.app.data.repo.recommendQuery
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ApiUrlsTest {
+
+    private val base = "https://api.wnacgapp1.date"
+
+    @Test
+    fun `基本形状`() {
+        assertEquals(
+            "https://api.wnacgapp1.date/?ctl=api&act=home",
+            apiUrl(base, "home"),
+        )
+    }
+
+    @Test
+    fun `搜索参数名必须是 kw 而不是 q`() {
+        val url = apiUrl(base, "search", mapOf("kw" to "nurse", "page" to "2"))
+
+        assertTrue("必须带 kw", url.contains("kw=nurse"))
+        assertTrue("必须带 page", url.contains("page=2"))
+        // ⚠️ 用 q= 会返回 openresty 404；响应体里那个 "q":"" 是误导字段
+        assertFalse("不能用 q", url.contains("q=nurse"))
+    }
+
+    @Test
+    fun `中文关键词会被 URL 编码`() {
+        val url = apiUrl(base, "search", mapOf("kw" to "漢化"))
+
+        assertFalse("不能把原始中文塞进 URL", url.contains("漢化"))
+        assertTrue(url.contains("kw="))
+    }
+
+    @Test
+    fun `分类参数名必须是 cate_id 而不是 cate`() {
+        val url = apiUrl(base, "albums", mapOf("cate_id" to "5", "page" to "1"))
+
+        assertTrue("必须带 cate_id", url.contains("cate_id=5"))
+        assertTrue("必须带 page", url.contains("page=1"))
+        // ⚠️ 服务端静默忽略未知参数：cate=5 / cate=0 / 不带参数返回**同一份全量列表**
+        // （pages 都是 24910），不报错也不返回空。
+        // 症状是「点任何分类列表都不变」——所以这条必须钉死。
+        assertFalse("不能用 cate", url.contains("cate=5"))
+    }
+
+    @Test
+    fun `推荐位参数名必须是 rand 加 pool 加 limit`() {
+        val url = apiUrl(base, "ranking", recommendQuery(cateId = 5, rand = 42))
+
+        assertTrue("必须带 rand", url.contains("rand=42"))
+        assertTrue("必须带 pool=200", url.contains("pool=200"))
+        assertTrue("必须带 limit=3", url.contains("limit=3"))
+        assertTrue("必须带 cate_id", url.contains("cate_id=5"))
+        // ⚠️ 官方那次调用没传 type。传了的话「参数被忽略就退化成默认榜」这条下限就不成立了 ——
+        // 反而会明确锁死在某个榜上。
+        assertFalse("不能带 type", url.contains("type="))
+    }
+
+    @Test
+    fun `cate_id 为 0 时不传`() {
+        val url = apiUrl(base, "ranking", recommendQuery(cateId = 0, rand = 42))
+
+        assertTrue(url.contains("rand=42"))
+        // 0 是「未分类」，传过去等于把池子抽空
+        assertFalse("未分类不能传 cate_id", url.contains("cate_id"))
+    }
+
+    @Test
+    fun `null 参数被忽略`() {
+        val url = apiUrl(base, "albums", mapOf("cate_id" to "5", "page" to null))
+
+        assertTrue(url.contains("cate_id=5"))
+        assertFalse(url.contains("page"))
+    }
+
+    @Test
+    fun `base 带结尾斜杠不会产生双斜杠`() {
+        assertEquals(
+            apiUrl(base, "home"),
+            apiUrl("$base/", "home"),
+        )
+    }
+
+    @Test
+    fun `服务端下发的 base 带 https 前缀可直接使用`() {
+        // app_config 的 domains.api 是带协议的；domains.img 才是裸域名
+        val url = apiUrl("https://api.wnapi3.cfd", "detail", mapOf("aid" to "385414"))
+
+        assertTrue(url.startsWith("https://api.wnapi3.cfd/?"))
+        assertTrue(url.contains("aid=385414"))
+    }
+
+    @Test
+    fun `unwrap 在 code 非 0 时抛 ApiException`() {
+        val envelope = com.nekotoon.app.data.api.dto.ApiEnvelope<Int>(code = 404, msg = "作品不存在")
+
+        val error = runCatching { envelope.unwrap() }.exceptionOrNull()
+
+        assertTrue(error is ApiException)
+        assertEquals(404, (error as ApiException).code)
+        assertTrue(error.isNotFound)
+    }
+
+    @Test
+    fun `unwrap 在 code 为 0 时返回 data`() {
+        val envelope = com.nekotoon.app.data.api.dto.ApiEnvelope(code = 0, data = "ok")
+
+        assertEquals("ok", envelope.unwrap())
+    }
+}

@@ -19,7 +19,7 @@ val releaseKeystore = Properties().apply {
 val hasReleaseSigning = releaseKeystore.getProperty("RELEASE_STORE_FILE") != null
 
 android {
-    namespace = "com.wnacgreader.app"
+    namespace = "com.nekotoon.app"
     // ⚠️ API 37 起 Google 改成**按小版本发布平台包**：SDK 里只有 `android-37.0` /
     // `android-37.1` / `android-37.2`，**没有** `android-37`（见 repository2-3.xml）。
     // 只写 `compileSdk = 37` 时 AGP 会去找 hash 字符串 `android-37`，报
@@ -31,7 +31,7 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.wnacgreader.app"
+        applicationId = "com.nekotoon.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

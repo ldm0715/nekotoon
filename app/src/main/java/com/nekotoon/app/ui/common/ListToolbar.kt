@@ -1,0 +1,295 @@
+package com.nekotoon.app.ui.common
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nekotoon.app.data.prefs.AlbumViewMode
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.appGlass
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassSolidBorder
+
+/**
+ * 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。
+ *
+ * 值以 [Sizes.ToolbarHeight] 为准，这里只是别名 —— `ui/common` 之外的下载页仍在用这个名字。
+ */
+internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
+
+/**
+ * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
+ *
+ * ```
+ * ┌──────────────────────────────────────────────────┐
+ * │ ╭──────────────╮                                 │
+ * │ │ 全部類型   ▾ │            ⌕      ☑      ▦      │
+ * │ ╰──────────────╯                                 │
+ * └──────────────────────────────────────────────────┘
+ *     32dp 取值胶囊          三个 32dp 圆形实底图标键
+ * ```
+ *
+ * **左边和右边同一档尺寸、同一种底**（`cardContainer` + `outlineVariant` 描边）——
+ * 这一排整条都是「页面内的取值 / 动作控件」，没有谁该更抢眼。
+ * 尺寸取我们自己的 [Sizes.ChipHeight]（32dp），不是照抄某个参照实现。
+ *
+ * ## 上下留白是**两边分着给的**
+ *
+ * 上面 8dp 在这里，下面 8dp 在列表自己的顶部内边距里（`AlbumList` / `AlbumGrid` /
+ * `CachedTab` 的 `contentPadding`）。合起来是 32dp 的 chip **上下各 16dp**。
+ *
+ * ⚠️ 别把下面那 8dp 挪到这里来 —— 那样内容会被永久推下去 8dp 而不是可滚动的留白。
+ *
+ * ## 为什么权重挂在包筛选按钮的 Box 上，而不是按钮自己
+ *
+ * `Row` 是按顺序用**剩余宽度**测量非权重子项的。把筛选按钮直接当第一个非权重子项，
+ * 一个长分类名（`categoryLabel` 能拼出「寫真& Cosplay · 雜誌&短篇」）就会先按整行宽测完，
+ * 留给后面那几个图标键的空间被挤没 —— 而 `Modifier.size` 走的是
+ * `constraints.constrain`，是**缩**不是溢出，切换按钮会瘪掉而不是撑出去。
+ *
+ * 把权重给 `Box` 之后，`IconButton` 作为非权重子项**先**按整行宽测完，永远挤不掉；
+ * 筛选按钮则在剩下的宽度里自己省略号。
+ *
+ * ## 筛选按钮的触达热区
+ *
+ * **不需要**自己加 `Modifier.minimumInteractiveComponentSize()` ——
+ * M3 的 [FilterChip] 内部已经加了，它自带 `FilterChipDefaults.Height`(32dp)。
+ * 真正要保证的是「外层 `Row` 恰好 [TOOLBAR_HEIGHT] 高」：热区扩展到 48dp 时
+ * 上下各有 8dp 余量，不会和邻居的触达区叠在一起。
+ *
+ * ## 选中态与底色是两件事
+ *
+ * **底色**恒有：这是个「取值控件」，永远在显示一个当前取值 ——「全部分类」「默认」
+ * 本身就是被选中的那一个，不是「没选」。所以未选中态也是实底
+ * （`cardContainer` + `outlineVariant` 描边），和同排那三个 [IconButtonSurface] 同一种。
+ *
+ * **高亮**只标「偏离了默认值」：[filterActive] 走 [FilterChip] 的默认选中容器色，
+ * 也就是 `secondaryContainer` —— 正是 `Colors.kt` 里标注「FilterChip 选中态与
+ * NavigationBar indicator 取的就是这个」的那个 token。用同一个 token 才能让
+ * 「筛选条件生效中」在全 App 是同一副长相。
+ *
+ * ⚠️ **自带左右页面边距**（[Spacing.lg]），所以父容器必须是**通栏**的 ——
+ * 别再给外层加一次水平内边距，否则会叠成双倍。
+ */
+@Composable
+fun ListToolbar(
+    viewMode: AlbumViewMode,
+    onViewModeChange: (AlbumViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+    /** `null` = 这一页没有可筛的维度，只显示右边的视图切换。 */
+    filterLabel: String? = null,
+    /** 当前条件是否**偏离默认值**。默认值上不高亮。 */
+    filterActive: Boolean = false,
+    onFilterClick: () -> Unit = {},
+    /**
+     * 搜索按钮。`null` = 这一列不提供搜索。
+     *
+     * 位置在视图切换键**左边** —— 右边一组固定的三个：`[🔍] [☑] [▦]`。
+     * 视图切换永远在最右，因为它在**所有**列表页都存在，是这一组的锚点。
+     */
+    onSearchClick: (() -> Unit)? = null,
+    /** 多选按钮。`null` = 这一列不提供多选。 */
+    onSelectClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            // 上 8：把这一排从上面那条 tab 行下面拉开一点 —— 原来它紧贴着 tab 行、
+            // 却离下面内容 24dp，读起来像是挂在 tab 行上的。下面那 8dp 由列表自己的
+            // `contentPadding` 出，两边拼成「chip 上下各 16dp」。
+            .padding(top = Spacing.sm)
+            .height(Sizes.ToolbarHeight)
+            .padding(horizontal = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (filterLabel != null) {
+                FilterChipButton(
+                    label = filterLabel,
+                    selected = filterActive,
+                    onClick = onFilterClick,
+                )
+            }
+        }
+
+        if (onSearchClick != null) {
+            IconButtonSurface(
+                icon = Icons.Filled.Search,
+                contentDescription = "搜索",
+                onClick = onSearchClick,
+            )
+        }
+
+        if (onSelectClick != null) {
+            IconButtonSurface(
+                icon = Icons.Filled.Checklist,
+                contentDescription = "多选",
+                onClick = onSelectClick,
+            )
+        }
+
+        // 图标显示的是**点下去会变成什么**，不是当前状态 —— 这是切换键的通行读法，
+        // 所以 contentDescription 写的是动作。
+        val toList = viewMode == AlbumViewMode.GRID
+        IconButtonSurface(
+            icon = if (toList) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+            contentDescription = if (toList) "切换到列表视图" else "切换到网格视图",
+            onClick = {
+                onViewModeChange(if (toList) AlbumViewMode.LIST else AlbumViewMode.GRID)
+            },
+        )
+    }
+}
+
+/**
+ * 工具栏上的筛选按钮：M3 标准 [FilterChip]，**全 App 唯一一条筛选控件的路径**。
+ *
+ * ⚠️ 这里曾经有个 `ChipButton`（自绘的实心胶囊）和它并列，靠 `FilterStyle` 开关二选一。
+ * 2026-09-21 统一掉了 —— 同一个「筛选」在首页是透明底 + 描边、在书架是实心白底，
+ * 是两副长相。**不要再加第二条路径。**
+ *
+ * ## 不显式钉高度
+ *
+ * `FilterChip` 自带 `FilterChipDefaults.Height`（32dp，与 [Sizes.ChipHeight] 同值）
+ * 并且内部会做 `minimumInteractiveComponentSize` —— 在外面再套一层 `height`
+ * 只会和那套触达区逻辑打架。工具栏「外层 `Row` 恰好 [TOOLBAR_HEIGHT] 高」
+ * 这条约束由 [ListToolbar] 自己保证，与本组件无关。
+ *
+ * ## 为什么**没有**前导图标
+ *
+ * 这里曾经有一个 `leadingIcon` 参数，唯一的使用者是首页「分类」页的
+ * `Icons.Filled.Category`。去掉了，两个理由：
+ *
+ * 1. 它的尺寸是 M3 的 `FilterChipDefaults.IconSize`（**18dp**）—— 不在本项目的
+ *    四档图标梯子（16 / 20 / 24 / 32）里，是这一排里唯一一个「不是我们自己的尺寸」。
+ *    旁边的三个图标键收到 32dp 之后它就更显眼。
+ * 2. 胶囊上的文字（「全部分類」「默认」「日榜」）本来就说明了它是什么，
+ *    图标是纯装饰，而它占的正是窄屏下最紧张的那段宽度。
+ *
+ * ⚠️ 要加回来的话，**必须**显式传 `Modifier.size(Sizes.IconInline)`，
+ * 别让 M3 的 18dp 漏进来。
+ *
+ * ## 两个态的底色都由玻璃那层画，但**体色只有一种**
+ *
+ * 这个 chip 永远在显示一个「当前取值」——「全部分類」「默认」本身就是被选中的那一个，
+ * 不是「没选」。所以它两个态都有底，而玻璃模式下**两个态的体都是中性玻璃**
+ * （`cardContainer`）；**选中改由一圈强调色的细边 + 标签字重表达**。
+ *
+ * ⚠️ 为什么选中不填强调色：体色填了色就成了「一块有色的玻璃」，玻璃质感在那一档就没了；
+ * 而「把色填淡」在**浅色主题下做不到** —— 页面底是 tone 95 / 彩度 6（`remapNeutrals`
+ * 钉死的），半浓度的 `secondaryContainer` 压到 45% 透明后大约是 tone 95 / 彩度 7，
+ * **和页面同色，等于看不见**。所以颜色只能从「面」挪到「边」上去，那里占的面积最小。
+ *
+ * chip 自己**两个态都不画容器**（都传 `Color.Transparent`），否则不透明的那一层会把玻璃盖住。
+ * 玻璃关着时回落到改造前的样子：未选中 `cardContainer`、选中实心 `secondaryContainer`。
+ */
+@Composable
+private fun FilterChipButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    // 液态玻璃画在**外层这个 `Box`** 上，**不画在 `FilterChip` 的 `modifier` 上**。
+    //
+    // ⚠️ `FilterChip` 内部走的是 `Surface(selected =, onClick =, …)`（M3 `Chip.kt`），
+    // 那个重载会自己插一个 `minimumInteractiveComponentSize()`，而它量的是
+    // `max(内容, 48dp)` **并把这个撑大后的尺寸报给上层**。玻璃若挂在 chip 的 `modifier` 上
+    // （即在它之外）就会量到 48dp，而 chip 自己的底色（在它之内）量到真实的 32dp ——
+    // 短边小于 48dp 的面上会画出**两个同心药丸**。所以分两步：
+    //   ① 把 chip 内部那个 MIS 关掉（`provides 0.dp`），它的尺寸就只剩真实值；
+    //   ② 48dp 的槽位改由外层 `Box` 的 MIS 提供，而它**必须写在 provider 之外** ——
+    //      写进里面会读到 0.dp 一起失效（踩过：按钮会挤成一排）。
+    //
+    // 形状取 `FilterChipDefaults.shape`（chip 自己的）而不是 `AppShapes.Chip`：玻璃面与
+    // chip 容器的圆角必须完全重合，差 2dp 就会在四角露出两层边。
+    val shape = FilterChipDefaults.shape
+    val glassOn = glassActive()
+    // 体色：只有「**没开玻璃** + 选中」这一格用强调色容器（那正是改造前的样子）。
+    // 玻璃模式下**两个态都是中性玻璃体** —— 选中改由下面那圈边表达。理由见类注释。
+    val body = if (selected && !glassOn) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.cardContainer
+    }
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .appGlass(
+                shape = shape,
+                bodyColor = body,
+                minDimension = Sizes.ChipHeight,
+            ),
+    ) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+            FilterChip(
+                selected = selected,
+                onClick = onClick,
+                // 底一律由上面那层玻璃画，所以 chip 自己**两个态都不画容器** ——
+                // 少一层不透明的底，底下那层玻璃才有意义。关着玻璃时回落的也是
+                // `body` 那一档实心色，与改造前逐像素一致。
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color.Transparent,
+                    selectedContainerColor = Color.Transparent,
+                ),
+                border = when {
+                    // 玻璃模式：选中 = **一圈强调色的细边**。
+                    glassOn && selected -> BorderStroke(
+                        Sizes.Stroke,
+                        MaterialTheme.colorScheme.primary,
+                    )
+
+                    // 未选中：走通用规则（浅色下撤掉、深色下留着，理由见 `glassSolidBorder`）。
+                    else -> glassSolidBorder(
+                        FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                    )
+                },
+                label = {
+                    // **不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
+                    // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
+                    // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
+                // 开关型的 chip（下载页那种）不要照抄这个。
+                trailingIcon = {
+                    Icon(imageVector = Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                },
+            )
+        }
+    }
+}

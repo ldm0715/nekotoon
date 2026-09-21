@@ -1,0 +1,312 @@
+package com.nekotoon.app.ui.reader
+
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import com.kyant.backdrop.Backdrop
+import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.ui.common.DownloadToggle
+import com.nekotoon.app.ui.common.FavoriteToggle
+import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.maskedTitle
+import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.appGlass
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/**
+ * 阅读器的控制层。**上下各一条浮起胶囊**，中间留给画面。
+ *
+ * ## 形态
+ *
+ * 两条栏逐值相同：左右 [Spacing.lg]、离屏幕边 [Spacing.md]、高 [Sizes.ToolbarHeight]、
+ * 圆角 [AppShapes.Sheet]、底取 M3 的 `surfaceContainerHigh`。
+ *
+ * ⚠️ **底色必须是 M3 主题色，不能写死暗色。** 试过一版「固定暗面 + 描边」——
+ * 在纯黑阅读区上 `#1B1D22` 与黑只差一档，实际全靠那圈描边勾边，读起来是「透明的」，
+ * 和 `ModalBottomSheet` 那块实体面板不像同一种语言。**不要再走那条路**，
+ * 理由见 `docs/changes/reader-chrome-redesign.md` 第三节。
+ *
+ * ⚠️ **零 elevation**：本项目的浮起一律不加阴影，层次靠明度差（这里就是
+ * 「浅色胶囊压纯黑画面」）。也**不加描边** —— M3 不给容器描边，而加了就又回到
+ * 「只剩一圈线」那个观感。
+ *
+ * ## 哪一样放在哪儿
+ *
+ * 顶栏放低频动作：返回 / 标题 / 收藏 / 下载。
+ * 底栏只放**每次翻页都要碰**的那一样：进度条 + 页码。
+ * 阅读方式 / 高速 / 缩放 / 画面调节这些是**落盘的设置**（改一次管很久），
+ * 全部收进 [ReaderSettingsSheet]，由底栏右端那枚键打开 ——
+ * 把四行控件码在底栏上正是「阅读界面不透气」的来源，别搬回来。
+ *
+ * ## insets
+ *
+ * 阅读器**不挂 `pageChrome()`**（`AppNavHost` 对这条路由不加 Scaffold 内边距），
+ * 系统栏由这里自己吃。`statusBarsPadding()` / `navigationBarsPadding()` **写在胶囊外面**，
+ * 这样黑底才能一直铺到屏幕边缘、胶囊浮在黑底上。
+ *
+ * ⚠️ 两条栏都是普通 `Row` + `Modifier.background`，**不能换成 `Surface`** ——
+ * M3 的非点击 `Surface` 会挂一个空 `pointerInput`，把栏盖住的范围变成拖动死区。
+ * 详见 `docs/changes/reader-chrome-and-zoom.md`。
+ */
+private const val CHROME_ALPHA = 0.95f
+
+/**
+ * 拖动进度条时「实时跳页」的节流参数（毫秒）。
+ *
+ * 前沿 [SEEK_THROTTLE_MS] 压住请求速率（上限 10 次/秒），尾沿 [SEEK_SETTLE_MS] 在手指停住时
+ * 补跳一次。两个都只是预览 —— 落点永远是松手那一次。详见 [ReaderBottomPanel] 的说明。
+ */
+private const val SEEK_THROTTLE_MS = 100L
+private const val SEEK_SETTLE_MS = 120L
+
+/**
+ * 顶栏：返回 · 作品标题 · 收藏 · 下载。
+ *
+ * 标题是这一层唯一的「这是什么」的信息，所以给它 `weight(1f)` 吃掉剩余宽度，
+ * 单行省略 —— 作品标题普遍很长，折行会把胶囊撑成两行。
+ *
+ * ⚠️ 标题**必须过 [maskedTitle]**。工作场合模式下只糊图不糊标题等于没做：
+ * 一行大字卡在顶上，比图还显眼。
+ *
+ * [onLongClickFavorite] = 组织到分组。三个页面（详情 / 阅读器 / 书架）共用同一个弹层，
+ * 也就是同一个 `FavoriteGroupPickerSheet`。
+ */
+@Composable
+fun ReaderTopBar(
+    title: String,
+    albumId: Long,
+    favorite: Boolean,
+    download: DownloadEntity?,
+    pageCount: Int,
+    onBack: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onLongClickFavorite: () -> Unit,
+    onAddDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+) {
+    // ⚠️ 用普通 `Row` + `background`，**不要换成 `Surface`**。
+    //
+    // M3 的非点击 `Surface` 内部会挂一个空的 `pointerInput` 节点（防点击穿透），
+    // 而 Compose 的命中测试**遇到顶层兄弟节点命中就停下**，不再往下面的兄弟走 ——
+    // 于是这一条盖住的范围里，拖动**永远到不了**底下的 `LazyColumn`：
+    // 从这一条上起手想滚页，什么都不会发生。
+    //
+    // 这正是项目在 `ui/common/AppTopBar.kt` 里已经踩过的坑、也已经定好的规矩：
+    // 「普通 `Row` 不碰 window insets，也就没有这个问题」。
+    Row(
+        // ⚠️ 修饰符顺序：insets 和留白在外（黑底露出来、胶囊浮在黑上），
+        // `appGlass` 在内 —— 它自带 `clip(shape).background(...)`，
+        // 也就是原来那两行；玻璃开着时换成半透明底 + 高光边 + 模糊。
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
+            .height(Sizes.ToolbarHeight)
+            .appGlass(
+                shape = AppShapes.Sheet,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    .copy(alpha = CHROME_ALPHA),
+                backdrop = backdrop,
+            )
+            .padding(horizontal = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+        }
+        Text(
+            text = maskedTitle(title, albumId, LocalWorkMode.current),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+        )
+        FavoriteToggle(
+            favorite = favorite,
+            onToggle = onToggleFavorite,
+            onLongClick = onLongClickFavorite,
+        )
+        DownloadToggle(
+            download = download,
+            pageCount = pageCount,
+            onAdd = onAddDownload,
+            onRemove = onRemoveDownload,
+        )
+    }
+}
+
+/**
+ * 底栏：**一行**。进度条 · 页码 · 阅读设置。形态与 [ReaderTopBar] 逐值相同。
+ *
+ * 原来这里是四行（进度 / 阅读方式 / 高速 + 缩放 + 画面），约 160dp 的整块色块 ——
+ * 而其中三行是**落盘的设置**，不是每次翻页要看的东西。它们搬去了 [ReaderSettingsSheet]。
+ *
+ * ## 滑块的「跟手」与「真跳」是两件事
+ *
+ * 拖动时 [scrub]（0..1 的归一化位置）**每帧更新**，滑块永远跟着手指走；
+ * 列表的跳转另外走一条路，而且**节流**（见下）。
+ *
+ * ## 拖动中为什么可以实时跳页
+ *
+ * 一开始只在松手时跳，理由是「每拖过一个像素就去滚动列表，`LazyColumn` 会疯狂重排、
+ * `Pager` 会不断打断动画」。那个担心有一半是对的，但解法不是不跳，而是**把跳页变成瞬移**
+ * （`ReaderScreen` 里三种模式的 seek 都改成了 `scrollToItem` / `scrollToPage`）——
+ * 瞬移不经过中间项，不会组合、不会发请求，重排的代价就只剩目标页那一次。
+ *
+ * 于是拖动时列表跟着走，手感是「滑到哪就加载哪」。节流是两层：
+ * - **前沿**：[SEEK_THROTTLE_MS] 一次，保证起步立刻有反馈，同时把请求速率压到 10/s 以内；
+ * - **尾沿**：手指停住不动时补跳一次（[SEEK_SETTLE_MS]），否则快速拖到最后那几十页会被
+ *   前沿节流吃掉，松手前画面停在半路。
+ *
+ * ⚠️ 这两层都只是**预览**。真正的落点永远是松手（`onValueChangeFinished`）那一次。
+ *
+ * ## 进度条用的是 M3 `Slider`
+ *
+ * 它曾经是自绘的，理由是「`blockTouches()` 每一帧 consume 掉所有 change，
+ * 破坏了 `DragGestureNode` 在 `PointerEventPass.Final` 的消费确认，拖动永远起不来」。
+ * **那条理由已经作废**：`blockTouches` 在 2026-09-20（`c5e5931`）改成了**只消费 DOWN**，
+ * 而那正是自绘版上线的第二天（`bb514c6`）。现在 M3 `Slider` 与旁边的 `LazyColumn`
+ * 一样能拿到手势，触达区同样是 `minimumInteractiveComponentSize` 给的 48dp。
+ *
+ * ⚠️ 万一真机上拖不动，回退的是**这一处**（其余改动保留）：自绘版见 `git show bb514c6`。
+ *
+ * @param offline 本地已下载完整，完全离线在读
+ */
+@Composable
+fun ReaderBottomPanel(
+    pageIndex: Int,
+    total: Int,
+    offline: Boolean,
+    onSeek: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+) {
+    var scrub by remember { mutableStateOf<Float?>(null) }
+
+    // 上次前沿跳页的时刻。写成 State 是安全的：没有任何读取方，快照系统记下这次写
+    // 也不会引起任何重组；用 `remember` 是为了跨重组保活（普通 `var` 会每次归零）。
+    val lastSeekAt = remember { mutableLongStateOf(0L) }
+
+    /** 0..1 的归一化位置 → 页下标。 */
+    fun pageOf(fraction: Float): Int =
+        (fraction * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+
+    // 尾沿补跳：手指停住时把列表补到滑块的位置。拖动结束（scrub 归 null）时自然作废。
+    LaunchedEffect(scrub) {
+        val value = scrub ?: return@LaunchedEffect
+        delay(SEEK_SETTLE_MS)
+        onSeek(pageOf(value))
+    }
+
+    // ⚠️ 同样用普通 `Row` + `background`，理由见 `ReaderTopBar` 上那段 ——
+    // 这一条正是拇指歇着的位置，`Surface` 会把它整块变成拖动死区。
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)
+            .height(Sizes.ToolbarHeight)
+            .appGlass(
+                shape = AppShapes.Sheet,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    .copy(alpha = CHROME_ALPHA),
+                backdrop = backdrop,
+            )
+            .padding(horizontal = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (total > 1) {
+            Slider(
+                // ⚠️ [scrub] 存的是**已经归一化的 0..1**，不能再除一次 total。
+                // 只有没在拖的时候才需要把页下标换算成比例 —— 这里两种语义只差一个
+                // 除数，写错的话跳页依然是对的（`pageOf` 那条路没毛病），
+                // 只有滑块贴在左端不动，看起来像「完全不跟手」。
+                value = scrub ?: (pageIndex.toFloat() / (total - 1)),
+                onValueChange = { fraction ->
+                    // 滑块每帧跟手，不节流。
+                    scrub = fraction
+                    // 实时跳页：前沿节流。尾沿由上面那个 LaunchedEffect 补。
+                    val target = pageOf(fraction)
+                    if (target != pageIndex) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastSeekAt.longValue >= SEEK_THROTTLE_MS) {
+                            lastSeekAt.longValue = now
+                            onSeek(target)
+                        }
+                    }
+                },
+                onValueChangeFinished = {
+                    scrub?.let { onSeek(pageOf(it)) }
+                    scrub = null
+                },
+                // ⚠️ 未读轨道色必须显式给：M3 默认的 `inactiveTrackColor` 是
+                // `surfaceVariant`，而本主题把那个槽位映射成了**卡片色** ——
+                // 压在同为浅色的 `surfaceContainerHigh` 上等于隐形。
+                // 全 App 的进度条轨道都改用 `outlineVariant`，这里同一条。
+                colors = SliderDefaults.colors(
+                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            // 只有一页，没有可拖的东西 —— 把页码顶到右边去，位置和有多页时一致。
+            Spacer(Modifier.weight(1f))
+        }
+
+        Text(
+            text = pageLabel(scrub, pageIndex, total, offline),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.padding(start = Spacing.sm),
+        )
+
+        IconButton(onClick = onOpenSettings) {
+            Icon(
+                imageVector = Icons.Outlined.Tune,
+                contentDescription = "阅读设置",
+                modifier = Modifier.size(Sizes.IconBar),
+            )
+        }
+    }
+}
+
+/** 拖动中报 scrub 值、其余时候报真实页码。离线时缀一个「离线」。 */
+private fun pageLabel(scrub: Float?, pageIndex: Int, total: Int, offline: Boolean): String {
+    val shown = (scrub?.roundToInt() ?: pageIndex).coerceIn(0, (total - 1).coerceAtLeast(0))
+    val base = "${shown + 1} / $total"
+    return if (offline) "$base · 离线" else base
+}

@@ -1,0 +1,240 @@
+package com.nekotoon.app.data.repo
+
+import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.db.AlbumEntity
+import com.nekotoon.app.data.db.BackupSnapshot
+import com.nekotoon.app.data.db.FavoriteGroupEntity
+import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
+import com.nekotoon.app.data.db.LibraryDao
+import com.nekotoon.app.data.db.ProgressEntity
+import com.nekotoon.app.data.db.ShelfRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+/** 详情的元数据 → 落库实体。 */
+fun AlbumDetail.toEntity(now: Long) = AlbumEntity(
+    aid = id,
+    title = title,
+    cover = cover,
+    category = category,
+    pages = pages,
+    author = author,
+    updatedAt = now,
+)
+
+/** 落库实体 → 列表项，喂给 `AlbumGrid` / `AlbumCard`。 */
+fun AlbumEntity.toBrief() = AlbumBrief(
+    id = aid,
+    title = title,
+    cover = cover,
+    category = category,
+    pages = pages,
+)
+
+/**
+ * 虚拟分组的名字。**只用来显示** —— 判据永远是 `FavoriteGroupItem.id == null`，
+ * 不要在任何地方拿这个字符串做匹配。
+ */
+const val DEFAULT_GROUP_NAME = "默认"
+
+/**
+ * 分组弹层的一行。
+ *
+ * [id] 为 `null` 表示虚拟的「默认」分组（= 全部收藏）：它不是 `favorite_groups` 里的一行，
+ * **永远排第一**，也永远不可能被取消 —— 离开它的唯一方式是取消收藏。
+ */
+data class FavoriteGroupItem(
+    val id: Long?,
+    val name: String,
+    val count: Int = 0,
+)
+
+/**
+ * 合成弹层的行：`「默认」+ 用户分组`。
+ *
+ * ⚠️ 数量按**收藏集**反着算，不按成员表算。`favorite_group_members` 里可能残留指向
+ * 已取消收藏作品的孤儿行（正是 `LibraryDao.setFavorite` 里那条级联清理要防的东西），
+ * 那些行在列表里根本不会出现，算进来就会出现「弹层说 5 本、点进去 4 本」。
+ * 反着遍历收藏集，顺带把孤儿行自然滤掉。
+ *
+ * @param memberships aid → 它所属的分组 id
+ * @param favoriteAids 当前收藏的全集
+ */
+fun buildGroupItems(
+    groups: List<FavoriteGroupEntity>,
+    memberships: Map<Long, Set<Long>>,
+    favoriteAids: Set<Long>,
+): List<FavoriteGroupItem> {
+    val counts = HashMap<Long, Int>()
+    favoriteAids.forEach { aid ->
+        memberships[aid]?.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
+    }
+    return buildList {
+        // 「默认」恒排第一 —— 它是「全部收藏」，不给它留位置就没地方退回全量了
+        add(FavoriteGroupItem(id = null, name = DEFAULT_GROUP_NAME, count = favoriteAids.size))
+        groups.forEach { add(FavoriteGroupItem(it.id, it.name, counts[it.id] ?: 0)) }
+    }
+}
+
+/**
+ * 收藏页的分组筛选。
+ *
+ * [groupId] 为 `null` = 「默认」= 不筛，直接返回原列表。
+ * 其余情况只保留属于该分组的行，**顺序沿用收藏列表的顺序**（`favorites.addedAt` 倒序）——
+ * 同一本作品在「默认」和各个分组里的相对位置因此是一致的。
+ */
+fun favoritesInGroup(
+    rows: List<ShelfRow>,
+    memberships: Map<Long, Set<Long>>,
+    groupId: Long?,
+): List<ShelfRow> =
+    if (groupId == null) rows else rows.filter { groupId in memberships[it.album.aid].orEmpty() }
+
+/**
+ * 书架的读写入口。把 DAO 的实体翻成 UI 友好的模型，并**把时间源做成可注入的**，
+ * 这样这些逻辑能在 JVM 单测里跑，不需要设备。
+ */
+class LibraryRepo(
+    private val dao: LibraryDao,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+
+    fun observeHistory(): Flow<List<ShelfRow>> = dao.observeHistory()
+
+    fun observeFavorites(): Flow<List<ShelfRow>> = dao.observeFavorites()
+
+    fun observeFavorite(aid: Long): Flow<Boolean> = dao.observeFavorite(aid)
+
+    /**
+     * 全部收藏的 aid，给列表页的封面角标做命中判断。
+     *
+     * `distinctUntilChanged()` 是给下游的 Compose 用的：这个集合只在收藏 / 取消收藏时
+     * 才真的变，但 Room 每次写 `favorites` 都会推一版新的 `List`。不挡掉的话，
+     * 读它的每一张卡片都会跟着那个中间态重组一次。
+     */
+    fun observeFavoriteIds(): Flow<Set<Long>> =
+        dao.observeFavoriteIds().map { it.toSet() }.distinctUntilChanged()
+
+    fun observeGroups(): Flow<List<FavoriteGroupEntity>> = dao.observeGroups()
+
+    fun observeMemberships(): Flow<List<FavoriteGroupMemberEntity>> = dao.observeMemberships()
+
+    fun observeGroupIdsOf(aid: Long): Flow<List<Long>> = dao.observeGroupIdsOf(aid)
+
+    /**
+     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
+     * 不可逆，调用方必须先做二次确认。
+     *
+     * ⚠️ `aids` 必须非空 —— 理由见 `LibraryDao.forgetAlbums`。
+     */
+    suspend fun forget(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        dao.forgetAlbums(aids)
+    }
+
+    suspend fun createGroup(name: String) =
+        dao.insertGroup(FavoriteGroupEntity(name = name.trim(), createdAt = now()))
+
+    suspend fun renameGroup(id: Long, name: String) = dao.renameGroup(id, name.trim())
+
+    /** 解散分组。里面的作品退回「默认」，**不动收藏本身**。 */
+    suspend fun deleteGroup(id: Long) = dao.deleteGroup(id)
+
+    /**
+     * 把这几本从**某一个**分组里移出。**不动收藏本身，也不碰别的分组。**
+     * ⚠️ `aids` 必须非空 —— 理由见 `LibraryDao.removeMembers`。
+     */
+    suspend fun removeFromGroup(groupId: Long, aids: List<Long>) {
+        if (aids.isEmpty()) return
+        dao.removeMembers(groupId, aids)
+    }
+
+    /**
+     * 批量取消收藏。
+     *
+     * ⚠️ **必须逐个走 `LibraryDao.setFavorite`，不要另写一条
+     * `DELETE FROM favorites WHERE aid IN (...)`。** 那个 `@Transaction` 里除了删
+     * `favorites` 还要清 `favorite_group_members` —— 漏掉级联的话，
+     * 「取消收藏 → 再收藏」会把作品悄悄放回它原来所有的分组里，而用户以为早就退出了。
+     * 那个 bug 修过一次，别修第二次（见 `favorite-groups.md`）。
+     *
+     * 多几条 UPDATE 而已，这点代价换「只有一条取消收藏的路径」是值的。
+     */
+    suspend fun unfavorite(aids: List<Long>) {
+        val at = now()
+        aids.forEach { dao.setFavorite(album = null, aid = it, favorite = false, at = at) }
+    }
+
+    /**
+     * 保存某本作品的分组归属。
+     *
+     * [album] 传 `null` 是合法的：书架那条路径上，作品能出现在收藏列表里就说明
+     * `albums` 表里已经有它了。
+     *
+     * [newNames] 是这次顺带新建的分组名 —— 与勾选同一个事务落库（见 `LibraryDao.setGroups`）。
+     */
+    suspend fun setGroups(
+        aid: Long,
+        album: AlbumEntity?,
+        ids: Set<Long>,
+        newNames: List<String> = emptyList(),
+    ) = dao.setGroups(album, aid, ids, newNames.map { it.trim() }, now())
+
+    suspend fun progressOf(aid: Long): ProgressEntity? = dao.progressOf(aid)
+
+    suspend fun albumOf(aid: Long): AlbumEntity? = dao.albumOf(aid)
+
+    /** 详情页加载成功时调一次：写元数据 + 记浏览，同事务。 */
+    suspend fun recordViewed(detail: AlbumDetail) = dao.recordViewed(detail.toEntity(now()), now())
+
+    /**
+     * 进入阅读器、页列表就位后调一次。
+     *
+     * ⚠️ **只补 `pageIndex = 0` 的空进度行，不覆盖已有进度值** —— 这个方法在 `load()`
+     * 成功之后被调用，而 `load()` 已经把恢复值写进 `_pageIndex` 了；这里若无条件写 0，
+     * 会把刚从库里读出来的进度原样重置回去。
+     */
+    suspend fun recordRead(aid: Long, meta: AlbumEntity?, pageCount: Int) {
+        if (meta != null) dao.upsertAlbum(meta)
+        val existing = dao.progressOf(aid)
+        dao.upsertProgress(
+            ProgressEntity(
+                aid = aid,
+                pageIndex = existing?.pageIndex ?: 0,
+                pageCount = pageCount,
+                updatedAt = now(),
+            ),
+        )
+    }
+
+    suspend fun saveProgress(aid: Long, pageIndex: Int, pageCount: Int) =
+        dao.upsertProgress(ProgressEntity(aid, pageIndex, pageCount, now()))
+
+    suspend fun setFavorite(aid: Long, album: AlbumEntity?, favorite: Boolean) =
+        dao.setFavorite(album, aid, favorite, now())
+
+    // ---- 备份 / 恢复 ----
+
+    /**
+     * 导出用的一致快照。**一个读事务**，理由见 `LibraryDao.backupSnapshot`。
+     */
+    suspend fun backupSnapshot(): BackupSnapshot = dao.backupSnapshot()
+
+    /**
+     * 把一份合并计划落库，返回这次到底改了什么。
+     *
+     * ⚠️ **不要自己写删除** —— 合并不删任何东西，这是它在界面上的承诺
+     * （「不会删除任何现有的收藏或分组」）。
+     */
+    suspend fun mergeBackup(plan: MergePlan): ImportCounts {
+        dao.mergeBackup(
+            newGroups = plan.newGroups,
+            newFavorites = plan.newFavorites,
+            newAlbums = plan.newAlbums,
+            membershipsByGroup = plan.membershipsByGroup,
+        )
+        return plan.counts
+    }
+}

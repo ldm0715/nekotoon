@@ -40,7 +40,7 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方 Android 客户端。
 ./gradlew assembleRelease          # 构建 release 包（性能验证一律用它）
 ./gradlew testDebugUnitTest        # JVM 单元测试
 "F:/Android_SDK/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk
-"F:/Android_SDK/platform-tools/adb.exe" logcat -s wnacgReader:V JankMonitor:V ReqCount:V
+"F:/Android_SDK/platform-tools/adb.exe" logcat -s NekoToon:V JankMonitor:V ReqCount:V
 ```
 
 `adb` 不在 PATH，用绝对路径。SDK 在 `F:\Android_SDK`，Gradle 缓存在 `F:\Android_cache\gradle`。

@@ -1,0 +1,256 @@
+package com.nekotoon.app.ui.detail
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.ProgressEntity
+import com.nekotoon.app.data.download.DownloadScheduler
+import com.nekotoon.app.data.repo.BrowseRepo
+import com.nekotoon.app.data.repo.DetailRepo
+import com.nekotoon.app.data.repo.DownloadRepo
+import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.LibraryRepo
+import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.data.repo.ReaderRepo
+import com.nekotoon.app.data.repo.RECOMMEND_LIMIT
+import com.nekotoon.app.data.repo.toEntity
+import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.common.friendlyMessage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** 详情页预览九宫格要几张。8 张 + 1 个「查看全部」正好是 3×3。 */
+private const val PREVIEW_COUNT = 8
+
+data class DetailUiState(
+    val detail: AlbumDetail? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+    /** 本地收藏状态。**不能用 `detail.faved`** —— 那是服务端字段，匿名访问恒为 0。 */
+    val favorite: Boolean = false,
+    val progress: ProgressEntity? = null,
+    val download: DownloadEntity? = null,
+    /** 内容预览用的前几张页图。它是增值信息，拿不到不影响详情页可用。 */
+    val previewPages: List<ReaderPage> = emptyList(),
+    val previewLoading: Boolean = false,
+    val previewError: String? = null,
+    /**
+     * 「热门推荐」那三本。和 [previewPages] 一样是增值信息 —— 拿不到不影响详情页可用。
+     * 但**失败要留个错**（[recommendError]），静默消失会被读成「这本没有推荐」。
+     */
+    val recommend: List<AlbumBrief> = emptyList(),
+    val recommendError: String? = null,
+    /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画勾选框，不显示计数。 */
+    val groups: List<FavoriteGroupItem> = emptyList(),
+    /** 这本已经在的分组。弹层打开时的预勾选。 */
+    val memberGroupIds: Set<Long> = emptySet(),
+) {
+    /** 读过至少一页才算「继续阅读」。读到第 0 页和根本没读过是两回事。 */
+    val resumePage: Int? get() = progress?.pageIndex?.takeIf { it > 0 }
+}
+
+class DetailViewModel(
+    private val container: AppContainer,
+    private val aid: Long,
+) : ViewModel() {
+
+    private val repo: DetailRepo = container.detailRepo
+    private val browse: BrowseRepo = container.browseRepo
+    private val library: LibraryRepo = container.libraryRepo
+    private val readerRepo: ReaderRepo = container.readerRepo
+    private val downloads: DownloadRepo = container.downloadRepo
+
+    private val _state = MutableStateFlow(DetailUiState(loading = true))
+    val state: StateFlow<DetailUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            library.observeFavorite(aid).collect { faved ->
+                _state.update { it.copy(favorite = faved) }
+            }
+        }
+        viewModelScope.launch {
+            container.downloadRepo.observe(aid).collect { item ->
+                _state.update { it.copy(download = item) }
+            }
+        }
+        viewModelScope.launch {
+            val saved = runCatching { library.progressOf(aid) }.getOrNull()
+            _state.update { it.copy(progress = saved) }
+        }
+        viewModelScope.launch {
+            library.observeGroups().collect { groups ->
+                _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(g.id, g.name) }) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeGroupIdsOf(aid).collect { ids ->
+                _state.update { it.copy(memberGroupIds = ids.toSet()) }
+            }
+        }
+        load()
+    }
+
+    fun load() {
+        if (_state.value.loading && _state.value.detail != null) return
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            runCatching { repo.detail(aid) }
+                .onSuccess { detail ->
+                    _state.update { it.copy(detail = detail, loading = false) }
+                    // 记一笔浏览：写元数据 + 刷 viewedAt。书架靠这张表取标题和封面。
+                    runCatching { library.recordViewed(detail) }
+                    // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
+                    // 推荐要按当前作品的分类去抽，而 cate_id 只有详情回来之后才知道。
+                    loadRecommend(detail.cate_id)
+                }
+                .onFailure { e ->
+                    _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
+                }
+        }
+        loadPreview()
+    }
+
+    /**
+     * 拉内容预览用的前几张页图。
+     *
+     * ⚠️ **和接口线路、图片线路都不同，这里没法复用阅读器已经拉过的列表** ——
+     * 阅读器是另一个页面、另一个 ViewModel，而且 `verify` 是短时效签名
+     * （实测按 6 小时 UTC 网格轮换），本来也不能缓存 URL。
+     *
+     * 顺序和阅读器一致：**本地下载完整就直接用本地文件**（离线也能看预览），
+     * 否则联网拉，并给已下载的那部分逐页打上本地标记。
+     *
+     * 失败**不影响详情页本身** —— 预览是增值信息，只在它那一块显示一句错误。
+     */
+    private fun loadPreview() {
+        _state.update { it.copy(previewLoading = true, previewError = null) }
+        viewModelScope.launch {
+            runCatching {
+                // ⚠️ 用 `localFirstPages` 而不是 `localPagesOrNull() ?: overlayLocal(…)` ——
+                // 后者在本地不完整时会**扫两遍目录**，SAF 下就是两次 ContentProvider 往返。
+                downloads.localFirstPages(aid, readerRepo.pages(aid))
+            }
+                .onSuccess { pages ->
+                    _state.update {
+                        it.copy(
+                            previewPages = pages.take(PREVIEW_COUNT),
+                            previewLoading = false,
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(previewLoading = false, previewError = e.friendlyMessage()) }
+                }
+        }
+    }
+
+    /** 预览那一块的重试。不重拉详情本身 —— 详情已经拿到了。 */
+    fun retryPreview() = loadPreview()
+
+    /**
+     * 拉「热门推荐」那三本。
+     *
+     * 和 [loadPreview] 同一套待遇：**失败不影响详情页本身**，只在它那一块显示一句错误。
+     *
+     * 拿到之后先**滤掉自己再截断** —— 服务端未必会把当前这本排除掉（推荐池是随机抽的），
+     * 而「推荐你自己」在详情页里看着就是坏的。截断兼作兜底：服务端若不认 `limit`，
+     * 会返回它自己的默认条数，直接渲染会把这一行撑爆。
+     */
+    private fun loadRecommend(cateId: Int) {
+        _state.update { it.copy(recommendError = null) }
+        viewModelScope.launch {
+            runCatching { browse.recommend(cateId) }
+                .onSuccess { albums ->
+                    _state.update {
+                        it.copy(recommend = albums.filterNot { a -> a.id == aid }.take(RECOMMEND_LIMIT))
+                    }
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(recommendError = e.friendlyMessage()) }
+                }
+        }
+    }
+
+    /** 推荐那一块的重试。 */
+    fun retryRecommend() {
+        val cateId = _state.value.detail?.cate_id ?: return
+        loadRecommend(cateId)
+    }
+
+    fun toggleFavorite() {
+        val detail = _state.value.detail ?: return
+        val next = !_state.value.favorite
+        // 乐观更新：`observeFavorite` 的 Flow 很快会推回权威值，这里只是让按钮立刻响应
+        _state.update { it.copy(favorite = next) }
+        viewModelScope.launch {
+            runCatching {
+                library.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
+            }
+        }
+    }
+
+    /**
+     * 保存分组归属。**长按弹层的确认是唯一入口。**
+     *
+     * 这里**不需要**先调一次 [toggleFavorite]：勾选非空时 `setGroups` 本来就会顺手把收藏
+     * 补上（不变式：在分组里 ⇒ 一定在收藏里）。先收藏再开弹层的话，
+     * 「打开弹层又点取消」会留下一次用户没要的收藏副作用。
+     *
+     * 勾选为空时 `setGroups` 只清成员、不动收藏 —— 取消收藏仍然归那个 ♥ 管。
+     */
+    fun setGroups(ids: Set<Long>, newNames: List<String>) {
+        val detail = _state.value.detail ?: return
+        viewModelScope.launch {
+            runCatching {
+                library.setGroups(
+                    aid = aid,
+                    album = detail.toEntity(System.currentTimeMillis()),
+                    ids = ids,
+                    newNames = newNames,
+                )
+            }
+        }
+    }
+
+    /**
+     * 加入下载队列。**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。
+     *
+     * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底），
+     * 所以顶栏那个开关反复点也不会把下好的书打回队列。
+     */
+    fun addToQueue() {
+        val detail = _state.value.detail ?: return
+        DownloadScheduler.addToQueue(
+            repo = downloads,
+            scope = container.appScope,
+            aid = aid,
+            title = detail.title,
+            cover = detail.cover,
+            pageCount = detail.pages,
+        )
+    }
+
+    /**
+     * 从队列移除，并把已下好的页一起删掉。
+     *
+     * ⚠️ 不可逆。调用方必须先弹 `AlertDialog` 二次确认 —— 唯一的例外是
+     * 「刚加入队列、一个字节都没下」那种，那时没有东西可删，直接移除更顺手。
+     */
+    fun removeFromQueue() =
+        DownloadScheduler.remove(container.appContext, downloads, container.appScope, aid)
+
+    companion object {
+        fun factory(container: AppContainer, aid: Long): ViewModelProvider.Factory = viewModelFactory {
+            initializer { DetailViewModel(container, aid) }
+        }
+    }
+}

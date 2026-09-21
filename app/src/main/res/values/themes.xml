@@ -5,7 +5,7 @@
   纯 Compose，不依赖 appcompat。
 -->
 <resources>
-    <style name="Theme.WnacgReader" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.NekoToon" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:colorBackground">@color/window_background</item>
     </style>
