@@ -47,6 +47,9 @@ work = "2.11.2"
 
 junit = "4.13.2"
 
+# `:libs:backdrop`（本地 fork 的玻璃库）用它的 @FloatRange / @RequiresApi / @ChecksSdkIntAtLeast。
+androidxAnnotation = "1.9.1"
+
 # 由种子色生成整套 M3 配色（明暗两套 + 各级容器）。
 # 选它而不是手写 6–8 套色板：一套配色有 20+ 个槽位，明暗各一份就是 400+ 个色值，
 # 手写必然出现对比度不达标的组合；由算法从种子色派生能保证色调关系一致。
@@ -99,6 +102,14 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }
 
+androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "androidxAnnotation" }
+
+# 液态玻璃的圆角 SDF 形状（本地 fork 的 :libs:backdrop 依赖它，`lens()` 要用）。
+# ⚠️ **钉 1.2.0，不要升到 1.2.1**：1.2.1 是 Kotlin 2.4.10 编的，本项目 Kotlin 2.3.21
+# 读不了它的 metadata（`was compiled by a newer version of Kotlin`）。1.2.0 是 2.3.10 编的。
+# 同理上游 `backdrop` 只能用 2.0.1 的源码编（fork 在 `libs/backdrop/`），不能用 Maven 上的 2.0.1。
+kyant-shapes = { group = "io.github.kyant0", name = "shapes", version = "1.2.0" }
+
 # WebdavClient 的测试。**本项目唯一一个非 junit 的测试依赖。**
 #
 # 为什么值得加：那一层要守的东西全是「HTTP 状态码 → 行为」，而 mock 出来的
@@ -113,6 +124,8 @@ mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", versio
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+# 只给 `:libs:backdrop` 用（本地 fork 的玻璃库）。
+android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

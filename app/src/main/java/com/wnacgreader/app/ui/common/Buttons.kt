@@ -1,6 +1,7 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,9 +28,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.appGlass
 import com.wnacgreader.app.ui.theme.cardContainer
+import com.wnacgreader.app.ui.theme.glassSolidBorder
+import com.wnacgreader.app.ui.theme.glassSolidColor
 
 /**
  * 按钮包装件。
@@ -230,7 +235,18 @@ fun IconButtonSurface(
 ) {
     // ⚠️ 顺序不能反：外层让槽位，内层定住可见的底。
     // 反过来外层会把整棵子树钉死在 `size` 上，48dp 的槽位就没了。
-    val slot = modifier.minimumInteractiveComponentSize().size(size)
+    //
+    // 玻璃加在 `.size(size)` **之后** —— 它画的就是那枚可见的底，不该覆盖 48dp 的槽位。
+    // ⚠️ 必须把 `size` 作为短边传进去：玻璃的边饰（高光边 / 外阴影 / 内阴影）在参照实现里
+    // 是按 48dp 以上的面调的**绝对尺寸**，32dp 的图标键要按比例缩。
+    val slot = modifier
+        .minimumInteractiveComponentSize()
+        .size(size)
+        .appGlass(
+            shape = shape,
+            bodyColor = MaterialTheme.colorScheme.cardContainer,
+            minDimension = size,
+        )
 
     val content: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
@@ -243,26 +259,41 @@ fun IconButtonSurface(
         }
     }
 
-    if (onLongClick == null) {
-        Surface(
-            onClick = onClick,
-            modifier = slot,
-            shape = shape,
-            color = MaterialTheme.colorScheme.cardContainer,
-            border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-            content = content,
-        )
-    } else {
-        Surface(
-            // 见 `onLongClick` 的说明：手势由这一层自己挂。
-            // `clip` 必须在 `combinedClickable` 之前，否则方形水波纹会盖在圆底外面。
-            modifier = slot
-                .clip(shape)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-            shape = shape,
-            color = MaterialTheme.colorScheme.cardContainer,
-            border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-            content = content,
-        )
-    }
+    val surfaceColor = glassSolidColor(MaterialTheme.colorScheme.cardContainer)
+    val surfaceBorder = glassSolidBorder(
+        BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+    )
+
+    // ⚠️ **两个分支都用「不带 `onClick` 的 `Surface` + 自己挂手势」。**
+    //
+    // 不这么写就有个坑：可点击的 `Surface` 重载内部是
+    // `modifier.minimumInteractiveComponentSize().surface(...)`（M3 `Surface.kt` 里那三个
+    // 带 onClick / selected 的重载都是），而 `MinimumInteractiveModifierNode` 量的是
+    // `max(内容, 48dp)` **并把这个撑大后的尺寸报给上层**。于是 `appGlass`（在它之外）量到 48dp，
+    // 它自己的 `surface()`（在它之内）量到内容真实的 32dp —— 32dp 的图标键上画出**两个同心圆**。
+    // 48dp 的（下载页浮起舱那几枚）两边算出来一样，所以看不出问题。
+    //
+    // 不能用 `LocalMinimumInteractiveComponentSize provides 0.dp` 去关它：那个
+    // CompositionLocal **外层那个 MIS 也读**（`slot` 里的节点同样在 provider 之内创建），
+    // 一关就把 48dp 的槽位也一起关了，按钮会挤成一排。
+    //
+    // 「让出 48dp 槽位」是外层 MIS 的职责，「谁是可点的」由这一层自己挂 —— 两件事分开，
+    // 尺寸就只剩 `size(size)` 一个来源。这与项目既有的那条规矩同源：
+    // 「可点击的 `Surface` 外面不要再套 `combinedClickable`，用没有 `onClick` 的 `Surface` 自己挂」。
+    Surface(
+        modifier = slot
+            .clip(shape)
+            .then(
+                // `clip` 必须在手势之前，否则方形水波纹会盖在圆底外面。
+                if (onLongClick == null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                },
+            ),
+        shape = shape,
+        color = surfaceColor,
+        border = surfaceBorder,
+        content = content,
+    )
 }

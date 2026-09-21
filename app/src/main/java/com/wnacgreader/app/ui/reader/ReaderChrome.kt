@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import com.kyant.backdrop.Backdrop
 import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.FavoriteToggle
@@ -38,6 +39,7 @@ import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -112,6 +114,7 @@ fun ReaderTopBar(
     onAddDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
 ) {
     // ⚠️ 用普通 `Row` + `background`，**不要换成 `Surface`**。
     //
@@ -124,14 +127,19 @@ fun ReaderTopBar(
     // 「普通 `Row` 不碰 window insets，也就没有这个问题」。
     Row(
         // ⚠️ 修饰符顺序：insets 和留白在外（黑底露出来、胶囊浮在黑上），
-        // `clip` 必须在 `background` 之前，否则方角会露在圆角外。
+        // `appGlass` 在内 —— 它自带 `clip(shape).background(...)`，
+        // 也就是原来那两行；玻璃开着时换成半透明底 + 高光边 + 模糊。
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
             .height(Sizes.ToolbarHeight)
-            .clip(AppShapes.Sheet)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA))
+            .appGlass(
+                shape = AppShapes.Sheet,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    .copy(alpha = CHROME_ALPHA),
+                backdrop = backdrop,
+            )
             .padding(horizontal = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -204,6 +212,7 @@ fun ReaderBottomPanel(
     onSeek: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
 
@@ -230,8 +239,12 @@ fun ReaderBottomPanel(
             .navigationBarsPadding()
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)
             .height(Sizes.ToolbarHeight)
-            .clip(AppShapes.Sheet)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CHROME_ALPHA))
+            .appGlass(
+                shape = AppShapes.Sheet,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    .copy(alpha = CHROME_ALPHA),
+                backdrop = backdrop,
+            )
             .padding(horizontal = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

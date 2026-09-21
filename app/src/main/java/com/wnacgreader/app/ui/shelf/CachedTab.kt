@@ -51,6 +51,7 @@ import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.DEFAULT_COLUMNS
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
+import com.wnacgreader.app.ui.common.LocalBottomBarOverlap
 import com.wnacgreader.app.ui.common.LocalLibraryIds
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.lightButtonBorder
@@ -129,11 +130,12 @@ fun CachedTab(
             modifier = modifier.fillMaxSize(),
             // 和 `AlbumList` 一致：每行是一张**独立**的 12dp 圆角卡，行间 8dp。
             // 上边 8 而不是 16：工具条那一排自己下面已留了 8dp，合起来才是 16dp。
+            // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
             contentPadding = PaddingValues(
                 start = Spacing.lg,
                 top = Spacing.sm,
                 end = Spacing.lg,
-                bottom = Spacing.lg,
+                bottom = Spacing.lg + LocalBottomBarOverlap.current,
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
@@ -155,11 +157,12 @@ fun CachedTab(
             columns = GridCells.Fixed(DEFAULT_COLUMNS),
             modifier = modifier.fillMaxSize(),
             // 和 `AlbumGrid` 用同一套边距，否则书架这一列会比别的网格胖一圈
+            // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
             contentPadding = PaddingValues(
                 start = Spacing.lg,
                 top = Spacing.sm,
                 end = Spacing.lg,
-                bottom = Spacing.lg,
+                bottom = Spacing.lg + LocalBottomBarOverlap.current,
             ),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),

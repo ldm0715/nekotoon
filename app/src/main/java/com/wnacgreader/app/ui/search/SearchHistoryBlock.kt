@@ -27,6 +27,8 @@ import com.wnacgreader.app.ui.common.SectionHeader
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
+import com.wnacgreader.app.ui.theme.glassSolidColor
 
 /**
  * 搜索历史区块：左「搜索历史」+ 右「清空」，下面是可换行的胶囊堆。
@@ -126,6 +128,12 @@ private fun HistoryChip(
             // 也算在额度里。不给上限的话，一个 60 字的搜索词会独占一整行，
             // 把后面几个短词全挤到下一行 —— 20 条历史能铺满好几屏。
             .widthIn(max = Sizes.ChipMaxWidth)
+            // 液态玻璃壳（浮在内容之上，没有独立源层）。
+            .appGlass(
+                shape = AppShapes.Chip,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                minDimension = Sizes.ChipHeight,
+            )
             // ⚠️ clip 必须在 combinedClickable **之前**：
             // Surface 的 shape 只画自己的底色，水波纹是 combinedClickable 的
             // indication 节点画在**自己的**节点边界内的 —— 不先裁的话，
@@ -137,7 +145,7 @@ private fun HistoryChip(
                 onLongClick = onLongClick,
             ),
         shape = AppShapes.Chip,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = glassSolidColor(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),

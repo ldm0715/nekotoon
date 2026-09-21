@@ -10,12 +10,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.ui.lock.AppLockGate
 import com.wnacgreader.app.ui.nav.AppNavHost
 import com.wnacgreader.app.ui.proxy.ProxyGate
+import com.wnacgreader.app.ui.theme.GlassConfig
 import com.wnacgreader.app.ui.theme.WnacgReaderTheme
 import com.wnacgreader.app.ui.theme.paletteStyleOf
 import com.wnacgreader.app.ui.theme.windowBackgroundArgb
@@ -41,6 +43,7 @@ class MainActivity : FragmentActivity() {
         // 还没发出值。少了这一步，改过配色的用户每次冷启动都会先闪一帧默认色。
         // 镜像只在主题 setter 里写，见 `SettingsStore.mirroredTheme`。
         val mirrored = container.settings.mirroredTheme()
+        val mirroredGlass = container.settings.mirroredGlass()
         val initialDark = resolveDark(mirrored.mode, isSystemDark(resources.configuration))
         window.setBackgroundDrawable(
             ColorDrawable(
@@ -74,6 +77,18 @@ class MainActivity : FragmentActivity() {
                 .collectAsStateWithLifecycle(initialValue = true)
 
             val dark = resolveDark(themeMode, isSystemInDarkTheme())
+
+            // 液态玻璃。初值同样取自镜像 —— 开关错了的话，底栏会先按实心画几帧
+            // 再跳成玻璃，比配色闪一帧显眼。三个值合成一个 `GlassConfig` 往下发。
+            val glassOn by container.settings.liquidGlass
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.enabled)
+            val glassBlur by container.settings.glassBlur
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.blurDp)
+            val glassDistortion by container.settings.glassDistortion
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.distortionDp)
+            val glass = remember(glassOn, glassBlur, glassDistortion) {
+                GlassConfig(glassOn, glassBlur, glassDistortion)
+            }
 
             // 在「最近任务」里不显示本应用的画面。
             //
@@ -121,6 +136,7 @@ class MainActivity : FragmentActivity() {
                 source = themeSource,
                 seedArgb = seedArgb,
                 style = paletteStyle,
+                glass = glass,
             ) {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。

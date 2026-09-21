@@ -1,6 +1,7 @@
 package com.wnacgreader.app.ui.nav
 
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -57,14 +58,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.combine
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -75,6 +83,7 @@ import androidx.navigation.navArgument
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.di.AppContainer
 import com.wnacgreader.app.ui.common.LibraryIds
+import com.wnacgreader.app.ui.common.LocalBottomBarOverlap
 import com.wnacgreader.app.ui.common.LocalLibraryIds
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.WorkModeDialog
@@ -94,10 +103,15 @@ import com.wnacgreader.app.ui.settings.SettingsSection
 import com.wnacgreader.app.ui.settings.SettingsViewModel
 import com.wnacgreader.app.ui.shelf.ShelfScreen
 import com.wnacgreader.app.ui.shelf.ShelfViewModel
+import com.wnacgreader.app.ui.theme.GlassBackdropBandMargin
+import com.wnacgreader.app.ui.theme.LocalGlass
 import com.wnacgreader.app.ui.theme.Motion
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
 import com.wnacgreader.app.ui.theme.cardContainer
+import com.wnacgreader.app.ui.theme.glassSolidBorder
+import com.wnacgreader.app.ui.theme.glassSolidColor
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -443,6 +457,32 @@ fun AppNavHost(
         }
     }
 
+    // 液态玻璃：底栏那条带。玻璃本身在 `TabBar` 里画（见它的 KDoc），这里只负责
+    // 给它**录源层** —— 玻璃要模糊的就是底下滚过去的那层内容。
+    val glass = LocalGlass.current
+    val glassOn = glass.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    // ⚠️ 源层要先自己铺一遍页面底色再 `drawContent()`：四个 tab 页**自己都不铺底**
+    // （底色来自 `Scaffold` 的 `containerColor`），源层不补这一笔，玻璃里会是一片透明。
+    // ⚠️ 这个 lambda 必须 `remember` —— 它的身份是 `rememberLayerBackdrop` 的 key 之一，
+    // 每次重组换一个新实例就会把源层整个作废重录。
+    val backdropBg = MaterialTheme.colorScheme.background
+    val glassBackdrop = rememberLayerBackdrop(
+        onDraw = remember(backdropBg) { { drawRect(backdropBg); drawContent() } },
+    )
+
+    // 只录底栏那一条带，不录整屏。带高 = 胶囊自己占的 + 一段模糊余量
+    // （余量用于让模糊在四边采得到像素，见 `GlassBackdropBandMargin`）。
+    // ⚠️ **不含导航栏 inset** —— 源层是 pager（它已经被 `inner` 让出了那一截），
+    // 从 pager 底边往上量就是胶囊所在的位置。
+    // ⚠️ 前提是**采样这个 backdrop 的玻璃控件全部落在带内** —— 现在只有底栏一个。
+    // 以后往页面中段再加玻璃面，要么同步扩这条带，要么让它走 `emptyBackdrop()`。
+    val density = LocalDensity.current
+    val bandHeightPx = with(density) { (Sizes.NavBarOverlap + GlassBackdropBandMargin).toPx() }
+    val glassBandBounds: (Size) -> Rect? = remember(bandHeightPx) {
+        { size -> Rect(0f, size.height - bandHeightPx, size.width, size.height) }
+    }
+
     // 首次启动先问清楚显示级别 —— 这一步必须在任何图片请求之前
     if (!workModeAsked) {
         WorkModeDialog(
@@ -453,28 +493,22 @@ fun AppNavHost(
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
         LocalLibraryIds provides libraryIds,
+        // 底栏可见时页面要让出的高度。二级页没有底栏，那边是 0（见 CompositionLocal 的说明）。
+        LocalBottomBarOverlap provides if (atTabLevel) Sizes.NavBarOverlap else 0.dp,
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
-        //   ① Scaffold（tab 层 + 底栏）在下
-        //   ② NavHost（二级页）盖住底栏 —— 这样底栏是"沉到详情页下面"，
+        //   ① Scaffold（tab 层）在下
+        //   ② 浮起的底栏胶囊 —— 它压在 tab 层**之上**（不是 `bottomBar` 槽），
+        //      内容才会从胶囊底下滚过去；那是液态玻璃的前提，见 `TabBar` 的 KDoc
+        //   ③ NavHost（二级页）盖住底栏 —— 这样底栏是"沉到详情页下面"，
         //      而不是"从详情页上面滑过去"（后者会看到一条栏横穿详情页）
-        //   ③ 共享元素浮层在最上面（下一阶段）
         Box(modifier.fillMaxSize()) {
 
             Scaffold(
-                bottomBar = {
-                    // 二级页压上来时底栏退场。这里还是硬切 —— 跟随页面进出的
-                    // 位移动画是下一阶段（要先把底栏高度量出来，
-                    // 否则 Scaffold.inner 会跟着跳、下面整片内容抽动）。
-                    if (atTabLevel) {
-                        TabBar(
-                            selected = pagerState.currentPage,
-                            onSelect = { index ->
-                                scope.launch { pagerState.switchTo(index) }
-                            },
-                        )
-                    }
-                },
+                // ⚠️ `bottomBar` 槽**故意留空**：底栏改成了下面那个浮层。
+                // 槽里放东西的话 `Scaffold` 会把 pager 顶上来，内容就滚不到胶囊底下了。
+                // 留空之后 `inner.bottom` = 导航栏 inset，页面再各自加 `LocalBottomBarOverlap`。
+                bottomBar = {},
             ) { inner ->
                 HorizontalPager(
                     state = pagerState,
@@ -485,7 +519,19 @@ fun AppNavHost(
                     // 理由见上面 pagerState 的注释（附实测数字）。
                     beyondViewportPageCount = TABS.size - 1,
                     key = { TABS[it].key },
-                    modifier = Modifier.fillMaxSize().padding(inner),
+                    // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
+                    // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
+                    // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(inner)
+                        .then(
+                            if (glassOn) {
+                                Modifier.layerBackdrop(glassBackdrop, glassBandBounds)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) { page ->
                     when (page) {
                         0 -> HomeScreen(
@@ -518,6 +564,17 @@ fun AppNavHost(
                         )
                     }
                 }
+            }
+
+            // 浮起的底栏。**压在 tab 层之上**（不是 `Scaffold` 的 `bottomBar` 槽）——
+            // 内容从胶囊底下滚过去是液态玻璃的前提。二级页压上来时它退场。
+            if (atTabLevel) {
+                TabBar(
+                    selected = pagerState.currentPage,
+                    onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
+                    backdrop = glassBackdrop.takeIf { glassOn },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
 
             /**
@@ -694,19 +751,25 @@ fun AppNavHost(
  * 底部导航栏：一条**浮起的胶囊**，里面四个 tab。选中态由 [selected]（= pager 的当前页）
  * 驱动，不再读路由 —— 切 tab 早就不是一次导航了。
  *
- * ## 为什么是胶囊，以及为什么它留在 `Scaffold` 的 `bottomBar` slot 里
+ * ## 为什么是胶囊，以及为什么它是浮层
  *
- * 形状与结构抄自 AVBox 的 `FloatingBottomBar`（`AVBox/.../ui/navbar/`），
- * 但**不含液态玻璃**（blur / lens / vibrancy）—— 那要引 `kyant/backdrop`，
- * 而且 blur 压在滚动列表之上在这台 60Hz 设备上是明确的性能风险。
- * 抄的是外形：浮起的胶囊 + 每 tab「图标 + 文字」+ 一块滑动的高亮胶囊。
+ * 形状与结构与合成手法抄自 AVBox 的 `FloatingBottomBar`（`AVBox/.../ui/navbar/`）：
+ * 浮起的胶囊 + 每 tab「图标 + 文字」+ 一块滑动的高亮胶囊 + 一层液态玻璃。
  *
- * ⚠️ **AVBox 把底栏放在 `Box` 里当浮层（`align(BottomCenter)`），我们故意不那样做。**
- * 它的代价是内容内边距要**手算常量**再逐页传下去（它给每页加了个 `pageBottomPadding`），
- * 而本项目靠 `Scaffold` 量出的 `inner.bottom` 给 tab 层 pager 让位 ——
- * 那是四个 tab 页不被底栏压住的**唯一**保证，四个页面自己没有任何为底栏留的 padding。
- * 留在 slot 里 → 内边距免费，四个页面一个字不用改。
- * **观感上不亏**：胶囊是不透明的，内容从它下面滚过去也看不见。
+ * ⚠️ **它压在 tab 层之上，不再占 `Scaffold` 的 `bottomBar` 槽**（这一条推翻了本项目
+ * 早先「留在 slot 里，内边距免费」的决定）。理由是玻璃：玻璃只能模糊**它底下**的内容，
+ * 而留在 slot 里时 pager 被 `inner.bottom` 顶在胶囊上方，胶囊底下什么都没有 ——
+ * 模糊出来的会是一片纯色，等于白做。
+ *
+ * 代价是四个 tab 页要自己让出这一段。**不让页面各自传参**：`AppNavHost` 用
+ * `LocalBottomBarOverlap` 下发 `Sizes.NavBarOverlap`（76dp），由滚动容器的
+ * `contentPadding` 与靠底的浮起件各自取用 —— 顺带解决了「`AlbumGrid` 在书架里要躲底栏、
+ * 在搜索结果里不用」这个两级页面共用同一组件的问题。
+ *
+ * ## 玻璃（默认关，见 `Glass.kt`）
+ *
+ * [backdrop] 传 `null` 时是**实心胶囊**（也是改造前的外观）；传源层时走 `appGlass`。
+ * 源层由 `AppNavHost` 录在底栏那一条带上（`layerBackdrop` + band），玻璃侧不感知这件事。
  *
  * ## 选中态：`secondaryContainer` 胶囊 + `onSecondaryContainer`
  *
@@ -728,25 +791,43 @@ fun AppNavHost(
  *   （= primary）染一层淡蓝上来，和这套「靠明度差分层」的主题冲突。
  */
 @Composable
-private fun TabBar(selected: Int, onSelect: (Int) -> Unit) {
+private fun TabBar(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+
     // 外面这层留白就是「浮起」的全部：左右 16dp、离底边 12dp。
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
     ) {
+        // ⚠️ `Surface` 的 `color`/`border` 在玻璃那一路要**让位**（`glassSolidColor` /
+        // `glassSolidBorder`）：`appGlass` 自己画半透明底色与高光边，`Surface` 再垫一层
+        // 不透明底会画在玻璃之上，等于玻璃白做。
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(Sizes.NavBarHeight),
-            // 整胶囊。`percent = 50` 在 64dp 高的条上就是两端半圆，
-            // 与 Kyant 的 `ContinuousCapsule`（超椭圆）肉眼无差，不值得为它引一个库。
-            shape = RoundedCornerShape(percent = 50),
+                .height(Sizes.NavBarHeight)
+                // 整胶囊。`percent = 50` 在 64dp 高的条上就是两端半圆，
+                // 与 Kyant 的 `ContinuousCapsule`（超椭圆）肉眼无差，不值得为它引一个库。
+                // 有源层时是真模糊；没有时是玻璃壳。
+                .appGlass(
+                    shape = shape,
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    backdrop = backdrop,
+                ),
+            shape = shape,
             // 浮起来靠的是明度差（`surfaceBright` 深色下比页面底亮一整档）+ 这一圈细描边。
-            // **不加阴影** —— 全项目零阴影，见 `Colors.kt`。
-            color = MaterialTheme.colorScheme.cardContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            // **玻璃那一路没有描边**（它的分界来自高光边与外阴影），只有关着时才有。
+            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            border = glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            ),
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tabWidth = maxWidth / TABS.size

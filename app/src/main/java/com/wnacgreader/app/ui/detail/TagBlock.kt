@@ -36,7 +36,10 @@ import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
 import com.wnacgreader.app.ui.theme.cardContainer
+import com.wnacgreader.app.ui.theme.glassSolidBorder
+import com.wnacgreader.app.ui.theme.glassSolidColor
 import kotlin.math.min
 
 /** 折叠时最多显示几行。 */
@@ -226,6 +229,12 @@ private fun TagChip(
             // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
             .minimumInteractiveComponentSize()
             .widthIn(max = Sizes.ChipMaxWidth)
+            // 液态玻璃壳（它浮在详情页内容之上，没有独立源层）。
+            .appGlass(
+                shape = AppShapes.Chip,
+                bodyColor = MaterialTheme.colorScheme.cardContainer,
+                minDimension = Sizes.ChipHeight,
+            )
             .clip(AppShapes.Chip)
             .clickable(onClick = onClick),
         shape = AppShapes.Chip,
@@ -234,8 +243,10 @@ private fun TagChip(
         //
         // ⚠️ 不能是 `surfaceContainerLow` —— 那是**内容卡**那一档（`AlbumCard` 在用），
         // 深色主题下比这里暗一整档，标签会明显比别处的胶囊发暗。
-        color = MaterialTheme.colorScheme.cardContainer,
-        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+        border = glassSolidBorder(
+            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        ),
         contentColor = if (muted) {
             MaterialTheme.colorScheme.onSurfaceVariant
         } else {

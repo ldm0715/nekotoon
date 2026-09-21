@@ -69,6 +69,18 @@ object Sizes {
      */
     val NavBarHeight = 64.dp
 
+    /**
+     * 76dp：底栏胶囊**压在页面内容之上**的高度（[NavBarHeight] 64 + [Spacing.md] 12）。
+     *
+     * 底栏是浮层，页面内容要滚到它底下 —— 这是液态玻璃的前提（玻璃底下得有东西可模糊），
+     * 但代价是页面自己要让出这一段：滚动容器的底部 `contentPadding` 要加它，
+     * 靠底的浮起件（多选操作条、下载页浮起舱）的底距也要加它，否则会被胶囊压住。
+     *
+     * 由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发（二级页没有底栏，那边是 0），
+     * 所以 `AlbumGrid` / `AlbumList` 这类两级页面共用的组件不用自己判断身处哪一层。
+     */
+    val NavBarOverlap = NavBarHeight + Spacing.md
+
     /** 52dp：分组选择行的最小高度（弹层里的分组列表）。 */
     val ListRowMin = 52.dp
 

@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -113,6 +114,18 @@ const val DEFAULT_THEME_SEED_ARGB: Int = 0xFF528AD2.toInt()
 const val DEFAULT_THEME_STYLE: String = "TonalSpot"
 
 /**
+ * 液态玻璃的两个强度默认值与取值范围。**照抄 AVBox 的 `LiquidGlassState`**，
+ * 不自己调 —— 那两个数字（以及 0~40 / 0~30 这两条范围）是参照实现调出来的手感。
+ *
+ * 开关本身默认**关**：玻璃每帧要离屏录制源层并跑一遍 AGSL 折射 shader，
+ * 代价只应该由愿意承担的用户付。
+ */
+const val DEFAULT_GLASS_BLUR_DP: Float = 20f
+const val DEFAULT_GLASS_DISTORTION_DP: Float = 30f
+val GLASS_BLUR_RANGE: ClosedFloatingPointRange<Float> = 0f..40f
+val GLASS_DISTORTION_RANGE: ClosedFloatingPointRange<Float> = 0f..30f
+
+/**
  * 旧版「预设色板 id」→（种子色, 风格名）。
  *
  * ⚠️ **不要删**。改造前主题只有 7 套固定色板，存量设备的 DataStore 里存的是
@@ -192,6 +205,9 @@ class SettingsStore(
         val THEME_SOURCE = stringPreferencesKey("theme_source")
         val THEME_SEED = intPreferencesKey("theme_seed")
         val THEME_STYLE = stringPreferencesKey("theme_style")
+        val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
+        val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
+        val LIQUID_GLASS_DISTORTION = floatPreferencesKey("liquid_glass_distortion")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val READER_ZOOM = booleanPreferencesKey("reader_zoom")
         val WORK_MODE = stringPreferencesKey("work_mode")
@@ -338,6 +354,56 @@ class SettingsStore(
         edit { it[Keys.THEME_STYLE] = name }
     }
 
+    // ---------- 液态玻璃 ----------
+
+    /**
+     * 液态玻璃总开关，默认**关**。
+     *
+     * 与 [themeSource] 那三个不同，它不影响窗口底色 —— 但它决定底栏、顶栏、阅读器两条栏
+     * 是用玻璃画还是用实心画，冷启动时先按实心画几帧再跳成玻璃比配色闪一帧显眼得多，
+     * 所以照样进了同步镜像（见 [mirroredGlass]）。
+     */
+    val liquidGlass: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.LIQUID_GLASS] ?: false }
+
+    suspend fun setLiquidGlass(enabled: Boolean) {
+        mirror(glass = enabled)
+        edit { it[Keys.LIQUID_GLASS] = enabled }
+    }
+
+    /** 模糊强度（dp）。越界值在读取时夹回范围，界面上只有滑杆一个写入口。 */
+    val glassBlur: Flow<Float> =
+        context.dataStore.data.map { prefs ->
+            (prefs[Keys.LIQUID_GLASS_BLUR] ?: DEFAULT_GLASS_BLUR_DP)
+                .coerceIn(GLASS_BLUR_RANGE)
+        }
+
+    suspend fun setGlassBlur(dp: Float) {
+        mirror(glassBlur = dp)
+        edit { it[Keys.LIQUID_GLASS_BLUR] = dp.coerceIn(GLASS_BLUR_RANGE) }
+    }
+
+    /** 折射强度（dp）。Android 13 以下没有折射，取值仍照存，升上去就能看到。 */
+    val glassDistortion: Flow<Float> =
+        context.dataStore.data.map { prefs ->
+            (prefs[Keys.LIQUID_GLASS_DISTORTION] ?: DEFAULT_GLASS_DISTORTION_DP)
+                .coerceIn(GLASS_DISTORTION_RANGE)
+        }
+
+    suspend fun setGlassDistortion(dp: Float) {
+        mirror(glassDistortion = dp)
+        edit { it[Keys.LIQUID_GLASS_DISTORTION] = dp.coerceIn(GLASS_DISTORTION_RANGE) }
+    }
+
+    /** 两个强度一次回到默认值（主题页的「恢复默认」）。不动总开关。 */
+    suspend fun resetGlassStrength() {
+        mirror(glassBlur = DEFAULT_GLASS_BLUR_DP, glassDistortion = DEFAULT_GLASS_DISTORTION_DP)
+        edit {
+            it[Keys.LIQUID_GLASS_BLUR] = DEFAULT_GLASS_BLUR_DP
+            it[Keys.LIQUID_GLASS_DISTORTION] = DEFAULT_GLASS_DISTORTION_DP
+        }
+    }
+
     // ---------- 主题的同步镜像 ----------
 
     /**
@@ -370,12 +436,18 @@ class SettingsStore(
         source: String? = null,
         seed: Int? = null,
         style: String? = null,
+        glass: Boolean? = null,
+        glassBlur: Float? = null,
+        glassDistortion: Float? = null,
     ) {
         themeMirror.edit().apply {
             mode?.let { putString(MIRROR_MODE, it) }
             source?.let { putString(MIRROR_SOURCE, it) }
             seed?.let { putInt(MIRROR_SEED, it) }
             style?.let { putString(MIRROR_STYLE, it) }
+            glass?.let { putBoolean(MIRROR_GLASS, it) }
+            glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
+            glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
         }.apply()
     }
 
@@ -413,11 +485,33 @@ class SettingsStore(
         return MirroredTheme(mode = mode, source = source, seedArgb = seed, styleName = style)
     }
 
+    /** 冷启动时同步读回的液态玻璃三元组。理由见 [liquidGlass] 的说明。 */
+    data class MirroredGlass(
+        val enabled: Boolean,
+        val blurDp: Float,
+        val distortionDp: Float,
+    )
+
+    /**
+     * 同步读回液态玻璃设置。只给 `MainActivity` 的 `collectAsStateWithLifecycle(initialValue = …)` 用，
+     * 与 [mirroredTheme] 同一角色。镜像为空时就是默认值（关 + 20 + 30）。
+     */
+    fun mirroredGlass(): MirroredGlass = MirroredGlass(
+        enabled = themeMirror.getBoolean(MIRROR_GLASS, false),
+        blurDp = themeMirror.getFloat(MIRROR_GLASS_BLUR, DEFAULT_GLASS_BLUR_DP)
+            .coerceIn(GLASS_BLUR_RANGE),
+        distortionDp = themeMirror.getFloat(MIRROR_GLASS_DISTORTION, DEFAULT_GLASS_DISTORTION_DP)
+            .coerceIn(GLASS_DISTORTION_RANGE),
+    )
+
     private companion object {
         const val MIRROR_MODE = "mode"
         const val MIRROR_SOURCE = "source"
         const val MIRROR_SEED = "seed"
         const val MIRROR_STYLE = "style"
+        const val MIRROR_GLASS = "glass"
+        const val MIRROR_GLASS_BLUR = "glass_blur"
+        const val MIRROR_GLASS_DISTORTION = "glass_distortion"
 
         /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */
         const val MIRROR_LEGACY_PALETTE = "palette"

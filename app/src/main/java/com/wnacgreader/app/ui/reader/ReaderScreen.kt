@@ -51,6 +51,9 @@ import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.theme.Motion
+import com.wnacgreader.app.ui.theme.glassActive
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -307,10 +310,33 @@ private fun ReaderContent(
     )
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
+        // 液态玻璃的源层：两条栏要模糊的就是**底下的页图**。
+        //
+        // ⚠️ 只在「玻璃开着**且**控制栏可见」时才挂这个节点。录制是每帧的真实开销，
+        // 而阅读器最常见的状态恰恰是控制栏收起（沉浸读图）—— 那时一个采样方都没有，
+        // 挂上去纯属白录。切显隐时节点进出会作废并重录一次，那是可接受的。
+        //
+        // ⚠️ 挂在这一层（`graphicsLayer` **之外**）而不是内容层之内：内容层带着
+        // 进场的缩放变换，`layerBackdrop` 的录制边界算的是节点的**布局尺寸**（不含缩放），
+        // 套在变换里面会让采样位置对不上。
+        val glassOn = glassActive()
+        val readerBackdrop = rememberLayerBackdrop(
+            onDraw = remember { { drawRect(Color.Black); drawContent() } },
+        )
+
         // ⚠️ 缩放只包**内容**，不包下面的控制层 —— 顶栏和底部面板跟着一起缩会显得
         // 整页在晃，而它们是「贴在屏幕边上」的东西。
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (glassOn && chromeVisible) {
+                        Modifier.layerBackdrop(readerBackdrop)
+                    } else {
+                        Modifier
+                    },
+                )
+                .graphicsLayer {
                 scaleX = enterScale
                 scaleY = enterScale
                 alpha = enterAlpha
@@ -425,6 +451,7 @@ private fun ReaderContent(
                 onLongClickFavorite = onLongClickFavorite,
                 onAddDownload = onAddDownload,
                 onRemoveDownload = onRemoveDownload,
+                backdrop = readerBackdrop.takeIf { glassOn },
             )
         }
 
@@ -440,6 +467,7 @@ private fun ReaderContent(
                 offline = state.source == PageSource.LOCAL,
                 onSeek = onSeek,
                 onOpenSettings = { showSettings = true },
+                backdrop = readerBackdrop.takeIf { glassOn },
             )
         }
     }

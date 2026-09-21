@@ -38,6 +38,8 @@ import com.wnacgreader.app.ui.ranking.RankingScreen
 import com.wnacgreader.app.ui.ranking.RankingViewModel
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
+import com.wnacgreader.app.ui.theme.glassSolidColor
 
 private enum class HomeTab(val label: String) {
     RECOMMEND("推荐"),
@@ -210,10 +212,24 @@ fun HomeScreen(
  *
  * ⚠️ 形状**故意不取 `AppShapes`**：搜索框是一枚**整胶囊**（M3 的 `CornerFull`），
  * 而项目那套圆角阶梯是「越小越方」（标签 6 / 卡片 12 / 弹层 20），里面没有这一档。
+ *
+ * ## 液态玻璃
+ *
+ * 走的是**玻璃壳**（`appGlass` 不传源层），与顶栏那些图标键同一档 ——
+ * 拿到半透明底 + 高光边 + 外/内阴影。
+ *
+ * ⚠️ **它没有真模糊，而且这不是遗漏**。玻璃只能模糊**它底下**的内容，而首页的
+ * 头部（搜索框 + tab 行）在布局流里、内容在它下面，封面滚不到它底下。要让封面滚过去
+ * 得把整个头部改成浮层，但那样在**分类 / 排行**两页上不成立：那两页的 `ListToolbar`
+ * 钉在列表**上方**（`BrowseScreen` / `RankingScreen` 里的 `Column { ListToolbar; 列表 }`），
+ * 列表视口永远在工具条之下，封面永远到不了搜索框底下。真要做就得把 `ListToolbar`
+ * 也改成浮层、把它的高度并进列表的顶部内边距 —— **参照实现里没有对应做法**
+ * （AVBox 首页既没有 tab 行也没有列表工具条），属于自造机制，所以没有做。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchEntry(onClick: () -> Unit) {
+    val shape = SearchBarDefaults.inputFieldShape
     Surface(
         onClick = onClick,
         modifier = Modifier
@@ -229,9 +245,13 @@ private fun SearchEntry(onClick: () -> Unit) {
             // 48dp：`.claude/rules/ui-design.md` 里「工具条 / 搜索条高 48dp」那一档。
             // ⚠️ 原来这里是 M3 的 `SearchBarDefaults.InputFieldHeight`（**56dp**）——
             // 偏离的是**我们自己的规范**，不是参照实现（参照实现那个还更矮，但它不是 M3）。
-            .height(Sizes.ToolbarHeight),
-        shape = SearchBarDefaults.inputFieldShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            .height(Sizes.ToolbarHeight)
+            .appGlass(
+                shape = shape,
+                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        shape = shape,
+        color = glassSolidColor(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Row(
             modifier = Modifier

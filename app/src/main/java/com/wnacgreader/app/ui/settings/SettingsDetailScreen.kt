@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.settings
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,9 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
 import com.wnacgreader.app.data.prefs.AppLockState
+import com.wnacgreader.app.data.prefs.GLASS_BLUR_RANGE
+import com.wnacgreader.app.data.prefs.GLASS_DISTORTION_RANGE
 import com.wnacgreader.app.data.prefs.LockMethod
 import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.ThemeSource
+import com.wnacgreader.app.ui.common.AppTextButton
 import com.wnacgreader.app.ui.common.AppTopBar
 import com.wnacgreader.app.ui.common.CapsuleSegmentedButton
 import com.wnacgreader.app.ui.common.SegmentOption
@@ -61,6 +66,8 @@ import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsContentCard
 import com.wnacgreader.app.ui.common.SettingsGroup
+import com.wnacgreader.app.ui.common.SettingsHeaderCard
+import com.wnacgreader.app.ui.common.SettingsSliderRow
 import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.lock.LockSetupScreen
 import com.wnacgreader.app.ui.lock.rememberBiometricUnlock
@@ -73,6 +80,7 @@ import com.wnacgreader.app.ui.theme.paletteStyleOf
 import com.wnacgreader.app.ui.theme.rawColorSchemeFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * 设置二级页的分发。每个分支对应一个独立页面，各页自带头栏（返回 + 标题 + 自身动作）。
@@ -112,10 +120,12 @@ fun SettingsDetailScreen(
 // ---------------- 外观 ----------------
 
 /**
- * 主题页。取自 AVBox `ThemeSettingsPage`，**去掉液态玻璃那一组**（本项目没有对应依赖）。
+ * 主题页。取自 AVBox `ThemeSettingsPage`。
  *
- * 五件套自上而下：主题模式 → 自定义主题开关 → 预设色卡 → 自定义颜色 → 配色风格。
- * 后三项在「自定义主题」关闭（= 跟随系统取色）时整卡置灰，见 [ThemeCard] 的 `enabled`。
+ * 两组自上而下：
+ * 1. 五件套 —— 主题模式 → 自定义主题开关 → 预设色卡 → 自定义颜色 → 配色风格。
+ *    后三项在「自定义主题」关闭（= 跟随系统取色）时整卡置灰，见 [ThemeCard] 的 `enabled`。
+ * 2. 液态玻璃（[GlassBlock]）—— 与配色来源无关，所以**不受**上面那个开关门禁。
  */
 @Composable
 private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
@@ -191,6 +201,8 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
+
+            GlassBlock(viewModel = viewModel)
         }
     }
 
@@ -228,6 +240,75 @@ private fun ThemeCard(
         verticalPadding = Spacing.lg,
         content = content,
     )
+}
+
+/**
+ * 液态玻璃。**默认关** —— 玻璃每帧要把源层录进离屏图层再跑一遍折射 shader，
+ * 代价只应该由主动打开它的用户付。
+ *
+ * 取自 AVBox `ThemeSettingsPage` 的液态玻璃那一组，但**只有一个总开关**：
+ * 它那边是「底部导航 / 应用控件」两个作用域开关，本项目的玻璃面是写死的几处
+ * （底栏、浮动小件、顶栏、阅读器两条栏），拆开关只会多出「开了一半」的中间态。
+ *
+ * ⚠️ 模糊要 Android 12（API 31）、折射要 13（API 33）。低于 12 时整组禁用 ——
+ * 说明只写一次，就在头卡副标题里，别再往开关或滑杆行上搬。
+ */
+@Composable
+private fun GlassBlock(viewModel: SettingsViewModel) {
+    val enabled by viewModel.liquidGlass.collectAsStateWithLifecycle()
+    val blur by viewModel.glassBlur.collectAsStateWithLifecycle()
+    val distortion by viewModel.glassDistortion.collectAsStateWithLifecycle()
+
+    // Android 12 以下没有 `RenderEffect`，玻璃整块退成实心，开关拨了也没有任何变化。
+    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    // 滑杆拖动期间用草稿值，松手才落盘（同 [StorageScreen] 的缓存上限）。
+    var blurDraft by remember(blur) { mutableFloatStateOf(blur) }
+    var distortionDraft by remember(distortion) { mutableFloatStateOf(distortion) }
+    val slidersEnabled = supported && enabled
+
+    SettingsGroup {
+        SettingsHeaderCard(
+            position = SettingsCardPosition.FIRST,
+            title = "液态玻璃",
+            subtitle = "模糊底下的内容。Android 12 及以上支持模糊，13 起才有折射。",
+            action = {
+                AppTextButton(onClick = viewModel::resetGlassStrength) {
+                    Text("恢复默认")
+                }
+            },
+        )
+        SettingsCard(SettingsCardPosition.MIDDLE) {
+            SettingsSwitchRow(
+                title = "液态玻璃效果",
+                checked = enabled,
+                enabled = supported,
+                onCheckedChange = viewModel::setLiquidGlass,
+            )
+        }
+        SettingsCard(SettingsCardPosition.MIDDLE) {
+            SettingsSliderRow(
+                title = "模糊",
+                value = blurDraft,
+                valueText = "${blurDraft.roundToInt()}dp",
+                valueRange = GLASS_BLUR_RANGE,
+                enabled = slidersEnabled,
+                onValueChange = { blurDraft = it },
+                onValueChangeFinished = { viewModel.setGlassBlur(blurDraft) },
+            )
+        }
+        SettingsCard(SettingsCardPosition.LAST) {
+            SettingsSliderRow(
+                title = "扭曲",
+                value = distortionDraft,
+                valueText = "${distortionDraft.roundToInt()}dp",
+                valueRange = GLASS_DISTORTION_RANGE,
+                enabled = slidersEnabled,
+                onValueChange = { distortionDraft = it },
+                onValueChangeFinished = { viewModel.setGlassDistortion(distortionDraft) },
+            )
+        }
+    }
 }
 
 /** 深浅模式。三段互斥、需一眼看全，用分段控件而非抽屉。 */

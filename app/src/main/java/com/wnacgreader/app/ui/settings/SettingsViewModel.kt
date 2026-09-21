@@ -18,6 +18,8 @@ import com.wnacgreader.app.data.net.LinesUiState
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.BackupStamp
 import com.wnacgreader.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
+import com.wnacgreader.app.data.prefs.DEFAULT_GLASS_BLUR_DP
+import com.wnacgreader.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
 import com.wnacgreader.app.data.prefs.DEFAULT_THEME_SEED_ARGB
 import com.wnacgreader.app.data.prefs.DEFAULT_THEME_STYLE
 import com.wnacgreader.app.data.prefs.LockMethod
@@ -150,6 +152,33 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemeStyle(name: String) {
         viewModelScope.launch { container.settings.setThemeStyle(name) }
+    }
+
+    /** 液态玻璃总开关。`MainActivity` 订阅着这个 Flow，写入后下一帧自行生效。 */
+    val liquidGlass: StateFlow<Boolean> = container.settings.liquidGlass
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val glassBlur: StateFlow<Float> = container.settings.glassBlur
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_GLASS_BLUR_DP)
+
+    val glassDistortion: StateFlow<Float> = container.settings.glassDistortion
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_GLASS_DISTORTION_DP)
+
+    fun setLiquidGlass(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setLiquidGlass(enabled) }
+    }
+
+    fun setGlassBlur(dp: Float) {
+        viewModelScope.launch { container.settings.setGlassBlur(dp) }
+    }
+
+    fun setGlassDistortion(dp: Float) {
+        viewModelScope.launch { container.settings.setGlassDistortion(dp) }
+    }
+
+    /** 两个强度一次回到默认值。不动总开关。 */
+    fun resetGlassStrength() {
+        viewModelScope.launch { container.settings.resetGlassStrength() }
     }
 
 

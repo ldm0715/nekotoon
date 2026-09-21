@@ -46,6 +46,7 @@ import com.wnacgreader.app.data.prefs.ThemeMode
 import com.wnacgreader.app.data.prefs.ThemeSource
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.ui.common.AppTopBar
+import com.wnacgreader.app.ui.common.LocalBottomBarOverlap
 import com.wnacgreader.app.ui.common.SettingsCard
 import com.wnacgreader.app.ui.common.SettingsCardPosition
 import com.wnacgreader.app.ui.common.SettingsGroup
@@ -98,10 +99,11 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.weight(1f),
             // ⚠️ 左右 16dp 由**页面**提供，`SettingsCard` 不自带边距。
+            // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
             contentPadding = PaddingValues(
                 start = Spacing.lg,
                 end = Spacing.lg,
-                bottom = Spacing.xl,
+                bottom = Spacing.xl + LocalBottomBarOverlap.current,
             ),
             // 组间 28dp，与组内 2dp 缝隙共同构成分组的唯一间距信号。
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),

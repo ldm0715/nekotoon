@@ -1,5 +1,7 @@
 package com.wnacgreader.app.ui.common
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,17 +18,26 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.wnacgreader.app.data.prefs.AlbumViewMode
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
 import com.wnacgreader.app.ui.theme.cardContainer
+import com.wnacgreader.app.ui.theme.glassActive
+import com.wnacgreader.app.ui.theme.glassSolidBorder
 
 /**
  * 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。
@@ -187,12 +198,19 @@ fun ListToolbar(
  * ⚠️ 要加回来的话，**必须**显式传 `Modifier.size(Sizes.IconInline)`，
  * 别让 M3 的 18dp 漏进来。
  *
- * ## 选中色不传
+ * ## 两个态的底色都由玻璃那层画，但**体色只有一种**
  *
- * `FilterChipDefaults.filterChipColors()` 的选中容器色就是 `secondaryContainer`
- * （全 App「筛选生效中」的统一 token），未选中则是 `outlineVariant` 描边 + 透明底。
- * 都不该改：前者保证跨页一致，后者是 M3 对「未选中的筛选项」的定义 ——
- * **未选中态本来就是中性的**，不上色不是漏了。
+ * 这个 chip 永远在显示一个「当前取值」——「全部分類」「默认」本身就是被选中的那一个，
+ * 不是「没选」。所以它两个态都有底，而玻璃模式下**两个态的体都是中性玻璃**
+ * （`cardContainer`）；**选中改由一圈强调色的细边 + 标签字重表达**。
+ *
+ * ⚠️ 为什么选中不填强调色：体色填了色就成了「一块有色的玻璃」，玻璃质感在那一档就没了；
+ * 而「把色填淡」在**浅色主题下做不到** —— 页面底是 tone 95 / 彩度 6（`remapNeutrals`
+ * 钉死的），半浓度的 `secondaryContainer` 压到 45% 透明后大约是 tone 95 / 彩度 7，
+ * **和页面同色，等于看不见**。所以颜色只能从「面」挪到「边」上去，那里占的面积最小。
+ *
+ * chip 自己**两个态都不画容器**（都传 `Color.Transparent`），否则不透明的那一层会把玻璃盖住。
+ * 玻璃关着时回落到改造前的样子：未选中 `cardContainer`、选中实心 `secondaryContainer`。
  */
 @Composable
 private fun FilterChipButton(
@@ -200,33 +218,78 @@ private fun FilterChipButton(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        // 未选中也**有底**：这个 chip 永远在显示一个「当前取值」——「全部分类」「默认」
-        // 本身就是被选中的那一个，不是「没选」。所以它的底是恒有的中性浮起面，
-        // 与同排那三个图标键同一种。
-        // 高亮（`secondaryContainer`，不传即默认）仍**只**标「偏离了默认值」——
-        // 底色和选中色是两件事，别再把它们绑在一起。
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.cardContainer,
-        ),
-        label = {
-            // **不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
-            // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
-            // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    // 液态玻璃画在**外层这个 `Box`** 上，**不画在 `FilterChip` 的 `modifier` 上**。
+    //
+    // ⚠️ `FilterChip` 内部走的是 `Surface(selected =, onClick =, …)`（M3 `Chip.kt`），
+    // 那个重载会自己插一个 `minimumInteractiveComponentSize()`，而它量的是
+    // `max(内容, 48dp)` **并把这个撑大后的尺寸报给上层**。玻璃若挂在 chip 的 `modifier` 上
+    // （即在它之外）就会量到 48dp，而 chip 自己的底色（在它之内）量到真实的 32dp ——
+    // 短边小于 48dp 的面上会画出**两个同心药丸**。所以分两步：
+    //   ① 把 chip 内部那个 MIS 关掉（`provides 0.dp`），它的尺寸就只剩真实值；
+    //   ② 48dp 的槽位改由外层 `Box` 的 MIS 提供，而它**必须写在 provider 之外** ——
+    //      写进里面会读到 0.dp 一起失效（踩过：按钮会挤成一排）。
+    //
+    // 形状取 `FilterChipDefaults.shape`（chip 自己的）而不是 `AppShapes.Chip`：玻璃面与
+    // chip 容器的圆角必须完全重合，差 2dp 就会在四角露出两层边。
+    val shape = FilterChipDefaults.shape
+    val glassOn = glassActive()
+    // 体色：只有「**没开玻璃** + 选中」这一格用强调色容器（那正是改造前的样子）。
+    // 玻璃模式下**两个态都是中性玻璃体** —— 选中改由下面那圈边表达。理由见类注释。
+    val body = if (selected && !glassOn) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.cardContainer
+    }
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .appGlass(
+                shape = shape,
+                bodyColor = body,
+                minDimension = Sizes.ChipHeight,
+            ),
+    ) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+            FilterChip(
+                selected = selected,
+                onClick = onClick,
+                // 底一律由上面那层玻璃画，所以 chip 自己**两个态都不画容器** ——
+                // 少一层不透明的底，底下那层玻璃才有意义。关着玻璃时回落的也是
+                // `body` 那一档实心色，与改造前逐像素一致。
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color.Transparent,
+                    selectedContainerColor = Color.Transparent,
+                ),
+                border = when {
+                    // 玻璃模式：选中 = **一圈强调色的细边**。
+                    glassOn && selected -> BorderStroke(
+                        Sizes.Stroke,
+                        MaterialTheme.colorScheme.primary,
+                    )
+
+                    // 未选中：走通用规则（浅色下撤掉、深色下留着，理由见 `glassSolidBorder`）。
+                    else -> glassSolidBorder(
+                        FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                    )
+                },
+                label = {
+                    // **不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
+                    // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
+                    // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
+                // 开关型的 chip（下载页那种）不要照抄这个。
+                trailingIcon = {
+                    Icon(imageVector = Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                },
             )
-        },
-        // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
-        // 开关型的 chip（下载页那种）不要照抄这个。
-        trailingIcon = {
-            Icon(imageVector = Icons.Filled.KeyboardArrowDown, contentDescription = null)
-        },
-    )
+        }
+    }
 }

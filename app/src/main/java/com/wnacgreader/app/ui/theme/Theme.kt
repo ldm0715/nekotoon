@@ -39,6 +39,7 @@ fun WnacgReaderTheme(
     source: ThemeSource = ThemeSource.CUSTOM,
     seedArgb: Int = DefaultSeedArgb,
     style: PaletteStyle = DefaultPaletteStyle,
+    glass: GlassConfig = GlassConfig.Disabled,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -55,6 +56,8 @@ fun WnacgReaderTheme(
         // CompositionLocal —— 见 SpeedColors 的说明。
         CompositionLocalProvider(
             LocalSpeedColors provides if (darkTheme) DarkSpeedColors else LightSpeedColors,
+            // 液态玻璃的配置。同样没有 M3 槽位可挂，走 CompositionLocal —— 见 Glass.kt。
+            LocalGlass provides glass,
         ) {
             // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
             //

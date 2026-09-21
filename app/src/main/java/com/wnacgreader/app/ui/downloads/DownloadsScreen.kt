@@ -46,6 +46,7 @@ import com.wnacgreader.app.data.db.DownloadEntity
 import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.EmptyBox
+import com.wnacgreader.app.ui.common.LocalBottomBarOverlap
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.lightButtonBorder
 import com.wnacgreader.app.ui.common.SecondaryButton
@@ -152,11 +153,13 @@ fun DownloadsScreen(
                     // 底部留的不是页面边距，是浮起舱**塌缩态**占掉的那一条：
                     // 钮离底 12 + 钮高 48 + 一点呼吸。展开态会盖住最后两行 —— 浮层的正常行为，
                     // 那时用户在操作菜单，不在看那两行；按展开态留会让底部常年空掉一大块。
+                    // 再加一层底栏浮层压住的高度（二级页里是 0）。
                     contentPadding = PaddingValues(
                         start = Spacing.lg,
                         top = Spacing.lg,
                         end = Spacing.lg,
-                        bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm,
+                        bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm +
+                            LocalBottomBarOverlap.current,
                     ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
@@ -211,8 +214,12 @@ fun DownloadsScreen(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        // 右 16 与底栏胶囊右缘齐；底 12 与胶囊自己离屏幕底的距离同值
-                        .padding(end = Spacing.lg, bottom = Spacing.md),
+                        // 右 16 与底栏胶囊右缘齐；底距 = 胶囊自己离屏幕底的距离 + 胶囊高，
+                        // 也就是让它停在**胶囊上方**同样的 12dp 处（二级页里这一项是 0）。
+                        .padding(
+                            end = Spacing.lg,
+                            bottom = Spacing.md + LocalBottomBarOverlap.current,
+                        ),
                 )
             }
         }

@@ -32,6 +32,7 @@ import com.wnacgreader.app.ui.common.Emphasis
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.LoadingBox
+import com.wnacgreader.app.ui.common.LocalBottomBarOverlap
 import com.wnacgreader.app.ui.common.PullableState
 import com.wnacgreader.app.ui.common.SectionHeader
 import com.wnacgreader.app.ui.common.isolateHorizontalScroll
@@ -107,7 +108,11 @@ fun RecommendPane(
                 modifier = Modifier.fillMaxSize(),
                 // 顶部 16dp：tab 条的指示器就画在它自己那 48dp 的**下边缘**上，
                 // 内容贴着它起头（原来 8dp）会像从 tab 缝里挤出来的。
-                contentPadding = PaddingValues(top = Spacing.lg, bottom = Spacing.lg),
+                // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
+                contentPadding = PaddingValues(
+                    top = Spacing.lg,
+                    bottom = Spacing.lg + LocalBottomBarOverlap.current,
+                ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xl),
             ) {
                 items(state.sections, key = { "${it.cate_id}-${it.title}" }) { section ->

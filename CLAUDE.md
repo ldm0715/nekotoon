@@ -12,6 +12,8 @@ wnacgReader —— Kotlin + Jetpack Compose 的 wnacg 第三方 Android 客户�
 - **只用 Material 3**（`androidx.compose.material3`）。禁止引入 Material 2 的依赖或组件；
   `androidx.compose.material.icons.*` 是图标资源库，是唯一允许的 `compose.material` 前缀。
 - **零阴影**：层次只靠明度差。禁止 `elevation` / `tonalElevation`。
+  唯一例外：液态玻璃（`ui/theme/Glass.kt`，主题页里默认关的开关）自带高光边与外/内阴影，
+  那是参照实现 AVBox 的形态，不要按本条把它删掉。
 - 页面内不得书写 dp / sp / 颜色 / 时长字面量，一律取 `ui/theme/` 的 token
   （`Spacing` · `Sizes` · `AppShapes` · `AppTypography` · `Motion`）。
 - 封面只能走 `ui/common/AlbumCover.kt`；页图只能走 `ui/common/ReaderPageImage.kt`；

@@ -421,11 +421,12 @@ fun AlbumList(
         modifier = modifier.fillMaxSize(),
         // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
         // chip 与第一张卡片之间那 16dp（见 `ListToolbar` 的「上下留白是两边分着给的」）。
+        // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
         contentPadding = PaddingValues(
             start = Spacing.lg,
             top = Spacing.sm,
             end = Spacing.lg,
-            bottom = Spacing.lg,
+            bottom = Spacing.lg + LocalBottomBarOverlap.current,
         ),
         // 每行是一张**独立**的 12dp 圆角卡，行间 8dp。
         // 原来是「整列一张大卡 + 2dp 缝」（外角 12 / 内角 4），一屏排下来像一堵墙。

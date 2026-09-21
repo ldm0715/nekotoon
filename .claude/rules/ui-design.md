@@ -70,6 +70,55 @@
 
 - **全项目零阴影**：层次只靠明度差。禁止 `elevation` / `tonalElevation`
   （后者会把 `surfaceTint` = primary 染上来）。
+  **唯一例外是液态玻璃**：`Modifier.appGlass`（`ui/theme/Glass.kt`）画的面自带一圈高光边
+  与外阴影 + 内阴影，那是参照实现 AVBox 的 `glassSurface` 的形态。玻璃由主题页里
+  一个**默认关**的开关控制，关着时全部退回本文档其余规则描述的样子。
+
+### 液态玻璃
+
+- **唯一入口 `Modifier.appGlass(shape, bodyColor, backdrop, minDimension)`**（`ui/theme/Glass.kt`）。
+  任何页面都不得直接调 `drawBackdrop` / `blur` / `lens`。
+- 三种落法：**有源层**（真模糊，玻璃底下必须压着会滚动的内容）／**空源层**（玻璃壳，
+  浮在已处理过的内容上的小件走这条）／**开关关着或 Android 12 以下**（退回 `bodyColor`
+  不透明那一档，也就是改造前的观感）。
+- ⚠️ **空源层只跑 `blur()`**：`vibrancy()` 会给 `blur()` 铺好一个已存在的 `renderEffect`，
+  于是 `blur()` 走 `edgeTreatment != Clamp || renderEffect != null` 那一支，把 **`padding`
+  撑成模糊半径**（默认 20dp）。而 `padding` 决定源层被放大到「节点 + 2×padding」再整体画出来 ——
+  **凭空多出一圈绘制范围**（表现为面上多一圈贴着内容的矩形线）。`lens()` 同理（空源层没得可折射）。
+  **但 `blur()` 必须留着**：换配色时玻璃能不能及时重绘就靠它每次生成的新 `RenderEffect`。
+- ⚠️ **体色 / 染层颜色必须在绘制期按快照状态读**（`rememberUpdatedState(...).value`），
+  不能只用闭包捕获。库里那四个节点只有 `DrawBackdropNode` 保留了 `shouldAutoInvalidate`
+  默认的 true，**绘制期读状态是 Compose 保证的失效路径**（值一变只失效绘制、不重组）——
+  这是玻璃跟着配色走的唯一可靠办法。只捕获值时的症状是「换了配色玻璃还是旧色，点一下才变」。
+- **边饰按短边等比缩放**（`GlassEdgeReference` = `Sizes.TouchTarget` = 48dp）：
+  高光边 / 外阴影 / 内阴影在参照实现里是绝对尺寸，只有 ≥ 48dp 的面才原样用；
+  更小的面（32dp 的图标键）必须把 `size` 传进 `minDimension`，否则会读成两个同心圆。
+- **体色带一点配色**（`surfaceTint` 淡淡叠在中性底上）。玻璃是全 App 唯一会大面积铺开的面，
+  用中性族槽位的话换「配色风格」它纹丝不动 —— 同 `SettingsValueBadge` 那条注释记的坑。
+  用 `surfaceTint`（= 强调色）而**不是** `secondaryContainer`：后者是底栏「选中 tab」指示器的
+  颜色，撞上就分不出选中态了。
+- API 门槛：模糊要 **31**、折射（AGSL）要 **33**。minSdk 26 —— 低于 31 整块退成实心。
+- 底层是一个**本地 vendor 的库**（`libs/backdrop/`，fork 自 `io.github.kyant0:backdrop`）。
+  它的版本约束与**四处对上游的偏离**见 `libs/backdrop/build.gradle.kts` 头部，**不要顺手升级**。
+- **给玻璃面让位**：`Surface` 的 `color` / `border` 要用 `glassSolidColor` / `glassSolidBorder`
+  包一层，否则不透明底会画在玻璃之上（玻璃在修饰符链外侧）。
+- ⚠️ **别把玻璃挂在 M3 的「可点击 `Surface`」上**：那三个带 `onClick` / `selected` 的重载
+  内部会插一个 `minimumInteractiveComponentSize()`，而它量的是 `max(内容, 48dp)` **并把这个
+  撑大后的尺寸报给上层** —— 玻璃在它之外量到 48dp、它自己的底色在它之内量到真实尺寸，
+  短边小于 48dp 的面上就画出**两个同心圆**（`IconButtonSurface` 踩过）。
+  正解是「不带 `onClick` 的 `Surface` + 自己挂手势」，同第五节第 4 条。
+  `FilterChip` 这种绕不开的（它自己就是那个 `Surface`），把它的 MIS 关掉
+  （`LocalMinimumInteractiveComponentSize provides 0.dp`）—— ⚠️ **48dp 的槽位必须由
+  provider *之外*的一个 MIS 提供**，写进里面会一起失效（按钮会挤成一排，踩过）。
+- **玻璃面「选中 / 生效」不填色，改画一圈强调色的细边**（`primary` + `Sizes.Stroke`，见
+  `ListToolbar.FilterChipButton`）。理由：体色一填色那块就不是玻璃了；而「填淡一点」在
+  **浅色主题下做不到** —— 页面底是 tone 95 / 彩度 6（`remapNeutrals` 钉死的），
+  半浓度的 `secondaryContainer` 压到 45% 透明后约 tone 95 / 彩度 7，与页面同色。
+  颜色只能从「面」挪到「边」上。非玻璃档仍按本节的 `secondaryContainer` 实心走。
+- **底栏是浮层**，页面让出的高度走 `LocalBottomBarOverlap`（`Sizes.NavBarOverlap` = 76dp）；
+  二级页是 0。原因与接法见 `AppNav.kt` 的 `TabBar` / `BottomBarOverlap.kt`。
+- **浮层类的玻璃面底下必须有内容可滚**：底栏是浮层（`LocalBottomBarOverlap` = 76dp）；
+  顶栏的图标键、浮动操作条走玻璃壳。
 - 深色页面底**不用纯黑**（tone 6）。
 - **一套配色内只有一个强调色**：按钮 / chip / 底栏 / 设置行的「选中」必须同色。
 - **药丸的「底色」与「选中色」是两件事。**

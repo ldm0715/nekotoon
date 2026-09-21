@@ -99,6 +99,7 @@ fun SettingsSliderRow(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     valueText: String? = null,
@@ -114,7 +115,7 @@ fun SettingsSliderRow(
                 .padding(horizontal = Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RowTitle(title = title, enabled = true, modifier = Modifier.weight(1f))
+            RowTitle(title = title, enabled = enabled, modifier = Modifier.weight(1f))
             if (valueText != null) {
                 Spacer(Modifier.width(Spacing.lg))
                 SettingsValueBadge(valueText)
@@ -124,6 +125,9 @@ fun SettingsSliderRow(
             value = value,
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
+            // ⚠️ 必须真的把 `enabled` 传给滑杆：卡片那层 alpha 0.45 只改观感，
+            // 不拦输入，灰掉的滑杆照样能拖。
+            enabled = enabled,
             valueRange = valueRange,
             steps = steps,
             modifier = Modifier

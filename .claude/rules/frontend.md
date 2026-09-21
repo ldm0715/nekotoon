@@ -81,6 +81,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
 | `Buttons.kt` | 全部按钮 |
 | `AppTopBar` | 全部二级页顶栏 |
+| `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
 | `PagerSwitch.switchTo` | 切换 pager 的统一入口 |
 

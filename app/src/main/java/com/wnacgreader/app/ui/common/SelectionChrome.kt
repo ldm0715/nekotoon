@@ -28,7 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.appGlass
 import com.wnacgreader.app.ui.theme.cardContainer
+import com.wnacgreader.app.ui.theme.glassSolidBorder
+import com.wnacgreader.app.ui.theme.glassSolidColor
 
 /**
  * 多选态的工具条：**已选 N 项 · 全选 / 取消全选 · 退出**。
@@ -111,11 +114,18 @@ fun SelectionToolbar(
 @Composable
 private fun SelectionCountPill(count: Int, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier,
+        // 底色与描边交给 `appGlass`（玻璃壳 —— 它浮在列表之上，没有独立源层）。
+        modifier = modifier.appGlass(
+            shape = AppShapes.Chip,
+            bodyColor = MaterialTheme.colorScheme.cardContainer,
+            minDimension = Sizes.ChipHeight,
+        ),
         shape = AppShapes.Chip,
-        color = MaterialTheme.colorScheme.cardContainer,
+        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        border = glassSolidBorder(
+            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        ),
     ) {
         Box(
             modifier = Modifier
@@ -164,10 +174,21 @@ fun SelectionActionBar(
 ) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(
-            modifier = Modifier.padding(end = Spacing.lg, bottom = Spacing.md),
+            // 底距 = 胶囊自己离屏幕底的距离 + 一层底栏的高度，让它停在**胶囊上方**。
+            // 本条只在 tab 层出现（书架两列 / 下载页），所以 `LocalBottomBarOverlap` 非零；
+            // 但走 token 而不是写死，将来挪去二级页也不会突然被底栏压住。
+            // 形状、底色、描边交给 `appGlass`（浮在列表之上，没有独立源层 → 玻璃壳）。
+            modifier = Modifier
+                .padding(end = Spacing.lg, bottom = Spacing.md + LocalBottomBarOverlap.current)
+                .appGlass(
+                    shape = RoundedCornerShape(percent = 50),
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                ),
             shape = RoundedCornerShape(percent = 50),
-            color = MaterialTheme.colorScheme.cardContainer,
-            border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            border = glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = Spacing.xs),
