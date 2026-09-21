@@ -66,7 +66,8 @@ private enum class Stage {
  * 总开关代表「有没有锁」，所以在真正存下凭据之前它只是一段临时状态（[pendingEnable]）。
  *
  * ⚠️ **已设置过时必须先验证原凭据** —— 否则持有已解锁设备者可直接进入设置关闭该锁；
- * 连续失败 5 次退出本页。整个流程仅在最后一步落盘，返回键一律直接退出。
+ * 连续失败 5 次退出本页。整个流程仅在最后一步落盘。
+ * 返回键（顶栏箭头与系统键同源）先把流程往回退一步，退到「选择方式」再按才离开本页。
  *
  * @param current 当前凭据；`null` 表示尚未设置。
  * @param onSave [secret] 为 PIN 原文，或手势的 [encodePattern] 结果。
@@ -105,12 +106,33 @@ fun LockSetupScreen(
     var verifying by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    BackHandler(onBack = onBack)
-
     fun clearInput() {
         pin = ""
         path = emptyList()
     }
+
+    /**
+     * 返回。**先把设置流程往回退一步，退到头才离开本页。**
+     *
+     * 输入到一半按返回直接弹掉整个 `settings/app-lock`，用户会掉回设置首页 ——
+     * 想改个解锁方式就得从头再进来一次。顶栏箭头与系统返回键共用这一个出口。
+     *
+     * [Stage.VERIFY] 不退：退回去等于绕过「已设锁必须先验证旧凭据」。
+     */
+    fun back() {
+        when (stage) {
+            Stage.ENTER, Stage.CONFIRM -> {
+                firstSecret = null
+                clearInput()
+                error = null
+                stage = Stage.CHOOSE
+            }
+
+            Stage.VERIFY, Stage.CHOOSE -> onBack()
+        }
+    }
+
+    BackHandler(onBack = { back() })
 
     /** 单次输入完成。PIN 满六位与手势抬手均进入此处。 */
     fun accept(secret: String) {
@@ -186,7 +208,7 @@ fun LockSetupScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = "启动密码")
+        AppTopBar(onBack = { back() }, title = "启动密码")
 
         if (stage == Stage.CHOOSE) {
             ChooseStage(
