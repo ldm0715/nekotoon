@@ -1,0 +1,142 @@
+package com.wnacgreader.app.ui.downloads
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.wnacgreader.app.ui.common.IconButtonSurface
+import com.wnacgreader.app.ui.theme.Motion
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.Spacing
+
+/** 展开态把 ＋ 转成 ×：45° 是这两个字形之间的唯一角度。 */
+private const val GLYPH_TURN = 45f
+
+/**
+ * 队列级操作的**浮起舱**：右下角一枚圆钮，点开向上浮出两枚图标圆钮。
+ *
+ * 这两个动作管的是**整条队列**，和逐行的开始 / 暂停不是一层级。收进浮层之后
+ * 列表独占整屏，整页操作挪到拇指够得着的一角。
+ *
+ * ## 只有图标，没有文字
+ *
+ * 三件东西（开关 / 多选 / 触发）形状相同、只靠图标区分，所以
+ * **每一枚的 `contentDescription` 就是它的名字** —— 不是可省的装饰。
+ *
+ * ## 队列开关是**同一个按钮的两种状态**
+ *
+ * 不再分成「全部开始」「全部暂停」两个按钮：整条队列不是开着就是停着，
+ * 一枚按钮画当前**能做的那个动作**（[allRunning] 为真画 ⏸，否则画 ▶）。
+ * 这样不用读文字也一眼看懂。
+ *
+ * ## 为什么自绘而不是用 M3 的 FAB 菜单
+ *
+ * 本项目**零阴影**（层次只靠明度差），而 M3 的 FAB 自带 elevation。浮起手法
+ * 逐字照抄 12dp 下面那条底栏胶囊：`cardContainer` 底 + `outlineVariant` 细描边，
+ * **没有任何 elevation**。
+ *
+ * @param expanded 展开态由调用方持有 —— 它还要能因滚动 / 进多选而**强制收起**。
+ * @param allRunning 整条队列是不是都在跑。**调用方保证只在队列非空时渲染本组件**，
+ *   所以这个值可以直接由「没有任何一条能开始」推出，见 `DownloadStatus.canStart`。
+ */
+@Composable
+internal fun QueueActionsMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    allRunning: Boolean,
+    onToggleQueue: () -> Unit,
+    onSelectMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 图标旋转是小元素的位移，取不过冲的 Snappy（同底栏那个选中指示器）
+    val turn by animateFloatAsState(
+        targetValue = if (expanded) GLYPH_TURN else 0f,
+        animationSpec = Motion.Snappy,
+        label = "queueActionsGlyph",
+    )
+
+    Column(
+        modifier = modifier,
+        // 右对齐：两枚圆钮与触发钮共用一条竖轴
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        // ⚠️ 声明在触发钮**之前**：`Column` 的绘制顺序跟着子项顺序，
+        // 于是圆钮是从触发钮**背后**钻出来的，不盖住它的点击区。
+        //
+        // 这里的 `AnimatedVisibility` 是 `ColumnScope` 版，除了 slide 还会叠一段
+        // `expandVertically` 的**尺寸**动画 —— 正好：容器边长边升，比单纯位移更像
+        // 「从钮背后长出来」。容器下沿钉住（外层 `align(BottomEnd)`），所以触发钮不动。
+        AnimatedVisibility(
+            visible = expanded,
+            enter = slideInVertically(Motion.settleOffset) { it } + fadeIn(Motion.fade()),
+            exit = slideOutVertically(Motion.settleOffset) { it } + fadeOut(Motion.fade()),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                // 上：队列开关。离手指最远的那一格。
+                RoundAction(
+                    icon = if (allRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (allRunning) "全部暂停" else "全部开始",
+                    onClick = onToggleQueue,
+                )
+
+                // 下：多选。它是**模式开关**不是动作，点完这一舱就收起来（调用方负责收）
+                RoundAction(
+                    icon = Icons.Filled.Checklist,
+                    contentDescription = "多选",
+                    onClick = onSelectMode,
+                )
+            }
+        }
+
+        // 触发钮。三枚**同尺寸**（一律取触达下限 48dp），只靠图标分谁是谁 ——
+        // 形状本来就全一样，尺寸再分档会把「哪一枚是开合开关」变成一个要读的问题。
+        RoundAction(
+            icon = Icons.Filled.Add,
+            contentDescription = if (expanded) "收起队列操作" else "队列操作",
+            onClick = { onExpandedChange(!expanded) },
+            iconModifier = Modifier.rotate(turn),
+        )
+    }
+}
+
+/**
+ * 浮起舱里的三枚是**同一个东西**：48dp 圆形，浮起手法与底栏胶囊同一套。
+ *
+ * 底、描边、触达槽全在 [IconButtonSurface] 里 —— 工具条上那三个键用的是同一个，
+ * 差别只有 `size` 与 `iconSize`（形状也是默认的圆形）。
+ */
+@Composable
+private fun RoundAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    iconModifier: Modifier = Modifier,
+) {
+    IconButtonSurface(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        size = Sizes.TouchTarget,
+        iconSize = Sizes.IconBar,
+        iconModifier = iconModifier,
+    )
+}

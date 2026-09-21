@@ -351,7 +351,9 @@ wnacgReader/
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
         │           │                        找/管弹层：点一行 = 切分组，`⋯` = 重命名/删除）
-        │           ├── downloads/         DownloadsScreen（待下载队列 + 多选 + 全部开始/暂停）
+        │           ├── downloads/         DownloadsScreen（平时**只剩一列队列卡片**，见 queue-actions-dial.md）
+        │           │                      QueueActionsMenu ★ 右下角浮起舱（全部开始 / 全部暂停 / 多选），
+        │           │                        仅「队列非空且非多选态」出现；多选态才挂 SelectionToolbar
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState

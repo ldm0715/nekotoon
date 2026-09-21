@@ -127,7 +127,13 @@ fun CachedTab(
         LazyColumn(
             modifier = modifier.fillMaxSize(),
             // 和 `AlbumList` 一致：每行是一张**独立**的 12dp 圆角卡，行间 8dp。
-            contentPadding = PaddingValues(Spacing.lg),
+            // 上边 8 而不是 16：工具条那一排自己下面已留了 8dp，合起来才是 16dp。
+            contentPadding = PaddingValues(
+                start = Spacing.lg,
+                top = Spacing.sm,
+                end = Spacing.lg,
+                bottom = Spacing.lg,
+            ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             items(items, key = { it.download.aid }) { row ->
@@ -148,7 +154,12 @@ fun CachedTab(
             columns = GridCells.Fixed(DEFAULT_COLUMNS),
             modifier = modifier.fillMaxSize(),
             // 和 `AlbumGrid` 用同一套边距，否则书架这一列会比别的网格胖一圈
-            contentPadding = PaddingValues(Spacing.lg),
+            contentPadding = PaddingValues(
+                start = Spacing.lg,
+                top = Spacing.sm,
+                end = Spacing.lg,
+                bottom = Spacing.lg,
+            ),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {

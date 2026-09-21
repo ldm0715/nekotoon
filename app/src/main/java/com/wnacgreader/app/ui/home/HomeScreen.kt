@@ -219,14 +219,17 @@ private fun SearchEntry(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             // 上 8 / 下 12：**下边留得比上边多**是刻意的 —— 下面紧挨着 tab 条，
-            // 两个横条（56dp 的输入框、48dp 的 tab 条）贴太近会读成一条。
+            // 两个横条贴太近会读成一条。
             .padding(
                 start = Spacing.lg,
                 end = Spacing.lg,
                 top = Spacing.sm,
                 bottom = Spacing.md,
             )
-            .height(SearchBarDefaults.InputFieldHeight),
+            // 48dp：`.claude/rules/ui-design.md` 里「工具条 / 搜索条高 48dp」那一档。
+            // ⚠️ 原来这里是 M3 的 `SearchBarDefaults.InputFieldHeight`（**56dp**）——
+            // 偏离的是**我们自己的规范**，不是参照实现（参照实现那个还更矮，但它不是 M3）。
+            .height(Sizes.ToolbarHeight),
         shape = SearchBarDefaults.inputFieldShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {

@@ -15,25 +15,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,10 +50,9 @@ import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.lightButtonBorder
 import com.wnacgreader.app.ui.common.SecondaryButton
 import com.wnacgreader.app.ui.common.PrimaryButton
-import com.wnacgreader.app.ui.common.TonalButton
+import com.wnacgreader.app.ui.common.SelectionAction
 import com.wnacgreader.app.ui.common.SelectionActionBar
 import com.wnacgreader.app.ui.common.SelectionToolbar
-import com.wnacgreader.app.ui.common.TOOLBAR_HEIGHT
 import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.common.sizeText
 import com.wnacgreader.app.ui.common.statusIcon
@@ -60,6 +60,7 @@ import com.wnacgreader.app.ui.common.statusText
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import kotlinx.coroutines.flow.filter
 
 /**
  * 下载页。底部导航的第三个 tab。
@@ -71,10 +72,16 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 所以这里没有「已下载 / 未下载」的分栏：**能出现在这一页的本来就是未下载的**，
  * 分栏等于给自己出一个永远空一半的选择题。
  *
- * ## 加入队列 ≠ 开始下载
+ * ## 没有页面标题，也没有常驻工具条
  *
- * 详情页那个开关只把书写进队列（状态 `PAUSED`），要在这里点「开始」才真跑。
- * 头部那行说明就是在讲这件事 —— 不写的话用户会以为点了下载没反应。
+ * 大标题去掉了：底部导航的胶囊已经写着「下载」。整页操作（全部开始 / 全部暂停 /
+ * 多选）收进右下角的 `QueueActionsMenu`，队列为空时整舱不出现 —— 于是这一页平时
+ * **只剩一列卡片**。
+ *
+ * ⚠️ 「加入队列 ≠ 开始下载」那句说明**也一起删了**。详情页那个开关只把书写进队列
+ * （状态 `PAUSED`），要在这里点「开始」才真跑。现在靠列表里逐行的开始 / 暂停按钮
+ * 自证；若真出现「点了下载没反应」的反馈，正解是改**详情页那个开关**的文案，
+ * 不是把标题块加回来。
  */
 @Composable
 fun DownloadsScreen(
@@ -89,21 +96,45 @@ fun DownloadsScreen(
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
     var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
 
-    Column(modifier.fillMaxSize()) {
-        DownloadsHeader()
+    // 浮起舱的展开态。临时态归屏幕本地状态，不进 ViewModel —— 同全 App 惯例
+    var menuOpen by remember { mutableStateOf(false) }
 
-        DownloadsToolbar(
-            selecting = state.selecting,
-            selectedCount = state.selectedCount,
-            allSelected = state.allSelected,
-            // 两个谓词就是 DAO 那两条 UPDATE 的 WHERE，见 `DownloadStatus.canStart` / `canPause`
-            canStartAll = state.queue.any { it.download.status.canStart },
-            canPauseAll = state.queue.any { it.download.status.canPause },
-            onStartAll = viewModel::startAll,
-            onPauseAll = viewModel::pauseAll,
-            onToggleSelecting = { viewModel.setSelecting(!state.selecting) },
-            onToggleSelectAll = viewModel::toggleSelectAll,
-        )
+    // ⚠️ 声明在 `if (queue.isEmpty())` 分支**之外**：列表清空再填满时滚动位置不该丢，
+    // 而且下面要用它读「有没有在滚」。
+    val listState = rememberLazyListState()
+
+    // 队列里已经没有「能开始」的了 = 都在跑。
+    // `DownloadStatus.canStart` / `canPause` 在队列范围内正好互补（前者 PAUSED/FAILED/CANCELLED、
+    // 后者 QUEUED/RUNNING，DONE 不会留在队列里），所以「队列开没开」不用另存一个字段 ——
+    // 那个谓词同时就是 DAO 里「全部开始」那条 UPDATE 的 WHERE。
+    val allRunning = !state.queue.any { it.download.status.canStart }
+
+    // 队列空（三个动作全无意义）或多选态（工具条 + 操作条已经接管整页）时整舱不出现
+    val showMenu = state.queue.isNotEmpty() && !state.selecting
+
+    // 舱不出现之后把状态也归零，否则退出多选时它会自己又开着
+    LaunchedEffect(showMenu) { if (!showMenu) menuOpen = false }
+
+    // 列表一开始滚就收起 —— 这是唯一不抢手势的「点外面收起」。
+    // ⚠️ 全屏透明遮罩那条路走不通：它是盖在列表之上的**兄弟节点**，命中测试会停在
+    // 它身上，列表再也收不到 DOWN（同 `PageChrome` 里记的那类坑）。
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .filter { it }
+            .collect { menuOpen = false }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        // 平时**没有顶部条**：大标题删了，那三个动作收进了浮起舱。只有多选态才需要这一条
+        // —— 它和书架两列共用同一个（`SelectionChrome`）。
+        if (state.selecting) {
+            SelectionToolbar(
+                selectedCount = state.selectedCount,
+                allSelected = state.allSelected,
+                onToggleSelectAll = viewModel::toggleSelectAll,
+                onExit = { viewModel.setSelecting(false) },
+            )
+        }
 
         Box(Modifier.weight(1f)) {
             if (state.queue.isEmpty()) {
@@ -114,9 +145,18 @@ fun DownloadsScreen(
                 )
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     // 和 `AlbumList` 一致：每行是一张**独立**的 12dp 圆角卡，行间 8dp。
-                    contentPadding = PaddingValues(Spacing.lg),
+                    // 底部留的不是页面边距，是浮起舱**塌缩态**占掉的那一条：
+                    // 钮离底 12 + 钮高 48 + 一点呼吸。展开态会盖住最后两行 —— 浮层的正常行为，
+                    // 那时用户在操作菜单，不在看那两行；按展开态留会让底部常年空掉一大块。
+                    contentPadding = PaddingValues(
+                        start = Spacing.lg,
+                        top = Spacing.lg,
+                        end = Spacing.lg,
+                        bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     items(state.queue, key = { it.download.aid }) { item ->
@@ -135,6 +175,8 @@ fun DownloadsScreen(
                             // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
                             modifier = Modifier.animateItem(),
                             onClick = {
+                                // 要离开（去详情 / 要开始选了），舱没必要还开着
+                                menuOpen = false
                                 // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
                                 // 但下完的已经不在这一页了，所以这里统一去详情页
                                 if (state.selecting) {
@@ -149,6 +191,28 @@ fun DownloadsScreen(
                         )
                     }
                 }
+            }
+
+            if (showMenu) {
+                QueueActionsMenu(
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    allRunning = allRunning,
+                    onToggleQueue = {
+                        // ⚠️ 这里**不收起**：图标要当场从 ▶ 翻成 ⏸。收起来的话用户就看不见
+                        // 这枚按钮现在处于哪个状态了 —— 那正是「一个按钮两种状态」的全部意义。
+                        if (allRunning) viewModel.pauseAll() else viewModel.startAll()
+                    },
+                    onSelectMode = {
+                        // 模式开关不是动作：点完整舱收起来，交给下面的多选态
+                        menuOpen = false
+                        viewModel.setSelecting(true)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        // 右 16 与底栏胶囊右缘齐；底 12 与胶囊自己离屏幕底的距离同值
+                        .padding(end = Spacing.lg, bottom = Spacing.md),
+                )
             }
         }
 
@@ -176,140 +240,30 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadsHeader() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        // 页面大标题：全 App 唯一一档，直接画在页面底色上（原来是 titleLarge + 卡片头 + 分割线）
-        Text("下载", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = "在详情页加进队列只是排队，这里点「开始」才会真下。下完的会去书架的「已缓存」。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/**
- * 全局操作 + 多选键。
- *
- * 「全部开始 / 全部暂停」占的就是**原来那两个筛选按钮的位置** —— 筛选没了之后
- * 左半边空出来，正好是两个全页操作该待的地方：它们管的是整条队列，
- * 和列表项的层级不一样，塞进头部块会和标题抢。
- *
- * 多选态下整行换成「已选 N 项 + 全选 + 退出」—— 这时全局按钮先让位，
- * 用户正在做的是一次具体的选择，不是整页操作。
- */
-@Composable
-private fun DownloadsToolbar(
-    selecting: Boolean,
-    selectedCount: Int,
-    allSelected: Boolean,
-    /** 有「被暂停 / 失败 / 取消」的条目可开始。见 `DownloadStatus.isPending`。 */
-    canStartAll: Boolean,
-    /** 有「排队中 / 正在跑」的条目可暂停。见 `DownloadStatus.isActive`。 */
-    canPauseAll: Boolean,
-    onStartAll: () -> Unit,
-    onPauseAll: () -> Unit,
-    onToggleSelecting: () -> Unit,
-    onToggleSelectAll: () -> Unit,
-) {
-    // 多选态整条换成共享件 —— 书架两列用的是同一个，
-    // 「已选 N 项 · 全选 · ✕」在全 App 只有一副长相。
-    if (selecting) {
-        SelectionToolbar(
-            selectedCount = selectedCount,
-            allSelected = allSelected,
-            onToggleSelectAll = onToggleSelectAll,
-            onExit = onToggleSelecting,
-        )
-        return
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(TOOLBAR_HEIGHT)
-            .padding(horizontal = Spacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 两个**动作按钮**，不是筛选胶囊。
-        //
-        // ⚠️ 原来它们用的是 `ChipButton`（筛选控件的壳，`selected` 恒为 false）。
-        // 那是筛选控件撤走之后「左半边空出来，正好放两个全页操作」的将就 ——
-        // 抄了形状和触达高度，没抄语义。后果是它们长得像两个**没在生效的筛选项**，
-        // 而不是能按的动作：筛选胶囊的未选中态就是中性灰底、不上色。
-        //
-        // 按项目的按钮语言（`Buttons.kt`）：主动作用 `PrimaryButton`，
-        // 不抢主色的用 `TonalButton`（**实心**，不是描边 —— 描边会被读成「不能点」）。
-        // 「全部开始」是这一页的主动作（队列存在的意义就是下载），所以给它主色。
-        //
-        // ⚠️ **不可用时置灰，不隐藏** —— 同一组里的按钮忽隐忽现会让旁边那个跳位。
-        // 这也是列表页多选操作条早就定下的做法（「禁用比点了没反应诚实」）。
-        PrimaryButton(
-            onClick = onStartAll,
-            enabled = canStartAll,
-            contentPadding = PaddingValues(horizontal = Spacing.md),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(Sizes.IconInline),
-            )
-            Spacer(Modifier.width(Spacing.xs))
-            Text("全部开始", maxLines = 1)
-        }
-
-        TonalButton(
-            onClick = onPauseAll,
-            enabled = canPauseAll,
-            contentPadding = PaddingValues(horizontal = Spacing.md),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Pause,
-                contentDescription = null,
-                modifier = Modifier.size(Sizes.IconInline),
-            )
-            Spacer(Modifier.width(Spacing.xs))
-            Text("全部暂停", maxLines = 1)
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        IconButton(onClick = onToggleSelecting) {
-            Icon(
-                imageVector = Icons.Filled.Checklist,
-                contentDescription = "多选",
-            )
-        }
-    }
-}
-
-@Composable
 private fun SelectionActions(
     selectedCount: Int,
     startableCount: Int,
     onStart: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    // 容器和书架两列共用 `SelectionActionBar`，差别只在里面放哪几个按钮
+    // 容器和书架两列共用 `SelectionActionBar`，差别只在里面放哪几项
     SelectionActionBar {
         // 选中的都是已经在排队 / 正在下的时它没东西可做 —— 禁用比点了没反应诚实
-        PrimaryButton(
+        SelectionAction(
+            icon = Icons.Filled.PlayArrow,
+            label = "开始下载",
             onClick = onStart,
-            modifier = Modifier.weight(1f),
             enabled = startableCount > 0,
-        ) { Text("开始下载") }
+            // 这一行**唯一**那个主动作
+            emphasized = true,
+        )
 
-        TonalButton(
+        SelectionAction(
+            icon = Icons.Outlined.DeleteOutline,
+            label = "删除",
             onClick = onDelete,
-            modifier = Modifier.weight(1f),
             enabled = selectedCount > 0,
-        ) { Text("删除") }
+        )
     }
 }
 

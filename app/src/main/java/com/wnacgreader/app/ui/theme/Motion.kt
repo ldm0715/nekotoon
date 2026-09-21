@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
@@ -133,6 +134,20 @@ object Motion {
     /** 同上，给 `slideInHorizontally` / `slideInVertically` 用的整数偏移版本。 */
     val pageOffset: FiniteAnimationSpec<IntOffset> =
         tween(Duration.Medium, easing = Easing.Standard)
+
+    /**
+     * 同上，[Settle] 的 `IntOffset` 版 —— 给**可被打断的展开收起**用
+     * （浮起菜单从按钮背后升起）。
+     *
+     * 与 [pageOffset] 的差别就是规则 1 那条：tween 在连点时会从头重放，弹簧是速度连续的。
+     *
+     * ⚠️ `visibilityThreshold` 必须显式给：spring 靠它判定收敛，`IntOffset` 上不给会收敛不了。
+     */
+    val settleOffset: SpringSpec<IntOffset> = spring(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
 
     /**
      * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。

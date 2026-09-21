@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -79,13 +78,15 @@ private const val LOAD_MORE_THRESHOLD = 5
  *
  * ## 和网格卡片共用一套语言
  *
- * 缩略图上的胶囊和网格卡片是**同一套版面**：页码左上、类别右上、分组左下、状态角标右下
+ * 缩略图上的胶囊和网格卡片是**同一套版面**：页码左上、类别右上、状态角标右下
  * （见 `AlbumCover`）。这一条不是装饰：网格那边是「图上压字」，列表行如果反过来做成
  * 「白卡 + 深色小字」，同一个 App 切一下视图就成了两套设计。
  *
  * 两处差别都是有原因的：
  * - **不传页码**：缩略图只有 100dp 宽，页数在右栏的元信息行里已经有了，重复。
- * - **分组只给图标不给名字**（[hasGroup]）：同样是宽度不够，网格卡片那边放得下文字。
+ * - **不传分组**：这个位置**已经让给了多选标记**（两者都是 16dp 的小圆，并排挤在
+ *   100dp 缩略图的左下角谁也认不出谁），2026-09-21 去掉；原来那里挂的是一个文件夹图标。
+ *   网格卡片那边**不受影响**：那张卡宽一倍，多选标记旁边还放得下分组名。
  *
  * 标题在两种形态下是**同一档**（`bodyMedium` SemiBold），都固定两行。
  *
@@ -118,13 +119,6 @@ fun AlbumRow(
     modifier: Modifier = Modifier,
     meta: List<String>? = null,
     progress: Float? = null,
-    /**
-     * 这一本有没有归属**收藏分组**。`true` → 缩略图左下角挂一个分组图标。
-     *
-     * 列表行的缩略图只有 100dp 宽，放不下分组名，所以只给图标 —— 网格卡片那边
-     * 放得下，给的是文字（`AlbumCard.groupLabel`）。
-     */
-    hasGroup: Boolean = false,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumList] 的同名参数。 */
     showFavoriteBadge: Boolean = true,
     /**
@@ -261,8 +255,6 @@ fun AlbumRow(
                 // 分组左下 / 状态角标右下）。它替代了原来右栏里那行类别文字：那条既和这里的
                 // 胶囊重复，又让列表看起来像另一个 App。
                 topEnd = album.category.ifBlank { "未分类" },
-                // 分组：缩略图放不下分组名，只挂一个图标。网格卡片那边给的是文字。
-                bottomStartIcon = Icons.Outlined.Folder.takeIf { hasGroup },
                 // ⚠️ 不自己 `clip(AppShapes.Cover)`：圆角唯一的来源是卡片那层 `clip(shape)`，
                 // 否则缩略图右上 / 右下会各自再圆一圈，中间那道直角反而露出来。
                 // 出血贴死左上角，行内没有左 / 上 / 下内边距 —— 高度预算见 KDoc。
@@ -392,13 +384,6 @@ fun AlbumList(
     /** 每行的阅读进度 `0f..1f`。默认 null → 不画进度条。只有书架会传。 */
     progressOf: (AlbumBrief) -> Float? = { null },
     /**
-     * 这一行有没有归属**收藏分组**。`true` → 缩略图左下角挂一个分组图标。
-     *
-     * 只有书架「收藏」列会传 —— 分组信息挂在收藏上，别的列表没有。
-     * 注意这里只需要「有没有」：列表行放不下分组名，只画图标。
-     */
-    hasGroupOf: (AlbumBrief) -> Boolean = { false },
-    /**
      * 是否显示封面右上角那个 ♥ 角标（⬇ 角标不受它管，恒定显示）。
      *
      * 书架「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
@@ -434,7 +419,14 @@ fun AlbumList(
     LazyColumn(
         state = state,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Spacing.lg),
+        // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
+        // chip 与第一张卡片之间那 16dp（见 `ListToolbar` 的「上下留白是两边分着给的」）。
+        contentPadding = PaddingValues(
+            start = Spacing.lg,
+            top = Spacing.sm,
+            end = Spacing.lg,
+            bottom = Spacing.lg,
+        ),
         // 每行是一张**独立**的 12dp 圆角卡，行间 8dp。
         // 原来是「整列一张大卡 + 2dp 缝」（外角 12 / 内角 4），一屏排下来像一堵墙。
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -449,7 +441,6 @@ fun AlbumList(
                 onClick = { onAlbumClick(album) },
                 meta = metaOf(album),
                 progress = progressOf(album),
-                hasGroup = hasGroupOf(album),
                 showFavoriteBadge = showFavoriteBadge,
                 selected = selectedOf(album),
                 // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。

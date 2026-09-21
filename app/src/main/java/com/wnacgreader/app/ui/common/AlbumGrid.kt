@@ -271,7 +271,14 @@ fun AlbumGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Spacing.lg),
+        // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
+        // chip 与第一张卡片之间那 16dp（见 `ListToolbar` 的「上下留白是两边分着给的」）。
+        contentPadding = PaddingValues(
+            start = Spacing.lg,
+            top = Spacing.sm,
+            end = Spacing.lg,
+            bottom = Spacing.lg,
+        ),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         // 竖缝是横缝的两倍 —— 官方列表页实测就是这个比例（页边距 : 横缝 : 竖缝
         // = 1 : 0.51 : 1.02）。两列之间贴得近、行与行之间拉开，扫读时才分得清「一张卡」

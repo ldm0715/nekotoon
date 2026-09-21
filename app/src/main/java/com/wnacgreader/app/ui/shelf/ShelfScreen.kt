@@ -1,14 +1,8 @@
 package com.wnacgreader.app.ui.shelf
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -18,7 +12,6 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
@@ -32,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.db.ShelfRow
@@ -47,7 +39,7 @@ import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.GroupNameDialog
 import com.wnacgreader.app.ui.common.ListToolbar
 import com.wnacgreader.app.ui.common.SearchBar
-import com.wnacgreader.app.ui.common.TonalButton
+import com.wnacgreader.app.ui.common.SelectionAction
 import com.wnacgreader.app.ui.common.SelectionActionBar
 import com.wnacgreader.app.ui.common.SelectionToolbar
 import com.wnacgreader.app.ui.common.formatDate
@@ -89,34 +81,22 @@ private data class PendingDelete(val kind: DeleteKind, val aids: List<Long>)
  *   排队、开始、暂停、删任务全在底部导航的「下载」tab，两边数据源都不同
  *   （这里是 `observeDone()`，那里是 `observeQueue()`；两边正好互补、不重叠）。
  *
- * ## 为什么有说明头，以及它为什么有独立底色
+ * ## 顶部没有标题
  *
- * 这是全 App 唯一一个顶部直接就是 tab 条的页面（首页有搜索栏，设置页有区块标题），
- * 从状态栏直接切到三个 tab 显得很突兀。所以补一个页面标题，
- * 外加一行说明 —— 说明写的是**三个 tab 点开行为不一样**这件事：
- * 「收藏」点开是作品详情（内容管理），「浏览记录」点开直接接着读。
- * 这个区别光看标签看不出来，比写「这里放收藏和记录」有信息量，
- * 也不会和空状态的文案重复。
+ * 大标题和说明句都去掉了：底部导航的胶囊已经写着「书架」，顶上这条 `PrimaryTabRow`
+ * 已经足够撑住页头。原来标题块占掉的 76dp 直接还给列表 —— 首页同理（它上面是搜索框，
+ * 本来就没有大标题）。两页的 tab 行仍然逐字同款，见 `HomeScreen`。
  *
- * 层次靠**底色明度差**做（这套主题的分层手法，见 `Colors.kt`）：
- * 整个头部块 —— 标题、说明、tab 条 —— 坐在 `surfaceContainerLow`（卡片面）上，
- * 内容留在页面底色 `GroupedBg` 上。之前三者同底，标题、说明、tab、网格
- * 全都糊在一层平面里，读不出哪里是「页头」哪里是「内容」。
- *
- * ⚠️ `PrimaryTabRow` **必须**显式传 `containerColor` —— 它的默认值是 `surface`
- * （页面底色），不传就会在头部块中间横切出一条异色带。
+ * ⚠️ `PrimaryTabRow` **必须**显式传 `containerColor` —— 它的默认值是 `surface`，
+ * 不传就和页面底色不同源（两者恰好同档是巧合，不是保证）；
  * `divider = {}` 则是去掉它默认那条通栏分割线。
  *
- * ## 三个 tab 顶上那条不叫「页头」
+ * ## tab 下面那条才是工具条
  *
- * 分割线**下面**才是内容这一侧的控件，坐在页面底色上：
+ * 三列共用同一个位置，三种形态：平时 / 搜索中 / 多选中（后两者互斥）。
  *
- * - 「收藏」：`FavoriteGroupBar` —— 换分组是这里的最高频动作，摊成一条常驻的
- *   分组条，一步就切，而且当前在哪个分组一直看得见。左边的 `⌕` 是给分组多到
- *   条里扫不完时用的（带搜索的完整列表）。
- * - 「浏览记录」：通用 `ListToolbar`，只有右边的视图切换 —— 这一列没有可筛的维度。
- * - 「已缓存」：通用 `ListToolbar`，也只有右边的视图切换。它现在是和另外两列
- *   同一套行 / 卡片了（见 `CachedTab`），网格形态装得下。
+ * - 「收藏」：`ListToolbar` 多一个分组筛选 chip，点开带搜索的分组列表。
+ * - 「浏览记录」/「已缓存」：只有右边的视图切换 —— 这两列没有可筛的维度。
  *
  * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
  * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
@@ -229,49 +209,25 @@ fun ShelfScreen(
         ?: DEFAULT_GROUP_NAME
 
     Column(modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 标题与 tab 都直接画在**页面底色**上 —— 原来这层是 `surfaceContainerLow`
-                // （卡片面），靠"卡片头 + 分割线"和内容区拉开。四个 tab 共用那套版式，
-                // 是"翻到哪页都像同一页"的主因。现在的层次由字号建立，见
-                // `docs/changes/ui-refresh.md`。
-                .background(MaterialTheme.colorScheme.background),
+        PrimaryTabRow(
+            selectedTabIndex = tabPager.index,
+            // 页面第一件东西就是它了，离状态栏取页面边距 `lg` —— 和左右边距同值，
+            // 除底边之外三边一致。原来标题块占掉的 16+32+4+16+8 = 76dp 全还给内容。
+            modifier = Modifier.padding(top = Spacing.lg),
+            divider = {},
+            // 显式传 `background`：不传的话默认 `surface`（同为页面底色，但那是巧合），
+            // 而且首页那条 tab 行是显式传的，两边必须同源。
+            containerColor = MaterialTheme.colorScheme.background,
         ) {
-            Column(
-                modifier = Modifier.padding(
-                    start = Spacing.lg,
-                    end = Spacing.lg,
-                    top = Spacing.lg,
-                    bottom = Spacing.sm,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                // 页面大标题：全 App 唯一一档（原为 titleLarge 22sp）
-                Text("书架", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    text = "收藏点开是作品详情，浏览记录点开直接接着读。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SHELF_TABS.forEachIndexed { index, label ->
+                Tab(
+                    selected = tabPager.index == index,
+                    onClick = { tabPager.select(index) },
+                    text = { Text(label) },
+                    // 同 HomeScreen：不显式传的话三个标签全是主色
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-
-            PrimaryTabRow(
-                selectedTabIndex = tabPager.index,
-                divider = {},
-                // 跟着头部一起落到页面底色上，否则这一条会是突兀的白色横带
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                SHELF_TABS.forEachIndexed { index, label ->
-                    Tab(
-                        selected = tabPager.index == index,
-                        onClick = { tabPager.select(index) },
-                        text = { Text(label) },
-                        // 同 HomeScreen：不显式传的话三个标签全是主色
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
 
@@ -441,26 +397,19 @@ fun ShelfScreen(
             SelectionActionBar {
                 // 「移出分组」只在**选中了具体分组**时才有意义 ——
                 // 「默认」是「全部收藏」这个虚拟集合，没有「移出去」可言，
-                // 摆一个点了没用的按钮是假的。
+                // 摆一个点了没用的项是假的。
                 if (tabPager.index == 0 && selectedGroupId != null) {
-                    TonalButton(
+                    SelectionAction(
+                        icon = Icons.Outlined.RemoveCircleOutline,
+                        label = "移出分组",
                         onClick = {
                             pendingDelete = PendingDelete(
                                 kind = DeleteKind.REMOVE_FROM_GROUP,
                                 aids = effectiveSelected.toList(),
                             )
                         },
-                        modifier = Modifier.weight(1f),
                         enabled = effectiveSelected.isNotEmpty(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.RemoveCircleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("移出分组")
-                    }
+                    )
                 }
 
                 val (label, icon) = if (tabPager.index == 0) {
@@ -476,25 +425,18 @@ fun ShelfScreen(
                     else -> DeleteKind.HISTORY
                 }
 
-                TonalButton(
+                SelectionAction(
+                    icon = icon,
+                    label = label,
                     onClick = {
                         pendingDelete = PendingDelete(
                             kind = kind,
                             aids = effectiveSelected.toList(),
                         )
                     },
-                    modifier = Modifier.weight(1f),
                     // 一个都没选时禁用，比点了没反应诚实
                     enabled = effectiveSelected.isNotEmpty(),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(Spacing.xs))
-                    Text(label)
-                }
+                )
             }
         }
     }
@@ -761,7 +703,6 @@ private fun ShelfTab(
             state = listState,
             metaOf = metaOf,
             progressOf = progressBarOf,
-            hasGroupOf = { groupOf(it) != null },
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,

@@ -3,7 +3,6 @@ package com.wnacgreader.app.ui.browse
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +45,9 @@ fun BrowseScreen(
             onViewModeChange = viewModel::setViewMode,
             // `selectedCateId == 0` 就是「全部分類」（见 BrowseViewModel），
             // 那是默认条件，按钮不高亮 —— 高亮只用来标「筛选正在生效」。
+            // 胶囊上**不挂前导图标**：见 `ListToolbar` 里那条说明。
             filterLabel = categoryLabel(tree.tree, selectedCateId),
             filterActive = selectedCateId != 0,
-            leadingIcon = Icons.Filled.Category,
             onFilterClick = { sheetOpen = true },
         )
 
@@ -91,9 +90,9 @@ fun BrowseScreen(
 /**
  * 当前筛选条件的可读名称，如 `同人誌 · 漢化`。
  *
- * 图标用 [Icons.Filled.Category] 而不是 `Icons.Filled.List` ——
- * `List` 是个纯列表图形，跟「选分类」没关系，而且底部导航的「书架」也用了它。
- * 现在它挂在 [ListToolbar] 的 `leadingIcon` 上，这条理由不变。
+ * 它现在是这颗胶囊上**唯一**的内容（文字 + 下拉箭头）。这里曾经给它挂过
+ * `Icons.Filled.Category`，2026-09-21 去掉了 —— 理由见 [ListToolbar] 的
+ * 「为什么没有前导图标」一节。
  */
 private fun categoryLabel(tree: List<CategoryNode>, cateId: Int): String {
     tree.forEach { top ->

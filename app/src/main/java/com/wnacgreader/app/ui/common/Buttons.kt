@@ -1,20 +1,33 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
+import com.wnacgreader.app.ui.theme.cardContainer
 
 /**
  * 按钮包装件。
@@ -173,6 +186,57 @@ fun PageActionButton(
     } else {
         TonalButton(onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled) {
             Text(text)
+        }
+    }
+}
+
+/**
+ * 图标键：**没有文字**，一枚图标坐在一层「浮起面」上。
+ *
+ * 底 = `cardContainer` + `outlineVariant` 细描边，和底栏胶囊、下载页浮起舱同一套手法；
+ * 零阴影，层次只靠明度差。
+ *
+ * ## 可见尺寸与触达区是两件事，两者都省不掉
+ *
+ * 可见的底由 [size] 决定（默认 [Sizes.ChipHeight] 32dp），而
+ * [minimumInteractiveComponentSize] 会在**布局里让出 48dp 的槽位** ——
+ * 项目规则要求「视觉小于 48dp 的可点元素必须把触达区撑到 48dp」，而触达区本身
+ * 由系统在输入层自动扩展，前提是**有槽位可占**（M3 `InteractiveComponentSize.kt` 的原话：
+ * 这个修饰符不影响触达区，只负责让出布局空间）。
+ * 只给 [size] 会没有槽位可扩；只给 48dp 则底会跟着画到 48。
+ *
+ * @param shape 默认圆形（M3 `IconButtonDefaults.shape` 就是 `CircleShape`，也是本项目浮起舱的形态）。
+ *   要方角的传 [AppShapes.Chip]。
+ * @param iconModifier 加在图标上的额外修饰符（下载页那个触发钮用它做 ＋→× 的旋转）。
+ */
+@Composable
+fun IconButtonSurface(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+    size: Dp = Sizes.ChipHeight,
+    iconSize: Dp = Sizes.IconRow,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconModifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        // ⚠️ 顺序不能反：外层让槽位，内层定住可见的底。
+        // 反过来外层会把整棵子树钉死在 `size` 上，48dp 的槽位就没了。
+        modifier = modifier.minimumInteractiveComponentSize().size(size),
+        shape = shape,
+        color = MaterialTheme.colorScheme.cardContainer,
+        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(iconSize).then(iconModifier),
+            )
         }
     }
 }

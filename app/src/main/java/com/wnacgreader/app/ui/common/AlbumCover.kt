@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -82,16 +81,21 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  *
  * ```
  * ┌──────────────────┐
- * │ [✓][67P]  [类别] │  左上：多选标记 + 页码
+ * │ [67P]     [类别] │  左上：页码
  * │                  │  右上：类别
  * │      封面         │
- * │                  │  左下：收藏分组名
- * │ [分组]  [♥][⬇]  │  右下：收藏 / 缓存 / 队列角标
+ * │                  │  左下：多选标记 + 收藏分组名
+ * │ [✓][分组] [♥][⬇] │  右下：收藏 / 缓存 / 队列角标
  * └──────────────────┘
  * ```
  *
  * 四块互不遮挡 —— 每一行都是**一条 `Row` + `SpaceBetween`**，不是各自 `align` 的
  * 独立子项（后者在两块都很宽时会横向叠在一起）。
+ *
+ * ⚠️ **多选标记在左下角，不在左上角。** 它曾经在左上，2026-09-21 搬下来了：
+ * 左上那一格要同时容下「标记 + 页码 + 类别」三样，而标记是其中唯一**不能截断**的
+ * （另外两样都能省略号），于是它成了那一格里最硬的一块。左下那格只有分组名，
+ * 同样可以截。顺带它离拇指也更近（卡片是 3:4 的竖长方形）。
  *
  * 标题**不在这里**，由调用方画在卡片底面上（见 `AlbumGrid.AlbumCard`）。
  *
@@ -106,11 +110,11 @@ private enum class CoverState { LOADING, LOADED, FAILED }
  *   [cached] 优先。见 `DownloadRepo.observeQueuedIds`。
  * @param badgeSize 角标圆的直径。默认 22dp 配网格卡片；列表视图的缩略图
  *   100dp 宽，那里要传 16.dp。**多选标记也用它** —— 同一张封面上两个叠加物得一样大。
- * @param selected 多选态。**`null` = 不在多选态**；否则左上角最左画一个选中标记。
+ * @param selected 多选态。**`null` = 不在多选态**；否则**左下角最左**画一个选中标记。
  * @param topStart 左上角胶囊：页码。网格卡传，列表行不传（页数在右栏元信息里）。
  * @param topEnd 右上角胶囊：类别。网格卡和列表行都传。
- * @param bottomStartText 左下角胶囊的文字：收藏分组名。只有书架「收藏」列有。
- * @param bottomStartIcon 左下角胶囊的图标。列表行的缩略图放不下分组名，只给这一个。
+ * @param bottomStartText 左下角胶囊的文字：收藏分组名。**只有书架「收藏」列的网格卡片**传
+ *   —— 列表视图那边不传，理由见 [bottomStartText] 自己的说明。
  */
 @Composable
 fun AlbumCover(
@@ -124,19 +128,18 @@ fun AlbumCover(
     queued: Boolean = false,
     badgeSize: Dp = Sizes.BadgeGrid,
     selected: Boolean? = null,
-    /** 左上角胶囊：**页码**（`67P`）。多选态下勾选标记占最左，它往右让一格。 */
+    /** 左上角胶囊：**页码**（`67P`）。 */
     topStart: String? = null,
     /** 右上角胶囊：**类别**。网格卡和列表行都传。 */
     topEnd: String? = null,
     /**
      * 左下角的收藏**分组名**。`null` = 不画。
      *
-     * 只有书架的「收藏」列有分组信息。和 [bottomStartIcon] 共用一个位置：
-     * 网格卡片给文字（放得下），列表行的缩略图只有 100dp 宽，**只给图标**。
+     * 只有书架「收藏」列的**网格卡片**会传。列表视图那边不传，因为这个位置
+     * **已经让给了多选标记** —— 两个都是 16dp 的小圆，并排挤在 100dp 缩略图的左下角，
+     * 谁也认不出谁（2026-09-21 去掉；原来那边挂的是一个文件夹图标）。
      */
     bottomStartText: String? = null,
-    /** 左下角的收藏分组**图标**。见 [bottomStartText]。 */
-    bottomStartIcon: ImageVector? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -192,7 +195,7 @@ fun AlbumCover(
         // ⚠️ 角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
         // 一张什么都没有的封面角上会挂一块看不见的空隙，反而更怪。
 
-        if (selected != null || topStart != null || topEnd != null) {
+        if (topStart != null || topEnd != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -201,15 +204,12 @@ fun AlbumCover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 左上只剩页码。⚠️ 这一层嵌套 `Row` 可能是**空的** —— 不能删：
+                // `SpaceBetween` 只有一个子项时会把它放在**开头**，删了它类别就被推到左边去了。
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 多选标记在**左上角最左**，页码跟在它右边 —— 多选态下页码横移一格，
-                    // 但四个角的语义不变，不会挤掉任何信息。
-                    if (selected != null) {
-                        CoverCheckMark(checked = selected, size = badgeSize)
-                    }
                     if (topStart != null) {
                         CoverCaption(topStart)
                     }
@@ -222,9 +222,7 @@ fun AlbumCover(
             }
         }
 
-        if (bottomStartText != null || bottomStartIcon != null ||
-            favorite || cached || queued
-        ) {
+        if (selected != null || bottomStartText != null || favorite || cached || queued) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,15 +231,23 @@ fun AlbumCover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (bottomStartText != null || bottomStartIcon != null) {
-                    CoverCaption(
-                        text = bottomStartText,
-                        modifier = Modifier.weight(1f, fill = false),
-                        icon = bottomStartIcon,
-                    )
-                } else {
-                    // 没有分组时把角标顶到右边缘
-                    Spacer(Modifier.weight(1f))
+                // `weight` 挂在**这一层**：它同时兜住「多选标记 + 分组名」两块，
+                // 两块一起放不下时才轮到分组名自己省略号（标记是不能截的）。
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // 多选标记在**左下角最左**，分组名跟在它右边。
+                    // ⚠️ 它原来在左上角，2026-09-21 搬到这里 —— 左上那一格要同时容下
+                    // 「标记 + 页码 + 类别」三样，而标记是其中唯一**不能截断**的，
+                    // 另外两样都能省略号。搬下来之后上面只剩两个可截的胶囊。
+                    if (selected != null) {
+                        CoverCheckMark(checked = selected, size = badgeSize)
+                    }
+                    if (bottomStartText != null) {
+                        CoverCaption(bottomStartText)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     if (favorite) {
@@ -329,16 +335,9 @@ private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) 
  *
  * ⚠️ `padding` 必须在 `background` **之后**：反过来的话内边距会落在底色外面，
  * 字贴着黑块的边，看着像底色没铺满。
- *
- * [text] 与 [icon] 至少给一个：只给图标是列表行缩略图的用法（那里放不下分组名）。
  */
 @Composable
-private fun CoverCaption(
-    text: String?,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-) {
-    if (text == null && icon == null) return
+private fun CoverCaption(text: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.55f), AppShapes.Chip)
@@ -346,23 +345,13 @@ private fun CoverCaption(
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(Sizes.IconInline),
-            )
-        }
-        if (text != null) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
