@@ -374,7 +374,9 @@ private fun ReaderContent(
         // 很硬。现在**从哪来回哪去**：顶栏从上边滑出去、底栏往下边滑出去，
         // 进场走反方向。
         //
-        // 位移用 `Motion.pageOffset`、透明度用 `Motion.fade()` —— 和页面转场同一对
+        // 位移用 `Motion.pageOffset`、透明度用 `Motion.fade()`。
+        // ⚠️ 这是**页内**的上下栏进出，不是页面转场 —— 后者已经改用
+        // `MaterialTheme.motionScheme`（见 `AppNav.pageTransitions()`），两者不必同源。
         // 规格。`Motion` 的类注释要求这两者节奏一致，一个弹簧一个曲线会让动画
         // "上半身和下半身不同步"。
         AnimatedVisibility(

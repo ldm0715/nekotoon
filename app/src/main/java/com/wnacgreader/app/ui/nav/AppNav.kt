@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -228,17 +230,69 @@ private const val HOME_PAGE = 0
  * 详情页从这里推入时，下面的列表是**原地不动**的。这正是设计要的效果：
  * 返回时列表原样露出、滚动位置一字不差，不需要任何"禁用动画"的代码。
  */
-private val PageEnter: EnterTransition =
-    slideInHorizontally(Motion.pageOffset) { it / 8 } + fadeIn(Motion.fade())
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun pageTransitions(): PageTransitionSpec {
+    // ⚠️ `MaterialTheme.motionScheme` 的 spec 是 `@Composable` 的，而
+    // `NavHost` 的 `enterTransition` 那几个 lambda **不是** composable ——
+    // 所以必须在这里读好、再捕获进 lambda。
+    val scheme = MaterialTheme.motionScheme
+    val spatial = scheme.defaultSpatialSpec<IntOffset>()
+    val effects = scheme.defaultEffectsSpec<Float>()
 
-private val PageExit: ExitTransition =
-    slideOutHorizontally(Motion.pageOffset) { -it / 8 } + fadeOut(Motion.fade())
+    val quarter = { full: Int -> full / 4 }
 
-private val PagePopEnter: EnterTransition =
-    slideInHorizontally(Motion.pageOffset) { -it / 8 } + fadeIn(Motion.fade())
+    return PageTransitionSpec(
+        // 前进：新页从右边 1/4 屏处滑进来（「左滑进入」），旧页同步往左让位
+        enter = slideInHorizontally(spatial) { quarter(it) } + fadeIn(effects),
+        exit = slideOutHorizontally(spatial) { -quarter(it) } + fadeOut(effects),
+        // 退回：四个方向两两相反。不反向的话进退看起来一样，用户分不出自己是深入还是退回
+        popEnter = slideInHorizontally(spatial) { -quarter(it) } + fadeIn(effects),
+        popExit = slideOutHorizontally(spatial) { quarter(it) } + fadeOut(effects),
+    )
+}
 
-private val PagePopExit: ExitTransition =
-    slideOutHorizontally(Motion.pageOffset) { it / 8 } + fadeOut(Motion.fade())
+/**
+ * 一组页面转场：前进 / 退回两个方向各一对。
+ *
+ * 包成一个小类型只是为了让 [pageTransitions] 一次算出四个，
+ * 而不是四个属性各自去读一遍 `MaterialTheme.motionScheme`。
+ */
+private class PageTransitionSpec(
+    val enter: EnterTransition,
+    val exit: ExitTransition,
+    val popEnter: EnterTransition,
+    val popExit: ExitTransition,
+)
+
+/**
+ * 页面转场：**左滑进入、右滑退出**，四个方向两两成对。
+ *
+ * ## 曲线与时长来自 M3 自己的 motion scheme
+ *
+ * `MaterialTheme.motionScheme` 的 `defaultSpatialSpec()`（位移）与
+ * `defaultEffectsSpec()`（透明度）—— **不要在这里手写 `spring()` / `tween()`**。
+ *
+ * ⚠️ 这**推翻了** [`Motion`] 里原来那条「刻意不接 `motionScheme`，它还是 experimental」
+ * 的决定（用户 2026-09-21 明确要求用 M3 自带的）。那条理由本身没错，
+ * 只是现在为了**和 M3 组件的动感一致**而接受了这个实验 API。
+ *
+ * ⚠️ **`Motion` 里的 `Spatial` / `Snappy` 那些仍然有效** —— 它们服务的是
+ * 页面内部的小元素（指示器、色条、展开收起），那些地方 `motionScheme`
+ * 要么读不到（非 composable 上下文），要么粒度不对。两套并存是有意的。
+ *
+ * ## 位移取 1/4 屏，不是整屏
+ *
+ * 量级取自 AVBox。**这一层下面是原地不动的 tab 层**（tab 层不在 NavHost 里、
+ * 不参与任何转场）—— 位移越大，滑动过程中露出的那一块越大。
+ * 1/4 屏足够读成「在滑」，又不会把下面那层扫成主角。
+ *
+ * ⚠️ **`ReaderEnter` 曾经是 `EnterTransition.None`**，理由是阅读器的黑底必须
+ * 第一帧就铺满，否则会闪过下面那个常驻的 tab 层。2026-09-21 用户要求阅读器
+ * 也走同一套转场，所以改成滑入 —— 滑动中未覆盖的区域同样会露出 tab 层，
+ * **这是这次唯一没在真机上验过的风险点**。真要退回去，把阅读器那处的四个
+ * transition 换回 `EnterTransition.None` + `fadeOut` 即可（改动前的写法见 git 历史）。
+ */
 
 /**
  * 阅读器：**进场瞬时铺满，出场淡出**。
@@ -267,9 +321,9 @@ private val PagePopExit: ExitTransition =
  * pop 是"揭开"而不是"盖住"—— 淡出时露出的是**没动过的**列表，本来就是想要的效果，
  * 没有要藏的东西。
  */
-private val ReaderEnter: EnterTransition = EnterTransition.None
 
-private val ReaderExit: ExitTransition = fadeOut(Motion.fade(Motion.Duration.Fast))
+
+
 
 /**
  * 「再返回一次退出」的判定窗口。
@@ -475,16 +529,20 @@ fun AppNavHost(
              * - `blockTouches()` 见它的 KDoc：不加的话，点二级页顶栏的空白处
              *   会**点到下面 pager 里的卡片**。
              */
+            // 转场在这里算一次（`motionScheme` 的 spec 是 composable 的，NavHost 那几个
+            // lambda 不是），下面 NavHost 与阅读器两处共用同一套
+            val pages = pageTransitions()
+
             NavHost(
                 navController = navController,
                 startDestination = Routes.SHELL,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (atTabLevel) Modifier else Modifier.blockTouches()),
-                enterTransition = { PageEnter },
-                exitTransition = { PageExit },
-                popEnterTransition = { PagePopEnter },
-                popExitTransition = { PagePopExit },
+                enterTransition = { pages.enter },
+                exitTransition = { pages.exit },
+                popEnterTransition = { pages.popEnter },
+                popExitTransition = { pages.popExit },
             ) {
                 // 空壳：不渲染任何东西，也**不能**加 pointerInput（会挡住下面的 pager）
                 composable(Routes.SHELL) { }
@@ -610,10 +668,12 @@ fun AppNavHost(
                             defaultValue = Routes.NO_START_PAGE
                         },
                     ),
-                    enterTransition = { ReaderEnter },
-                    exitTransition = { ReaderExit },
-                    popEnterTransition = { ReaderEnter },
-                    popExitTransition = { ReaderExit },
+                    // ⚠️ 阅读器**也走和别的二级页同一套转场**（2026-09-21 用户要求统一）。
+                    // 原来是 `EnterTransition.None` —— 见上面那条 KDoc 里的取舍与风险。
+                    enterTransition = { pages.enter },
+                    exitTransition = { pages.exit },
+                    popEnterTransition = { pages.popEnter },
+                    popExitTransition = { pages.popExit },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     val startPage = entry.arguments

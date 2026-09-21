@@ -42,9 +42,15 @@ import androidx.compose.ui.unit.IntOffset
  * 辅助功能：`tween` / `spring` 都会读系统的「动画时长缩放」，用户在开发者选项里
  * 设为 0 时自动退化为瞬时切换，不需要额外代码。
  *
- * > 刻意**不接** `MaterialTheme.motionScheme`（material3 1.4 起提供）：它能让
- * > M3 组件也用上这套弹簧，但那个 API 目前还挂着 `@ExperimentalMaterial3Api`。
- * > 本项目对实验 API 一贯克制，等它稳定再一次性接。
+ * > **2026-09-21 更新：`MaterialTheme.motionScheme` 已经接上了** —— 但**只接在
+ * > 页面转场那一处**（`AppNav.pageTransitions()`）。原话是「刻意不接，它还挂着
+ * > `@ExperimentalMaterial3Api`，等稳定再一次性接」；用户为了和 M3 组件的动感一致
+ * > 明确要求用它，于是接受了那个实验 API。
+ * >
+ * > ⚠️ **本文件里那些手写的 spec 仍然有效**，服务的是**页面内部的小元素**
+ * > （指示器、色条、展开收起、阅读器上下栏）。那些地方 `motionScheme` 要么读不到
+ * > （非 composable 上下文），要么粒度不对（它只有 空间/效果 × 快中慢 六档）。
+ * > **两套并存是有意的**，别去「统一」成一套。
  */
 object Motion {
 
@@ -120,13 +126,9 @@ object Motion {
     fun <T> fade(durationMillis: Int = Duration.Fast): FiniteAnimationSpec<T> =
         tween(durationMillis, easing = Easing.Standard)
 
-    /**
-     * 页面转场里的**位移**分量。
-     *
-     * 这里刻意用 tween 而不是 spring：它总是和 `fadeIn` / `fadeOut` 成对出现，
-     * 两者的节奏必须一致 —— 一个弹簧一个曲线会让转场看起来「上半身和下半身不同步」。
-     */
-    val page: FiniteAnimationSpec<Float> = tween(Duration.Medium, easing = Easing.Standard)
+    // ⚠️ 这里原本还有一个 `Motion.page`，是页面转场的位移分量。
+    // 2026-09-21 页面转场改用 `MaterialTheme.motionScheme` 之后它就没人用了，已删。
+    // **不要因为「页面转场需要一个 spec」把它加回来** —— 那件事现在归 `pageTransitions()`。
 
     /** 同上，给 `slideInHorizontally` / `slideInVertically` 用的整数偏移版本。 */
     val pageOffset: FiniteAnimationSpec<IntOffset> =
