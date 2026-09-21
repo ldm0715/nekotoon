@@ -1,21 +1,28 @@
-# wnacgReader
-
-> 用 **Kotlin + Jetpack Compose** 重写的 wnacg 客户端 —— 无广告、无追踪、无账号。
+<p align="center">
+  <img src="docs/images/logo_dark_256.png" alt="NekoToon" width="112">
+</p>
 
 <!--
-徽章里的版本号是手写的，shields.io 不会自己去读 gradle 文件。
-升 Kotlin / 换 JDK 时记得回来改这里 —— 过期版本号比没有徽章更误导人。
-对应来源：gradle/libs.versions.toml 的 kotlin、app/build.gradle.kts 的 sourceCompatibility。
+应用名用 h3 而不是 h1：GitHub 给正文里的 h1/h2 都加了通栏下划线，那条线会把标题和
+紧跟着它的定位语切开，看着像章节分隔线。h3 没有下划线，整块才是完整的一个页眉。
 -->
-![Kotlin](https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&logoColor=white)
-![JDK](https://img.shields.io/badge/JDK-17-007396?logo=openjdk&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)
-![minSdk](https://img.shields.io/badge/minSdk-26-orange)
-![Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white)
-![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+<h3 align="center">NekoToon</h3>
 
-一个第三方客户端，全部功能基于站点**自有接口**实现，不需要 HTML 解析、不需要登录、
-不需要 WebView。
+<p align="center"><b>Kotlin + Jetpack Compose</b> 重写的第三方客户端<br>无广告 · 无追踪 · 无账号</p>
+
+<p align="center">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&amp;logoColor=white">
+  <img alt="JDK" src="https://img.shields.io/badge/JDK-17-007396?logo=openjdk&amp;logoColor=white">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android-3DDC84?logo=android&amp;logoColor=white">
+  <img alt="compileSdk" src="https://img.shields.io/badge/compileSdk-37-informational">
+  <img alt="minSdk" src="https://img.shields.io/badge/minSdk-26-orange">
+  <img alt="UI" src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?logo=jetpackcompose&amp;logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
+</p>
+
+---
+
+一个第三方客户端，全部功能基于站点**自有接口**实现，不需要 HTML 解析、不需要登录、不需要 WebView。
 
 > ⚠️ **非官方项目**，与站点官方无任何关系。免责声明见文末。
 
@@ -60,14 +67,16 @@
 ## 截图
 
 <!--
-把图片放到 docs/images/ 下，然后把下面这几行取消注释即可：
+四张图放在 docs/images/ 下。2x2 而不是一行三张：手机截图是竖图，一行三张每张只有
+280px 宽，界面上的字全糊了；2x2 每张能给到 260px 宽又不会把页面撑成一条长龙。
 
-| 首页 | 详情页 | 阅读器 |
-|---|---|---|
-| ![首页](docs/images/home.png) | ![详情](docs/images/detail.png) | ![阅读器](docs/images/reader.png) |
+⚠️ 换图时先看一眼有没有漏内容：封面必须走「马赛克」或「不出图」档截，
+详情页的标签区会露出真实标签，状态栏别带运营商与通知。
 -->
-
-*待补充。*
+|  |  |
+|---|---|
+| **首页**<br><img src="docs/images/home.png" width="260"> | **详情页**<br><img src="docs/images/detail.png" width="260"> |
+| **阅读器**<br><img src="docs/images/reader.png" width="260"> | **设置页**<br><img src="docs/images/settings.png" width="260"> |
 
 ---
 
@@ -75,15 +84,19 @@
 
 | 用途 | 选型 |
 |---|---|
-| 语言 / UI | Kotlin · Jetpack Compose · Material 3 |
+| 语言 / UI | Kotlin · Jetpack Compose · Material 3（Expressive） |
+| 配色 | MaterialKolor（种子色派生，含系统动态取色） |
 | 网络 | OkHttp · Retrofit · kotlinx.serialization |
-| 图片 | Coil 3（复用同一个带 DoH 与线路逻辑的 `OkHttpClient`） |
-| 本地存储 | Room（书架 / 进度 / 历史 / 下载 / 分组） · DataStore（设置） |
+| 图片 | Coil 3（复用同一条带 DoH 的 `OkHttpClient`） |
+| 本地存储 | Room · DataStore |
 | 导航 | Navigation Compose |
 | 后台任务 | WorkManager |
-| 依赖注入 | 手写 `AppContainer` |
+| 应用锁 | androidx.biometric |
+| 视觉特效 | 本地 fork 的 `backdrop` —— 液态玻璃，默认关 |
+| 依赖注入 | 手写 `AppContainer`，不用 Hilt |
+| 测试 | JUnit 4 · MockWebServer |
 
-具体版本号见下面的[构建](#构建)一节 —— **刻意只写一处**，避免升级时几处对不上。
+具体版本号见下面的[构建](#构建)一节 
 
 ---
 
@@ -91,12 +104,13 @@
 
 | 工具 | 版本 |
 |---|---|
-| JDK | **17+**（开发环境实测 21.0.7；编译目标是 Java 17 字节码） |
-| Gradle | **8.14.3**（走 wrapper） |
-| Android Gradle Plugin | **8.13.2** |
+| JDK | **17+**（开发环境实测 Oracle JDK 21.0.7；编译目标是 Java 17 字节码） |
+| Gradle | **9.7.1**（走 wrapper） |
+| Android Gradle Plugin | **9.3.2** |
 | Kotlin / KSP | **2.3.21** / **2.3.12** |
-| Compose BOM | **2026.06.01**（foundation 1.11.4） |
-| compileSdk / targetSdk / minSdk | **36** / **36** / **26** |
+| Compose BOM | **2026.09.00**（foundation 1.12.1） |
+| Material 3 | **1.5.0-alpha28**（显式覆盖 BOM，见下） |
+| compileSdk / targetSdk / minSdk | **37** / **36** / **26** |
 | build-tools | **36.0.0** |
 
 ```bash
@@ -105,8 +119,10 @@
 ./gradlew testDebugUnitTest    # 跑 JVM 单元测试
 ```
 
-> ⚠️ `compileSdk 36` 是一道硬天花板，AGP 8.13.2 是配合它的最后一档，**别随手升依赖**。
-> 每个库卡在哪一版、为什么，`gradle/libs.versions.toml` 里逐条写着。
+> ⚠️ 版本互相咬合，别随手升单个依赖。最容易踩的两条：`material3` 走 1.5.0-alpha 线
+> （Expressive 无稳定版），会把 foundation 拉到 1.13.0-alpha01 与 BOM 的 ui 1.12.1 混编 ——
+> 这个组合与 AVBox 一致、已验证可用；`compileSdk = 37` 必须配 `compileSdkMinor`
+> （API 37 起没有 `android-37` 这个 hash）。逐条理由见 `gradle/libs.versions.toml`。
 
 ### ⚠️ 换电脑时缺这两样（都不在 git 里）
 
@@ -128,19 +144,9 @@ RELEASE_KEY_PASSWORD=...
 
 ---
 
-## 项目文档
+## 鸣谢
 
-这个项目的文档比代码还多，而且**是有意为之** —— 很多结论是靠真机实测和读框架源码得到的，
-不写下来就会重复踩。
-
-| 文档 | 内容 |
-|---|---|
-| [`docs/implementation-plan.md`](docs/implementation-plan.md) | **当前**架构、技术选型、工程结构、阶段状态 |
-| [`docs/api.md`](docs/api.md) · [`docs/reader-api.md`](docs/reader-api.md) | 站点接口的逆向成果（接口契约） |
-| [`docs/changes/`](docs/changes/README.md) | 每次改动：为什么这么做、踩了哪些坑、真机验收清单 |
-| [`docs/learning/`](docs/learning/README.md) | Android 开发知识笔记（面向第一次写 Android 的人） |
-
-**改动代码前建议先搜一遍 `docs/changes/`** —— 每篇末尾的「别踩回去」列的都是已经踩过的坑。
+界面风格参考： **[AVBox](https://github.com/XiaochangXu/AVBox)**
 
 ---
 
@@ -159,7 +165,7 @@ RELEASE_KEY_PASSWORD=...
 [GNU General Public License v3.0 or later](LICENSE)
 
 ```
-Copyright (C) 2026 wnacgReader contributors
+Copyright (C) 2026 NekoToon contributors
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

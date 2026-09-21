@@ -1,4 +1,4 @@
-# wnacg 私有 API 逆向文档
+# 官方私有 API 逆向文档
 
 > **本文档是完整逆向汇总**（含考古过程、错误更正、网站备用方案、APK 字符串分析）。
 >
@@ -178,7 +178,7 @@ www.gstatic.com/generate_204      ← 连通性探测
 }
 ```
 
-**已逐文件扫描整个 APK 确认**：除 `app.config` 外，3 个 DEX、全部 native `.so`、全部 assets 均不含其他 wnacg API 域名。
+**已逐文件扫描整个 APK 确认**：除 `app.config` 外，3 个 DEX、全部 native `.so`、全部 assets 均不含其他官方 API 域名。
 
 JS bundle 里只出现 `https://api.wnacgapp1.date` 一处兜底；`wnacgapp2` / `wnapi1` / `wnapi2` 在 bundle 中 **0 命中**。说明 4 条线路是运行时经 `expo-constants` 读取 `extra.apiSeeds` 注入的。
 
@@ -505,7 +505,7 @@ GET {base}/?ctl=api&act=app_ads
 观察：
 
 - 广告图 URL 是**协议相对**的（`//t4.wnacg.download/...`），路径形如 `/data/t/{aid}/{n}/{timestamp}.{ext}`
-- 落地点是第三方域名 `ent.gbekw.shop`（广告联盟），非 wnacg 自有
+- 落地点是第三方域名 `ent.gbekw.shop`（广告联盟），非官方自有
 - 广告位按名称组织（`slots.<位置名>[]`），实测到的位置名只有 `detail_action` ❓ 其余位置名未知
 - 持久化键 `app_ads_cache_v1` 对应此响应的缓存
 

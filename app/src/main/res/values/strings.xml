@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⚠️ `app_name` 是**用户唯一会看到的名字**（桌面图标下方、应用列表、系统设置的
+  应用信息里）。刻意不带站点名：那个名字一眼就能读出这是什么 App。
+
+  包名仍是 `com.wnacgreader.app`，**不要跟着改** —— 换包名等于换一个应用，
+  已装的会被当成新 App、下载目录与设置全断。改显示名只需要动这一行。
+-->
 <resources>
-    <string name="app_name">wnacgReader</string>
+    <string name="app_name">NekoToon</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  启动器图标的底板色（深色）。见 values/launcher_colors.xml。
+
+  与 docs/images/logo_dark.png 的底板色同值（#123162）。前景层的猫是从这块
+  深蓝底板上抠的，边缘反锯齿像素混的就是它 —— 两者必须一致，否则猫会套一圈蓝边。
+-->
+<resources>
+
+    <color name="ic_launcher_background">#123162</color>
+
+</resources>

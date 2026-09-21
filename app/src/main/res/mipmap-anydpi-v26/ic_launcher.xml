@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  唯一的启动器图标定义。minSdk 26，API 26+ 一律走这里。
+
+  **没有也不需要任何密度桶 PNG 的背景层**：`mipmap-anydpi-v26` 里的资源优先级
+  高于所有密度桶（anydpi 的语义就是「匹配任意密度」），而本项目不可能跑在
+  API 26 以下。Android Studio 的图标向导会生成 5 组 PNG，那是给 minSdk < 26 的模板。
+
+  也没有 ic_launcher_round.xml：android:roundIcon 是 API 25 的兼容设施，
+  API 26+ 的启动器自己会给自适应图标做遮罩。写了反而会触发 lint 的
+  MonochromeLauncherIcon，要求它也得带 monochrome 层。
+
+  ## 深浅两套
+
+  前景与背景都跟着**系统的**深浅色走（`-night` 资源限定符），这是 Android 提供的
+  唯一一条路 —— 启动器图标不由 App 决定什么时候换，`values-night` 与
+  `mipmap-night-*` 是系统按 uiMode 自己解析的，跟 App 里的主题设置无关。
+
+  两层的素材由 artwork/build_icons.py 从 docs/images/logo_{light,dark}.png 派生。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <background android:drawable="@color/ic_launcher_background" />
+
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+
+    <!--
+      API 33+ 的主题化图标层。API 26~32 会忽略这个标签（旧版
+      AdaptiveIconDrawable 只认 background / foreground）。
+
+      与前景层是两个文件：前景层是全彩的猫，而这一层系统会把颜色全部拍平成
+      主题色、只留 alpha，所以它是一份挖了五官的剪影。两者由同一个脚本产出。
+    -->
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+
+</adaptive-icon>

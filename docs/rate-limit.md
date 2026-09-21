@@ -1,4 +1,4 @@
-# 官方 wnacg App 的限流设计（从 APK 提取）
+# 官方 App 的限流设计（从 APK 提取）
 
 > 全部结论来自 `office/wnacg.apk` → `assets/index.android.bundle`（Hermes HBC v98）。
 > 每条都附**函数名 + 反编译行号 + 反汇编偏移**，可倒查。

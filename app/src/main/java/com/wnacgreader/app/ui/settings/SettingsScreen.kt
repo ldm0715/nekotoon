@@ -1,14 +1,17 @@
 package com.wnacgreader.app.ui.settings
 
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -32,13 +35,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wnacgreader.app.R
 import com.wnacgreader.app.data.net.DohProvider
 import com.wnacgreader.app.data.prefs.AppLockState
 import com.wnacgreader.app.data.prefs.LockMethod
@@ -55,7 +61,9 @@ import com.wnacgreader.app.ui.common.SettingsOptionSheet
 import com.wnacgreader.app.ui.common.SettingsRow
 import com.wnacgreader.app.ui.common.SettingsSwitchRow
 import com.wnacgreader.app.ui.theme.AppShapes
+import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.isLightScheme
 
 /**
  * 设置主页。**可原地完成的设置不再开设二级页**：布尔项用内联开关，互斥选项用抽屉，
@@ -304,18 +312,22 @@ private const val DOH_HELP =
         "图片域名本来就不存在于 DNS，走的是「切换线路」里的域名替换，与这里无关。"
 
 /**
- * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸。**取自 AVBox**。
+ * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸，右侧一张插画。**取自 AVBox**。
  *
  * ⚠️ 圆角必须与相邻分组卡同值（[AppShapes.GroupCard]），圆角不一致会在同屏产生冲突；
  * 文字色必须使用 `onPrimaryContainer`，使用 `onSurface` 在浅色主题下对比度不足。
  *
- * AVBox 右侧的 84dp 大图标本项目无法补齐：`res/` 下无任何图标资产，未自造。
+ * ⚠️ **不能用 `isSystemInDarkTheme()` 挑插画**，要用 [isLightScheme]：本 App 的深浅色
+ * 可以钉死成和系统相反，读系统那一套会取反。
  *
  * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
  */
 @Composable
 private fun AppInfoCard(version: String) {
     val scheme = MaterialTheme.colorScheme
+    val artwork = painterResource(
+        if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
+    )
 
     Box(
         modifier = Modifier
@@ -329,36 +341,47 @@ private fun AppInfoCard(version: String) {
             )
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
-        Column {
-            Text(
-                text = "wnacgReader",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onPrimaryContainer,
-            )
-            Text(
-                text = "无广告的 wnacg 客户端",
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            if (version.isNotBlank()) {
-                Surface(
-                    shape = CircleShape,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NekoToon",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                     color = scheme.onPrimaryContainer,
-                    contentColor = scheme.primaryContainer,
-                    modifier = Modifier.padding(top = Spacing.sm),
-                ) {
-                    Text(
-                        text = "v$version",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(
-                            horizontal = Spacing.md,
-                            vertical = Spacing.xs,
-                        ),
-                    )
+                )
+                Text(
+                    text = "使用Material3重新设计的无广告的第三方阅读器",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                if (version.isNotBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.onPrimaryContainer,
+                        contentColor = scheme.primaryContainer,
+                        modifier = Modifier.padding(top = Spacing.sm),
+                    ) {
+                        Text(
+                            text = "v$version",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(
+                                horizontal = Spacing.md,
+                                vertical = Spacing.xs,
+                            ),
+                        )
+                    }
                 }
             }
+            // 插画自带圆角底板（品牌色，不跟用户选的配色走），所以整块直接用，
+            // 不套 tint —— AVBox 那边 tint 的是单色矢量，全彩位图 tint 会糊成一片。
+            Image(
+                painter = artwork,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = Spacing.md)
+                    .size(Sizes.InfoCardArtwork),
+            )
         }
     }
 }

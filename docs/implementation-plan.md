@@ -1,4 +1,4 @@
-# wnacgReader 实现计划
+# NekoToon 实现计划
 
 > 配套文档：[`reader-api.md`](./reader-api.md)（接口） · [`api.md`](./api.md)（逆向汇总） ·
 > [`changes/`](./changes/README.md)（**变更记录 —— 改动前先看**；
@@ -23,7 +23,7 @@
 
 ## Context
 
-**目标**：用 Kotlin + Jetpack Compose 写一个开源、无广告的 wnacg 客户端。
+**目标**：用 Kotlin + Jetpack Compose 写一个开源、无广告的第三方客户端。
 
 **为什么现在可以做**：接口逆向已完成，产出两份文档（见上）。
 
@@ -208,7 +208,7 @@ wnacgReader/
         │       │   │                      WebdavUrl ★ · WebdavClient ★
         │       │   │                         ⚠️ 这是**唯一打用户自己服务器**的一条路：
         │       │   │                            **不挂 DohDns、不挂 ThrottleInterceptor**
-        │       │   │                            （那两样是给 wnacg 上游用的），且
+        │       │   │                            （那两样是给官方上游用的），且
         │       │   │                            `followRedirects(false)` —— 3xx 一律当失败、
         │       │   │                            把 Location 给用户自己改；静默跟随会把备份
         │       │   │                            PUT 到别处（最坏是登录页），而返回码看着是成功的。

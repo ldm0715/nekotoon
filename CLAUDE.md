@@ -1,6 +1,6 @@
 # 项目概览
 
-wnacgReader —— Kotlin + Jetpack Compose 的 wnacg 第三方 Android 客户端。
+NekoToon —— Kotlin + Jetpack Compose 的第三方 Android 客户端。
 全部功能走站点自有 API，不解析 HTML、不登录、无广告、无遥测。单模块 `:app`。
 
 ## 红线操作

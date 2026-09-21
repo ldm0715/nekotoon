@@ -1,6 +1,6 @@
 # 架构
 
-wnacgReader —— Kotlin + Jetpack Compose 的 wnacg 第三方客户端。
+NekoToon —— Kotlin + Jetpack Compose 的第三方客户端。
 全部功能基于站点**自有 API**，不解析 HTML、不需要登录、不用 WebView。
 无广告、无追踪、无账号、零遥测。
 

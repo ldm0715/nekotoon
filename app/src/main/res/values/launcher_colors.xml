@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  启动器图标的底板色。深色版在 values-night，见下。
+
+  刻意不放进 res/values/colors.xml：那个文件里的 window_background 是一条
+  「改一处要跟着改几处」的同步链（Compose 侧由种子色在运行时算出来），
+  而启动器图标是品牌资产，不吃用户选的配色。
+
+  ⚠️ 前景层的猫是从同色底板上抠下来的（`artwork/build_icons.py`），
+  边缘那圈反锯齿像素混的就是这个值。改这里必须同步改
+  `mipmap-night-xxxhdpi/ic_launcher_foreground.png` 与
+  `mipmap-xxxhdpi/ic_launcher_foreground.png` 各自的出处 —— 也就是重跑脚本，
+  并让 `docs/images/logo_{light,dark}.png` 的底板色跟着一起改。
+-->
+<resources>
+
+    <!-- 与 docs/images/logo_light.png 的底板色同值（#F1F5FB）。 -->
+    <color name="ic_launcher_background">#F1F5FB</color>
+
+</resources>
