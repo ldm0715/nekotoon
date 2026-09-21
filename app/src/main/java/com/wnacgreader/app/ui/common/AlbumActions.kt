@@ -62,13 +62,32 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 换成没有 `onClick` 的 `Box` + 自己挂 `combinedClickable` 才可靠；
  * `clip` 必须在 `combinedClickable` **之前**，否则方形水波纹会盖在圆形外面
  * （同 `SearchHistoryBlock.HistoryChip`，那条路径已真机验过）。
+ *
+ * @param container 套一层 [IconButtonSurface] 的圆形底（`cardContainer` + `outlineVariant`）。
+ *   详情页顶栏传 `true` —— 那条顶栏是普通 `Row`，按钮需要自己的底；
+ *   **阅读器不传** —— 它顶栏本身已经是一条浮起胶囊，里面再放圆底就是一层底套一层底。
  */
 @Composable
 fun FavoriteToggle(
     favorite: Boolean,
     onToggle: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    container: Boolean = false,
 ) {
+    val active = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+
+    if (container) {
+        IconButtonSurface(
+            icon = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            contentDescription = if (favorite) "取消收藏" else "收藏",
+            onClick = onToggle,
+            iconTint = if (favorite) active else idle,
+            onLongClick = onLongClick,
+        )
+        return
+    }
+
     Box(
         modifier = Modifier
             // 48dp = `IconButton` 的默认触达尺寸，和旁边的 `DownloadToggle` 对齐
@@ -84,11 +103,7 @@ fun FavoriteToggle(
         Icon(
             imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             contentDescription = if (favorite) "取消收藏" else "收藏",
-            tint = if (favorite) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            tint = if (favorite) active else idle,
         )
     }
 }
@@ -190,6 +205,8 @@ internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifie
  * 之后必须给反馈（详情页是那一行只读状态），否则用户会以为点了没反应。
  *
  * @param pageCount 作品总页数。详情没读出来时传 0，此时按钮也不该被渲染。
+ * @param container 同 [FavoriteToggle]：套一层 [IconButtonSurface] 的圆形底。
+ *   详情页顶栏传 `true`，阅读器不传（它顶栏自己已经是浮起胶囊）。
  */
 @Composable
 fun DownloadToggle(
@@ -197,36 +214,46 @@ fun DownloadToggle(
     pageCount: Int,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
+    container: Boolean = false,
 ) {
     var confirmBig by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
+    val active = MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
 
-    IconButton(
-        onClick = {
-            when {
-                download == null ->
-                    if (pageCount > BIG_ALBUM_PAGES) confirmBig = true else onAdd()
+    val onPress = {
+        when {
+            download == null ->
+                if (pageCount > BIG_ALBUM_PAGES) confirmBig = true else onAdd()
 
-                // 一个字节都还没下 —— 没什么可删的，直接移除更顺手
-                download.status == DownloadStatus.PAUSED && download.doneCount == 0 -> onRemove()
+            // 一个字节都还没下 —— 没什么可删的，直接移除更顺手
+            download.status == DownloadStatus.PAUSED && download.doneCount == 0 -> onRemove()
 
-                else -> pendingRemove = download
-            }
-        },
-    ) {
-        Icon(
-            imageVector = if (download == null) {
-                Icons.Outlined.Download
-            } else {
-                Icons.Filled.DownloadDone
-            },
+            else -> pendingRemove = download
+        }
+    }
+
+    if (container) {
+        IconButtonSurface(
+            icon = if (download == null) Icons.Outlined.Download else Icons.Filled.DownloadDone,
             contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
-            tint = if (download == null) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
+            onClick = onPress,
+            iconTint = if (download == null) idle else active,
         )
+    } else {
+        IconButton(
+            onClick = onPress,
+        ) {
+            Icon(
+                imageVector = if (download == null) {
+                    Icons.Outlined.Download
+                } else {
+                    Icons.Filled.DownloadDone
+                },
+                contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
+                tint = if (download == null) idle else active,
+            )
+        }
     }
 
     if (confirmBig) {

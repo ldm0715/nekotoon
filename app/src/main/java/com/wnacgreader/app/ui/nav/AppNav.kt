@@ -579,12 +579,6 @@ fun AppNavHost(
                         // 系统返回键应该回到刚才那本，而不是直接弹回列表。
                         // 会一路叠上去，但每层都是用户主动点的，返回键逐层退正好。
                         onAlbumClick = { album -> navController.navigate(Routes.detail(album.id)) },
-                        // 点详情页那行下载状态 = 去下载页。走**影子路由**而不是 pager 的
-                        // 第 3 页：那样 pop 之后会退回 tab 层，用户看完进度想回详情
-                        // 还得重新找一遍。压在上面、返回回到详情才对。
-                        onOpenDownloads = {
-                            navController.navigate(Routes.DOWNLOADS_PAGE) { launchSingleTop = true }
-                        },
                     )
                 }
 
@@ -623,8 +617,9 @@ fun AppNavHost(
                         viewModel = settingsViewModel,
                         modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
-                        // 存储页那条「去下载页管理」。走影子路由而不是 pager 的第 3 页 ——
-                        // 返回时该回到存储页，同详情页那行的理由。
+                        // 存储页那条「去下载页管理」。走**影子路由**而不是 pager 的第 3 页 ——
+                        // 那样 pop 之后会退回 tab 层，用户看完进度想回存储页
+                        // 还得重新找一遍。压在上面、返回回到存储页才对。
                         onOpenDownloads = {
                             navController.navigate(Routes.DOWNLOADS_PAGE) { launchSingleTop = true }
                         },

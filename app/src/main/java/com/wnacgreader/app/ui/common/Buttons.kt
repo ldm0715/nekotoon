@@ -1,6 +1,7 @@
 package com.wnacgreader.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -20,6 +21,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -207,6 +209,10 @@ fun PageActionButton(
  *
  * @param shape 默认圆形（M3 `IconButtonDefaults.shape` 就是 `CircleShape`，也是本项目浮起舱的形态）。
  *   要方角的传 [AppShapes.Chip]。
+ * @param onLongClick 传了才挂长按（收藏键要「长按组织到分组」）。
+ *   ⚠️ 有它时走**非点击 `Surface` + 自己的 `combinedClickable`** 那条路 ——
+ *   `Surface(onClick)` 没有长按槽位，而在它外面再套一层 `combinedClickable` 会被内层先吃掉事件
+ *   （`MediaActions` 与 `TagChip` 都记过）。两个分支**都挂手势**，不是「条件性地生效」。
  * @param iconModifier 加在图标上的额外修饰符（下载页那个触发钮用它做 ＋→× 的旋转）。
  */
 @Composable
@@ -219,17 +225,14 @@ fun IconButtonSurface(
     size: Dp = Sizes.ChipHeight,
     iconSize: Dp = Sizes.IconRow,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onLongClick: (() -> Unit)? = null,
     iconModifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onClick,
-        // ⚠️ 顺序不能反：外层让槽位，内层定住可见的底。
-        // 反过来外层会把整棵子树钉死在 `size` 上，48dp 的槽位就没了。
-        modifier = modifier.minimumInteractiveComponentSize().size(size),
-        shape = shape,
-        color = MaterialTheme.colorScheme.cardContainer,
-        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    // ⚠️ 顺序不能反：外层让槽位，内层定住可见的底。
+    // 反过来外层会把整棵子树钉死在 `size` 上，48dp 的槽位就没了。
+    val slot = modifier.minimumInteractiveComponentSize().size(size)
+
+    val content: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
@@ -238,5 +241,28 @@ fun IconButtonSurface(
                 modifier = Modifier.size(iconSize).then(iconModifier),
             )
         }
+    }
+
+    if (onLongClick == null) {
+        Surface(
+            onClick = onClick,
+            modifier = slot,
+            shape = shape,
+            color = MaterialTheme.colorScheme.cardContainer,
+            border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            content = content,
+        )
+    } else {
+        Surface(
+            // 见 `onLongClick` 的说明：手势由这一层自己挂。
+            // `clip` 必须在 `combinedClickable` 之前，否则方形水波纹会盖在圆底外面。
+            modifier = slot
+                .clip(shape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            shape = shape,
+            color = MaterialTheme.colorScheme.cardContainer,
+            border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            content = content,
+        )
     }
 }

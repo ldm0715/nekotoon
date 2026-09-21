@@ -1,5 +1,6 @@
 package com.wnacgreader.app.ui.detail
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +36,7 @@ import com.wnacgreader.app.ui.common.SectionTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.cardContainer
 import kotlin.math.min
 
 /** 折叠时最多显示几行。 */
@@ -196,9 +198,9 @@ fun TagBlock(
 }
 
 /**
- * 单个胶囊。外壳照抄 `SearchHistoryBlock.HistoryChip`：
- * `surfaceContainerLow` 底 + `AppShapes.Chip` 圆角 + `labelLarge` 文字 +
- * 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区。
+ * 单个胶囊。骨架与 `SearchHistoryBlock.HistoryChip` 同源（`AppShapes.Chip` 圆角 +
+ * `labelLarge` 文字 + 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区），
+ * 底与描边取**全 App 的「取值胶囊」**那一套 —— 见下方 `color` 处。
  *
  * ⚠️ 用**没有 `onClick` 的 `Surface`** 再自己挂 `clickable` —— 保持和
  * `HistoryChip` 同一副骨架，那边是为了拿长按槽位才没用 `Surface(onClick)`，
@@ -227,7 +229,13 @@ private fun TagChip(
             .clip(AppShapes.Chip)
             .clickable(onClick = onClick),
         shape = AppShapes.Chip,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // 底与描边取全 App「取值胶囊」那一套（同 `ListToolbar` 的筛选胶囊、
+        // `SelectionCountPill`、`IconButtonSurface`）：`cardContainer` + `outlineVariant`。
+        //
+        // ⚠️ 不能是 `surfaceContainerLow` —— 那是**内容卡**那一档（`AlbumCard` 在用），
+        // 深色主题下比这里暗一整档，标签会明显比别处的胶囊发暗。
+        color = MaterialTheme.colorScheme.cardContainer,
+        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
         contentColor = if (muted) {
             MaterialTheme.colorScheme.onSurfaceVariant
         } else {

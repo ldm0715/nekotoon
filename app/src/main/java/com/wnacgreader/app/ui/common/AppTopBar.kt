@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +26,16 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 二级页的标题纵向位置存在差异，切换页面时标题会发生位移。下方另留 [Spacing.md] 空白：
  * 顶栏紧贴第一张卡片时，标题看起来像卡片的附注而不是这一页的标题。
  *
+ * ## 按钮走 [IconButtonSurface]
+ *
+ * 返回键与图标型动作都是 **32dp 圆形图标键**（底 `cardContainer` + `outlineVariant` 细描边），
+ * 与 `ListToolbar` 那排键、下载页浮起舱**同一个件**。原先这里是裸 `IconButton` ——
+ * 一排按钮只有顶栏这一处没有底，和全 App 的图标键不是一个长相。
+ *
+ * ⚠️ 左缘留白因此取 [Spacing.sm]（8dp）而不是 [Spacing.xs]：`IconButtonSurface` 的 48dp 槽位里
+ * 32dp 的圆底居中、两侧各内缩 8dp，**8 + 8 = 16dp 才让圆底的左缘落在页面 16dp 竖线上**
+ * —— 与工具栏的筛选胶囊同一条线。（以前那句注释按的是「箭头图标」的边，不是「底」的边。）
+ *
  * ⚠️ 采用普通 `Row` 而非 `TopAppBar`：外层 `Scaffold` 已将状态栏高度让给内容区，
  * 二级页也通过 `pageChrome()` 处理系统栏，再嵌套 `TopAppBar` 会重复计算内边距。
  *
@@ -35,6 +43,7 @@ import com.wnacgreader.app.ui.theme.Spacing
  * 两层结构的代价。
  *
  * @param title 传 `null` 时不显示标题，用于详情页等标题已置于内容区的场景。
+ * @param actions 右侧动作区。图标型动作请一律用 [IconButtonSurface]；文字型动作不受此限。
  */
 @Composable
 fun AppTopBar(
@@ -47,19 +56,20 @@ fun AppTopBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
-            // 含返回键时外缘留 4dp：IconButton 自带 12dp 内边距，箭头的视觉左边缘恰好位于 16dp
             .padding(
-                start = if (onBack == null) Spacing.lg else Spacing.xs,
-                end = Spacing.xs,
+                start = if (onBack == null) Spacing.lg else Spacing.sm,
+                end = Spacing.sm,
                 // 在 heightIn 之后，故不压缩 48dp 的触达区，只是把整条顶栏撑高
                 bottom = Spacing.md,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
+            IconButtonSurface(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
         }
 
         if (title == null) {

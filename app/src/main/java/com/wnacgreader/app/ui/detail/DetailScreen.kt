@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,8 +34,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wnacgreader.app.data.api.coverUrl
 import com.wnacgreader.app.data.api.dto.AlbumBrief
 import com.wnacgreader.app.data.api.dto.AlbumDetail
-import com.wnacgreader.app.data.db.DownloadEntity
-import com.wnacgreader.app.data.db.DownloadStatus
 import com.wnacgreader.app.data.prefs.WorkMode
 import com.wnacgreader.app.data.repo.ReaderPage
 import com.wnacgreader.app.ui.common.AlbumCover
@@ -46,6 +42,7 @@ import com.wnacgreader.app.ui.common.DownloadToggle
 import com.wnacgreader.app.ui.common.ErrorBox
 import com.wnacgreader.app.ui.common.FavoriteGroupPickerSheet
 import com.wnacgreader.app.ui.common.FavoriteToggle
+import com.wnacgreader.app.ui.common.IconButtonSurface
 import com.wnacgreader.app.ui.common.LoadingBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.PrimaryButton
@@ -55,26 +52,37 @@ import com.wnacgreader.app.ui.common.maskedTitle
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
+import com.wnacgreader.app.ui.theme.cardContainer
 
 /**
  * 作品详情页。
  *
  * ## 层级
  *
- * 一屏里只有一个第一优先级元素（作品标题，`titleLarge` 22sp）和一个主按钮
+ * 一屏里只有一个第一优先级元素（作品标题，`titleLarge`）和一个主按钮
  * （开始阅读）。下载和收藏都收进顶栏右上角的小图标。
  *
  * ## 下载为什么从内容区搬走了
  *
  * 之前内容区那个 `DownloadBlock` 一个按钮扛 6 种状态文案，还带进度条和取消按钮，
  * 和「开始阅读」抢视觉权重。现在顶栏那个图标是**纯开关**（加了没有、点了就加），
- * 进度和控制全在下载页 —— 但内容区留了一行只读状态，见 `DownloadStatusRow`。
+ * 进度和控制全在下载页。
+ *
+ * ⚠️ 内容区原来还留了一行只读状态（「已加入下载队列 · 等待下载」），2026-09-21 **删掉了**：
+ * 那行信息是冗余的 —— 顶栏那枚 **图标本身就带状态**（`Download` ↔ `DownloadDone`），
+ * 点完当场翻面就是反馈；进度和控制本来就在下载页。一页里为同一件事给两处提示，
+ * 只会把读者从「开始阅读」上引开。
  *
  * ## 为什么不再有卡片
  *
  * 之前是**三张同权重的 20dp 圆角卡片**竖着堆（信息卡片 / 标签卡片 / 简介卡片），
- * 每张都是「圆角块 + 内边距」，看不出哪里是重点。现在首屏信息、标签、简介
- * 直接铺在页面底色上，靠字号和间距分层。
+ * 每张都是「圆角块 + 内边距」，看不出哪里是重点。
+ *
+ * 现在**只有首屏一张卡**（封面 + 标题 + 元信息），其余各块仍直接铺在页面底色上，
+ * 靠字号和两级间距分层。页面里因此有一个明确的主块，而不是每块都裹一层圆角壳。
+ * 卡用 `cardContainer` + [AppShapes.Card]（12dp）—— 与全 App 的内容卡同一档色与圆角。
+ *
+ * ⚠️ 按钮**不在卡里**：见 `PrimaryButton` 调用处那条说明。
  *
  * ## 顶栏
  *
@@ -99,8 +107,6 @@ fun DetailScreen(
     onTagClick: (String) -> Unit,
     /** 点「热门推荐」里的一本 = 进那本的详情页。 */
     onAlbumClick: (AlbumBrief) -> Unit,
-    /** 点内容区那行下载状态 = 去下载页看进度。 */
-    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,17 +123,23 @@ fun DetailScreen(
                 // 「回到首页」**无条件显示**，和下面那两个不一样 ——
                 // 它的用途是「从任意深度一次出来」，详情没加载出来时（转圈/报错）
                 // 恰恰是最想一键脱身的时候，这时候把它藏掉等于没有。
-                IconButton(onClick = onBackToHome) {
-                    Icon(Icons.Outlined.Home, contentDescription = "回到首页")
-                }
+                IconButtonSurface(
+                    icon = Icons.Outlined.Home,
+                    contentDescription = "回到首页",
+                    onClick = onBackToHome,
+                )
                 // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
                 // 详情没读出来之前这些都没有，所以加载完再显示。
+                //
+                // `container = true`：详情页顶栏是普通 `Row`，按钮要自己的圆形底。
+                // 阅读器那处**不传** —— 它顶栏本身已经是一条浮起胶囊。
                 state.detail?.let { detail ->
                     DownloadToggle(
                         download = state.download,
                         pageCount = detail.pages,
                         onAdd = viewModel::addToQueue,
                         onRemove = viewModel::removeFromQueue,
+                        container = true,
                     )
                     FavoriteToggle(
                         favorite = state.favorite,
@@ -135,6 +147,7 @@ fun DetailScreen(
                         // 长按 = 组织到分组。**不在这里写收藏** —— 写入统一在弹层确认时完成，
                         // 否则「打开弹层又点取消」会留下一次用户没要的收藏。
                         onLongClick = { groupPickerOpen = true },
+                        container = true,
                     )
                 }
             },
@@ -153,14 +166,12 @@ fun DetailScreen(
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
-                download = state.download,
                 previewPages = state.previewPages,
                 previewError = state.previewError,
                 onRetryPreview = viewModel::retryPreview,
                 recommend = state.recommend,
                 recommendError = state.recommendError,
                 onRetryRecommend = viewModel::retryRecommend,
-                onOpenDownloads = onOpenDownloads,
                 onRead = onRead,
                 onTagClick = onTagClick,
                 onAlbumClick = onAlbumClick,
@@ -189,14 +200,12 @@ private fun DetailContent(
     detail: AlbumDetail,
     imgDomains: List<String>,
     resumePage: Int?,
-    download: DownloadEntity?,
     previewPages: List<ReaderPage>,
     previewError: String?,
     onRetryPreview: () -> Unit,
     recommend: List<AlbumBrief>,
     recommendError: String?,
     onRetryRecommend: () -> Unit,
-    onOpenDownloads: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
@@ -209,68 +218,93 @@ private fun DetailContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
+        //
+        // 设置页是「组间 28 / 组内 2」、列表是「行间 8」—— 详情页这条是同一套思路的第三档，
+        // 因为它的「块」既不是设置分组也不是列表行。原来全页只有一档 16dp，
+        // 读起来是一道平推的流水，数不出有几块。
+        verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-        // 首屏：封面 + 资料。**没有外层卡片** —— 直接铺在页面底色上
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            AlbumCover(
-                coverUrl = coverUrl(detail.cover, imgDomains),
-                albumId = detail.id,
-                modifier = Modifier
-                    .width(Sizes.CoverDetail)
-                    .aspectRatio(Sizes.CoverAspect)
-                    .clip(AppShapes.Cover),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        // 首屏：封面 + 标题 + 元信息，**一张卡**。
+        //
+        // 原来这三样直接铺在页面底色上（09-17 那次去掉了「三张同权重的卡片」）。
+        // 现在只把首屏收进一张卡，其余各块仍裸铺 —— 页面里有一个明确的「主块」，
+        // 而不是每块都裹一层圆角壳。
+        //
+        // ⚠️ 卡里**不放按钮**：`Buttons.kt` 的 `PageActionButton` 已定规矩 ——
+        // 提交型主动作通栏铺页面背景，药丸悬在矩形卡里会形成视觉断层。
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.Card,
+                color = MaterialTheme.colorScheme.cardContainer,
             ) {
-                Text(
-                    // 标题是这一页唯一的第一优先级元素
-                    text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.padding(Spacing.lg),
+                    // ⚠️ **垂直居中，不是默认的 Top。** 封面固定 168dp 高，右栏内容
+                    // （标题最多 78dp + 元信息 70dp）通常矮得多 —— 顶端对齐的话，
+                    // 右栏下面会空出一大截，看上去「东西全挤在上面」。
+                    // 居中之后两边各自留白，封面也不再孤零零地往下伸一截。
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    AlbumCover(
+                        coverUrl = coverUrl(detail.cover, imgDomains),
+                        albumId = detail.id,
+                        modifier = Modifier
+                            .width(Sizes.CoverDetail)
+                            .aspectRatio(Sizes.CoverAspect)
+                            .clip(AppShapes.Cover),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Text(
+                            // 标题是这一页唯一的第一优先级元素
+                            text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
 
-                // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
-                // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
-                // 这里的 2dp 是**刻意**的：四行元信息要贴成一块，不是漏掉的间距令牌
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    detailMeta(detail).forEach { (label, value) ->
-                        MetaRow(label = label, value = value)
+                        // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
+                        // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
+                        //
+                        // 紧跟在标题下面（而不是甩到封面行下方占满整宽）：四个标签等宽（都是
+                        // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」，
+                        // 不需要再加图标（`ui-design.md` §三 对元信息也明写「无图标」）。
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            detailMeta(detail).forEach { (label, value) ->
+                                MetaRow(label = label, value = value)
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // 一本作品 = 一个平铺的图片列表，API 没有章节概念（用 495 页样本核实过）
-        PrimaryButton(
-            onClick = { onRead(null) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                // 和书架那两处「页数」meta 同一个书形图标，全 App 只有这一个「读书」语义
-                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                contentDescription = null,
-                // 走全 App 四档图标尺寸里的「行首」一档，不单开一个按钮专用值
-                modifier = Modifier.size(Sizes.IconRow),
-            )
-            Text(
-                text = if (resumePage != null) {
-                    "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
-                } else {
-                    "开始阅读（${detail.pages} 页）"
-                },
-                modifier = Modifier.padding(start = Spacing.sm),
-            )
+            // 一本作品 = 一个平铺的图片列表，API 没有章节概念（用 495 页样本核实过）
+            PrimaryButton(
+                onClick = { onRead(null) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    // 和书架那两处「页数」meta 同一个书形图标，全 App 只有这一个「读书」语义
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    // 走全 App 四档图标尺寸里的「行首」一档，不单开一个按钮专用值
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+                Text(
+                    text = if (resumePage != null) {
+                        "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
+                    } else {
+                        "开始阅读（${detail.pages} 页）"
+                    },
+                    modifier = Modifier.padding(start = Spacing.sm),
+                )
+            }
         }
-
-        // 下载队列的状态。顶栏那个开关按设计是**纯开关、不显示进度**，
-        // 但一点反馈都不给的话，用户点完「加入队列」会以为没反应 ——
-        // 而加入队列本来就不会立刻开始下，更容易被当成坏了。
-        // 这里点它是去下载页，不在详情页做控制。
-        download?.let { DownloadStatusRow(item = it, onClick = onOpenDownloads) }
 
         // 简介。**排在标签与内容预览之上** —— 预览是增值信息（只有 8 张，取不到还能
         // 整块消失），让一句正文压在它下面要划过整个九宫格才看得到，不合适。
@@ -382,54 +416,4 @@ private fun MetaRow(label: String, value: String) {
             modifier = Modifier.padding(start = Spacing.sm),
         )
     }
-}
-
-/**
- * 内容区那行下载状态。**只读** —— 点它是去下载页，控制全在那边。
- *
- * 措辞和下载页的 `statusText()` 刻意不同：那边列表里全是下载任务，
- * 「等待下载」已经够清楚；这里用户刚点完顶栏那个图标，需要一句话确认
- * **「加进去了，但还没开始下」**，所以 `PAUSED` 要写全。
- */
-@Composable
-private fun DownloadStatusRow(item: DownloadEntity, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = AppShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = Spacing.md, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = item.queueSummary(),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (item.status == DownloadStatus.FAILED) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-private fun DownloadEntity.queueSummary(): String = when (status) {
-    DownloadStatus.PAUSED ->
-        if (doneCount > 0) "已加入下载队列 · 等待下载（已下 $doneCount / $pageCount）" else "已加入下载队列 · 等待下载"
-    DownloadStatus.QUEUED -> "已加入下载队列 · 排队中"
-    DownloadStatus.RUNNING -> "正在下载 $doneCount / $pageCount"
-    DownloadStatus.DONE -> "已下载 $pageCount 页 · 可离线阅读"
-    DownloadStatus.FAILED -> "下载失败：${error ?: "未知原因"}"
-    DownloadStatus.CANCELLED -> "已加入下载队列 · 已取消"
 }

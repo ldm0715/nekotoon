@@ -233,7 +233,10 @@ private fun OpenAllCell(
         onClick = onClick,
         modifier = modifier.aspectRatio(Sizes.PageAspect),
         shape = AppShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        // ⚠️ 底与其余八格**同一个色** —— 它们未加载时都是 `outlineVariant`（见 `ThumbCell`）。
+        // 原来这里是 `surfaceContainerLow`，于是同一排里八格灰、一格亮，
+        // 像没做完。它是动作不是缩略图，靠主色图标 +「查看全部」区分就够了。
+        color = MaterialTheme.colorScheme.outlineVariant,
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Spacing.sm),
