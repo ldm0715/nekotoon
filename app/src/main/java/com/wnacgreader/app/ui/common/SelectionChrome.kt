@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,17 +13,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
@@ -39,11 +39,29 @@ import com.wnacgreader.app.ui.theme.cardContainer
  * 这段以前只写在下载页那条工具条里。书架两列现在也要多选，
  * 再抄一份就是「同一件事在两个页面表现成两样」—— 那正是这套 UI 一直在避免的。
  *
- * ⚠️ 自带左右页面边距（[Spacing.lg]），父容器必须**通栏**。
- * 高度固定 [TOOLBAR_HEIGHT]，和 [ListToolbar] / [SearchBar] 换进换出时位置不跳。
+ * ## 它必须是 [ListToolbar] 的同构替换
  *
- * @param allSelected 决定那个按钮写「全选」还是「取消全选」——
- *   **同一个按钮点两下就是选全和取消全**，不是两个按钮。
+ * 两个形态接在同一个位置，换进换出时**两端锚点都不许动**：
+ *
+ * - 左侧「已选 N 项」胶囊与 [ListToolbar] 的筛选胶囊**同位置、同尺寸、同底**
+ *   （16dp 起、32dp 高、[AppShapes.Chip] 圆角、`cardContainer` + `outlineVariant`）。
+ *   这三个数抄自 `FilterChipDefaults`（`Height` = 32dp；文字左边距 = `FilterChipPadding`
+ *   的 8dp + label 自己的 8dp），**M3 那边一改就得跟着重算**。
+ * - 右侧两枚走 [IconButtonSurface] —— 和平时那三个键**同一个件，一个参数都不用传**。
+ * - 上 8dp、左右 16dp 由本组件自带，父容器必须**通栏**。
+ *
+ * ⚠️ **不要**给它加 `horizontalArrangement = spacedBy(...)`：[ListToolbar] 是默认的 0 间距，
+ * 靠每个 48dp 槽自己的内缩形成 16dp 视觉间距；多这 8dp 两排就不是一家人了。
+ *
+ * ## 计数为什么是胶囊，而不是某个 M3 组件
+ *
+ * M3 里没有「计数标签」这一类：`Badge` 是「未读 / 待处理，要你注意」的语义（容器色默认
+ * `error`，且用法是挂在某个图标上），而 `AssistChip` / `SuggestionChip` / `InputChip`
+ * **全部强制 `onClick`**。计数是**读数不是控件**，所以走项目自己的「取值胶囊」定义，
+ * 且**不可点**（同 `SettingsValueBadge`）—— 顺带也就绕开了那批 chip 的强制点击。
+ *
+ * @param allSelected 决定右起第一枚键显示哪枚图标。图标写的是**点下去会变成什么**
+ *   （同 [ListToolbar] 的切换键）—— **同一个键点两下就是选全和取消全**，不是两个按钮。
  */
 @Composable
 fun SelectionToolbar(
@@ -56,22 +74,61 @@ fun SelectionToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // 和 [ListToolbar] 一样自带这 8dp。少了它，一进多选整条连同下面的列表
+            // 会一起上跳 8dp —— 那正是「位置不跳」这句话被打脸的地方。
+            .padding(top = Spacing.sm)
             .height(TOOLBAR_HEIGHT)
             .padding(horizontal = Spacing.lg),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "已选 $selectedCount 项",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = onToggleSelectAll) {
-            Text(if (allSelected) "取消全选" else "全选")
+        // 权重挂在包胶囊的 Box 上，理由同 [ListToolbar]：两枚图标键作为非权重子项
+        // **先**按整行宽测完，永远挤不掉；胶囊则在剩下的宽度里自己省略号。
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            SelectionCountPill(selectedCount)
         }
-        IconButton(onClick = onExit) {
-            Icon(Icons.Filled.Close, contentDescription = "退出多选")
+
+        IconButtonSurface(
+            icon = if (allSelected) Icons.Filled.RemoveDone else Icons.Filled.DoneAll,
+            contentDescription = if (allSelected) "取消全选" else "全选",
+            onClick = onToggleSelectAll,
+        )
+
+        IconButtonSurface(
+            icon = Icons.Filled.Close,
+            contentDescription = "退出多选",
+            onClick = onExit,
+        )
+    }
+}
+
+/**
+ * 「已选 N 项」：一枚**中性的、不可点的**取值胶囊。
+ *
+ * 尺寸与底逐值对齐 [ListToolbar] 里那个未选中的 `FilterChip`，好让它和平时左边那格
+ * 看起来是同一个东西。**不 `clickable`** —— 它是读数，不是控件，所以也不需要对
+ * 32dp 这个小于 48dp 的视觉尺寸做触达区补偿。
+ */
+@Composable
+private fun SelectionCountPill(count: Int, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = AppShapes.Chip,
+        color = MaterialTheme.colorScheme.cardContainer,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .height(Sizes.ChipHeight)
+                .padding(horizontal = Spacing.lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "已选 $count 项",
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
