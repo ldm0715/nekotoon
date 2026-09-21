@@ -1,0 +1,149 @@
+# 前端（Compose）工程约定
+
+配套：[`ui-design.md`](./ui-design.md)（视觉规范）· [`../ARCHITECTURE.md`](../ARCHITECTURE.md)（架构）
+
+---
+
+## 一、Material 3 单一化
+
+**本项目只用 Material 3。禁止引入 Material 2。**
+
+### 禁止
+
+- 依赖 `androidx.compose.material:material`（M2 组件库本体）。
+- `import androidx.compose.material.<大写类名>` —— 即 M2 的 `Text` / `Button` / `Surface` /
+  `MaterialTheme` / `Scaffold` / `Card` / `Icon` / `IconButton` 等任何组件与主题。
+- `androidx.compose.material.ripple.*` · `androidx.compose.material.pullrefresh.*` ·
+  `darkColors()` / `lightColors()` / `ExperimentalMaterialApi`。
+
+### 唯一允许的 `androidx.compose.material` 前缀
+
+```kotlin
+import androidx.compose.material.icons.*        // ✅ 图标资源库，不是 M2
+```
+
+`material-icons-core` / `material-icons-extended` 的 Maven group 叫
+`androidx.compose.material`，但它**只含 `ImageVector` 资源**，没有任何组件或主题。
+Material 3 从 1.4 起不再传递依赖图标库，**必须显式引入** —— 这是纯 M3 项目的标准做法。
+`material-ripple` 同理，是 `material3` 自己的传递依赖，不要手动引也不要排除。
+
+> `material-icons-extended` 已被 Google 冻结在 **1.7.8** 且移出 Material 3，
+> 版本必须钉死、不走 BOM。
+
+### 护栏
+
+新增依赖后自查一次：
+
+```bash
+# 应为 0 命中
+rg '^import androidx\.compose\.material\.[A-Z]' app/src
+rg '^import androidx\.compose\.material\.(ripple|pullrefresh)' app/src
+
+# 应只出现 material-icons-* 与 material-ripple
+./gradlew app:dependencies --configuration releaseRuntimeClasspath | rg 'androidx.compose.material:'
+```
+
+### M3 版本线
+
+`material3 = 1.5.0-alpha28`（**显式覆盖 BOM**，Expressive 只存在于 alpha 线，无稳定版）。
+alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版本区间。
+
+已接受的实验 API：`ExperimentalMaterial3ExpressiveApi`（页面转场的 `motionScheme`、
+`CapsuleSegmentedButton` 依赖的 `ToggleButton`）。新增实验 API 前先确认没有稳定替代。
+
+---
+
+## 二、刻意不使用 M3 组件的地方
+
+这些是**有依据的决定，不是混用，不要「统一」回去**：
+
+| 位置 | 不用 | 改用 | 原因 |
+|---|---|---|---|
+| 底部导航 | `NavigationBar` | 自绘 `Surface` 胶囊 | 浮动胶囊形态；默认 80dp 过高，本项目 64dp |
+| 页面顶栏 | `TopAppBar` | 普通 `Row` | 外层已处理系统栏，嵌套会重复计算内边距 |
+| 阅读器进度条 | `Slider` | 自绘 `PageProgressBar` | 在 `Initial` 通道自己消费，绕开 `DragGestureNode`；触达区更大 |
+| 封面多选标记 | `Checkbox` | 自绘小圆 | 自带 48dp 热区会压掉大半张缩略图；这里只要状态显示 |
+| 按钮形状 | `ButtonDefaults.shape` | `ui/common/Buttons.kt` 包装件 | M3 按钮形状**不受 `MaterialTheme.shapes` 控制** |
+
+自绘组件仍须取主题 token（颜色 / 圆角 / 间距 / 动效），不得写死色值。
+
+---
+
+## 三、唯一入口组件
+
+同一件事只能有一个实现点，绕过即为 bug：
+
+| 组件 | 职责 |
+|---|---|
+| `AlbumCover` | **所有封面**。工作场合模式三分支、角标、类别/页数胶囊都在这里 |
+| `ReaderPageImage` | **所有页图**。失败退避重试 + 等待提示 |
+| `AlbumCard` / `AlbumRow` | 网格卡 / 列表行 |
+| `SettingsCard` 系列 | 设置页全部卡片与行 |
+| `Buttons.kt` | 全部按钮 |
+| `AppTopBar` | 全部二级页顶栏 |
+| `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
+| `PagerSwitch.switchTo` | 切换 pager 的统一入口 |
+
+**标题渲染必须先过 `maskedTitle()`**，自由文本按 `freeTextSuppressed()` 整块收起。
+`WorkSafeGuardTest` 会扫源码：渲染 `xxx.title` 的文件必须调 `maskedTitle`。
+
+---
+
+## 四、状态与数据流
+
+- **手写 `AppContainer`，不用 Hilt。** ViewModel 一律走 `viewModel(factory = XxxViewModel.factory(container))`。
+- `SettingsViewModel` 的 `init` 有真实副作用，**全 App 只能有一个实例**，在 `AppNavHost` 层建一次、两处共用。
+- UI 状态用 `StateFlow` + `collectAsStateWithLifecycle()`。
+- **门禁类状态读冷启动快照**（`lockStateAtLaunch` / `proxyGuardAtLaunch`），不实时订阅 store ——
+  实时值会翻转 `when` 分支，Compose 会拆掉整个 `content()` 重建（表现为「拨一下开关整个应用刷新」）。
+  这类 `when` 里 `content()` **只能出现一次**。
+- 跨页共享的轻量状态走 `CompositionLocal`：`LocalWorkMode` · `LocalLibraryIds` · `LocalSpeedColors`。
+- **离开页面就该停的协程**用 `rememberCoroutineScope()`（探测、测速）；
+  **离开页面也必须跑完的**用 `container.appScope`（备份 / 恢复、阅读器最后一次进度落盘）。
+
+---
+
+## 五、手势
+
+1. **`blockTouches()` 只消费 DOWN，绝不消费 MOVE。**
+   `ScrollableNode`（`scrollable` / `verticalScroll` / `LazyColumn` / `HorizontalPager`）
+   与 M3 `Slider` 的 `DraggableNode` 是**同一个 `DragGestureNode` 状态机**；每帧消费 MOVE 会让它
+   转入 `AwaitGesturePickup` 且整个手势内无法恢复 —— 症状是「快速甩能滑、按住慢拖完全拖不动」。
+2. **条件性地加修饰符，不能条件性地生效。** 一个「永远挂起、什么也不做」的 `pointerInput`
+   节点**依旧在命中路径上**，会吃掉手势。用
+   `Modifier.then(if (cond) Modifier else Modifier.blockTouches())`。
+3. `clip` 必须写在 `clickable` / `combinedClickable` / `background` **之前**，
+   否则方形水波纹或方角色块会露在圆角外。
+4. 可点击的 `Surface` 外面不要再套 `combinedClickable` —— 内层 `clickable` 会先吃掉事件；
+   用**没有 `onClick` 的 `Surface`** 自己挂手势。
+5. `background` 写在 `windowInsetsPadding` **之前**，背景才出血到状态栏底下。
+6. 某块区域要独吞横向手势时用 `GestureIsolation.isolateHorizontalScroll`。
+
+---
+
+## 六、性能红线
+
+- **性能验证一律用 release 包。** debug 没有 R8、JIT 全程冷启动，会把 Compose 首帧成本放大 2~3 倍。
+- tab 层四页**全部常驻**（`beyondViewportPageCount = TABS.size - 1`）。不要为省内存改小 ——
+  切到没预组合的 tab 会在**动画进行中**首次组合，顿挫直接暴露。
+- **不要改 Coil 的三个 `*CoroutineContext`。** `fetcher` / `decoder` 默认已在 IO；
+  `interceptorCoroutineContext` 必须留在主线程，内存缓存命中才能**同帧同步返回**、
+  `AsyncImage` 直接进 `Success` 不经过 `Loading`。挪走 = 每页滚进视口都闪一次 Loading。
+- `workSafeImageModel()` 必须 `remember` —— 它在组合期求值，内含两次正则。
+- 列表项动画用 `Modifier.animateItem()` + 稳定 `key`。
+- 跳页一律**瞬移**（`scrollToItem` / `scrollToPage`），不用 `animateScrollToPage` ——
+  后者会真的扫过路径上每一页，每页各发一次图片请求。
+- 封面角标数据源用**只读单表的轻量查询**（`observeFavoriteIds` / `observeDoneIds` /
+  `observeQueuedIds`），不要接整行实体的 observe，否则每翻一页都触发全局重组。
+- 掉帧用 `JankMonitor`（logcat tag `JankMonitor`）；请求数用 `RequestCounter`（tag `ReqCount`）。
+- **观测到「硬」不等于它是元凶** —— 一次只改一个变量，改前先取证据。
+
+---
+
+## 七、代码风格
+
+- 注释**简要**：不写长篇 KDoc、不复述实现、不用小标题写论文。旧文件的风格不是范例。
+- 中文注释，代码 / 命令 / 变量名 / 路径保持英文。
+- 页面内不得书写 dp / sp / 颜色 / 时长字面量，一律从 token 取。
+- 纯函数（URL 拼装、域名替换、退避、合并计划、格式化）抽出来写 JVM 单测；
+  依赖 Room / DataStore / SAF 的不写 mock 测试（只会给假信心），列出真机验收项交给用户操作。

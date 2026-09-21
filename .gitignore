@@ -40,5 +40,7 @@ atrace_*.txt
 
 # 参照实现的源码（AVBox，Compose 版 TVBox），只读、不入库
 AVBox/
+# 与官方 App 的对比截图（手机拍的，30MB+），只读、不入库
+comparison/
 # 已作废的迁移路线（见 docs/changes/ui-refresh.md §三）
 docs/miuix-migration-plan.md
