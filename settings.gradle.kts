@@ -1,9 +1,14 @@
 pluginManagement {
+    // 本机对 dl.google.com 时通时断，靠 aliyun 镜像兜底；但 GitHub 的 runner 在海外，
+    // 连 aliyun 国内镜像会失败（实测同一路径带代理请求返回 502），所以 CI 上只用官方源。
+    // GitHub Actions 会把 CI 置为 true。
+    val useChinaMirrors = System.getenv("CI") != "true"
     repositories {
-        // 国内镜像优先：dl.google.com 在本机网络不稳定（实测时通时断）
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
+        if (useChinaMirrors) {
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+            maven("https://maven.aliyun.com/repository/gradle-plugin")
+        }
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -12,9 +17,12 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    val useChinaMirrors = System.getenv("CI") != "true"
     repositories {
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/public")
+        if (useChinaMirrors) {
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/public")
+        }
         google()
         mavenCentral()
     }
