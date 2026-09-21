@@ -1,0 +1,41 @@
+name: CI
+
+# 只做校验，**不产出可安装的包** —— 签名密钥不进 Actions，也不进仓库。
+# 发布包一律在本机 `assembleRelease` 出来，理由见 README 的「发版」一节。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # 本机用的是 JDK 21，AGP 9 要求 17 以上，取同一个版本避免只有 CI 能复现的问题。
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      # ⚠️ API 37 起 Google 按小版本发布平台包，没有 `platforms;android-37`，
+      # 只有 `android-37.0 / 37.1 / 37.2`。SDK 更新后这一步最容易失效。
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      # runner 上没有 local.properties，hasReleaseSigning 为 false，
+      # 产出的是未签名 APK。这一步的价值在于验证 R8 与 lintVital 在干净环境下能过。
+      - name: Build release
+        run: ./gradlew assembleRelease --no-daemon
