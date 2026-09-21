@@ -1,5 +1,8 @@
 package com.wnacgreader.app.ui.reader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -34,7 +37,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -108,6 +113,30 @@ fun ReaderScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 两条栏是**浮起胶囊**，状态栏和导航栏后面露出来的是纯黑阅读区 ——
+    // 而 `MainActivity` 的 `enableEdgeToEdge` 只跟**应用主题深浅**走。浅色主题下
+    // 系统栏图标是深色的，压在黑底上直接看不见。
+    //
+    // 这里临时接管成浅色，退出时**还原进门前读到的旧值** —— 这样不需要知道主题是深是浅，
+    // `enableEdgeToEdge` 已经把正确值设好了。
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowInsetsControllerCompat(it, view) }
+        val prevStatus = controller?.isAppearanceLightStatusBars
+        val prevNav = controller?.isAppearanceLightNavigationBars
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null && prevStatus != null && prevNav != null) {
+                controller.isAppearanceLightStatusBars = prevStatus
+                controller.isAppearanceLightNavigationBars = prevNav
+            }
+        }
     }
 
     // ⚠️ **黑底必须在门禁之外，这是「闪一下上一屏」的根治点。**
@@ -187,7 +216,7 @@ private fun ReaderContent(
     modifier: Modifier = Modifier,
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
-    var showAdjust by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
@@ -409,24 +438,24 @@ private fun ReaderContent(
                 pageIndex = pageIndex,
                 total = pages.size,
                 offline = state.source == PageSource.LOCAL,
-                mode = state.mode,
-                highSpeed = state.highSpeed,
                 onSeek = onSeek,
-                onModeChange = onModeChange,
-                onToggleHighSpeed = onToggleHighSpeed,
-                onToggleZoom = { onToggleZoom(!state.zoomEnabled) },
-                zoomEnabled = state.zoomEnabled,
-                onOpenAdjust = { showAdjust = true },
+                onOpenSettings = { showSettings = true },
             )
         }
     }
 
-    if (showAdjust) {
-        ImageAdjustSheet(
+    if (showSettings) {
+        ReaderSettingsSheet(
+            mode = state.mode,
+            highSpeed = state.highSpeed,
+            zoomEnabled = state.zoomEnabled,
             adjust = state.imageAdjust,
+            onModeChange = onModeChange,
+            onToggleHighSpeed = onToggleHighSpeed,
+            onToggleZoom = { onToggleZoom(!state.zoomEnabled) },
             onPreview = onPreviewAdjust,
             onCommit = onCommitAdjust,
-            onDismiss = { showAdjust = false },
+            onDismiss = { showSettings = false },
         )
     }
 }
@@ -697,4 +726,14 @@ private fun PagerState.step(
 ) {
     val target = currentPage + delta
     if (target in 0..lastIndex) scope.launch { animateScrollToPage(target) }
+}
+
+/** 沿 `ContextWrapper` 链向上找宿主 Activity。找不到就返回 null（系统栏那件事跳过即可）。 */
+private fun Context.findActivity(): Activity? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }
