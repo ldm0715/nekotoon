@@ -67,7 +67,23 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // 别把 git 提交号写进 APK。默认会写进 META-INF/version-control-info.textproto，
+            // 于是每 commit 一次、重建出来的 hash 就变一次，CHANGELOG 里的校验值永远追不上。
+            // ⚠️ 这个开关在 `BuildType` 上，不在 `android {}` 里 —— 放外面不会生效，
+            // 门禁是 `ApplicationTaskManager` 里的 `includeVcsInfo`（见 AGP 源码）。
+            vcsInfo {
+                include = false
+            }
         }
+    }
+
+    // AGP 会把 SDK 依赖元数据加密后塞进 APK 签名块的 0x504b4453 里，而那一步用的是
+    // **Tink 非确定性加密** —— 内容一样，密文每次构建都不同，于是同一个 APK 的 hash
+    // 永远对不上（Google issue 268071369，2023 年开的，至今没修，理由是确定式加密更不安全）。
+    // 关掉之后 release 包才逐字节可复现。这个块只服务于 Play Console 的依赖上报。
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
@@ -94,6 +110,19 @@ android {
             // 让 android.util.Log 这类桩方法返回默认值而不是抛 "not mocked"。
             // DownloadRepo 里有 Log 调用，没这行就没法在 JVM 上测它的文件逻辑。
             isReturnDefaultValues = true
+        }
+    }
+}
+
+// 发布包命名成 `nekotoon-<versionName>.apk`，省得每次上传 Release 前手动改名。
+// 只改 release —— debug 产物留着 `app-debug.apk`，CLAUDE.md 里的安装命令按它写的。
+// 走公开的 `VariantOutput.outputFileName`，不碰内部类。
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "release") {
+            variant.outputs.forEach { output ->
+                output.outputFileName.set(output.versionName.map { "nekotoon-$it.apk" })
+            }
         }
     }
 }
