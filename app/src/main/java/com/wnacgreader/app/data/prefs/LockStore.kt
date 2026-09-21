@@ -50,7 +50,10 @@ class LockStore(
     }
 
     /**
-     * 当前凭据。
+     * 当前凭据，以及指纹快捷解锁的开关。
+     *
+     * ⚠️ 两个键在**同一次 `map`** 里一起取，调用方拿到的永远是一份自洽的快照。
+     * 见 [AppLockState.On] 上的说明。
      *
      * ⚠️ 解析失败时返回 [AppLockState.Off]（= 不锁），这是**有意**的：
      * 哈希都解不出来的时候，用户本来也没有任何办法进来，锁住只是把 App 变成砖。
@@ -59,11 +62,15 @@ class LockStore(
     val state: Flow<AppLockState> = context.lockDataStore.data.map { prefs ->
         val raw = prefs[Keys.CREDENTIAL] ?: return@map AppLockState.Off
         runCatching { json.decodeFromString<LockCredential>(raw) }
-            .map { AppLockState.On(it) }
+            .map { AppLockState.On(it, prefs[Keys.BIOMETRIC] ?: false) }
             .getOrElse { AppLockState.Off }
     }
 
-    /** 指纹快捷解锁的开关。只有设了凭据时才有意义。 */
+    /**
+     * 指纹快捷解锁的开关。只有设了凭据时才有意义。
+     *
+     * 设置页读这条实时流；**门禁不要用它** —— 门禁取的是 [state] 快照里的那一份。
+     */
     val biometricEnabled: Flow<Boolean> =
         context.lockDataStore.data.map { it[Keys.BIOMETRIC] ?: false }
 

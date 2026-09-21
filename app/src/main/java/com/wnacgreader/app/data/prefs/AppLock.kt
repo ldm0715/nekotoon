@@ -66,7 +66,15 @@ sealed interface AppLockState {
 
     data object Off : AppLockState
 
-    data class On(val credential: LockCredential) : AppLockState
+    /**
+     * ⚠️ 指纹开关**和凭据同一次发射**，不要另开一条 Flow 去读。两者在同一条
+     * Preferences 记录里，分两次读会让门禁拿到「凭据已就绪、指纹开关还是默认 false」
+     * 这种半截状态 —— 锁屏据此把默认解锁方式定死成密码，且不再回正。
+     */
+    data class On(
+        val credential: LockCredential,
+        val biometricEnabled: Boolean,
+    ) : AppLockState
 }
 
 // ---------------- PIN ----------------

@@ -58,8 +58,6 @@ fun AppLockGate(
     // Compose 把整个 `content()` 拆掉重建 —— 表现就是「一开/一关启动密码，应用刷新一遍」。
     // 运行时改的锁一律**下次冷启动生效**，和「启动时检查代理」同一套。
     val state by container.lockStateAtLaunch.collectAsStateWithLifecycle()
-    val biometricEnabled by container.lockStore.biometricEnabled
-        .collectAsStateWithLifecycle(initialValue = false)
     val biometric = rememberBiometricUnlock()
 
     // 离开超过 LOCK_AFTER_MS 再回来 → 重新上锁。
@@ -99,7 +97,10 @@ fun AppLockGate(
                 credential = on.credential,
                 onExit = onExit,
                 biometric = biometric,
-                biometricEnabled = biometricEnabled,
+                // ⚠️ 取快照里的那一份，**不要**另订阅 `lockStore.biometricEnabled`：
+                // 两条独立的异步读会让锁屏在指纹开关还没落地时先组合一次，
+                // 那次采样会把默认解锁方式定死成密码。
+                biometricEnabled = on.biometricEnabled,
             )
 
             else -> content()

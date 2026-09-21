@@ -54,6 +54,8 @@ private enum class UnlockMode { BIOMETRIC, CREDENTIAL }
  * 「先弹指纹、失败了再退回密码」那种隐式顺序。两条路**任一通过就进**，
  * 不做两步验证：这是个「锁」，不是「二次确认」。
  *
+ * **默认停在指纹那一侧**（开了指纹时），用户点了分段控件才改。
+ *
  * 没有开指纹时这个控件整个不出现，只剩主凭据那一条路。
  *
  * ## 没有「取消」出口
@@ -68,15 +70,27 @@ fun LockScreen(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
     biometric: BiometricUnlock? = null,
-    biometricEnabled: Boolean = false,
+    // 不给默认值：`false` 会让「忘了传」静默退成密码入口，正是这次要修的形态。
+    biometricEnabled: Boolean,
 ) {
     val usePattern = credential.lockMethod == LockMethod.PATTERN
     val credentialLabel = if (usePattern) "手势" else "密码"
-    val canUseBiometric = biometricEnabled && biometric?.isAvailable() == true
+    // 记忆化：这里每次重组都会走到，而 `isAvailable()` 是一次到 BIOSERVICE 的 binder 调用。
+    // 让它跟着抖动的话，下面 `mode` 会跟着翻，指纹被反复弹出来。
+    // ⚠️ 两个 `val` 分开写 —— 塞进 `&&` 会变成**有条件调用 `remember`**。
+    val biometricAvailable = remember(biometric) { biometric?.isAvailable() == true }
+    val canUseBiometric = biometricEnabled && biometricAvailable
 
     // 默认停在指纹那一边：开了指纹的人就是不想每次打字。
     // 没开指纹时只能是主凭据，分段控件也随之隐藏。
-    var mode by remember { mutableStateOf(if (canUseBiometric) UnlockMode.BIOMETRIC else UnlockMode.CREDENTIAL) }
+    //
+    // ⚠️ `picked` 只记**用户显式**的点击，默认值靠上面两行派生出来，不落进 state。
+    // 一次性采样（`remember { mutableStateOf(if (canUseBiometric) ...) }`）会把
+    // 「指纹开关还没读回来」的那一帧永久定死成密码，之后再也不会弹指纹。
+    var picked by remember { mutableStateOf<UnlockMode?>(null) }
+    val mode =
+        if (picked == UnlockMode.CREDENTIAL || !canUseBiometric) UnlockMode.CREDENTIAL
+        else UnlockMode.BIOMETRIC
     var biometricHint by remember { mutableStateOf<String?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -133,14 +147,14 @@ fun LockScreen(
                     selected = mode == UnlockMode.BIOMETRIC,
                     onClick = {
                         biometricHint = null
-                        mode = UnlockMode.BIOMETRIC
+                        picked = UnlockMode.BIOMETRIC
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     label = { Text("指纹") },
                 )
                 SegmentedButton(
                     selected = mode == UnlockMode.CREDENTIAL,
-                    onClick = { mode = UnlockMode.CREDENTIAL },
+                    onClick = { picked = UnlockMode.CREDENTIAL },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     label = { Text(credentialLabel) },
                 )

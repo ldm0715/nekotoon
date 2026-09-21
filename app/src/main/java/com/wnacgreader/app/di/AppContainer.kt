@@ -123,6 +123,9 @@ class AppContainer(context: Context) {
      * `lockStore.state`，用户在设置页一开/一关密码，门的 `when` 分支就会翻一次 ——
      * Compose 把整个 `content()` 拆掉重建，表现是**拨一下开关整个应用刷新一遍**
      * （导航回首页、列表重新加载）。运行时改的锁一律下次冷启动生效。
+     *
+     * ⚠️ 指纹开关也在这个快照里（`AppLockState.On` 的第二个字段），和凭据**同一次**读回来。
+     * 分开读的话两者各自落地，锁屏默认走指纹还是密码就取决于谁先到 —— 观感是随机的。
      */
     private val _lockStateAtLaunch = MutableStateFlow<AppLockState>(AppLockState.Unknown)
     val lockStateAtLaunch: StateFlow<AppLockState> = _lockStateAtLaunch.asStateFlow()
