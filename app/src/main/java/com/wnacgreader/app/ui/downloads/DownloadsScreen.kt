@@ -49,6 +49,7 @@ import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.lightButtonBorder
 import com.wnacgreader.app.ui.common.SecondaryButton
+import com.wnacgreader.app.ui.common.LocalLibraryIds
 import com.wnacgreader.app.ui.common.PrimaryButton
 import com.wnacgreader.app.ui.common.SelectionAction
 import com.wnacgreader.app.ui.common.SelectionActionBar
@@ -281,6 +282,12 @@ private fun DownloadRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 收藏角标。**下载 ≠ 收藏** —— 这个 ♥ 说的是「这本也在我的收藏里」，
+    // 是这一页别处看不到的信息，不是冗余。
+    // ⚠️ 不带 `cached` / `queued`：这一页每一条都是队列里的东西，
+    // 再挂一个 ⬇✓ / ⬇ 才是纯噪声（这一行自己的状态行 + 进度条已经说得很清楚）。
+    val favorites = LocalLibraryIds.current.favorites
+
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
@@ -316,9 +323,15 @@ private fun DownloadRow(
                 // （整行已经是点击目标，勾选框自己不接事件）。
                 selected = if (selecting) selected else null,
                 badgeSize = Sizes.BadgeList,
+                // 收藏角标（右下角），见上面 `favorites` 那条说明。
+                favorite = item.aid in favorites,
                 // 类别压在缩略图底部 —— **和网格卡片、别的列表行是同一套语言**。
                 // 取不到就整块不显示，见参数说明。
                 topEnd = category?.takeIf { it.isNotBlank() },
+                // 体积压在缩略图**左下角**。原来它跟在状态文案后面
+                // （「下载中 5 / 20 · 12.3 MB」）—— 状态那句本身就会随进度变长，
+                // 后面再挂一个只会把「扫一眼看哪本在跑」要读的那半句先挤掉。
+                bottomStartText = item.sizeText(),
                 // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
                 modifier = Modifier
                     .width(Sizes.ThumbRowTall)
@@ -362,7 +375,8 @@ private fun DownloadRow(
                             .size(Sizes.IconInline),
                     )
                     Text(
-                        text = "${item.statusText()} · ${item.sizeText()}",
+                        // 只剩状态。体积搬到封面左下角了（见上面的 `bottomStartText`）。
+                        text = item.statusText(),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.status == DownloadStatus.FAILED) {
                             MaterialTheme.colorScheme.error

@@ -51,6 +51,7 @@ import com.wnacgreader.app.ui.common.AlbumCover
 import com.wnacgreader.app.ui.common.DEFAULT_COLUMNS
 import com.wnacgreader.app.ui.common.EmptyBox
 import com.wnacgreader.app.ui.common.LONG_CLICK_LABEL
+import com.wnacgreader.app.ui.common.LocalLibraryIds
 import com.wnacgreader.app.ui.common.LocalWorkMode
 import com.wnacgreader.app.ui.common.lightButtonBorder
 import com.wnacgreader.app.ui.common.MetaLine
@@ -201,6 +202,9 @@ private fun CachedRow(
     onDelete: () -> Unit,
 ) {
     val shape = AppShapes.Card
+    // 收藏角标。**下载 ≠ 收藏**，所以这个 ♥ 说的是这一页别处看不到的事
+    // （这本在我的收藏里），不是冗余 —— 别拿「收藏」列那条「整列都是收藏过的」来类推。
+    val favorites = LocalLibraryIds.current.favorites
 
     Surface(
         modifier = Modifier
@@ -232,9 +236,20 @@ private fun CachedRow(
                 iconSize = Sizes.IconRow,
                 // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
                 selected = selected,
+                // 收藏角标（右下角）。**不带 `cached`** —— 这一列每本都是下完的，
+                // 给每张封面挂一个 ⬇✓ 才是纯噪声（同网格卡片的 `showDownloadBadge = false`）。
+                favorite = item.aid in favorites,
                 // 类别压在缩略图底部 —— 和网格卡片、别的列表行是同一套语言。
                 // `null`（库里没有这一列的值）时**整块不显示**，不是「未分类」。
                 topEnd = category?.takeIf { it.isNotBlank() },
+                // 体积压在缩略图**左下角**。原来它挤在右栏那行元信息里
+                // （「N 页 · 12.3 MB · 下载：日期」），把最后那个日期顶出去了 ——
+                // 元信息行是一条 `bodySmall` 单行省略，三段里最长的那段先被吃掉。
+                // 放到封面上之后右栏只剩两段，日期回到了它该在的位置。
+                //
+                // ⚠️ 左下角同时是**多选标记**的位置，两个是并排的（标记在最左，
+                // 胶囊跟在它右边）—— 见 `AlbumCover` 里那条 `Row`。
+                bottomStartText = formatBytes(item.bytes),
                 // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
                 modifier = Modifier
                     .width(Sizes.ThumbRowTall)
@@ -261,7 +276,8 @@ private fun CachedRow(
                 MetaLine(
                     listOf(
                         "${item.pageCount} 页",
-                        formatBytes(item.bytes),
+                        // 体积不在这里了 —— 它压在封面左下角（见上面 `bottomStartText`），
+                        // 就是这一行三段里最长的那段，摆在这儿会把「下载：日期」顶掉。
                         "下载：${formatDate(item.updatedAt)}",
                     ),
                 )

@@ -56,19 +56,34 @@ internal fun estimatedBytes(pageCount: Int): Long = pageCount * BYTES_PER_PAGE
 /**
  * 这一行显示的体积。
  *
- * - **已经下过东西** → 报**真实落盘字节**（不带「约」）。
- * - **一页都还没下**（刚入队）→ 报**估算值**，带「约」字。
+ * - **已经下过东西** → 报**真实落盘字节**（不带前缀）。
+ * - **一页都还没下**（刚入队）→ 报**估算值**，缀一个 `≈`。
  *
  * 不这么分的话，刚入队那一行的「0 B」既没用又容易读成「坏了」，
  * 而给正在下的条目报估算值又会让用户以为磁盘上已经有那么多了 ——
- * **带上「约」和不带，是这个字段唯一能区分这两种含义的手段**。
+ * **带不带 `≈`，是这个字段唯一能区分这两种含义的手段**。
+ *
+ * ⚠️ 前缀从「约」改成 `≈`（2026-09-21）：这个值现在压在**封面左下角**的小胶囊里
+ * （见 `CachedTab` / `DownloadsScreen` 的 `bottomStartText`），100dp 的缩略图上
+ * 每个 dp 都要省 —— 一个 CJK 字 + 空格换成单个符号，少约 10dp。
  */
 internal fun DownloadEntity.sizeText(): String =
-    if (bytes > 0) formatBytes(bytes) else "约 ${formatBytes(estimatedBytes(pageCount))}"
+    if (bytes > 0) formatBytes(bytes) else "≈${formatBytes(estimatedBytes(pageCount))}"
 
+/**
+ * 体积的显示格式：`1.23G` / `125.0M` / `512K`。
+ *
+ * ⚠️ **单位不带 `B`**（2026-09-21 由用户提出）：这个值现在会压在
+ * **100dp 缩略图左下角**的小胶囊里（`CachedTab` / `DownloadsScreen` 的 `bottomStartText`），
+ * 每个 dp 都要省；而「125M」在中文界面里本来就是通行写法，不会读成别的意思。
+ *
+ * ⚠️ 不到 1K 那一档仍然写作 `125 B`：那里是**裸数字**，去掉 B 就变成一个没有单位的数了。
+ * 这一档在实践中只会出现在「缓存为 0」这类真实小值上，不是估算路径
+ * （估算值最小也有 0.5 MB 一页）。
+ */
 internal fun formatBytes(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> "%.2f GB".format(bytes.toDouble() / (1L shl 30))
-    bytes >= 1L shl 20 -> "%.1f MB".format(bytes.toDouble() / (1L shl 20))
-    bytes >= 1L shl 10 -> "%.0f KB".format(bytes.toDouble() / (1L shl 10))
+    bytes >= 1L shl 30 -> "%.2fG".format(bytes.toDouble() / (1L shl 30))
+    bytes >= 1L shl 20 -> "%.1fM".format(bytes.toDouble() / (1L shl 20))
+    bytes >= 1L shl 10 -> "%.0fK".format(bytes.toDouble() / (1L shl 10))
     else -> "$bytes B"
 }
