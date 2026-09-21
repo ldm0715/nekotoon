@@ -51,11 +51,11 @@ android {
 
     buildTypes {
         release {
-            // ⚠️ 临时：手机上已装的是 debug 签名包，只有用 debug 签名才能覆盖安装、保住本地数据。
-            // 签名只参与安装校验，不影响 isDebuggable —— 跑起来和正式签名版没差别。
-            // 要正式发布时换成：
-            //     if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
-            signingConfig = signingConfigs.getByName("debug")
+            // 正式签名。别的机器 clone 下来没有 local.properties 时退回 unsigned APK，
+            // 不报错 —— 那条路径上 hasReleaseSigning 为 false。
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             // R8 压缩优化（2026-09-19 打开）。实测（JankMonitor，见
             // docs/changes/reader-prefetch-and-jank-monitor.md）：「数据落地瞬间的首帧
             // 组合」在 debug 包上普遍 100~300ms —— debug 构建没有 R8、JIT 全程冷启动，
