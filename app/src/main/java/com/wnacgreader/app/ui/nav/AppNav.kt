@@ -599,6 +599,9 @@ fun AppNavHost(
                         // NavController 自己会解码，这里拿到的是原文
                         initialQuery = entry.arguments?.getString(Routes.ARG_KW).orEmpty(),
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
+                        // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
+                        // 返回键回到搜索页，输入框里那个编号还在。
+                        onOpenAlbumId = { aid -> navController.navigate(Routes.detail(aid)) },
                         // 没有 onBack —— 这一页刻意不画返回箭头，出口是系统返回手势。
                     )
                 }

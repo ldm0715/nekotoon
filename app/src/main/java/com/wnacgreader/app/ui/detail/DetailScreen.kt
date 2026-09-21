@@ -1,6 +1,10 @@
 package com.wnacgreader.app.ui.detail
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,8 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,10 +31,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +62,7 @@ import com.wnacgreader.app.ui.theme.AppShapes
 import com.wnacgreader.app.ui.theme.Sizes
 import com.wnacgreader.app.ui.theme.Spacing
 import com.wnacgreader.app.ui.theme.cardContainer
+import kotlinx.coroutines.launch
 
 /**
  * 作品详情页。
@@ -111,72 +121,110 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
+    var shareOpen by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize()) {
-        // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
-        // 没有它用户只能靠系统返回手势，而这个页面本来就是从列表点进来的，
-        // 用户的心理模型是「有个返回按钮」。
-        // 标题不传：作品标题在内容区里已经是 titleLarge，顶栏再来一个会打架。
-        AppTopBar(
-            onBack = onBack,
-            actions = {
-                // 「回到首页」**无条件显示**，和下面那两个不一样 ——
-                // 它的用途是「从任意深度一次出来」，详情没加载出来时（转圈/报错）
-                // 恰恰是最想一键脱身的时候，这时候把它藏掉等于没有。
-                IconButtonSurface(
-                    icon = Icons.Outlined.Home,
-                    contentDescription = "回到首页",
-                    onClick = onBackToHome,
-                )
-                // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
-                // 详情没读出来之前这些都没有，所以加载完再显示。
-                //
-                // `container = true`：详情页顶栏是普通 `Row`，按钮要自己的圆形底。
-                // 阅读器那处**不传** —— 它顶栏本身已经是一条浮起胶囊。
-                state.detail?.let { detail ->
-                    DownloadToggle(
-                        download = state.download,
-                        pageCount = detail.pages,
-                        onAdd = viewModel::addToQueue,
-                        onRemove = viewModel::removeFromQueue,
-                        container = true,
-                    )
-                    FavoriteToggle(
-                        favorite = state.favorite,
-                        onToggle = viewModel::toggleFavorite,
-                        // 长按 = 组织到分组。**不在这里写收藏** —— 写入统一在弹层确认时完成，
-                        // 否则「打开弹层又点取消」会留下一次用户没要的收藏。
-                        onLongClick = { groupPickerOpen = true },
-                        container = true,
-                    )
-                }
-            },
-        )
+    // ⚠️ 这两个声明在 Box **之外**：Snackbar 与两个弹层都不该挂在会随分支重组的子树里
+    // （同 `SearchScreen`）。
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
-        when {
-            // ⚠️ 三个分支都必须 `weight(1f)`：Column 给非 weight 子项的是完整入站
-            // 高度约束，内容区（fillMaxSize）会拿满全屏高 —— 加上顶栏的高度，
-            // 滚动区底部 ~56dp 被顶出屏幕，滑到底也看不到最后的预览行
-            // （同 `ShelfScreen` 里那条注释）。加载 / 错误态给了 weight，
-            // 居中点才落在顶栏以下的可视区中心。
-            state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.weight(1f))
-            state.detail == null -> LoadingBox(modifier = Modifier.weight(1f))
-            else -> DetailContent(
-                modifier = Modifier.weight(1f),
-                detail = state.detail!!,
-                imgDomains = imgDomains,
-                resumePage = state.resumePage,
-                previewPages = state.previewPages,
-                previewError = state.previewError,
-                onRetryPreview = viewModel::retryPreview,
-                recommend = state.recommend,
-                recommendError = state.recommendError,
-                onRetryRecommend = viewModel::retryRecommend,
-                onRead = onRead,
-                onTagClick = onTagClick,
-                onAlbumClick = onAlbumClick,
+    /**
+     * 把一段文本写进剪贴板并给出反馈。分享面板的每一行都走这里。
+     *
+     * 走系统剪贴板而不是 Compose 的 `LocalClipboardManager`
+     * （后者在 compose-ui 1.9 起已被 `LocalClipboard` 取代）。
+     *
+     * 提示不能省：Android 13+ 系统自己会弹一个剪贴板浮层，但 minSdk 26 —— 8~12 上什么都没有。
+     */
+    fun copy(text: String, label: String) {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, text))
+        scope.launch { snackbarHostState.showSnackbar("已复制「$label」") }
+    }
+
+    // ⚠️ Box 必须 fillMaxSize：wrap-content 的话底部对齐的 Snackbar 会飘在**内容**底部
+    // 而不是屏幕底部（同 `SearchScreen` 里那条注释）。
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
+            // 没有它用户只能靠系统返回手势，而这个页面本来就是从列表点进来的，
+            // 用户的心理模型是「有个返回按钮」。
+            // 标题不传：作品标题在内容区里已经是 titleLarge，顶栏再来一个会打架。
+            AppTopBar(
+                onBack = onBack,
+                actions = {
+                    // 「回到首页」**无条件显示**，和下面那两个不一样 ——
+                    // 它的用途是「从任意深度一次出来」，详情没加载出来时（转圈/报错）
+                    // 恰恰是最想一键脱身的时候，这时候把它藏掉等于没有。
+                    IconButtonSurface(
+                        icon = Icons.Outlined.Home,
+                        contentDescription = "回到首页",
+                        onClick = onBackToHome,
+                    )
+                    // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
+                    // 详情没读出来之前这些都没有，所以加载完再显示。
+                    //
+                    // `container = true`：详情页顶栏是普通 `Row`，按钮要自己的圆形底。
+                    // 阅读器那处**不传** —— 它顶栏本身已经是一条浮起胶囊。
+                    state.detail?.let { detail ->
+                        // 分享面板要的标题 / 编号同样得等详情回来，所以和下面两个一起显示
+                        IconButtonSurface(
+                            icon = Icons.Outlined.Share,
+                            contentDescription = "分享",
+                            onClick = { shareOpen = true },
+                        )
+                        DownloadToggle(
+                            download = state.download,
+                            pageCount = detail.pages,
+                            onAdd = viewModel::addToQueue,
+                            onRemove = viewModel::removeFromQueue,
+                            container = true,
+                        )
+                        FavoriteToggle(
+                            favorite = state.favorite,
+                            onToggle = viewModel::toggleFavorite,
+                            // 长按 = 组织到分组。**不在这里写收藏** —— 写入统一在弹层确认时完成，
+                            // 否则「打开弹层又点取消」会留下一次用户没要的收藏。
+                            onLongClick = { groupPickerOpen = true },
+                            container = true,
+                        )
+                    }
+                },
             )
+
+            when {
+                // ⚠️ 三个分支都必须 `weight(1f)`：Column 给非 weight 子项的是完整入站
+                // 高度约束，内容区（fillMaxSize）会拿满全屏高 —— 加上顶栏的高度，
+                // 滚动区底部 ~56dp 被顶出屏幕，滑到底也看不到最后的预览行
+                // （同 `ShelfScreen` 里那条注释）。加载 / 错误态给了 weight，
+                // 居中点才落在顶栏以下的可视区中心。
+                state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.weight(1f))
+                state.detail == null -> LoadingBox(modifier = Modifier.weight(1f))
+                else -> DetailContent(
+                    modifier = Modifier.weight(1f),
+                    detail = state.detail!!,
+                    imgDomains = imgDomains,
+                    resumePage = state.resumePage,
+                    previewPages = state.previewPages,
+                    previewError = state.previewError,
+                    onRetryPreview = viewModel::retryPreview,
+                    recommend = state.recommend,
+                    recommendError = state.recommendError,
+                    onRetryRecommend = viewModel::retryRecommend,
+                    onRead = onRead,
+                    onTagClick = onTagClick,
+                    onAlbumClick = onAlbumClick,
+                )
+            }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(Spacing.lg),
+        )
     }
 
     if (groupPickerOpen) {
@@ -192,6 +240,21 @@ fun DetailScreen(
                 groupPickerOpen = false
             },
         )
+    }
+
+    // 分享面板。条目在组合期按当前作品算好 —— 隐蔽模式下标题已经被遮过（见 `shareItems`），
+    // 所以面板里看到的、粘出去的，都是能见的那一份。
+    state.detail?.let { detail ->
+        if (shareOpen) {
+            ShareSheet(
+                items = shareItems(detail.title, detail.id, LocalWorkMode.current),
+                onCopy = { item ->
+                    copy(item.text, item.label)
+                    shareOpen = false
+                },
+                onDismiss = { shareOpen = false },
+            )
+        }
     }
 }
 
@@ -388,6 +451,9 @@ private fun InlineRetryRow(text: String, onRetry: () -> Unit) {
  */
 private fun detailMeta(detail: AlbumDetail): List<Pair<String, String>> = buildList {
     add("类型" to detail.category.ifBlank { "未分类" })
+    // 与 `maskedTitle` 里 `albumId <= 0` 的守卫同一套：id 拿不到就不显示，
+    // 不摆一行「编号 0」。复制入口在顶栏的分享面板里，这一行只负责显示。
+    if (detail.id > 0L) add("编号" to detail.id.toString())
     if (detail.pages > 0) add("页数" to "${detail.pages}P")
     if (detail.author.isNotBlank()) add("作者" to detail.author)
     if (detail.time.isNotBlank()) add("上传" to detail.time)
@@ -396,7 +462,7 @@ private fun detailMeta(detail: AlbumDetail): List<Pair<String, String>> = buildL
 /**
  * 一行元信息：标签弱、值正常。
  *
- * 标签不设固定宽度 —— 四个标签都是两个汉字，字宽天然一致，
+ * 标签不设固定宽度 —— 五个标签都是两个汉字，字宽天然一致，
  * 写死 dp 宽度反而会在系统大字体下被撑破。
  */
 @Composable

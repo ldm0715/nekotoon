@@ -81,6 +81,12 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             _suggestions.value = emptyList()
             return
         }
+        // `#` 开头是编号直达模式（见 `AlbumIdQuery`）：这一串数字没有任何补全价值，
+        // 打一次是纯白费的请求。界面那边会换成一张「编号直达」卡。
+        if (isIdQuery(value)) {
+            _suggestions.value = emptyList()
+            return
+        }
         // 防抖：打字过程中不要每个字符都打一次接口
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DEBOUNCE_MILLIS)
