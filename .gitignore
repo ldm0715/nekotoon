@@ -32,6 +32,21 @@ captures/
 keystore/
 *.jks
 *.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# JVM 崩溃日志与堆转储
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+
+# 补丁 / 合并残留
+*.orig
+*.rej
+
+# Claude Code 的本机权限配置（各人不同）
+.claude/settings.local.json
 
 # 本机工具 / 调试产物（不进仓库）
 .zcode/

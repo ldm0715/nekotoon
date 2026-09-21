@@ -136,11 +136,25 @@
 sdk.dir=F\:\\Android_SDK
 
 # release 签名（四个键缺任意一个都会退化成未签名 APK，不会报错）
-RELEASE_STORE_FILE=keystore/wnacg-release.jks
+RELEASE_STORE_FILE=keystore/nekotoon-release.jks
 RELEASE_STORE_PASSWORD=...
 RELEASE_KEY_ALIAS=...
 RELEASE_KEY_PASSWORD=...
 ```
+
+### 发版
+
+签名密钥**只在本机**：CI（`.github/workflows/ci.yml`）仅跑单测与编译，不签名、不出包。
+发布包每次在本机构建：
+
+```bash
+./gradlew clean assembleRelease
+```
+
+产物 `app/build/outputs/apk/release/nekotoon-<versionName>.apk`（如 `nekotoon-0.1.0.apk`），
+上传到 GitHub Release 时一并附上 `sha256sum` 的值（Windows 用
+`certutil -hashfile nekotoon-0.1.0.apk SHA256`）。
+版本更新写进 `CHANGELOG.md`。
 
 ---
 
