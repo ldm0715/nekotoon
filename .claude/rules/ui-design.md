@@ -68,6 +68,10 @@
 | 抬升面 | `surfaceContainerHigh` · `surfaceContainerHighest` | 97 | 17 |
 | 设置卡 | `surfaceBright`（扩展属性 `cardContainer`） | 100 | 24 |
 
+- **M3 组件的默认容器色不能直接抄。** `surfaceContainerHigh` / `surfaceContainerHighest`
+  是 M3 给「带 elevation 的面」用的 —— 它靠 `tonalElevation` 在上面叠 `surfaceTint` 才抬得起来，
+  而本项目零阴影，这一档既不抬升（浅色 97 对页面底 95，只差 2 档）也不跟配色（中性族被
+  `remapNeutrals` 钉死）。浮起面 / 控件底一律 `cardContainer` + `outlineVariant` 描边。
 - **全项目零阴影**：层次只靠明度差。禁止 `elevation` / `tonalElevation`
   （后者会把 `surfaceTint` = primary 染上来）。
   **唯一例外是液态玻璃**：`Modifier.appGlass`（`ui/theme/Glass.kt`）画的面自带一圈高光边

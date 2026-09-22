@@ -60,6 +60,7 @@ import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsOptionSheet
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
+import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -135,7 +136,7 @@ fun SettingsScreen(
                             title = "显示级别",
                             icon = Icons.Outlined.Visibility,
                             subtitle = "公共场合遮住封面",
-                            valueText = workMode.summary(),
+                            valueText = workMode.label,
                             onClick = { workModeSheet = true },
                         )
                     }
@@ -395,13 +396,13 @@ private fun AppInfoCard(version: String) {
  * 在那里仍看得见。
  */
 private fun workModeOptions(): List<SettingsOption> = listOf(
-    SettingsOption(label = WorkMode.OFF.summary(), description = "正常加载图片"),
+    SettingsOption(label = WorkMode.OFF.label, description = "正常加载图片"),
     SettingsOption(
-        label = WorkMode.MOSAIC.summary(),
+        label = WorkMode.MOSAIC.label,
         description = "封面打码、标题脱敏。",
     ),
     SettingsOption(
-        label = WorkMode.NO_IMAGES.summary(),
+        label = WorkMode.NO_IMAGES.label,
         description = "不下载任何图片。",
     ),
 )
@@ -434,12 +435,6 @@ private fun AppLockState.summary(): String = when (this) {
         LockMethod.PATTERN -> "手势密码"
         LockMethod.PIN -> "数字密码"
     }
-}
-
-private fun WorkMode.summary(): String = when (this) {
-    WorkMode.OFF -> "正常"
-    WorkMode.MOSAIC -> "马赛克"
-    WorkMode.NO_IMAGES -> "不出图"
 }
 
 /** 从 `PackageManager` 获取 `versionName`。取不到时返回空串，对应区块不绘制。 */

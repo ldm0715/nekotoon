@@ -1,8 +1,13 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
 import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
 import coil3.decode.BitmapFactoryDecoder
@@ -158,3 +163,36 @@ fun freeTextSuppressed(mode: WorkMode): Boolean = mode != WorkMode.OFF
 
 /** 只按模式判断要不要出图，给阅读器这类需要占位的地方用。 */
 fun imagesSuppressed(mode: WorkMode): Boolean = mode == WorkMode.NO_IMAGES
+
+// ---------- 显示级别的呈现 ----------
+//
+// 「名称 / 图标 / 下一档」三件事放一起，因为它们是同一档的三个侧面。
+// ⚠️ 名称**只有这一份** —— 设置页的取值与首页那枚快捷切换键都读它。
+
+/** 显示级别的名称。 */
+val WorkMode.label: String
+    get() = when (this) {
+        WorkMode.OFF -> "正常"
+        WorkMode.MOSAIC -> "马赛克"
+        WorkMode.NO_IMAGES -> "不出图"
+    }
+
+/**
+ * 首页那枚快捷切换键显示的图标 —— **画的是当前档，不是点下去会变的那一档**。
+ *
+ * 两个状态时才画「点下去会变成什么」（照 `ListToolbar` 的视图切换键）；这里有三档，
+ * 用户推不出循环顺序，画目标档等于让他猜，所以改成画当前档、动作写进 `contentDescription`。
+ *
+ * 三枚图标要**一眼分得开**，所以没有全用眼睛那一族：正常是睁眼、不出图是划掉的眼，
+ * 马赛克单独用模糊点阵 —— 它是三段里唯一「看得见但看不清」的一档，
+ * 再画一只眼睛会被读成「另一种看不见」。
+ */
+val WorkMode.icon: ImageVector
+    get() = when (this) {
+        WorkMode.OFF -> Icons.Filled.Visibility
+        WorkMode.MOSAIC -> Icons.Filled.BlurOn
+        WorkMode.NO_IMAGES -> Icons.Filled.VisibilityOff
+    }
+
+/** 点一下切到的下一档。顺序即枚举声明顺序：正常 → 马赛克 → 不出图 → 正常。 */
+fun WorkMode.next(): WorkMode = WorkMode.entries[(ordinal + 1) % WorkMode.entries.size]

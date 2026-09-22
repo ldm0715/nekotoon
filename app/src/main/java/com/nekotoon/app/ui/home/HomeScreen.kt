@@ -1,13 +1,17 @@
 package com.nekotoon.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -24,22 +28,32 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.browse.BrowseScreen
 import com.nekotoon.app.ui.browse.BrowseViewModel
+import com.nekotoon.app.ui.common.IconButtonSurface
+import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.icon
+import com.nekotoon.app.ui.common.label
+import com.nekotoon.app.ui.common.next
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.ranking.RankingScreen
 import com.nekotoon.app.ui.ranking.RankingViewModel
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String) {
     RECOMMEND("推荐"),
@@ -101,8 +115,19 @@ fun HomeScreen(
     // 分类 id 从 0 起，所以不能用 0 当哨兵
     var pendingCateId by remember { mutableStateOf<Int?>(null) }
 
+    // 头部那枚显示级别切换键。写回 DataStore 走 `rememberCoroutineScope` ——
+    // 与 `AppNavHost` 里首启向导那条写入同一个做法（首页是常驻 tab，作用域不会中途死）。
+    val workMode = LocalWorkMode.current
+    val scope = rememberCoroutineScope()
+
     Column(modifier.fillMaxSize()) {
-        SearchEntry(onClick = onSearchClick)
+        SearchEntry(
+            onClick = onSearchClick,
+            workMode = workMode,
+            onCycleWorkMode = {
+                scope.launch { container.settings.setWorkMode(workMode.next()) }
+            },
+        )
 
         // PrimaryTabRow 而不是已废弃的 TabRow。
         //
@@ -204,14 +229,41 @@ fun HomeScreen(
  * 把 `expanded` 钉死为 `false` 也能用，但那条路走的正是 alpha28 标了
  * **deprecated** 的重载（编译会一直报两条弃用警告），而它们的替代品我们一次都用不上。
  *
- * 所以这里改成：**用 M3 搜索框自己的 token 画一个可点的 `Surface`** ——
- * 形状取 `SearchBarDefaults.inputFieldShape`、底色取 M3 搜索框的容器槽位
- * `surfaceContainerHigh`、高度取 `SearchBarDefaults.InputFieldHeight`。
- * 观感和真的 `InputField` 收起态**逐像素一致**（那三样就是它自己的取值），
+ * 所以这里改成：**用 M3 搜索框自己的形状与高度画一个可点的 `Surface`** ——
+ * 形状取 `SearchBarDefaults.inputFieldShape`、高度取我们自己的 48dp（搜索条那一档）。
  * 但不背弃用 API，也完全不碰那套展开状态机 —— 顺带消掉了「点一下会不会弹键盘」这个未知数。
+ *
+ * ## ⚠️ 底色**不**取 M3 搜索框自己的槽位
+ *
+ * M3 的 `InputField` 收起态取 `surfaceContainerHigh`，而它是**靠 `elevation = 6dp` 的
+ * tonal elevation 抬起来的**。本项目零阴影，这一档就塌了，两个原因叠在一起：
+ *
+ * - 该槽位经 `remapNeutrals` 钉在 tone 97（深色 17），页面底是 95（深色 6）——
+ *   浅色下只差 2 档，**等于和页面同色**，整条搜索框读不出边界。
+ * - 整个中性族被 `remapNeutrals` 钉死彩度 6，换「配色风格」它纹丝不动
+ *   （同 `appGlass` 体色与 `SettingsValueBadge` 记过的那个坑）。
+ *
+ * 所以改用本项目「浮起面」那一套：`cardContainer`（= `surfaceBright`，**不在
+ * `remapNeutrals` 覆盖范围内**，保留 MaterialKolor 带色相的原值）+ 1dp `outlineVariant`
+ * 描边 —— 与 [IconButtonSurface]、底栏胶囊、筛选胶囊逐字一致（含玻璃那两档的撤让，
+ * 见 `glassSolidColor` / `glassSolidBorder`）。
+ * 右边那枚显示级别键就在同一排，两者不同套会读成两个来源的东西。
  *
  * ⚠️ 形状**故意不取 `AppShapes`**：搜索框是一枚**整胶囊**（M3 的 `CornerFull`），
  * 而项目那套圆角阶梯是「越小越方」（标签 6 / 卡片 12 / 弹层 20），里面没有这一档。
+ *
+ * ## 右边那枚显示级别切换键
+ *
+ * 搜索条**不再独占整行**：右边并着一枚 48dp 的图标键，点一下把显示级别切到下一档
+ * （正常 → 马赛克 → 不出图 → 正常）。三档都摆在设置页里，这里只是**不再为了切一档
+ * 而走「设置 → 抽屉 → 选中」三步**——公共场合里需要它快。
+ *
+ * 尺寸取 `Sizes.ToolbarHeight`(48dp) 而不是工具栏图标键那一档的 32dp：
+ * 它是搜索条的同排邻居，同高才读成一对；而且 48dp 正好是玻璃边饰的参照尺寸，不用缩放。
+ * 间距 `Spacing.sm` 是「同一组内的元素间距」那一档。
+ *
+ * 它**不是** `ListToolbar` 那一排 —— 那边三个键同底同尺寸、整条都是页面内的控件；
+ * 这里是头部，搜索条自己就是一枚大胶囊，右边挂一枚同高的键即可。
  *
  * ## 液态玻璃
  *
@@ -228,10 +280,13 @@ fun HomeScreen(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchEntry(onClick: () -> Unit) {
+private fun SearchEntry(
+    onClick: () -> Unit,
+    workMode: WorkMode,
+    onCycleWorkMode: () -> Unit,
+) {
     val shape = SearchBarDefaults.inputFieldShape
-    Surface(
-        onClick = onClick,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             // 上 8 / 下 12：**下边留得比上边多**是刻意的 —— 下面紧挨着 tab 条，
@@ -245,36 +300,59 @@ private fun SearchEntry(onClick: () -> Unit) {
             // 48dp：`.claude/rules/ui-design.md` 里「工具条 / 搜索条高 48dp」那一档。
             // ⚠️ 原来这里是 M3 的 `SearchBarDefaults.InputFieldHeight`（**56dp**）——
             // 偏离的是**我们自己的规范**，不是参照实现（参照实现那个还更矮，但它不是 M3）。
-            .height(Sizes.ToolbarHeight)
-            .appGlass(
-                shape = shape,
-                bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ),
-        shape = shape,
-        color = glassSolidColor(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .height(Sizes.ToolbarHeight),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        Surface(
+            onClick = onClick,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
+                .weight(1f)
+                .fillMaxHeight()
+                .appGlass(
+                    shape = shape,
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                ),
+            shape = shape,
+            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            border = glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            ),
         ) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(Sizes.IconRow),
-            )
-            Text(
-                text = "搜索作品",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = Spacing.md),
-            )
+                    .fillMaxSize()
+                    .padding(horizontal = Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+                Text(
+                    text = "搜索作品",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = Spacing.md),
+                )
+            }
         }
+
+        Spacer(Modifier.width(Spacing.sm))
+
+        // ⚠️ 图标画的是**当前档**。动作写进 contentDescription —— 三档的循环顺序
+        // 用户看不出来，只有说清楚「现在是哪档、点了到哪档」才读得懂。
+        IconButtonSurface(
+            icon = workMode.icon,
+            contentDescription = "显示级别：${workMode.label}（点击切换到${workMode.next().label}）",
+            onClick = onCycleWorkMode,
+            size = Sizes.ToolbarHeight,
+            iconSize = Sizes.IconBar,
+        )
     }
 }
