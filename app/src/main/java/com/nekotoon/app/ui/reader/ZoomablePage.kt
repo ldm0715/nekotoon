@@ -209,9 +209,13 @@ fun ZoomablePage(
 /**
  * 双页：一屏并排两页，**共用同一个 [ZoomState]**，缩放 / 拖动作用在整个跨页上。
  *
- * [right] 为 null 时（首屏独占、或页数为奇数的末屏）右半边放等宽 `Spacer`，
- * 让单独那一页保持**半宽左对齐** —— 与成对时的版面一致，翻页时图像不会突然变大。
+ * [right] 为 null 时（首屏独占、或页数为奇数的末屏）另一格放等宽 `Spacer`，
+ * 让单独那一页保持**半宽贴边** —— 与成对时的版面一致，翻页时图像不会突然变大。
  * 居中的话单页会比相邻屏大一倍，翻页时很跳。
+ *
+ * ⚠️ `left` / `right` 指的是**页序**（`firstPageOfSpread` / `secondPageOfSpread`），
+ * 不是屏幕左右 —— 屏幕左右由 [rtl] 决定。`PageSpread.kt` 那条「页号怎么配对」的
+ * 不变量与方向无关，两边不要互相污染。
  */
 @Composable
 fun ZoomableSpread(
@@ -228,6 +232,8 @@ fun ZoomableSpread(
     colorFilter: ColorFilter? = null,
     /** `false` = 不允许手势缩放，见 `ReaderBottomPanel` 的开关。 */
     zoomEnabled: Boolean = true,
+    /** 从右往左：同一屏里**页号大的在左边**。见 `ReaderDirection`。 */
+    rtl: Boolean = false,
 ) {
     ZoomableBox(
         zoom = zoom,
@@ -239,23 +245,21 @@ fun ZoomableSpread(
         modifier = modifier.fillMaxSize(),
     ) {
         Row(Modifier.fillMaxSize()) {
-            PageSlot(
-                page = left,
-                highSpeed = highSpeed,
-                onReload = onReload,
-                colorFilter = colorFilter,
-                modifier = Modifier.weight(1f).fillMaxSize(),
-            )
-            if (right != null) {
-                PageSlot(
-                    page = right,
-                    highSpeed = highSpeed,
-                    onReload = onReload,
-                    colorFilter = colorFilter,
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-            } else {
-                Spacer(Modifier.weight(1f).fillMaxSize())
+            // 先画的那一格在**左边**。RTL 下同屏页号大的在左，所以顺序反过来。
+            // 缺页时那一格留空，单页于是贴边站：从左往右贴左，从右往左贴右。
+            val halves = if (rtl) listOf(right, left) else listOf(left, right)
+            halves.forEach { page ->
+                if (page == null) {
+                    Spacer(Modifier.weight(1f).fillMaxSize())
+                } else {
+                    PageSlot(
+                        page = page,
+                        highSpeed = highSpeed,
+                        onReload = onReload,
+                        colorFilter = colorFilter,
+                        modifier = Modifier.weight(1f).fillMaxSize(),
+                    )
+                }
             }
         }
     }

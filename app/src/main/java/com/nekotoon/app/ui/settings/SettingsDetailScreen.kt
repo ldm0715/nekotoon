@@ -56,17 +56,24 @@ import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
 import com.nekotoon.app.data.prefs.GLASS_DISTORTION_RANGE
 import com.nekotoon.app.data.prefs.LockMethod
+import com.nekotoon.app.data.prefs.ReaderDirection
+import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.RowSubtitle
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
+import com.nekotoon.app.ui.common.SettingsOption
+import com.nekotoon.app.ui.common.SettingsOptionSheet
+import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.lock.LockSetupScreen
@@ -104,6 +111,7 @@ fun SettingsDetailScreen(
     Column(modifier.fillMaxSize()) {
         when (section) {
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
+            SettingsSection.READER -> ReaderSection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
@@ -215,6 +223,160 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 }
 
+// ---------------- 阅读 ----------------
+
+/**
+ * 阅读设置。两组：
+ * 1. 三件「怎么读」的默认值 —— 阅读质量 / 阅读方式 / 翻页方向。不加分区头卡，
+ *    页标题已经说明（同主题页）。
+ * 2. 启动 —— 冷启动默认打开的那一页。
+ *
+ * ⚠️ 这里是**默认值**。阅读器弹层（Tune 图标）里改同样三项只对**本次阅读**生效，
+ * 退出即还原 —— 阅读器那三个 setter 不写 DataStore，见 `ReaderViewModel.setMode`。
+ */
+@Composable
+private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
+    val mode by viewModel.readerMode.collectAsStateWithLifecycle()
+    val highSpeed by viewModel.readerHighSpeed.collectAsStateWithLifecycle()
+    val direction by viewModel.readerDirection.collectAsStateWithLifecycle()
+    val startTab by viewModel.startTab.collectAsStateWithLifecycle()
+
+    var startSheet by remember { mutableStateOf(false) }
+
+    // 上下滚动没有左右之分 —— 方向这一档没意义，整卡置灰。
+    val directionApplies = mode != ReaderMode.VERTICAL
+
+    Column(Modifier.fillMaxSize()) {
+        AppTopBar(onBack = onBack, title = SettingsSection.READER.title)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                // 左右 16dp 由**页面**提供，卡片不自带。
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+        ) {
+            SettingsGroup {
+                // 这三张卡装的是**一行**（标签 + 分段），所以用 `SettingsContentCard` 的
+                // 默认上下 8dp —— 内容 + 16 落在 64dp，与同页的行卡等高。
+                // 主题页那种「一整块控件」才用 `ThemeCard` 的 16dp。
+                SettingsContentCard(SettingsCardPosition.FIRST) {
+                    ChoiceBlock(
+                        title = "阅读质量",
+                        options = listOf(
+                            SegmentOption("原图", false),
+                            SegmentOption("快速", true),
+                        ),
+                        selected = highSpeed,
+                        onSelect = viewModel::setReaderHighSpeed,
+                    )
+                }
+                SettingsContentCard(SettingsCardPosition.MIDDLE) {
+                    ChoiceBlock(
+                        title = "阅读方式",
+                        options = listOf(
+                            SegmentOption("滑动", ReaderMode.VERTICAL),
+                            SegmentOption("单页", ReaderMode.SINGLE),
+                            SegmentOption("双页", ReaderMode.DOUBLE),
+                        ),
+                        selected = mode,
+                        onSelect = viewModel::setReaderMode,
+                    )
+                }
+                SettingsContentCard(SettingsCardPosition.LAST, enabled = directionApplies) {
+                    ChoiceBlock(
+                        title = "翻页方向",
+                        options = listOf(
+                            SegmentOption("从左往右", ReaderDirection.LTR),
+                            SegmentOption("从右往左", ReaderDirection.RTL),
+                        ),
+                        selected = direction,
+                        enabled = directionApplies,
+                        subtitle = if (directionApplies) null else "仅单页 / 双页生效",
+                        onSelect = viewModel::setReaderDirection,
+                    )
+                }
+            }
+
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "启动",
+                    // ⚠️ 「下次启动生效」只写这一次，不要再往下面那行搬。
+                    subtitle = "下次启动生效",
+                )
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsRow(
+                        title = "默认打开的页面",
+                        valueText = startTab.label,
+                        onClick = { startSheet = true },
+                    )
+                }
+            }
+        }
+    }
+
+    if (startSheet) {
+        SettingsOptionSheet(
+            title = "默认打开的页面",
+            options = StartTab.entries.map { SettingsOption(label = it.label) },
+            selectedIndex = StartTab.entries.indexOf(startTab),
+            onSelect = { viewModel.setStartTab(StartTab.entries[it]) },
+            onDismiss = { startSheet = false },
+        )
+    }
+}
+
+/**
+ * 一行「标签 + 分段控件」：标签在左（标题 + 可选说明），分段贴内容宽靠右。
+ *
+ * 与阅读器弹层里那三行同一个版式；**不竖排** —— 竖排会把一行撑成两行，
+ * 三张卡叠起来比同页的行卡高一截。
+ *
+ * ⚠️ 禁用时**不在文字上再叠一层 alpha**：外面那张卡已经把整卡降到 0.45，
+ * 再叠 0.38 会淡到看不清。`enabled` 只用来**拦输入**（传给分段控件）。
+ */
+@Composable
+private fun <T> ChoiceBlock(
+    title: String,
+    options: List<SegmentOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean = true,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            // ⚠️ 标题**不用 `RowTitle`**：那个把字重覆盖回 Medium，而主题页的
+            // `ThemeModeRow` 用的是 `titleMedium` 的原字重（SemiBold）。两处同源，
+            // 要改就两边一起改。
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (subtitle != null) {
+                // `enabled` 恒传 true：这里的「禁用」由外面那张卡的 0.45 表达。
+                RowSubtitle(text = subtitle, enabled = true)
+            }
+        }
+        CapsuleSegmentedButton(
+            options = options,
+            selectedValue = selected,
+            onOptionSelected = onSelect,
+            enabled = enabled,
+            // 见参数说明：段是 `weight(1f)`，这里不关掉会把左边的标签挤成零宽
+            fillWidth = false,
+            modifier = Modifier.padding(start = Spacing.sm),
+        )
+    }
+}
+
 /**
  * 主题页里承载**非行内容**的卡片（分段控件、色卡网格、风格胶囊）。
  *
@@ -224,6 +386,10 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
  *
  * ⚠️ 禁用时降的是**整卡** 0.45（[com.nekotoon.app.ui.common.SettingsCardPosition] 一节
  * 记过的两档禁用态中的整卡档），不是行内文字的 0.38。
+ * ⚠️ 但那一档**只改观感、不拦输入** —— 里面的分段控件必须自己再接一次 `enabled`。
+ * ⚠️ 阅读设置页那三行也装分段控件，但它们只有**一行**，走的是 `SettingsContentCard`
+ * 的默认 8dp（内容 + 16 落在 64dp，与行卡等高）。16dp 是给一整块控件留余量的，
+ * 一行内容套上去会高出 8dp。
  */
 @Composable
 private fun ThemeCard(

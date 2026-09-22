@@ -47,6 +47,14 @@ data class SegmentOption<T>(
  * ⚠️ 首末两段的圆角由 `connectedLeading/TrailingButtonShapes()` 给出，中间段用
  * `connectedMiddleButtonShapes()` —— 不要自己写 `RoundedCornerShape`，那会在按下时
  * 丢掉 Expressive 的形变动画。
+ *
+ * ⚠️ `enabled = false` 时**必须真的传下去**：外面那层 `SettingsContentCard(enabled = false)`
+ * 只把整卡降到 alpha 0.45，**不拦输入** —— 灰掉的分段照样点得动。
+ * 同 [SettingsSliderRow] 把 `enabled` 透传给滑杆的那条。
+ *
+ * @param fillWidth 各段等宽撑满可用宽度。主题页那种「独占一整张卡」的用法保持 `true`；
+ *   与一行标签**并排**时（设置页的阅读设置那三行）必须传 `false` ——
+ *   段是 `weight(1f)`，不关掉会把同一行的标签挤成零宽。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -55,6 +63,8 @@ fun <T> CapsuleSegmentedButton(
     selectedValue: T,
     onOptionSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    fillWidth: Boolean = true,
 ) {
     // 取不到时落在首段，不抛异常 —— 存量值读不回来是正常情况
     val selectedIndex = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
@@ -69,9 +79,10 @@ fun <T> CapsuleSegmentedButton(
                 option = option,
                 checked = selectedIndex == index,
                 onCheckedChange = { onOptionSelected(option.value) },
+                enabled = enabled,
                 index = index,
                 count = options.size,
-                modifier = Modifier.weight(1f),
+                modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
             )
         }
     }
@@ -87,6 +98,7 @@ private fun <T> CapsuleSegment(
     index: Int,
     count: Int,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -100,6 +112,7 @@ private fun <T> CapsuleSegment(
     ToggleButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
+        enabled = enabled,
         modifier = modifier
             // 无障碍：这是一组单选，不是一堆独立开关
             .semantics { role = Role.RadioButton }

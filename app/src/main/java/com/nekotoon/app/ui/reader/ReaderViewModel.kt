@@ -12,6 +12,7 @@ import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.prefs.ImageAdjust
+import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.repo.DetailRepo
@@ -79,6 +80,8 @@ data class ReaderUiState(
     val mode: ReaderMode = ReaderMode.VERTICAL,
     /** 高速模式：用 `lq` 低画质图代替原图 */
     val highSpeed: Boolean = false,
+    /** 左右翻页的方向。只对单页 / 双页有意义，滚动模式下不生效。 */
+    val direction: ReaderDirection = ReaderDirection.LTR,
     /**
      * 允许手势缩放（双指捏合 / 双击）。
      *
@@ -166,10 +169,13 @@ class ReaderViewModel(
     )
 
     init {
+        // 方式 / 画质 / 方向取自**设置页的默认值**，之后只活在 `_state` 里 ——
+        // 见 [setMode] 的说明。
         viewModelScope.launch {
             _state.update { it.copy(
                 mode = settings.readerMode.first(),
                 highSpeed = settings.highSpeed.first(),
+                direction = settings.readerDirection.first(),
                 zoomEnabled = settings.readerZoom.first(),
                 imageAdjust = settings.imageAdjust.first(),
             ) }
@@ -332,14 +338,25 @@ class ReaderViewModel(
         }
     }
 
+    /**
+     * 下面三个（方式 / 画质 / 方向）**只改本次阅读**，不落盘。
+     *
+     * 它们定义在设置页的「阅读设置」里，是**默认值**；这里改的是这一次的临时选择，
+     * 退出阅读器即还原成默认。所以**不要**顺手加回 `settings.setXxx` ——
+     * 那会让「阅读器里随手切一下」把用户的默认也改掉。
+     *
+     * （[setZoomEnabled] / [commitImageAdjust] 不同，那两个仍然落盘。）
+     */
     fun setMode(mode: ReaderMode) {
         _state.update { it.copy(mode = mode) }
-        viewModelScope.launch { settings.setReaderMode(mode) }
     }
 
     fun setHighSpeed(enabled: Boolean) {
         _state.update { it.copy(highSpeed = enabled) }
-        viewModelScope.launch { settings.setHighSpeed(enabled) }
+    }
+
+    fun setDirection(direction: ReaderDirection) {
+        _state.update { it.copy(direction = direction) }
     }
 
     fun setZoomEnabled(enabled: Boolean) {

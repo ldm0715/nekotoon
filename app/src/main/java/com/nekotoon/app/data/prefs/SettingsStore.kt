@@ -68,6 +68,33 @@ fun parseReaderMode(raw: String?): ReaderMode = when (raw) {
 }
 
 /**
+ * 左右翻页的方向。[LTR] 从左往右（默认），[RTL] 从右往左 —— 日漫的读法。
+ *
+ * 只对 [ReaderMode.SINGLE] / [ReaderMode.DOUBLE] 有意义：上下滚动没有左右之分。
+ */
+enum class ReaderDirection { LTR, RTL }
+
+/** [ReaderDirection] 的字符串还原。读不回来一律落 [ReaderDirection.LTR]。 */
+fun parseReaderDirection(raw: String?): ReaderDirection =
+    if (raw == ReaderDirection.RTL.name) ReaderDirection.RTL else ReaderDirection.LTR
+
+/**
+ * 冷启动时默认打开的那一页。
+ *
+ * ⚠️ [key] 必须与 `ui/nav/AppNav.kt` 里 `TABS` 元素的 `key` 一致 —— 那边是靠它把
+ * 设置项映射回 pager 下标的。刻意**不含「设置」**：把设置页当启动页没有意义。
+ */
+enum class StartTab(val key: String, val label: String) {
+    HOME("home", "首页"),
+    SHELF("shelf", "书架"),
+    DOWNLOADS("downloads", "下载"),
+}
+
+/** [StartTab] 的字符串还原。读不回来一律落 [StartTab.HOME]。 */
+fun parseStartTab(raw: String?): StartTab =
+    StartTab.entries.firstOrNull { it.key == raw } ?: StartTab.HOME
+
+/**
  * 作品列表的呈现方式。
  *
  * [GRID] = 封面网格（默认），[LIST] = 一行一条的详细列表。
@@ -199,6 +226,8 @@ class SettingsStore(
         val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
         val DOH_PROVIDER = stringPreferencesKey("doh_provider")
         val READER_MODE = stringPreferencesKey("reader_mode")
+        val READER_DIRECTION = stringPreferencesKey("reader_direction")
+        val START_TAB = stringPreferencesKey("start_tab")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
@@ -283,8 +312,22 @@ class SettingsStore(
                 ?: DohProvider.DEFAULT
         }
 
+    /**
+     * 阅读方式的**默认值**。写入者只有设置页。
+     *
+     * ⚠️ 阅读器弹层里改的那一次**只在本次阅读内有效**，不写回这里 —— 用户要永久改，
+     * 得去「设置 → 阅读设置」。
+     */
     val readerMode: Flow<ReaderMode> =
         context.dataStore.data.map { prefs -> parseReaderMode(prefs[Keys.READER_MODE]) }
+
+    /** 左右翻页方向的**默认值**。同 [readerMode]，阅读器内的改动不写回。 */
+    val readerDirection: Flow<ReaderDirection> =
+        context.dataStore.data.map { prefs -> parseReaderDirection(prefs[Keys.READER_DIRECTION]) }
+
+    /** 冷启动默认打开的 tab。同 [readerMode]，改它只影响下一次冷启动。 */
+    val startTab: Flow<StartTab> =
+        context.dataStore.data.map { prefs -> parseStartTab(prefs[Keys.START_TAB]) }
 
     /**
      * 阅读器的画面调节（灰度 / 饱和度 / 亮度 / 对比度）。
@@ -517,7 +560,7 @@ class SettingsStore(
         const val MIRROR_LEGACY_PALETTE = "palette"
     }
 
-    /** 高速模式：用 `lq` 低画质图替代原图，省流量、加载快。 */
+    /** 高速模式的**默认值**。同 [readerMode]，阅读器内的改动不写回。 */
     val highSpeed: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.HIGH_SPEED] ?: false }
 
@@ -686,6 +729,18 @@ class SettingsStore(
     }
 
     suspend fun setReaderMode(mode: ReaderMode) = edit { it[Keys.READER_MODE] = mode.name }
+
+    suspend fun setReaderDirection(direction: ReaderDirection) =
+        edit { it[Keys.READER_DIRECTION] = direction.name }
+
+    /**
+     * ⚠️ [StartTab.HOME] 时**删 key** 而不是写 `"home"` —— 同 [setImageAdjust] 那条原则：
+     * 「没存过」和「存了个默认值」不该是两种状态，否则以后改默认启动页时，
+     * 没动过这项的老设备会永远停在旧默认。
+     */
+    suspend fun setStartTab(tab: StartTab) = edit { prefs ->
+        if (tab == StartTab.HOME) prefs.remove(Keys.START_TAB) else prefs[Keys.START_TAB] = tab.key
+    }
 
     /**
      * ⚠️ 默认值 = **删 key**，不是写一份默认 JSON。

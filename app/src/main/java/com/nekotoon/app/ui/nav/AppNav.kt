@@ -415,8 +415,20 @@ fun AppNavHost(
      * ⚠️ 这个数字**看着吓人其实是安全的**：这台设备
      * （`adb shell dumpsys display` 实测）当前跑在 **60Hz**，预算是 16.67ms。
      * 一度把它当成 120Hz（预算 8.33ms）来推断，绕了一大圈弯路 —— 别再犯。
+     *
+     * ## 冷启动落在哪一页
+     *
+     * 取设置里的「默认打开的页面」（`AppContainer.startTabAtLaunch`，同步读的）。
+     * 按 `key` 反查下标而不是写死数字 —— 下标会随 tab 增删漂移。
+     *
+     * ⚠️ 进程被系统杀掉后重建时，`rememberPagerState` 自带的 saveable 恢复会**盖过**
+     * `initialPage`，落在用户离开时那一页 —— 那正是想要的，不要去干预。
      */
-    val pagerState = rememberPagerState(pageCount = { TABS.size })
+    val pagerState = rememberPagerState(
+        initialPage = TABS.indexOfFirst { it.key == container.startTabAtLaunch.key }
+            .coerceAtLeast(0),
+        pageCount = { TABS.size },
+    )
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route

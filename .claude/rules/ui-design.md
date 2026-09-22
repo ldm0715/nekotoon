@@ -300,6 +300,10 @@
 - **四个 tab 不是路由**，是 `HorizontalPager` 的四页：首页 / 书架 / 下载 / 设置。
   全部常驻（`beyondViewportPageCount = TABS.size - 1`），`userScrollEnabled = false`
   —— 横滑归页面内的 tab。
+- **冷启动落在哪一页**取设置里的「默认打开的页面」（首页 / 书架 / 下载三选一，**不含设置**）。
+  ⚠️ 必须**同步读**（`AppContainer.startTabAtLaunch`）：`rememberPagerState` 的 `initialPage`
+  **只在首次组合生效**，异步读会先落首页再跳一下。进程被杀重建时 `rememberPagerState`
+  自带的 saveable 恢复会盖过它、落在用户离开那一页 —— 那是想要的，不要去干预。
 - 底栏是一条**浮起的胶囊**，放在 `Scaffold` 的 `bottomBar` slot（内边距由 Scaffold 免费给）：
   高 64dp，左右 16dp、离底 12dp，`RoundedCornerShape(percent = 50)`，
   底 `cardContainer` + 1dp `outlineVariant` 描边，自带 `navigationBarsPadding()`，

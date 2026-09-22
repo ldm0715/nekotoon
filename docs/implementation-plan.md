@@ -304,6 +304,10 @@ wnacgReader/
         │           │                         能用它，是因为它跳的是**另一个**目的地
         │           │                      ⚠️ **tab 层不接手势**（userScrollEnabled = false），
         │           │                         横滑归页面内的 tab —— 见 inner-tab-swipe.md
+        │           │                      ⚠️ 冷启动落在哪一页 = 设置里的「默认打开的页面」
+        │           │                         （`AppContainer.startTabAtLaunch`，**同步读**的，
+        │           │                         因为 `rememberPagerState` 的 `initialPage` 只在
+        │           │                         首次组合生效）—— 见 reader-defaults-and-start-tab.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
         │           │                      ⚠️ pageChrome() 只管二级页的**底色**，contentColor
         │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
@@ -663,7 +667,8 @@ GET {base}/?ctl=api&act={action}
 > `PageProgressBar` 保持自绘不动（触达区更大，换回 M3 `Slider` 没有收益）。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
-  底部面板切换；**共享同一个页索引**，切换时位置保持
+  在阅读设置弹层里切换（`ReaderSettingsSheet`，底栏那一行只留进度条）；
+  **共享同一个页索引**，切换时位置保持
 - 双页按**首屏独占**配对（第 1 页单独一屏，之后 2-3、4-5…），换算在
   `ui/reader/PageSpread.kt`；整个跨页共用一套缩放
 - 双指缩放、双击缩放、放大后拖动；放大时锁住外层滚动
@@ -678,6 +683,13 @@ GET {base}/?ctl=api&act={action}
   `max(页高, 视口高)`，否则进度条到不了最后一页（见变更文档的推导）
 - 页图预热三种模式共用（`ui/reader/ReaderPrefetch.kt`）：前后各 2 页、与显示请求等价
 - 原图 / `lq` 低画质切换（高速模式）
+- **翻页方向**（从左往右 / 从右往左）：`HorizontalPager(reverseLayout = ...)`，双页下
+  同屏**页号大的在左**、首屏独占那一页落右边；点击分区跟着对调。
+  见 [`changes/reader-defaults-and-start-tab.md`](./changes/reader-defaults-and-start-tab.md)
+- ⚠️ **阅读方式 / 阅读质量 / 翻页方向这三项是「默认值」，住在「设置 → 阅读设置」里**。
+  阅读器弹层里改的**只对本次阅读生效**，退出即还原 —— `ReaderViewModel` 那三个 setter
+  不写 DataStore。**「双指缩放」与「画面调节」相反，仍然落盘**（调一次管很久的观感设置），
+  弹层里那五行是「三行会话态 + 两行落盘」的混合体，是有意的不对称，别统一
 - **动图（GIF / 动态 WebP）**：解码器按 SDK 分档（28+ `AnimatedImageDecoder` / 26/27 `GifDecoder`，
   后者在 26/27 上动态 WebP 只有第一帧）；**进屏播、离屏停**（`LocalPlayingPages`，
   纵向模式靠 `LazyColumn` 回收天然生效），马赛克档冻结成静态首帧。

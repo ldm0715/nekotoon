@@ -36,4 +36,40 @@ class ReaderModeParseTest {
         assertEquals(ReaderMode.VERTICAL, parseReaderMode("horizontal"))
         assertEquals(ReaderMode.VERTICAL, parseReaderMode("SMART_FOLD"))
     }
+
+    @Test
+    fun `翻页方向的现行名字都能解析`() {
+        assertEquals(ReaderDirection.LTR, parseReaderDirection("LTR"))
+        assertEquals(ReaderDirection.RTL, parseReaderDirection("RTL"))
+    }
+
+    /**
+     * 方向是**新键**，存量设备上一定读不到 —— 回落必须是从左往右，
+     * 否则老用户升级完发现翻页方向反了。
+     */
+    @Test
+    fun `方向没存过或认不出时回落从左往右`() {
+        assertEquals(ReaderDirection.LTR, parseReaderDirection(null))
+        assertEquals(ReaderDirection.LTR, parseReaderDirection(""))
+        assertEquals(ReaderDirection.LTR, parseReaderDirection("rtl"))
+    }
+
+    @Test
+    fun `三个启动页都能解析`() {
+        assertEquals(StartTab.HOME, parseStartTab("home"))
+        assertEquals(StartTab.SHELF, parseStartTab("shelf"))
+        assertEquals(StartTab.DOWNLOADS, parseStartTab("downloads"))
+    }
+
+    /**
+     * ⚠️ `"settings"` 必须落 [StartTab.HOME]：本枚举**刻意不含设置页**
+     * （把设置页当启动页没有意义），而 `TABS` 里确实存在这个 key ——
+     * 两者对不上时不能崩，也不能把用户丢到一个不存在的档位上。
+     */
+    @Test
+    fun `认不出的启动页回落首页`() {
+        assertEquals(StartTab.HOME, parseStartTab(null))
+        assertEquals(StartTab.HOME, parseStartTab(""))
+        assertEquals(StartTab.HOME, parseStartTab("settings"))
+    }
 }

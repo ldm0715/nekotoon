@@ -24,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.nekotoon.app.data.prefs.ImageAdjust
+import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.ui.common.disabledAware
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
 
@@ -36,7 +38,30 @@ private val MODE_LABELS = listOf(
 )
 
 /**
- * 阅读设置面板：阅读方式 / 高速模式 / 双指缩放 / 画面调节。
+ * 画质的两段。**与设置页同一套措辞** —— 同一件事在两处不能有两个名字
+ * （这里以前叫「高速模式」，是个开关）。
+ */
+private val QUALITY_LABELS = listOf(
+    false to "原图",
+    true to "快速",
+)
+
+/** 翻页方向的两段。 */
+private val DIRECTION_LABELS = listOf(
+    ReaderDirection.LTR to "从左往右",
+    ReaderDirection.RTL to "从右往左",
+)
+
+/**
+ * 阅读设置面板：阅读方式 / 阅读质量 / 翻页方向 / 双指缩放 / 画面调节。
+ *
+ * ## 前三项是「本次阅读」的临时选择，后两项落盘
+ *
+ * 阅读方式 / 阅读质量 / 翻页方向的**默认值**住在设置页的「阅读设置」里；这个弹层改的是
+ * **这一次**，退出阅读器即还原。所以 [ReaderViewModel.setMode] 那几个不写 DataStore ——
+ * 用户在阅读器里随手切一下不该把他的默认也改掉。
+ *
+ * 双指缩放与画面调节不同，仍然落盘：它们是「调一次管很久」的观感设置，不是这次读什么。
  *
  * ## 为什么这些东西在弹层里，不在底栏上
  *
@@ -70,10 +95,12 @@ private val MODE_LABELS = listOf(
 fun ReaderSettingsSheet(
     mode: ReaderMode,
     highSpeed: Boolean,
+    direction: ReaderDirection,
     zoomEnabled: Boolean,
     adjust: ImageAdjust,
     onModeChange: (ReaderMode) -> Unit,
-    onToggleHighSpeed: () -> Unit,
+    onHighSpeedChange: (Boolean) -> Unit,
+    onDirectionChange: (ReaderDirection) -> Unit,
     onToggleZoom: () -> Unit,
     onPreview: (ImageAdjust) -> Unit,
     onCommit: () -> Unit,
@@ -103,34 +130,29 @@ fun ReaderSettingsSheet(
                 modifier = Modifier.padding(vertical = Spacing.md),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "阅读方式",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                // ⚠️ **不传 `Modifier.weight(1f)`** —— 在底栏上时三段等宽撑满整屏是
-                // 「密」的一大来源；这里让它贴内容宽。
-                //
-                // ⚠️ 但要**传小 `contentPadding`**：默认左右各 24dp 会把三个词挤到折行。
-                SingleChoiceSegmentedButtonRow {
-                    MODE_LABELS.forEachIndexed { index, (value, label) ->
-                        SegmentedButton(
-                            selected = mode == value,
-                            onClick = { onModeChange(value) },
-                            shape = SegmentedButtonDefaults.itemShape(index, MODE_LABELS.size),
-                            contentPadding = PaddingValues(horizontal = Spacing.md),
-                        ) { Text(label, maxLines = 1) }
-                    }
-                }
-            }
-
-            ToggleRow(label = "高速模式", checked = highSpeed, onToggle = onToggleHighSpeed)
+            SegmentedRow(
+                label = "阅读方式",
+                options = MODE_LABELS,
+                selected = mode,
+                onSelect = onModeChange,
+            )
+            SegmentedRow(
+                label = "阅读质量",
+                options = QUALITY_LABELS,
+                selected = highSpeed,
+                onSelect = onHighSpeedChange,
+            )
+            // 上下滚动没有左右之分 —— 这一档的方向没有意义，整行禁用。
+            // 默认值在设置页的「阅读设置」里，那里同样按这一条置灰。
+            SegmentedRow(
+                label = "翻页方向",
+                options = DIRECTION_LABELS,
+                selected = direction,
+                enabled = mode != ReaderMode.VERTICAL,
+                onSelect = onDirectionChange,
+            )
             // 关掉之后这一页只剩滚动 / 翻页 —— 给「总是双指误触放大」的人一个出口。
-            // ⚠️ 状态要落盘，不然每次进阅读器又自己开回来。
+            // ⚠️ 与上面三项相反：这一项**要落盘**，不然每次进阅读器又自己开回来。
             ToggleRow(label = "双指缩放", checked = zoomEnabled, onToggle = onToggleZoom)
 
             HorizontalDivider(
@@ -190,6 +212,48 @@ fun ReaderSettingsSheet(
                 onPreview = { onPreview(adjust.copy(contrast = it)) },
                 onCommit = onCommit,
             )
+        }
+    }
+}
+
+/**
+ * 一行分段控件：标签在左、分段在右。
+ *
+ * ⚠️ **不传 `Modifier.weight(1f)`** —— 三段等宽撑满整屏是「密」的一大来源；
+ * 这里让它贴内容宽。但要**传小 `contentPadding`**：默认左右各 24dp 会把词挤到折行。
+ *
+ * ⚠️ `enabled` 要真的传给每一段：面板这一层没有「整卡降透明度」那种兜底，
+ * 不传的话禁用态只是不响应点击、观感上毫无变化。
+ */
+@Composable
+private fun <T> SegmentedRow(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+            // 分段自己会灰，标签不会 —— 用设置页同一档（行内文字 0.38）
+            color = disabledAware(MaterialTheme.colorScheme.onSurface, enabled),
+        )
+        SingleChoiceSegmentedButtonRow {
+            options.forEachIndexed { index, (value, optionLabel) ->
+                SegmentedButton(
+                    selected = selected == value,
+                    onClick = { onSelect(value) },
+                    enabled = enabled,
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                    contentPadding = PaddingValues(horizontal = Spacing.md),
+                ) { Text(optionLabel, maxLines = 1) }
+            }
         }
     }
 }

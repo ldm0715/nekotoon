@@ -24,6 +24,7 @@ import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.nekotoon.app.data.prefs.LockStore
 import com.nekotoon.app.data.prefs.SettingsStore
+import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.WebdavStore
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.BrowseRepo
@@ -313,6 +314,19 @@ class AppContainer(context: Context) {
     private val downloadBoot: SettingsStore.DownloadLocationState = runCatching {
         runBlocking { settings.downloadLocation.first() }
     }.getOrDefault(SettingsStore.DownloadLocationState())
+
+    /**
+     * 冷启动默认打开的那个 tab。
+     *
+     * ⚠️ **必须同步读出来**：`AppNav` 里那个 `rememberPagerState` 的 `initialPage` 只在
+     * **首次组合**生效，异步读的话会先落首页再跳一下。理由同上面的 `cacheLimitMb`。
+     *
+     * 代价比那两个更小：DataStore 的状态此时已经在内存里（那两处已经读过一次），
+     * 这一次是内存命中。
+     */
+    val startTabAtLaunch: StartTab = runCatching {
+        runBlocking { settings.startTab.first() }
+    }.getOrDefault(StartTab.HOME)
 
     val downloadLocation = DownloadLocation(
         context = appContext,

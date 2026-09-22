@@ -47,6 +47,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.prefs.ImageAdjust
+import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.ErrorBox
@@ -174,7 +175,8 @@ fun ReaderScreen(
                 onPageChanged = viewModel::onPageChanged,
                 onSeek = viewModel::seekTo,
                 onModeChange = viewModel::setMode,
-                onToggleHighSpeed = { viewModel.setHighSpeed(!state.highSpeed) },
+                onHighSpeedChange = viewModel::setHighSpeed,
+                onDirectionChange = viewModel::setDirection,
                 onToggleZoom = viewModel::setZoomEnabled,
                 onPreviewAdjust = viewModel::previewImageAdjust,
                 onCommitAdjust = viewModel::commitImageAdjust,
@@ -211,7 +213,8 @@ private fun ReaderContent(
     onPageChanged: (Int) -> Unit,
     onSeek: (Int) -> Unit,
     onModeChange: (ReaderMode) -> Unit,
-    onToggleHighSpeed: () -> Unit,
+    onHighSpeedChange: (Boolean) -> Unit,
+    onDirectionChange: (ReaderDirection) -> Unit,
     onToggleZoom: (Boolean) -> Unit,
     onPreviewAdjust: (ImageAdjust) -> Unit,
     onCommitAdjust: () -> Unit,
@@ -373,6 +376,7 @@ private fun ReaderContent(
                 ReaderMode.SINGLE -> PagedReader(
                     pages = pages,
                     highSpeed = state.highSpeed,
+                    direction = state.direction,
                     initialIndex = pageIndex,
                     seek = seek,
                     colorFilter = colorFilter,
@@ -387,6 +391,7 @@ private fun ReaderContent(
                 ReaderMode.DOUBLE -> DoubleReader(
                     pages = pages,
                     highSpeed = state.highSpeed,
+                    direction = state.direction,
                     initialIndex = pageIndex,
                     seek = seek,
                     colorFilter = colorFilter,
@@ -481,10 +486,12 @@ private fun ReaderContent(
         ReaderSettingsSheet(
             mode = state.mode,
             highSpeed = state.highSpeed,
+            direction = state.direction,
             zoomEnabled = state.zoomEnabled,
             adjust = state.imageAdjust,
             onModeChange = onModeChange,
-            onToggleHighSpeed = onToggleHighSpeed,
+            onHighSpeedChange = onHighSpeedChange,
+            onDirectionChange = onDirectionChange,
             onToggleZoom = { onToggleZoom(!state.zoomEnabled) },
             onPreview = onPreviewAdjust,
             onCommit = onCommitAdjust,
@@ -599,6 +606,7 @@ private fun VerticalReader(
 private fun PagedReader(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
+    direction: ReaderDirection,
     initialIndex: Int,
     seek: SeekRequest?,
     colorFilter: ColorFilter?,
@@ -648,6 +656,11 @@ private fun PagedReader(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             userScrollEnabled = scrollEnabled,
+            // 从右往左：第 0 页落在右边，向内滑（手指从右往左）翻到下一页。
+            //
+            // ⚠️ 用 `reverseLayout` 而不是 `LocalLayoutDirection`：后者会把这一层的
+            // **文字**也镜像过来（页码、提示语统统反着写），而这里要翻的只有页序。
+            reverseLayout = direction == ReaderDirection.RTL,
             // 提前组合相邻页 —— 那一页的 AsyncImage 会提前发起请求，
             // 且尺寸与真正显示时一致（走的是同一条请求路径），等于预加载且不浪费
             beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
@@ -657,14 +670,18 @@ private fun PagedReader(
             } else {
                 val page = pages[index]
                 val zoom = remember { ZoomState() }
+                // RTL 下「下一页在左边」，所以左右点击区对调 —— 页序翻了个方向，
+                // 但点击区是按**屏幕**分的，不跟着翻就得反着点。
+                val stepForward = { pagerState.step(scope, +1, pages.size) }
+                val stepBack = { pagerState.step(scope, -1, pages.size) }
                 ZoomablePage(
                     page = page,
                     highSpeed = highSpeed,
                     zoom = zoom,
                     fillHeight = true,
                     colorFilter = colorFilter,
-                    onClickLeft = { pagerState.step(scope, -1, pages.size) },
-                    onClickRight = { pagerState.step(scope, +1, pages.size) },
+                    onClickLeft = if (direction == ReaderDirection.RTL) stepForward else stepBack,
+                    onClickRight = if (direction == ReaderDirection.RTL) stepBack else stepForward,
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
@@ -688,6 +705,7 @@ private fun PagedReader(
 private fun DoubleReader(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
+    direction: ReaderDirection,
     initialIndex: Int,
     seek: SeekRequest?,
     colorFilter: ColorFilter?,
@@ -746,24 +764,33 @@ private fun DoubleReader(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             userScrollEnabled = scrollEnabled,
+            // 见 `PagedReader` 同名参数：只翻页序，不镜像文字。
+            reverseLayout = direction == ReaderDirection.RTL,
             beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
         ) { spread ->
             if (spread >= realSpreads) {
                 // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
                 ReaderEndPage(Modifier.fillMaxSize())
             } else {
-                val left = pages[firstPageOfSpread(spread)]
-                val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+                val first = pages[firstPageOfSpread(spread)]
+                val second = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+                // RTL 下同一屏里**页号大的在左边**。`PageSpread` 算的只是「哪两页配一对」，
+                // 与屏幕左右无关（那条不变量由 `PageSpreadTest` 钉着，别去动它）——
+                // 左右由 `ZoomableSpread` 的 `rtl` 决定。
+                val rtl = direction == ReaderDirection.RTL
                 // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
                 val zoom = remember { ZoomState() }
+                val stepForward = { pagerState.step(scope, +1, totalSpreads - 1) }
+                val stepBack = { pagerState.step(scope, -1, totalSpreads - 1) }
                 ZoomableSpread(
-                    left = left,
-                    right = right,
+                    left = first,
+                    right = second,
+                    rtl = rtl,
                     highSpeed = highSpeed,
                     zoom = zoom,
                     colorFilter = colorFilter,
-                    onClickLeft = { pagerState.step(scope, -1, totalSpreads - 1) },
-                    onClickRight = { pagerState.step(scope, +1, totalSpreads - 1) },
+                    onClickLeft = if (rtl) stepForward else stepBack,
+                    onClickRight = if (rtl) stepBack else stepForward,
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,

@@ -23,7 +23,10 @@ import com.nekotoon.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_SEED_ARGB
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_STYLE
 import com.nekotoon.app.data.prefs.LockMethod
+import com.nekotoon.app.data.prefs.ReaderDirection
+import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SettingsStore
+import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WebdavSettings
@@ -184,6 +187,40 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setWorkMode(mode: WorkMode) {
         viewModelScope.launch { container.settings.setWorkMode(mode) }
+    }
+
+    // ---------- 阅读设置的默认值 ----------
+    //
+    // ⚠️ 这四个是**默认值**，只由本页写。阅读器弹层里改的方式 / 画质 / 方向只对
+    // 本次阅读生效，不写回这里（见 `ReaderViewModel.setMode`）。
+
+    val readerMode: StateFlow<ReaderMode> = container.settings.readerMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderMode.VERTICAL)
+
+    val readerHighSpeed: StateFlow<Boolean> = container.settings.highSpeed
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val readerDirection: StateFlow<ReaderDirection> = container.settings.readerDirection
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderDirection.LTR)
+
+    /** 默认打开的 tab。⚠️ 写入后**当次进程不生效**，新值于下次冷启动生效。 */
+    val startTab: StateFlow<StartTab> = container.settings.startTab
+        .stateIn(viewModelScope, SharingStarted.Eagerly, StartTab.HOME)
+
+    fun setReaderMode(mode: ReaderMode) {
+        viewModelScope.launch { container.settings.setReaderMode(mode) }
+    }
+
+    fun setReaderHighSpeed(highSpeed: Boolean) {
+        viewModelScope.launch { container.settings.setHighSpeed(highSpeed) }
+    }
+
+    fun setReaderDirection(direction: ReaderDirection) {
+        viewModelScope.launch { container.settings.setReaderDirection(direction) }
+    }
+
+    fun setStartTab(tab: StartTab) {
+        viewModelScope.launch { container.settings.setStartTab(tab) }
     }
 
     /**

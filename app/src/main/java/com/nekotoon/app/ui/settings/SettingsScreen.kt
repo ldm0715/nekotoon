@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Dns
@@ -48,6 +49,7 @@ import com.nekotoon.app.R
 import com.nekotoon.app.data.net.DohProvider
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.LockMethod
+import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
@@ -85,6 +87,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val themeSource by viewModel.themeSource.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
+    val readerMode by viewModel.readerMode.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
@@ -138,6 +141,22 @@ fun SettingsScreen(
                             subtitle = "公共场合遮住封面",
                             valueText = workMode.label,
                             onClick = { workModeSheet = true },
+                        )
+                    }
+                }
+            }
+
+            item("reader") {
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.SINGLE) {
+                        // 只报**阅读方式**这一档：三个默认值里它是最常改的一个，
+                        // 三样一起报会把标题挤没（`valueText` 上限 120dp）。
+                        SettingsRow(
+                            title = "阅读设置",
+                            icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
+                            subtitle = "阅读方式、画质与启动页",
+                            valueText = readerModeLabel(readerMode),
+                            onClick = { onOpenSection(SettingsSection.READER) },
                         )
                     }
                 }
@@ -422,6 +441,16 @@ private fun ThemeMode.summary(): String = when (this) {
     ThemeMode.SYSTEM -> "跟随系统"
     ThemeMode.DARK -> "暗色"
     ThemeMode.LIGHT -> "亮色"
+}
+
+/**
+ * 阅读方式在入口行上的档位文案。**与阅读页里那三段同一套词** ——
+ * 同一件事在两处不能有两个名字。
+ */
+private fun readerModeLabel(mode: ReaderMode): String = when (mode) {
+    ReaderMode.VERTICAL -> "滑动"
+    ReaderMode.SINGLE -> "单页"
+    ReaderMode.DOUBLE -> "双页"
 }
 
 /**
