@@ -157,38 +157,6 @@ RELEASE_KEY_ALIAS=...
 RELEASE_KEY_PASSWORD=...
 ```
 
-### 发版
-
-签名密钥**只在本机**：CI（`.github/workflows/ci.yml`）仅跑单测与编译，不签名、不出包。
-发布包每次在本机构建：
-
-```bash
-./gradlew clean assembleRelease
-```
-
-产物 `app/build/outputs/apk/release/nekotoon-<versionName>.apk`（如 `nekotoon-0.1.0.apk`），
-上传到 GitHub Release 时一并附上 `sha256sum` 的值（Windows 用
-`certutil -hashfile nekotoon-0.1.0.apk SHA256`）。
-版本更新写进 `CHANGELOG.md`。
-
-#### Release 说明的格式
-
-⚠️ **两个硬要求，都来自 App 里的「检查更新」**：
-
-1. **tag 必须是版本号**（`v0.2.0`），且**比本机 `versionName` 高** —— App 拿它比大小，
-   比不出来就不提示。
-2. **必须附一个 `.apk` 资产**。没有它，弹层里那枚「更新」整个不出现，只剩「前往下载」。
-   附了 App 会下载它、**校验签名与本机一致**之后才交给系统安装器。
-
-Release 的正文就是 App 里那张更新弹层的说明，会按 Markdown 渲染，所以：
-
-- **别把 `CHANGELOG.md` 整段贴进来** —— 开头那行 `## 0.1.0 — 2026-09-21` 会和弹层标题
-  重复（App 会掐掉它，但掐得掉不代表该写）。日期弹层自己从发布时间取。
-- **写短一点。** 弹层里那段是可滚动的，但没人会把一屏半的更新日志读完。
-- 标题、列表、粗体、行内码、链接都正常渲染；表格之类没专门支持（当普通文本出）。
-- ⚠️ 正文里写了什么就会显示什么 —— **校验段这类内容是发版的人自己该拿捏的**，
-  App 侧没有「过滤掉某一段」的规则，也不打算加（见 `docs/changes/update-check.md`）。
-
 ---
 
 ## 鸣谢
