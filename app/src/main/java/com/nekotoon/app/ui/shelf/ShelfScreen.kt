@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.shelf
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.SearchBar
 import com.nekotoon.app.ui.common.SelectionAction
 import com.nekotoon.app.ui.common.SelectionActionBar
@@ -198,6 +200,11 @@ fun ShelfScreen(
         selecting = false
         selected = emptySet()
     }
+
+    // 多选态的返回键出口。⚠️ `LocalActiveTab` 不能省 —— 这一页常驻组合，
+    // 切到别的 tab 之后 `selecting` 仍是 true，不判断就会去抢那边的返回键。
+    // 页面组合晚于 `AppNav` 那个 BackHandler，所以这里天然优先，那边不用改。
+    BackHandler(enabled = LocalActiveTab.current && selecting) { exitSelection() }
 
     // 查重按全量算；重命名时把分组自己原来的名字排掉，否则「不改名直接确定」会被判重
     val existingGroupNames = remember(groups, renaming) {

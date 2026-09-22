@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.downloads
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.EmptyBox
+import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.lightButtonBorder
@@ -124,6 +126,12 @@ fun DownloadsScreen(
         snapshotFlow { listState.isScrollInProgress }
             .filter { it }
             .collect { menuOpen = false }
+    }
+
+    // 多选态的返回键出口。⚠️ `LocalActiveTab` 不能省 —— 这一页常驻组合，
+    // 且 `selecting` 在 ViewModel 里（切 tab 不会重置），不判断就会去抢别的 tab 的返回键。
+    BackHandler(enabled = LocalActiveTab.current && state.selecting) {
+        viewModel.setSelecting(false)
     }
 
     Column(modifier.fillMaxSize()) {

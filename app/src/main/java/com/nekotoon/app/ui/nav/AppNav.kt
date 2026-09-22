@@ -83,6 +83,7 @@ import androidx.navigation.navArgument
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.LibraryIds
+import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalWorkMode
@@ -533,6 +534,10 @@ fun AppNavHost(
                             },
                         ),
                 ) { page ->
+                    // 返回键归属，见 `LocalActiveTab`。四页常驻组合，页面级的 BackHandler
+                    // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
+                    // 继续吃返回键（退出的是一个看不见的界面）。
+                    val activeHere = page == pagerState.currentPage && atTabLevel
                     when (page) {
                         0 -> HomeScreen(
                             container = container,
@@ -544,19 +549,23 @@ fun AppNavHost(
                             onSearchClick = { navController.navigate(Routes.search()) },
                         )
 
-                        1 -> ShelfScreen(
-                            viewModel = viewModel(factory = ShelfViewModel.factory(container)),
-                            imgDomains = imgDomains,
-                            onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                            // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
-                            onContinueReading = { navController.navigate(Routes.reader(it)) },
-                        )
+                        1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                            ShelfScreen(
+                                viewModel = viewModel(factory = ShelfViewModel.factory(container)),
+                                imgDomains = imgDomains,
+                                onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                                // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
+                                onContinueReading = { navController.navigate(Routes.reader(it)) },
+                            )
+                        }
 
-                        2 -> DownloadsScreen(
-                            viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
-                            imgDomains = imgDomains,
-                            onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                        )
+                        2 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                            DownloadsScreen(
+                                viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                                imgDomains = imgDomains,
+                                onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                            )
+                        }
 
                         else -> SettingsScreen(
                             viewModel = settingsViewModel,

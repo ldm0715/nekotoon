@@ -292,6 +292,9 @@ wnacgReader/
         │           │                         透明度/颜色用 tween），见 motion-and-back-navigation.md
         │           ├── nav/AppNav.kt      二级页路由 + tab 层的 pager + 转场参数
         │           │                      + 「再返回一次退出」
+        │           │                      ⚠️ 这里那个 `BackHandler` 是**兜底**：页面级的
+        │           │                         （多选等临时态）靠**后注册先收到**天然优先，
+        │           │                         见 back-key-exits-selection.md
         │           │                      ⚠️ **四个 tab 不是路由**，见 tab-pager-navigation.md
         │           │                      ⚠️ **设置二级页是同一个导航目的地**
         │           │                         （`settings/{section}`）—— 跳它的时候
@@ -323,6 +326,9 @@ wnacgReader/
         │           │                      AlbumActions ★（详情页那对 ♥ / ⬇ 开关 + 行内按钮的
         │           │                        RowAction / RowActionBar）
         │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
+        │           │                      ActiveTab ★（LocalActiveTab：这一页是不是前台 tab。
+        │           │                        页面级 `BackHandler` 必须带上它 —— 四页常驻，
+        │           │                        不判断就会去抢别的 tab 的返回键）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
         │           │                      AppSnackbar ★（提示条唯一入口：**不走 M3 默认的
         │           │                        `inverseSurface`** —— 那是全 App 唯一不听色板的浮面，
