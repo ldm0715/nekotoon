@@ -27,8 +27,19 @@ import kotlinx.coroutines.launch
 sealed interface UpdateUiState {
     data object Idle : UpdateUiState
 
-    /** 正在查 GitHub。设置页那枚版本药丸据此显示「检查中…」。 */
-    data object Checking : UpdateUiState
+    /**
+     * 正在查 GitHub。
+     *
+     * [manual] 区分是谁发起的，**设置页那枚版本药丸只看这一位**：
+     *
+     * - `true`（用户点了药丸）→ 药丸显示「检查中…」。他主动问的，得看得见进度。
+     * - `false`（冷启动自动查）→ **药丸一个字都不变，仍然是版本号**。
+     *
+     * ⚠️ 自动检查不许在界面上刷存在感。它会因为失败重试 / 网络慢在空中停十几秒，
+     * 而用户根本没要求这次检查 —— 让药丸在这期间变成「检查中…」，
+     * 看起来就像「我明明点了『跳过此版本』，它怎么还在查」。
+     */
+    data class Checking(val manual: Boolean) : UpdateUiState
 
     /** 查到新版。`skipped` 是「这个版本被跳过过」—— 手动查出来的仍要显示，只是标注一下。 */
     data class Prompt(val info: ReleaseInfo, val skipped: Boolean = false) : UpdateUiState
@@ -105,7 +116,8 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
      *
      * [manual] = true（点版本药丸）**绕过两道抑制**：不查自动开关、不看
      * 「今日不再提醒」、也不看「跳过此版本」—— 用户是主动问的，把答案吞掉就是骗人。
-     * [manual] = false（冷启动）受开关与两个抑制字段约束，失败时**完全静默**。
+     * [manual] = false（冷启动）受开关与两个抑制字段约束，失败时**完全静默**，
+     * 而且**不改变界面**（见 [UpdateUiState.Checking]）。
      */
     fun check(manual: Boolean) {
         if (manual) {
@@ -116,12 +128,15 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
         if (!checkedThisProcess.compareAndSet(false, true)) return
         viewModelScope.launch {
             if (!container.settings.autoCheckUpdate.first()) return@launch
+            // 「今日不再提醒」期间连查都不查 —— 那是「别烦我」最直白的读法，
+            // 而且省下一次请求。⚠️ 手动查不受影响（走上面那条路，压根不过这里）。
+            if (container.settings.updateSnoozeUntil.first() > System.currentTimeMillis()) return@launch
             runCheck(manual = false)
         }
     }
 
     private suspend fun runCheck(manual: Boolean) {
-        _state.value = UpdateUiState.Checking
+        _state.value = UpdateUiState.Checking(manual)
         val info = try {
             container.updateRepo.latest()
         } catch (e: CancellationException) {

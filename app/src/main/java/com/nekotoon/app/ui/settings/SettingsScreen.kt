@@ -148,7 +148,9 @@ fun SettingsScreen(
             item("app") {
                 AppInfoCard(
                     version = version,
-                    checking = updateState is UpdateUiState.Checking,
+                    // ⚠️ 只有**手动**那次才显示「检查中…」—— 冷启动的自动检查不许改变药丸，
+                    // 理由见 `UpdateUiState.Checking`
+                    checking = (updateState as? UpdateUiState.Checking)?.manual == true,
                     // 点版本号 = 手动查一次。**绕过**自动开关和两道抑制（见 `UpdateViewModel.check`）
                     onCheckUpdate = { updateViewModel.check(manual = true) },
                 )
