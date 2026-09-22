@@ -215,6 +215,14 @@ fun ShelfScreen(
     val currentGroupLabel = groups.firstOrNull { it.id == selectedGroupId }?.name
         ?: DEFAULT_GROUP_NAME
 
+    // 当前这一列**有没有内容**。按未经查询过滤的那份算 —— 搜索时整条工具栏换成了
+    // `SearchBar`，下面那个分支根本走不到，用哪一份都一样。
+    val hasItems = when (tabPager.index) {
+        0 -> favorites.isNotEmpty()
+        1 -> history.isNotEmpty()
+        else -> cached.isNotEmpty()
+    }
+
     Column(modifier.fillMaxSize()) {
         PrimaryTabRow(
             selectedTabIndex = tabPager.index,
@@ -280,17 +288,30 @@ fun ShelfScreen(
             // 2026-09-21 去掉了：它是全 App 最后一个自绘工具栏，
             // 而且分组胶囊条的可横滑特性和页面内 tab 的横滑手势在同一个方向上。
             // 分组多的时候，一条纵向可搜索的列表（弹层）比横着滚七屏更好找。
-            else -> ListToolbar(
-                viewMode = viewMode,
-                onViewModeChange = viewModel::setViewMode,
-                // 只有收藏列有可筛的维度；另外两列传 null = 不显示筛选按钮
-                filterLabel = if (tabPager.index == 0) currentGroupLabel else null,
-                // 高亮只用来标「筛选正在生效」——「默认」= 全部收藏，是默认条件，不高亮
-                filterActive = tabPager.index == 0 && selectedGroupId != null,
-                onFilterClick = { groupSheetOpen = true },
-                onSearchClick = { searching = true },
-                onSelectClick = { selecting = true },
-            )
+            //
+            // **列表空的时候不摆动作**（`showActions = false`，同「下载」页队列为空时
+            // 整个浮起舱不出现）：没有东西可搜、可选、可切视图。
+            //
+            // ⚠️ 但「收藏」列的空列表上**留着分组 chip** —— 它显示的是当前取值而不是动作，
+            // 而且是空分组**唯一的出口**：撤掉它，用户在某个空分组里就再也回不到「默认」了
+            // （空态文案还写着「这个分组还没有作品」，纯死路）。
+            //
+            // 另外两列没有 chip 可留，空的时候**整条工具栏撤掉** —— 否则会剩一条
+            // 48dp + 上下 8dp 的空白横带。
+            else -> if (hasItems || tabPager.index == 0) {
+                ListToolbar(
+                    viewMode = viewMode,
+                    onViewModeChange = viewModel::setViewMode,
+                    // 只有收藏列有可筛的维度；另外两列传 null = 不显示筛选按钮
+                    filterLabel = if (tabPager.index == 0) currentGroupLabel else null,
+                    // 高亮只用来标「筛选正在生效」——「默认」= 全部收藏，是默认条件，不高亮
+                    filterActive = tabPager.index == 0 && selectedGroupId != null,
+                    onFilterClick = { groupSheetOpen = true },
+                    onSearchClick = { searching = true },
+                    onSelectClick = { selecting = true },
+                    showActions = hasItems,
+                )
+            }
         }
 
         Box(Modifier.weight(1f)) {

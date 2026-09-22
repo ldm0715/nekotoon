@@ -99,6 +99,20 @@ internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
  *
  * ⚠️ **自带左右页面边距**（[Spacing.lg]），所以父容器必须是**通栏**的 ——
  * 别再给外层加一次水平内边距，否则会叠成双倍。
+ *
+ * ## 空列表上不摆动作
+ *
+ * 列表为空时调用方传 `showActions = false`，右边那三个图标键**整组撤掉** ——
+ * 没有东西可搜、可选、可切视图，摆着是空承诺。做法与「下载」页一致：那边队列为空时
+ * 整个浮起舱不出现（`DownloadsScreen.showMenu`）。
+ *
+ * ⚠️ **撤掉，不置灰。** 「动作本来能做、只是现在条件不满足」才该置灰（如多选里一个都
+ * 没选时的「删除」）；这三个动作是**定义上不可能**。何况这一排整条都是玻璃面，
+ * 置灰要往玻璃里再塞一个 alpha —— 体色 / 高光边 / 内外阴影三层都得跟着走，
+ * 玻璃也就不是玻璃了。
+ *
+ * ⚠️ **只在「列表空」时传 `false`**。分类页 / 排行页那种空列表恰恰最需要
+ * 左边那枚取值 chip（不换分类就永远是空的），别把这条规则套过去。
  */
 @Composable
 fun ListToolbar(
@@ -119,6 +133,8 @@ fun ListToolbar(
     onSearchClick: (() -> Unit)? = null,
     /** 多选按钮。`null` = 这一列不提供多选。 */
     onSelectClick: (() -> Unit)? = null,
+    /** 右边那三个图标键是否显示。空列表传 `false`，理由见类注释。 */
+    showActions: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -141,7 +157,7 @@ fun ListToolbar(
             }
         }
 
-        if (onSearchClick != null) {
+        if (showActions && onSearchClick != null) {
             IconButtonSurface(
                 icon = Icons.Filled.Search,
                 contentDescription = "搜索",
@@ -149,7 +165,7 @@ fun ListToolbar(
             )
         }
 
-        if (onSelectClick != null) {
+        if (showActions && onSelectClick != null) {
             IconButtonSurface(
                 icon = Icons.Filled.Checklist,
                 contentDescription = "多选",
@@ -159,14 +175,16 @@ fun ListToolbar(
 
         // 图标显示的是**点下去会变成什么**，不是当前状态 —— 这是切换键的通行读法，
         // 所以 contentDescription 写的是动作。
-        val toList = viewMode == AlbumViewMode.GRID
-        IconButtonSurface(
-            icon = if (toList) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-            contentDescription = if (toList) "切换到列表视图" else "切换到网格视图",
-            onClick = {
-                onViewModeChange(if (toList) AlbumViewMode.LIST else AlbumViewMode.GRID)
-            },
-        )
+        if (showActions) {
+            val toList = viewMode == AlbumViewMode.GRID
+            IconButtonSurface(
+                icon = if (toList) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                contentDescription = if (toList) "切换到列表视图" else "切换到网格视图",
+                onClick = {
+                    onViewModeChange(if (toList) AlbumViewMode.LIST else AlbumViewMode.GRID)
+                },
+            )
+        }
     }
 }
 
