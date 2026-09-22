@@ -51,6 +51,16 @@ class LockViewModel : ViewModel() {
     var unlocked by mutableStateOf(false)
         private set
 
+    /**
+     * 本次进程里**成功解锁过至少一次**。
+     *
+     * 门禁用它决定内容是「被拆掉」还是「只被盖住」—— 见 [AppLockGate]。
+     * 放在 VM 里是为了扛住配置变更：放进门的 `remember` 里，旋转一次就归零，
+     * 于是下次重新上锁又把整个导航栈拆掉。
+     */
+    var unlockedOnce by mutableStateOf(false)
+        private set
+
     var attemptsLeft by mutableIntStateOf(MAX_ATTEMPTS)
         private set
 
@@ -118,7 +128,7 @@ class LockViewModel : ViewModel() {
             clearInput()
             if (ok) {
                 attemptsLeft = MAX_ATTEMPTS
-                unlocked = true
+                markUnlocked()
                 return@launch
             }
             attemptsLeft -= 1
@@ -142,6 +152,15 @@ class LockViewModel : ViewModel() {
         clearInput()
         error = null
         attemptsLeft = MAX_ATTEMPTS
+        markUnlocked()
+    }
+
+    /**
+     * 唯一的解锁出口。⚠️ 解锁必须同时置上 [unlockedOnce] ——
+     * 它是「门禁此后只盖住内容、不再拆掉」的判据，漏了就会丢导航栈。
+     */
+    private fun markUnlocked() {
+        unlockedOnce = true
         unlocked = true
     }
 

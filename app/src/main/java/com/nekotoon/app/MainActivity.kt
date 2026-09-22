@@ -141,7 +141,7 @@ class MainActivity : FragmentActivity() {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。
                 //
-                // onExit 有两个来源：这里的「输错满 5 次」和下面首页的「再返回一次退出」。
+                // onExit 有三个来源：锁屏上的返回键、输错满 5 次、下面首页的「再返回一次退出」。
                 // AppNavHost 与这个门都不持有 Activity，退出的意图全部由宿主传进去。
                 AppLockGate(container = container, onExit = { finish() }) {
                     // 代理检测门。**套在启动密码门之内** —— 顺序是「先用密码进去，

@@ -1,8 +1,10 @@
 package com.nekotoon.app.ui.lock
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.nav.blockTouches
 
 /**
  * 离开多久之后要重新验证。
@@ -26,12 +29,19 @@ private const val LOCK_AFTER_MS = 60_000L
 /**
  * 应用锁的门。
  *
- * ## ⚠️ 它**替换**内容，不是盖在上面
+ * ## 冷启动是**替换**内容，重新上锁只是**盖住**内容 ★
  *
- * 这是本项目第一个真正的启动前置门。已有的 `WorkModeDialog` **不能**照抄 ——
+ * 冷启动未解锁时 `content()` **不能被调用**：已有的 `WorkModeDialog` 不能照抄 ——
  * 那是个 `AlertDialog`，底下 `AppNavHost` 已经完整组合、可见、而且首页已经在发请求了。
- * 这里用的是 `if/else`：未解锁时 `content()` **根本不会被调用**，于是没有
- * ViewModel、没有请求、没有详情页 / 阅读器。
+ * 所以第一次解锁之前，这里连 ViewModel、请求、详情页、阅读器都不存在。
+ *
+ * ⚠️ 但**解锁过一次之后，重新上锁不许再把内容拆掉**。`AppNavHost` 一旦离开组合，
+ * 它里面的 `rememberNavController` / `rememberPagerState` 和四个 tab 的滚动位置
+ * 全部销毁 —— 表现就是「切出去超过 1 分钟回来，验完指纹发现自己回到了首页」，
+ * 阅读进度、导航栈全没了。1 分钟宽限本来只是个防旁人的措施，不该有这种代价。
+ *
+ * 判据是 [LockViewModel.unlockedOnce]（本次进程解锁过），不是 `unlocked`：
+ * 后者在上锁时又会变回 false。冷启动那一次两者都是 false，于是照旧不组合内容。
  *
  * ## 三个分支对应 `AppLockState` 的三态
  *
@@ -39,9 +49,6 @@ private const val LOCK_AFTER_MS = 60_000L
  *   当成「没设锁」，冷启动就会先亮一帧首页内容再盖锁屏。
  * - [AppLockState.Off] —— 确实没设锁，直接进。
  * - [AppLockState.On] —— 看 [LockViewModel.unlocked]。
- *
- * ⚠️ **三个分支都写在一个 `when` 里，而 `content()` 只出现一次。** 见下面那段注释：
- * 让 `Off` 和 `On` 各自调一次 `content()`，状态一变整个内容就被拆掉重建。
  *
  * @param onExit 输错满 5 次时调用。由宿主传进来（`finish()`），门本身不持有 Activity。
  */
@@ -82,28 +89,35 @@ fun AppLockGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val on = state as? AppLockState.On
+    // 要露锁屏的那一态（`null` = 这一帧不锁）。`unlockedOnce` 的用法见类头。
+    val lockedOn = (state as? AppLockState.On)?.takeIf { !viewModel.unlocked }
 
     Box(modifier.fillMaxSize()) {
-        // ⚠️ `content()` **只能有这一个调用点**。写成
-        // `when (state) { Off -> content(); is On -> if (unlocked) content() else LockScreen() }`
-        // 会让 `Off` 与 `On` 落在两个不同的分支组里：状态一变，整个内容就被拆掉重建。
-        when {
-            // 还没读回来 —— 空着。主题那层 Surface 已经铺了底色，看起来就是启动闪一下
-            state == AppLockState.Unknown -> Unit
+        // ⚠️ `content()` **只能有这一个调用点**，条件也只能在这一个 `if` 上。
+        // 改成 `when (state) { Off -> content(); is On -> ... }` 会让 `Off` 与 `On`
+        // 落在两个不同的分支组里，状态一变整个内容就被拆掉重建。
+        if (state != AppLockState.Unknown && (viewModel.unlockedOnce || lockedOn == null)) {
+            content()
+        }
 
-            on != null && !viewModel.unlocked -> LockScreen(
+        if (lockedOn != null) {
+            LockScreen(
                 viewModel = viewModel,
-                credential = on.credential,
+                credential = lockedOn.credential,
                 onExit = onExit,
-                biometric = biometric,
+                // ⚠️ 盖住只是画面上的事，两个后果都得自己兜：
+                // 1. 下面那层还在画，而 `LockScreen` 自己不铺底 —— 不铺就会漏出来；
+                // 2. 命中测试照旧会落到底下那些按钮上 —— 必须消费掉 DOWN
+                //    （`LockScreen` 停在指纹那一栏时整屏几乎没有可点区域，尤其明显）。
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.background)
+                    .blockTouches(),
                 // ⚠️ 取快照里的那一份，**不要**另订阅 `lockStore.biometricEnabled`：
                 // 两条独立的异步读会让锁屏在指纹开关还没落地时先组合一次，
                 // 那次采样会把默认解锁方式定死成密码。
-                biometricEnabled = on.biometricEnabled,
+                biometric = biometric,
+                biometricEnabled = lockedOn.biometricEnabled,
             )
-
-            else -> content()
         }
     }
 }

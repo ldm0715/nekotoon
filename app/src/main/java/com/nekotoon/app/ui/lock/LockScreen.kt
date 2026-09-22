@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.lock
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,8 +46,12 @@ import kotlinx.coroutines.launch
 private enum class UnlockMode { BIOMETRIC, CREDENTIAL }
 
 /**
- * 锁屏。**这一层出现时 `AppNavHost` 根本没有被组合** —— 没有 ViewModel、没有请求。
- * 这一点是它和 `WorkModeDialog` 最本质的区别（那个是盖在已经在跑的内容上的）。
+ * 锁屏。**冷启动时这一层出现意味着 `AppNavHost` 根本没有被组合** —— 没有 ViewModel、
+ * 没有请求。这是它和 `WorkModeDialog` 最本质的区别（那个是盖在已经在跑的内容上的）。
+ *
+ * ⚠️ **但本次进程解锁过一次之后再上锁，内容只是在下面继续组合着。** 所以本屏
+ * **自己不铺底色、也不挡触摸**，这两件事由 [AppLockGate] 通过 `modifier` 传进来 ——
+ * 它才知道底下有没有东西。单独复用本屏时必须自己补上这两样。
  *
  * ## 指纹和主凭据是**平级的两个选项**，可随时切换
  *
@@ -62,6 +67,12 @@ private enum class UnlockMode { BIOMETRIC, CREDENTIAL }
  *
  * 唯一的出路是验证通过。要离开只能按系统返回 / Home —— 那会走到 [AppLockGate]
  * 的 1 分钟宽限逻辑上，超时回来照样要验。
+ *
+ * ⚠️ **返回键必须由本屏自己接管**（[BackHandler]），不能放它落到下面去：
+ * 首次解锁之后内容仍在组合里（见 [AppLockGate]），`AppNavHost` 和阅读器各自的
+ * `BackHandler` 都还活着 —— 不管的话，在锁屏上按返回会在**看不见的地方**
+ * 把二级页弹掉、把 tab 切回去，解锁后看到的就不是刚才那一页了。
+ * 出口取 [onExit]，和加锁之前的行为一致（那时下面没组合，返回就是退出应用）。
  */
 @Composable
 fun LockScreen(
@@ -95,6 +106,10 @@ fun LockScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+
+    // ⚠️ 接管返回键，理由见类头。注册顺序也重要：本屏由 [AppLockGate] 排在
+    // `content()` **之后**组合，因此这条回调比内容里那些后注册、优先级更高。
+    BackHandler { onExit() }
 
     /** 弹指纹。**必须等 Activity 到 RESUMED** —— 见下面那段注释。 */
     suspend fun promptOrFail() {
