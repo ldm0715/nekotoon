@@ -42,5 +42,3 @@
 ```
 8BDBF60235D43662B8182839B0502550F1BD6848F42A459F2E83CE66A1220054
 ```
-
-校验：`sha256sum nekotoon-0.1.0.apk`（Windows 上 `certutil -hashfile nekotoon-0.1.0.apk SHA256`）。

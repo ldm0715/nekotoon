@@ -12,6 +12,15 @@
     -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!--
+      应用内更新：下载完 APK 后拉起系统安装器。
+
+      ⚠️ 这是本项目**唯一一个「特殊」权限**（普通权限之外的），加它是因为更新弹层里
+      那颗「更新」要能把包装上去。用户侧仍然要单独去系统设置里给本应用开
+      「安装未知应用」—— 这条权限只是让系统肯把那个入口露出来，不等于绕过授权。
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".App"
         android:allowBackup="true"
@@ -43,6 +52,23 @@
                 android:name="androidx.work.WorkManagerInitializer"
                 android:value="androidx.startup"
                 tools:node="remove" />
+        </provider>
+
+        <!--
+          应用内下载的新 APK 要靠它交给系统安装器。
+
+          ⚠️ `file_paths.xml` 里**只暴露 `cacheDir/update/` 一个子目录**，
+          不是整个 cacheDir —— 这个 provider 是 `exported="false"` + 按 Intent 临时授权的，
+          暴露面越小越好。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
         </provider>
 
         <activity

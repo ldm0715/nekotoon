@@ -180,6 +180,9 @@ dependencies {
     // 由种子色派生整套 M3 配色（主题页的多套预设色板）。
     implementation(libs.material.kolor)
 
+    // 检查更新的 release notes（Markdown）。只有解析器，渲染见 `ui/common/Markdown.kt`。
+    implementation(libs.jetbrains.markdown)
+
     // 液态玻璃（主题页可开的开关，默认关）。本地 fork 的 io.github.kyant0:backdrop，
     // 走模块而不是 Maven 的理由见 `libs/backdrop/build.gradle.kts` 的头部注释。
     implementation(project(":libs:backdrop"))

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nekotoon.app.data.net.DohProvider
@@ -251,6 +252,9 @@ class SettingsStore(
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val DOWNLOAD_MIGRATION = stringPreferencesKey("download_migration")
+        val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
+        val UPDATE_SNOOZE_UNTIL = longPreferencesKey("update_snooze_until")
+        val UPDATE_SKIPPED_VERSION = stringPreferencesKey("update_skipped_version")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -624,6 +628,44 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.PROXY_GUARD] ?: false }
 
     suspend fun setProxyGuard(enabled: Boolean) = edit { it[Keys.PROXY_GUARD] = enabled }
+
+    // ---------- 检查更新 ----------
+
+    /**
+     * 冷启动时自动查一次 GitHub Releases。
+     *
+     * ⚠️ **默认 `true`**，这是**刻意偏离**上面 [proxyGuard] 那条「提醒类 opt-in 默认 false」
+     * 的规矩。两条理由：更新提示对这个 App 是刚需（用户装的是一份手动下载的 APK，
+     * 没有商店帮忙推），而这条请求**只打本项目自己的仓库**，不向任何第三方上报。
+     * 后来者不要"顺手改成 false"——那会让绝大多数人永远看不到新版。
+     */
+    val autoCheckUpdate: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.UPDATE_AUTO_CHECK] ?: true }
+
+    suspend fun setAutoCheckUpdate(enabled: Boolean) = edit { it[Keys.UPDATE_AUTO_CHECK] = enabled }
+
+    /**
+     * 「今日不再提醒」的抑制截止时间（本地时间戳，0 = 没抑制）。
+     *
+     * ⚠️ 它压的是**弹层**，不是**检查** —— 到了点仍然会去查，只是不弹。
+     * 两者分开是有意的：「别打扰我」和「别发请求」是两回事。
+     */
+    val updateSnoozeUntil: Flow<Long> =
+        context.dataStore.data.map { it[Keys.UPDATE_SNOOZE_UNTIL] ?: 0L }
+
+    suspend fun setUpdateSnoozeUntil(at: Long) = edit { it[Keys.UPDATE_SNOOZE_UNTIL] = at }
+
+    /**
+     * 「跳过此版本」记下的版本号（空串 = 没跳过）。
+     *
+     * ⚠️ 只压制**自动**弹出的那一档；用户手动点版本号查到的结果**照常显示** ——
+     * 他是主动问的，再拿旧的跳过记录把答案吞掉就成了骗人。
+     */
+    val updateSkippedVersion: Flow<String> =
+        context.dataStore.data.map { it[Keys.UPDATE_SKIPPED_VERSION] ?: "" }
+
+    suspend fun setUpdateSkippedVersion(version: String) =
+        edit { it[Keys.UPDATE_SKIPPED_VERSION] = version }
 
     /**
      * 图片磁盘缓存的上限（MB）。

@@ -47,6 +47,12 @@ work = "2.11.2"
 
 junit = "4.13.2"
 
+# 更新说明（GitHub release body 是 Markdown）的解析器。JetBrains 官方、Apache-2.0。
+# ⚠️ 只引 `markdown-jvm` 这个**纯解析器**，不要引成套的 Compose Markdown 渲染库：
+# 那些会带一套自己的字号与块级排版进来，与「AppTypography 是全 App 唯一的字号来源」
+# 直接冲突。渲染件在 `ui/common/Markdown.kt`，全部走本项目 token。
+markdown = "0.7.14"
+
 # `:libs:backdrop`（本地 fork 的玻璃库）用它的 @FloatRange / @RequiresApi / @ChecksSdkIntAtLeast。
 androidxAnnotation = "1.9.1"
 
@@ -101,6 +107,9 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime", version.ref = "work" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+
+# Markdown 解析（检查更新的 release notes）。**没有 UI**，AST 由我们自己画。
+jetbrains-markdown = { group = "org.jetbrains", name = "markdown-jvm", version.ref = "markdown" }
 
 material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }
 

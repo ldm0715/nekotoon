@@ -65,6 +65,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +109,9 @@ import com.nekotoon.app.ui.settings.SettingsDetailScreen
 import com.nekotoon.app.ui.settings.SettingsScreen
 import com.nekotoon.app.ui.settings.SettingsSection
 import com.nekotoon.app.ui.settings.SettingsViewModel
+import com.nekotoon.app.ui.update.UpdateSheet
+import com.nekotoon.app.ui.update.UpdateUiState
+import com.nekotoon.app.ui.update.UpdateViewModel
 import com.nekotoon.app.ui.shelf.SHELF_CACHED_TAB
 import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
@@ -418,6 +422,20 @@ fun AppNavHost(
     val shelfViewModel: ShelfViewModel = viewModel(factory = ShelfViewModel.factory(container))
 
     /**
+     * 检查更新。**和 `SettingsViewModel` 同一条契约**：全 App 一个实例，在这一层建一次 ——
+     * 弹层渲染在下面 [UpdateLayer]，手动触发在 `SettingsScreen` 那枚版本药丸，两处共用。
+     *
+     * 冷启动查一次就挂在这一层。**不要挪进 `ProxyGate`**：`AppNavHost` 只在门禁
+     * `Allowed` 之后才组合，效果等价，却不用去动那道门禁。
+     *
+     * ⚠️ `LaunchedEffect(Unit)` 在**重新组合**时不会重跑（只在首次进入时跑一次），
+     * 所以这确实是「每个进程一次」。`check(manual = false)` 自己还有一道
+     * `AtomicBoolean` 护栏，两重保险。
+     */
+    val updateViewModel: UpdateViewModel = viewModel(factory = UpdateViewModel.factory(container))
+    LaunchedEffect(Unit) { updateViewModel.check(manual = false) }
+
+    /**
      * 全 App 唯一一条提示条（`AppSnackbarHost`）。发送入口经 [LocalNotifier] 下发。
      *
      * ⚠️ 宿主与发送都建在**这一层**、不建在页面里：像「就用这个文件夹」这种点完立刻
@@ -636,6 +654,7 @@ fun AppNavHost(
 
                         else -> SettingsScreen(
                             viewModel = settingsViewModel,
+                            updateViewModel = updateViewModel,
                             onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
                         )
                     }
@@ -837,8 +856,41 @@ fun AppNavHost(
                     .padding(Spacing.lg)
                     .padding(bottom = LocalBottomBarOverlap.current),
             )
+
+            // 更新弹层。**挂在这一层**，不是设置页里 —— 自动检查在任何 tab 上
+            // 都可能发现新版，弹层不该只在用户正好待在设置页时才出得来。
+            UpdateLayer(viewModel = updateViewModel)
         }
     }
+}
+
+/**
+ * 更新弹层。拆成独立 composable 的理由同 [NoticeLayer]：把状态读隔离出去，
+ * 免得每来一个更新状态就把整个 `AppNavHost` 重组一遍。
+ */
+@Composable
+private fun UpdateLayer(viewModel: UpdateViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+
+    // ⚠️ 下载中也要继续拿到 info —— 否则一点「更新」整个弹层就塌了
+    val info = when (val current = state) {
+        is UpdateUiState.Prompt -> current.info
+        is UpdateUiState.Downloading -> current.info
+        else -> null
+    } ?: return
+
+    UpdateSheet(
+        info = info,
+        localVersion = viewModel.localVersion,
+        progress = (state as? UpdateUiState.Downloading)?.progress,
+        onDismiss = viewModel::dismiss,
+        // 同「GitHub 仓库」那行：`openUri` 会直接 `startActivity`，无浏览器时抛异常
+        onOpenBrowser = { runCatching { uriHandler.openUri(info.htmlUrl) } },
+        onUpdate = viewModel::downloadAndInstall,
+        onSkipVersion = viewModel::skipVersion,
+        onSnoozeToday = viewModel::snoozeToday,
+    )
 }
 
 /**

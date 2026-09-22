@@ -26,11 +26,16 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +58,10 @@ import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.REPO_URL
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
@@ -67,6 +74,8 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.isLightScheme
+import com.nekotoon.app.ui.update.UpdateUiState
+import com.nekotoon.app.ui.update.UpdateViewModel
 
 /**
  * 设置主页。**可原地完成的设置不再开设二级页**：布尔项用内联开关，互斥选项用抽屉，
@@ -81,6 +90,7 @@ import com.nekotoon.app.ui.theme.isLightScheme
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    updateViewModel: UpdateViewModel,
     onOpenSection: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -97,6 +107,21 @@ fun SettingsScreen(
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
     val uriHandler = LocalUriHandler.current
+
+    // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读它的形态。
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+    val autoCheckUpdate by updateViewModel.autoCheck.collectAsStateWithLifecycle()
+    val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
+
+    // 「已是最新版本」「检查更新失败」走全局提示条。⚠️ 更新弹层是独立 window，
+    // **会盖住提示条**（见 `AppNotifier` 的 KDoc）—— 所以这些文案只在没弹层时才有，
+    // `check()` 那边保证了两者不会同时发生。
+    val notify = LocalNotifier.current
+    LaunchedEffect(updateMessage?.id) {
+        val text = updateMessage?.text ?: return@LaunchedEffect
+        notify(text)
+        updateViewModel.consumeMessage()
+    }
 
     // 「显示级别」抽屉的显示状态
     var workModeSheet by remember { mutableStateOf(false) }
@@ -120,7 +145,14 @@ fun SettingsScreen(
             // 组间 28dp，与组内 2dp 缝隙共同构成分组的唯一间距信号。
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            item("app") { AppInfoCard(version) }
+            item("app") {
+                AppInfoCard(
+                    version = version,
+                    checking = updateState is UpdateUiState.Checking,
+                    // 点版本号 = 手动查一次。**绕过**自动开关和两道抑制（见 `UpdateViewModel.check`）
+                    onCheckUpdate = { updateViewModel.check(manual = true) },
+                )
+            }
 
             item("appearance") {
                 SettingsGroup {
@@ -280,7 +312,19 @@ fun SettingsScreen(
 
             item("about") {
                 SettingsGroup {
-                    SettingsCard(SettingsCardPosition.SINGLE) {
+                    // ⚠️ 这一组现在有两张卡，position 必须一张 FIRST 一张 LAST ——
+                    // 都写 SINGLE 的话组内 2dp 缝隙和 28dp/4dp 的内外圆角会同时崩
+                    // （`SettingsCard` 的 KDoc 记了这条）。
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsSwitchRow(
+                            title = "自动检查更新",
+                            icon = Icons.Outlined.SystemUpdate,
+                            subtitle = "启动时查一次，有新版本才提示",
+                            checked = autoCheckUpdate,
+                            onCheckedChange = updateViewModel::setAutoCheck,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
                         // 跳转外部浏览器。**不给 `valueText`** —— 行尾写完整 URL 会被截成
                         // `https://github.com/ldm0715/nekot…`，截掉的正是仓库名，
                         // 留着等于写了个看不全的地址。
@@ -291,7 +335,7 @@ fun SettingsScreen(
                             // ⚠️ 必须捕获异常：`AndroidUriHandler.openUri` 直接调用
                             // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
                             // `ActivityNotFoundException`。
-                            onClick = { runCatching { uriHandler.openUri(GITHUB_URL) } },
+                            onClick = { runCatching { uriHandler.openUri(REPO_URL) } },
                         )
                     }
                 }
@@ -343,7 +387,7 @@ private const val DOH_HELP =
  * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
  */
 @Composable
-private fun AppInfoCard(version: String) {
+private fun AppInfoCard(version: String, checking: Boolean, onCheckUpdate: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val artwork = painterResource(
         if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
@@ -376,20 +420,38 @@ private fun AppInfoCard(version: String) {
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 if (version.isNotBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.onPrimaryContainer,
-                        contentColor = scheme.primaryContainer,
-                        modifier = Modifier.padding(top = Spacing.sm),
+                    // 版本药丸 = **手动检查更新**的入口。
+                    //
+                    // ⚠️ 可见的底只有约 24dp，触达区必须撑到 48dp。两句修饰符的顺序不能反，
+                    // 而且 `Surface(onClick)` 自己会插一个 `minimumInteractiveComponentSize`，
+                    // 那个会把**可见的底也量成 48dp**（胖药丸）—— 所以：
+                    //   外层 Box 的 MIS 负责让出 48dp 的槽位，
+                    //   内层用 provider 把 Surface 自己那个关掉。
+                    // 同 `IconButtonSurface` / `ListToolbar.FilterChipButton` 的手法。
+                    Box(
+                        modifier = Modifier
+                            .padding(top = Spacing.sm)
+                            .minimumInteractiveComponentSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "v$version",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(
-                                horizontal = Spacing.md,
-                                vertical = Spacing.xs,
-                            ),
-                        )
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+                            Surface(
+                                onClick = onCheckUpdate,
+                                enabled = !checking,
+                                shape = CircleShape,
+                                color = scheme.onPrimaryContainer,
+                                contentColor = scheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = if (checking) "检查中…" else "v$version",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(
+                                        horizontal = Spacing.md,
+                                        vertical = Spacing.xs,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -477,11 +539,3 @@ private fun rememberAppVersion(): String {
         }.getOrDefault("")
     }
 }
-
-/**
- * 项目仓库，「关于」行的跳转目标。
- *
- * ⚠️ 该值没有第二个来源（`BuildConfig` 无仓库字段，`git remote` 无法进入运行期），
- * 修改仓库地址时只需修改此处。
- */
-private const val GITHUB_URL = "https://github.com/ldm0715/nekotoon"

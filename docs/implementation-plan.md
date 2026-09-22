@@ -8,7 +8,7 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（163 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（501 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
@@ -116,6 +116,7 @@
 | Coil | **3.5.0** | compileSdk 37 只**解锁**它的上限，不是要求升（见下） |
 | `coil-gif` | 跟 `coil`（3.5.0） | 动图（GIF / 动态 WebP）。**Coil 3 默认不带动图解码器，必须显式引**；28+ 与 26/27 用不同解码器，见 `changes/reader-animated-images.md` |
 | OkHttp | **5.4.0** | 同上 |
+| **markdown** | **0.7.14**（`org.jetbrains:markdown-jvm`） | 更新说明（release body）的 Markdown **解析器**。⚠️ 刻意只引解析器：成套的 Compose 渲染库（`multiplatform-markdown-renderer` / `compose-richtext`）自带一套字号与块级排版，与「`AppTypography` 是全 App 唯一的字号来源」冲突。渲染件是 `ui/common/Markdown.kt`，见 `changes/update-check.md` |
 
 ⚠️ **两个 AGP 9 的 opt-out 开关是技术债**（`gradle.properties`）：
 `android.builtInKotlin=false` + `android.newDsl=false`。AGP 9 把这两个默认值翻成了 `true`，
@@ -181,7 +182,7 @@ wnacgReader/
         ├── main/
         │   ├── AndroidManifest.xml        刻意没写 android:icon（用系统默认）
         │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
-        │   └── java/com/wnacgreader/app/
+        │   └── java/com/nekotoon/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——
         │       │                             `bootstrapDownloads()` 归启动门禁放行后调
@@ -199,13 +200,14 @@ wnacgReader/
         │       ├── di/AppContainer.kt     手写依赖容器（不用 Hilt）
         │       ├── data/
         │       │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
+        │       │   │                      dto/ 里还有一个 GithubRelease —— 检查更新的响应，**与站点无关**
         │       │   ├── net/               DohDns ★ · LineManager ★
         │       │   │                      ProbeSequence ★（接口和图片**共用**的串行探测：
         │       │   │                         两条之间强制 1.2s —— 探测 client 不挂限速器，
         │       │   │                         这是它唯一的风控。**别在调用点自己循环调探测**）
         │       │   │                      ImageHostMapper ★ · ImageDomainProbe
         │       │   │                      HttpClients（api / image / download / probe 四个 client
-        │       │   │                         + **webdav** —— 见下面的 ★）
+        │       │   │                         + **webdav**，+ **update** —— 见下面的 ★）
         │       │   │                      WebdavUrl ★ · WebdavClient ★
         │       │   │                         ⚠️ 这是**唯一打用户自己服务器**的一条路：
         │       │   │                            **不挂 DohDns、不挂 ThrottleInterceptor**
@@ -230,6 +232,12 @@ wnacgReader/
         │       │   │                            —— 漏在外面就是**所有 XML 解析全灭**，
         │       │   │                            而症状是「测试连接成功、一列目录就报读不出来」
         │       │   │                            （`probe()` 不解析 body）
+        │       │   │                      ★ `update()`（GitHub）是 `webdav()` 的**反例**：
+        │       │   │                         同样不挂 DohDns / 不挂限速（那不是官方上游），
+        │       │   │                         但**必须 `followRedirects(true)`** —— release asset
+        │       │   │                         的直链会 302 到 `objects.githubusercontent.com`，
+        │       │   │                         不跟随就是下一个 0 字节文件。**改这句前先想清楚**
+        │       │   │                         是哪一种请求（它与 webdav 那条正好相反）
         │       │   ├── backup/            BackupFile ★（备份文件的模型 + format/version 门槛）
         │       │   │                         ⚠️ format/version **不给默认值**（共享的 Json 没开
         │       │   │                            `encodeDefaults`，给了就写不出去，我们自己写的
@@ -269,8 +277,15 @@ wnacgReader/
         │       │   │                      WebdavStore ★（**独立 DataStore**。`<exclude>` 只能按
         │       │   │                         文件排，而 WebDAV 密码是第三方服务的凭据 ——
         │       │   │                         同 LockStore 的理由。代价：换机后要重填）
+        │       │   ├── update/            UpdateVersion ★（版本比较 + 「今日」边界，**纯函数有单测**）
+        │       │   │                      ApkInstaller ★（下载完的 APK：**包名 + 签名 SHA-256**
+        │       │   │                         两项都对才交给系统安装器；⚠️ **这是这条 OTA 路径唯一
+        │       │   │                         的安全边界，不许为测试放宽**。失败按原因分档出文案 ——
+        │       │   │                         「本机是调试包」那一档要直说，否则用户只会反复重试）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
+        │       │                          UpdateRepo ★（打 GitHub Releases。**别和站点 OTA 混** ——
+        │       │                             `AppConfig.VersionInfo` 是 wnacg 站点侧的，本文这条不是）
         │       │                          BackupPlan ★（导出与合并的**纯函数**：
         │       │                             分组按名字认领、只增不删、`addedAt` 用原值）
         │       │                          BackupRepo ★（发布流程 / 回读校验 / 回滚 / 并发闸）
@@ -313,6 +328,10 @@ wnacgReader/
         │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
         │           │                         Scaffold 里）—— 见 secondary-page-content-color.md
         │           ├── common/            AlbumGrid · AlbumList（列表视图行）· AlbumListPane
+        │           │                      Markdown ★（**全 App 唯一渲染 Markdown 的地方**：
+        │           │                         `markdownBlocks` 纯函数出块列表，`MarkdownBody` 画。
+        │           │                         三级及以上标题 ≥ `titleMedium`(16) —— 正文是
+        │           │                         `bodyMedium`(14)，标题比它管的正文还小过一次）
         │           │                      ⚠️ metaOf 现在只有 `AlbumList` 有：一行**纯文字**、无图标（段间 ` · `）。
         │           │                      网格卡**没有** meta 行（只有标题 + 一条进度条）—— 见 card-and-row-density.md
         │           │                      ⚠️ 缩略图只有一档：`Sizes.ThumbRowTall`(100dp)，三处列表行
@@ -367,8 +386,13 @@ wnacgReader/
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab，**三列共用视图模式**）
-        │           │                      ⚠️ 三列都有搜索 + 多选批量删除；收藏那份**仅限当前分组**
-        │           │                      （见 shelf-search-and-multiselect.md / favorites-pin-and-multiselect.md）
+        │           │                      ⚠️ 三列都有搜索 + 多选批量删除。**搜索的作用范围不对称，
+        │           │                        是有意的**：标题仍限当前分组 / 当前时间档，
+        │           │                        `#编号`（复用站内搜索页那套语法）**跨两者** ——
+        │           │                        搜索态下工具条换成了 SearchBar，那两枚 chip 不可见，
+        │           │                        限范围会让人把「不在这个分组」误判成「书架里没有」。
+        │           │                        （见 shelf-search-by-id.md / shelf-search-and-multiselect.md /
+        │           │                          favorites-pin-and-multiselect.md）
         │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
@@ -383,10 +407,17 @@ wnacgReader/
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState
+        │           ├── update/            UpdateViewModel · UpdateSheet（发现新版的弹层）
+        │           │                      ReleaseNotes ★（纯函数：掐掉正文开头那行与弹层标题
+        │           │                         重复的版本号，**只掐头不去尾**）
+        │           │                      ⚠️ 弹层四个动作：前往下载 / 更新 / 跳过此版本 /
+        │           │                         今日不再提醒 —— 后两者压的是**弹层**不是**检查**，
+        │           │                         且只压自动那一档，手动查照常显示
         │           └── settings/          SettingsScreen（入口行列表，6 组：
         │                                  外观 / 隐私 / 网络 / 存储 / 备份 / 关于）
-        │                                  ⚠️「关于」= GitHub 仓库（跳浏览器），
-        │                                     仓库地址是 `GITHUB_URL` 一个字面量、无第二来源
+        │                                  ⚠️「关于」组两行：**自动检查更新**（开关，默认开）
+        │                                     + GitHub 仓库（跳浏览器）。仓库地址唯一的来源是
+        │                                     `UpdateRepo.REPO_URL`，检查更新那条链路也从它拼
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
         │                                  各自标题右侧一个 ↻；DoH 走设置主页的抽屉，五项固定单选）
@@ -424,7 +455,7 @@ wnacgReader/
         │                                  ⚠️ 备份/恢复**不走 viewModelScope 走 appScope** ——
         │                                     用户可能中途离开页面，取消会留下「不知道成没成」
         ├── schemas/                       Room 导出的 schema JSON（**进 git**，当前 v4）
-        └── test/java/com/wnacgreader/app/
+        └── test/java/com/nekotoon/app/
             ├── data/api/ApiBodyCodeTest.kt
             ├── data/api/ApiUrlsTest.kt
             ├── data/db/DownloadStatusTest.kt
@@ -444,7 +475,11 @@ wnacgReader/
             │                                      别的只有真机能验，mock 出来的只会是假信心
             ├── data/repo/DownloadRepoTest.kt
             ├── data/repo/FavoriteGroupsTest.kt    收藏分组的几个纯函数（计数 / 筛选 / 卡片角标）
+            ├── data/repo/GithubReleaseTest.kt     release JSON → ReleaseInfo：挑 `.apk` asset
+            │                                      （`.apk.sha256` 不算）、缺字段的兜底
             ├── data/repo/ReaderPageTest.kt
+            ├── data/update/UpdateVersionTest.kt   ⚠️ 版本比较的方向**两个方向都钉住** ——
+            │                                      `isNewerVersion` 写反过一次，症状是永远查不出更新
             ├── data/backup/BackupFileTest.kt     🔐 文件名往返、**format/version 一定写得出**、
             │                                      version 太新要拒（且理由要说明白）
             ├── data/repo/BackupMergeTest.kt      🔐 `buildBackupFile` / `planMerge` 的全套规则：
@@ -479,9 +514,14 @@ wnacgReader/
             ├── ui/common/AlbumsPagerTest.kt
             ├── ui/common/ErrorsTest.kt
             ├── ui/common/GroupNameValidationTest.kt
+            ├── ui/common/MarkdownBlocksTest.kt     Markdown → 块列表（含「没见过的语法不抛异常」）
+            ├── ui/common/TitleFilterTest.kt        标题匹配的语义（空串 = 不过滤、子串、大小写）
             ├── ui/detail/TagBlockTest.kt
             ├── ui/reader/ImageAdjustMatrixTest.kt
             ├── ui/reader/PageSpreadTest.kt
+            ├── ui/shelf/HistoryTimeFilterTest.kt   时间分档（时区与「现在」都从参数进）
+            ├── ui/shelf/ShelfFilterTest.kt         `#编号` 按 aid 精确命中、纯数字仍走标题
+            ├── ui/update/ReleaseNotesTest.kt       掐头：只认「标题 + 含版本号」那一块
             └── ui/WorkSafeGuardTest.kt    ★ 源码扫描：防绕过工作场合模式
 ```
 

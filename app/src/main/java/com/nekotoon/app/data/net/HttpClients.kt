@@ -149,6 +149,35 @@ object HttpClients {
         .addInterceptor(RequestCounter.interceptor("webdav"))
         .build()
 
+    /**
+     * 检查更新 / 下载新 APK。打的是 **GitHub**，不是 wnacg。
+     *
+     * 所以同 [webdav]：**不挂 [DohDns]**（那是把域名导向 wnacg 的 DoH 端点的，
+     * `api.github.com` 走它只会解析失败），也**不挂 [ThrottleInterceptor]**
+     * （那是给上游风控用的，GitHub 的请求不该去抢那几个 permit）。
+     *
+     * ## ⚠️ 与 [webdav] 正好相反：**这里必须跟随重定向**
+     *
+     * release asset 的直链会 302 到 `objects.githubusercontent.com`。不跟随的话
+     * 拿回来的是一个空 body 配 3xx，下载静默失败 —— webdav 那边特意要避免的正是这个，
+     * 而在这个场景它是**错的**。改这一句之前先想清楚是哪一种请求。
+     *
+     * [userAgent] 显式给：GitHub API 只要求它非空（OkHttp 默认那个也能过），
+     * 但自己发出去的请求写上自己是谁更合适。
+     */
+    fun update(userAgent: String): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
+        }
+        .addInterceptor(RequestCounter.interceptor("update"))
+        .build()
+
     private fun base(dns: okhttp3.Dns, connectSeconds: Long, readSeconds: Long) =
         OkHttpClient.Builder()
             .dns(dns)

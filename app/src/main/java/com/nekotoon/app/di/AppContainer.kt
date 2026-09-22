@@ -32,6 +32,7 @@ import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderRepo
+import com.nekotoon.app.data.repo.UpdateRepo
 import com.nekotoon.app.data.storage.IMAGE_CACHE_DIR_NAME
 import androidx.room.Room
 import java.io.File
@@ -276,10 +277,10 @@ class AppContainer(context: Context) {
     val libraryRepo = LibraryRepo(database.libraryDao())
 
     /**
-     * 写进备份文件的 `appVersion`。**纯诊断信息**，读不到就留空 ——
-     * 它不参与任何判断（判据只有 `format` 和 `version` 两个字段）。
+     * 本机版本号。两个用途：写进备份文件的 `appVersion`（纯诊断信息，读不到就留空），
+     * 以及**检查更新时和新版本比大小**。所以**不能是空的**，两处的判据都靠它。
      */
-    private val appVersionName: String = runCatching {
+    val appVersionName: String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName.orEmpty()
     }.getOrDefault("")
 
@@ -302,6 +303,17 @@ class AppContainer(context: Context) {
         appVersion = appVersionName,
         okhttp = webdavClient,
     )
+
+    /**
+     * 检查更新专用的客户端。**打的是 GitHub，不是 wnacg** —— 所以不挂 DoH、
+     * 不挂限速，而且**跟随重定向**（release asset 会 302 到 objects.githubusercontent.com）。
+     * 四条差异都记在 `HttpClients.update` 的 KDoc 里。
+     */
+    private val updateClient: OkHttpClient =
+        HttpClients.update("NekoToon/${appVersionName.ifBlank { "dev" }}")
+
+    /** GitHub Releases 检查更新。见 `data/repo/UpdateRepo`。 */
+    val updateRepo = UpdateRepo(client = updateClient, json = json)
 
     /**
      * 下载内容存哪儿。

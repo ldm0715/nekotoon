@@ -82,6 +82,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `Buttons.kt` | 全部按钮 |
 | `StateViews.kt` | **全部空态 / 错误态 / 加载态**（`EmptyBox` / `ErrorBox` / `LoadingBox`） |
 | `Errors.kt` | 异常 → 文案的唯一转换点（`toUiError()`，两层表述见 `ui-design.md` 第七节） |
+| `MarkdownBody` | **全部 Markdown 渲染**（`ui/common/Markdown.kt`）。⚠️ 别引成套的 Compose 渲染库 —— 它们自带一套字号与块级排版，与「`AppTypography` 是全 App 唯一的字号来源」直接冲突 |
 | `AppTopBar` | 全部二级页顶栏 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
