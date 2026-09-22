@@ -42,6 +42,8 @@ import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.RowChevron
+import com.nekotoon.app.ui.common.isIdQuery
+import com.nekotoon.app.ui.common.parseIdQuery
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing

@@ -2,12 +2,14 @@ package com.nekotoon.app.ui.shelf
 
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.ShelfRow
+import com.nekotoon.app.ui.common.isIdQuery
+import com.nekotoon.app.ui.common.parseIdQuery
 import com.nekotoon.app.ui.common.titleMatches
 import java.time.Instant
 import java.time.ZoneId
 
 /**
- * 书架两列的标题过滤。纯函数，和 [titleMatches] 一起被单测钉住。
+ * 书架三列的搜索匹配（标题 / `#编号`）与「浏览记录」的时间分档。全是纯函数。
  *
  * ## 为什么单独一个文件
  *
@@ -21,24 +23,46 @@ import java.time.ZoneId
  *
  * ⚠️ **不要把这些逻辑挪回 `ShelfScreen.kt`。** 那不是「多调一次 maskedTitle 就完了」——
  * 在一个只做过滤的地方调脱敏函数，会让下一个人以为这里也在渲染。
+ */
+
+/**
+ * 书架一行的匹配：**`#编号` 按 `aid` 精确命中，否则按标题**。
+ *
+ * 编号语法与站内搜索页共用一套（见 `ui/common/AlbumIdQuery.kt`），
+ * 纯数字不带 `#` 仍走标题 —— 搜「123」是标题匹配，不该被编号抢走。
+ *
+ * `#abc` 这类格式错的编号：`[isIdQuery]` 为 true 但 `[parseIdQuery]` 是 null，
+ * **一行都不命中**。调用方不为此单开空态，它和「没搜到」落下同一个页面。
+ */
+internal fun shelfRowMatches(title: String, aid: Long, query: String): Boolean {
+    if (isIdQuery(query)) return aid == parseIdQuery(query)
+    return titleMatches(title, query)
+}
+
+/**
+ * 按标题或 `#编号` 过滤「浏览记录」。
  *
  * `query` 为空 / 全空白时原样返回，不做无谓的 list 复制。
  */
 internal fun filterHistory(rows: List<ShelfRow>, query: String): List<ShelfRow> =
-    if (query.isBlank()) rows else rows.filter { titleMatches(it.album.title, query) }
+    if (query.isBlank()) rows else rows.filter { shelfRowMatches(it.album.title, it.album.aid, query) }
 
 /**
- * 按标题过滤「收藏」。
+ * 按标题或 `#编号` 过滤「收藏」。
  *
- * ⚠️ 传进来的必须是**已经按分组筛过**的那份（`ShelfViewModel.favorites`）——
+ * ⚠️ **标题搜索**：传进来的必须是**已经按分组筛过**的那份（`ShelfViewModel.favorites`）——
  * 用户要的是「搜索仅限当前分组」。喂全量收藏的话，在某个分组里搜索会冒出别的分组的作品。
+ *
+ * ⚠️ **编号搜索是例外**：编号是精确标识，跟作品在哪个分组无关，调用方要喂**全集**
+ * （`ShelfViewModel.allFavorites`）—— 搜索态下那枚分组 chip 根本不可见，限分组会让
+ * 用户误判成「书架里没有」。同一个 `filterFavorites`，两种数据源，这条不对称是有意的。
  */
 internal fun filterFavorites(rows: List<ShelfRow>, query: String): List<ShelfRow> =
-    if (query.isBlank()) rows else rows.filter { titleMatches(it.album.title, query) }
+    if (query.isBlank()) rows else rows.filter { shelfRowMatches(it.album.title, it.album.aid, query) }
 
 /** 同 [filterHistory]，数据源是「已缓存」那一列。 */
 internal fun filterCached(rows: List<DoneRow>, query: String): List<DoneRow> =
-    if (query.isBlank()) rows else rows.filter { titleMatches(it.download.title, query) }
+    if (query.isBlank()) rows else rows.filter { shelfRowMatches(it.download.title, it.download.aid, query) }
 
 // ---------- 浏览记录的时间分档 ----------
 

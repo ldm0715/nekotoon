@@ -47,8 +47,11 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
      *
      * ⚠️ 用 `WhileSubscribed` 而不是 `Eagerly`：Room 的 Flow 是**激活的查询**，
      * 用 Eagerly 的话即使用户停在别的 tab，这几条查询也会一直跟着库变化重跑。
+     *
+     * ⚠️ 公开给 `ShelfScreen` 是为了**编号搜索**：那是精确查找，不该被当前分组挡住
+     * （理由见 `filterFavorites` 的 KDoc）。标题搜索用的仍是筛过的 [favorites]。
      */
-    private val allFavorites: StateFlow<List<ShelfRow>> = library.observeFavorites()
+    val allFavorites: StateFlow<List<ShelfRow>> = library.observeFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val history: StateFlow<List<ShelfRow>> = library.observeHistory()

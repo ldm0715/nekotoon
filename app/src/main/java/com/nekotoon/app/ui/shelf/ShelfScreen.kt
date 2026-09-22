@@ -53,6 +53,7 @@ import com.nekotoon.app.ui.common.SelectionAction
 import com.nekotoon.app.ui.common.SelectionActionBar
 import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
+import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.theme.Spacing
 import java.time.ZoneId
@@ -149,6 +150,7 @@ fun ShelfScreen(
     }
 
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val allFavorites by viewModel.allFavorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val cached by viewModel.cached.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
@@ -199,9 +201,16 @@ fun ShelfScreen(
 
     // 过滤逻辑在 `ShelfFilter.kt` —— 那里解释了为什么不写在这个文件里。
     //
-    // ⚠️ 收藏那份喂进去的是 `favorites`（**已经按分组筛过**），所以搜索天然只作用于
-    // 当前分组。喂全量的话，在某个分组里搜索会冒出别的分组的作品。
-    val favoritesShown = remember(favorites, query) { filterFavorites(favorites, query) }
+    // `#编号` 模式：编号是精确标识，跨分组、跨时间档找 —— 搜索态下工具条换成了
+    // `SearchBar`，分组 / 时间那两枚 chip 根本不可见，限住范围会让用户
+    // 误判成「书架里没有」。**标题搜索保持原样，仍受限** —— 这个不对称是有意的，
+    // 见 `filterFavorites` 的 KDoc。
+    val idMode = isIdQuery(query)
+
+    // ⚠️ 标题搜索喂 `favorites`（**已经按分组筛过**），所以搜索天然只作用于当前分组。
+    // 喂全量的话，在某个分组里搜索会冒出别的分组的作品。
+    val favoriteSource = if (idMode) allFavorites else favorites
+    val favoritesShown = remember(favoriteSource, query) { filterFavorites(favoriteSource, query) }
     val cachedShown = remember(cached, query) { filterCached(cached, query) }
 
     // 时间分档的窗口锚在**选档那一刻**，不是每帧的 `now`：`System.currentTimeMillis()`
@@ -209,11 +218,12 @@ fun ShelfScreen(
     // 锚在选档那一刻也更符合直觉 —— 「近 7 天」是按下那一下的 7 天。
     //
     // 和搜索**叠加**，不是二选一：搜索只在当前时间档里找 —— 同收藏列「搜索仅限当前分组」
-    // 那条（`filterFavorites` 喂的也是已经筛过的那份）。
+    // 那条（`filterFavorites` 喂的也是已经筛过的那份）。编号模式是唯一的例外。
     val timeAnchor = remember(historyTime) { System.currentTimeMillis() }
-    val historyShown = remember(history, query, historyTime, timeAnchor) {
-        val zone = ZoneId.systemDefault()
-        filterHistoryByTime(filterHistory(history, query), historyTime, timeAnchor, zone)
+    val historyShown = remember(history, query, historyTime, timeAnchor, idMode) {
+        val matched = filterHistory(history, query)
+        if (idMode) matched
+        else filterHistoryByTime(matched, historyTime, timeAnchor, ZoneId.systemDefault())
     }
 
     // 「选中集 ⊆ 可见集」。
@@ -318,7 +328,7 @@ fun ShelfScreen(
                     searching = false
                     query = ""
                 },
-                placeholder = "搜索标题",
+                placeholder = "搜索标题或 #编号",
             )
 
             // 三列共用**同一个工具栏**。收藏列只是多一个分组筛选 chip ——
@@ -849,16 +859,19 @@ private fun ShelfTab(
 }
 
 /**
- * 搜不到时的空态。三列共用。
+ * 搜不到时的空态。三列共用，**编号格式不对也落在这里** —— 不为它单开一个页面。
  *
  * ⚠️ 文案必须区别于「还没有…」那一套：搜索命中 0 时说「还没有收藏」会让用户
  * 以为收藏丢了。
+ *
+ * ⚠️ 说明那句要同时管住两种输入：「换个关键词」管标题，「用 #编号 精确查找」管
+ * 编号打错或书架里确实没有。两个入口共用一句话，所以两边都得点到。
  */
 @Composable
 private fun NoMatchBox() = EmptyBox(
     icon = Icons.Outlined.SearchOff,
     title = "没有匹配的作品",
-    description = "换个关键词试试。",
+    description = "换个关键词，或用 #编号（如 #385414）精确查找。",
 )
 
 /** 空态里那颗唯一的引导按钮。三处共用 —— 文案改一处，三处跟着变。 */

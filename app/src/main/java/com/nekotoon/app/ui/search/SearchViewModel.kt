@@ -11,6 +11,7 @@ import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
+import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.removeAlbumFavorite
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

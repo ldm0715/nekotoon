@@ -1,4 +1,4 @@
-package com.nekotoon.app.ui.search
+package com.nekotoon.app.ui.common
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

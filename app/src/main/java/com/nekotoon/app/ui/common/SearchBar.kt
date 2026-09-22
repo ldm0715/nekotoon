@@ -31,7 +31,7 @@ import com.nekotoon.app.ui.theme.Spacing
  * 自己搭一套 —— 那和 `GroupSheetParts.GroupSearchField` 就不是同一个东西了。
  *
  * @param placeholder 搜的是什么。写清楚比写「搜索」有用 ——
- *   书架这两列搜的是**标题**，不是类别也不是作者。
+ *   书架那三列搜的是**标题或 `#编号`**，不是类别也不是作者。
  */
 @Composable
 fun SearchBar(

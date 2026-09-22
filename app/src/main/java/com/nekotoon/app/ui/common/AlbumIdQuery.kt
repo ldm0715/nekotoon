@@ -1,6 +1,10 @@
-package com.nekotoon.app.ui.search
+package com.nekotoon.app.ui.common
 
-/** 编号最多几位 —— 与站内/APK 里的 `^wnacg(\d{1,9})$` 一致。 */
+/**
+ * 编号查询的纯函数，站内搜索页与书架共用 —— 两处必须是同一套语法。
+ *
+ * 编号最多几位 —— 与站内/APK 里的 `^wnacg(\d{1,9})$` 一致。
+ */
 private const val ID_DIGITS_MAX = 9
 
 private const val ID_PREFIX = "wnacg"
@@ -16,7 +20,8 @@ internal fun isIdQuery(input: String): Boolean = input.trimStart().startsWith("#
  * 取 `#` 模式下的作品编号。`#385414` 与 `#wnacg385414`（站内「編號」的形态）都认。
  *
  * 不是 `#` 模式、或格式不对 → null。两者靠 [isIdQuery] 区分：
- * 前者是普通关键词，后者该给一句「格式不对」的提示。
+ * 前者是普通关键词，**该按关键词处理**；后者是格式错的编号，调用方各自决定怎么提示
+ * （搜索页给一句「格式不对」，书架那边直接归入「没搜到」）。
  *
  * 前缀只认小写，不做大小写放宽 —— 站内就写 `wnacg{aid}`，没有第二种形态。
  */
