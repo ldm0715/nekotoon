@@ -87,7 +87,8 @@ can be used instead"）。而只用 `maxLines` 是**悄悄裁掉**的，调用�
 ### 标题行内联写，不复用 `SectionHeader`
 
 `ui/common/SectionHeader.kt` 的 KDoc 明确要求父容器**通栏**，因为它自带
-`Spacing.lg` 水平边距。详情页外层已经加过一次了，再套一层就是双倍边距。
+`Spacing.lg` 水平边距。这一块自己已经带了同一个边距（详情页的左右边距现在由各块自己加，
+见 [`detail-recommend-row.md`](detail-recommend-row.md)），再套一层就是双倍边距。
 用 `AppTextButton`（「清空」用的同一个）放右上角，和 `SearchHistoryBlock` 的
 「标题左 + 动作右」是同一个版式。
 

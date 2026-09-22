@@ -107,7 +107,8 @@ fun TagBlock(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         BoxWithConstraints {
-            // 父 `Column` 已经有 Spacing.lg 的左右页面边距，这里拿到的就是真实可用宽
+            // 这一块自带 Spacing.lg 的左右页面边距（调用方从 `modifier` 传进来），
+            // 这里拿到的就是真实可用宽
             val density = LocalDensity.current
             val availablePx = with(density) { maxWidth.toPx() }
             val gapPx = with(density) { Spacing.sm.toPx() }

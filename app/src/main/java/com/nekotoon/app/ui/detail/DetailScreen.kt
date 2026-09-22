@@ -277,10 +277,14 @@ private fun DetailContent(
     Column(
         // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
         // 这里再 fillMaxSize 把它撑满。
+        //
+        // ⚠️ **左右边距不在这层**，由各块自己加（`padding(horizontal = Spacing.lg)`）。
+        // 唯一的原因是最底下那条「热门推荐」横向行必须**通栏**才能横滑到屏幕边缘 ——
+        // 容器带边距的话它的视口就是收窄的，两侧各留一块永远划不到的空白。
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            .padding(vertical = Spacing.sm),
         // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
         //
         // 设置页是「组间 28 / 组内 2」、列表是「行间 8」—— 详情页这条是同一套思路的第三档，
@@ -296,7 +300,10 @@ private fun DetailContent(
         //
         // ⚠️ 卡里**不放按钮**：`Buttons.kt` 的 `PageActionButton` 已定规矩 ——
         // 提交型主动作通栏铺页面背景，药丸悬在矩形卡里会形成视觉断层。
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Column(
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = AppShapes.Card,
@@ -378,7 +385,10 @@ private fun DetailContent(
         // 隐蔽模式下同样整块收起 —— 简介里常常就是标题原文，标题都遮成「作品 #id」了，
         // 底下再叉一段原文等于白遮。
         if (detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 SectionTitle(icon = Icons.AutoMirrored.Outlined.Article, text = "简介")
                 Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
             }
@@ -386,7 +396,11 @@ private fun DetailContent(
 
         // tags 可能为空数组，也可能有值 —— 两种都要能正常显示，
         // 空值整块不出现那条判断在 `TagBlock` 里
-        TagBlock(tags = detail.tags, onTagClick = onTagClick)
+        TagBlock(
+            tags = detail.tags,
+            onTagClick = onTagClick,
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+        )
 
         // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
         // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。
@@ -396,14 +410,21 @@ private fun DetailContent(
                 totalPages = detail.pages,
                 onOpenPage = { index -> onRead(index) },
                 onOpenAll = { onRead(null) },
+                modifier = Modifier.padding(horizontal = Spacing.lg),
             )
         } else if (previewFailed) {
-            InlineRetryRow(text = "内容预览没加载出来", onRetry = onRetryPreview)
+            InlineRetryRow(
+                text = "内容预览没加载出来",
+                onRetry = onRetryPreview,
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+            )
         }
 
         // 热门推荐。和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，
         // 不该在详情页上留个错误块），但**加载失败要给出重试** ——
         // 静默消失会被读成「这本没有推荐」。
+        //
+        // ⚠️ 这里**不传边距** —— 它是一条横向行，得通栏，见 `RecommendRow` 的说明。
         if (recommend.isNotEmpty()) {
             RecommendRow(
                 albums = recommend,
@@ -411,7 +432,11 @@ private fun DetailContent(
                 onAlbumClick = onAlbumClick,
             )
         } else if (recommendFailed) {
-            InlineRetryRow(text = "热门推荐没加载出来", onRetry = onRetryRecommend)
+            InlineRetryRow(
+                text = "热门推荐没加载出来",
+                onRetry = onRetryRecommend,
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+            )
         }
     }
 }
@@ -425,9 +450,13 @@ private fun DetailContent(
  * 那个全屏 `ErrorBox` 抢注意力。
  */
 @Composable
-private fun InlineRetryRow(text: String, onRetry: () -> Unit) {
+private fun InlineRetryRow(
+    text: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

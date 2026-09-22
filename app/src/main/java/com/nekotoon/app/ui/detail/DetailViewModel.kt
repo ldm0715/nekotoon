@@ -49,7 +49,7 @@ data class DetailUiState(
      */
     val previewFailed: Boolean = false,
     /**
-     * 「热门推荐」那三本。和 [previewPages] 一样是增值信息 —— 拿不到不影响详情页可用。
+     * 「热门推荐」那一行。和 [previewPages] 一样是增值信息 —— 拿不到不影响详情页可用。
      * 但**失败要留个标记**（[recommendFailed]），静默消失会被读成「这本没有推荐」。
      */
     val recommend: List<AlbumBrief> = emptyList(),
@@ -163,13 +163,13 @@ class DetailViewModel(
     fun retryPreview() = loadPreview()
 
     /**
-     * 拉「热门推荐」那三本。
+     * 拉「热门推荐」（[RECOMMEND_LIMIT] 本）。
      *
      * 和 [loadPreview] 同一套待遇：**失败不影响详情页本身**，只在它那一块显示一句错误。
      *
      * 拿到之后先**滤掉自己再截断** —— 服务端未必会把当前这本排除掉（推荐池是随机抽的），
      * 而「推荐你自己」在详情页里看着就是坏的。截断兼作兜底：服务端若不认 `limit`，
-     * 会返回它自己的默认条数，直接渲染会把这一行撑爆。
+     * 会返回它自己的默认条数，直接渲染会让这一行长得不像话。
      */
     private fun loadRecommend(cateId: Int) {
         _state.update { it.copy(recommendFailed = false) }

@@ -54,7 +54,7 @@ class ApiUrlsTest {
 
         assertTrue("必须带 rand", url.contains("rand=42"))
         assertTrue("必须带 pool=200", url.contains("pool=200"))
-        assertTrue("必须带 limit=3", url.contains("limit=3"))
+        assertTrue("必须带 limit=6", url.contains("limit=6"))
         assertTrue("必须带 cate_id", url.contains("cate_id=5"))
         // ⚠️ 官方那次调用没传 type。传了的话「参数被忽略就退化成默认榜」这条下限就不成立了 ——
         // 反而会明确锁死在某个榜上。
