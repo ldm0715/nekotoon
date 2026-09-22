@@ -2,7 +2,6 @@ package com.nekotoon.app.ui.reader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -11,9 +10,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,15 +22,17 @@ import androidx.compose.ui.graphics.Color
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
 
 /** 三种阅读方式的分段控件文案。顺序即展示顺序。 */
 private val MODE_LABELS = listOf(
-    ReaderMode.VERTICAL to "滑动",
-    ReaderMode.SINGLE to "单页",
-    ReaderMode.DOUBLE to "双页",
+    SegmentOption("滑动", ReaderMode.VERTICAL),
+    SegmentOption("单页", ReaderMode.SINGLE),
+    SegmentOption("双页", ReaderMode.DOUBLE),
 )
 
 /**
@@ -42,14 +40,14 @@ private val MODE_LABELS = listOf(
  * （这里以前叫「高速模式」，是个开关）。
  */
 private val QUALITY_LABELS = listOf(
-    false to "原图",
-    true to "快速",
+    SegmentOption("原图", false),
+    SegmentOption("快速", true),
 )
 
 /** 翻页方向的两段。 */
 private val DIRECTION_LABELS = listOf(
-    ReaderDirection.LTR to "从左往右",
-    ReaderDirection.RTL to "从右往左",
+    SegmentOption("从左往右", ReaderDirection.LTR),
+    SegmentOption("从右往左", ReaderDirection.RTL),
 )
 
 /**
@@ -219,16 +217,23 @@ fun ReaderSettingsSheet(
 /**
  * 一行分段控件：标签在左、分段在右。
  *
- * ⚠️ **不传 `Modifier.weight(1f)`** —— 三段等宽撑满整屏是「密」的一大来源；
- * 这里让它贴内容宽。但要**传小 `contentPadding`**：默认左右各 24dp 会把词挤到折行。
+ * 走全 App 那个 [CapsuleSegmentedButton]，**与设置页「阅读设置」那三行是同一个控件**
+ * （那边叫 `ChoiceBlock`）—— 同一件事在弹层和设置页里不该长得不一样。
  *
- * ⚠️ `enabled` 要真的传给每一段：面板这一层没有「整卡降透明度」那种兜底，
+ * ⚠️ **不要换回 M3 原生的 `SegmentedButton`**：它 `icon` 槽位默认画一个选中对勾，而那个
+ * 槽位的宽度是**无条件保留**的（M3 布局里 `IconSize + IconSpacing`），传 `icon = {}` 去掉
+ * 对勾之后文字**不会回到正中** —— 「从左往右」这种长一点的标签会明显偏左。
+ *
+ * ⚠️ **`fillWidth = false` 必须传** —— 段是 `weight(1f)`，不关掉会把左边的标签挤成零宽。
+ * 同理这里**不传 `weight(1f)` 给整行**：三段等宽撑满整屏是「密」的一大来源。
+ *
+ * ⚠️ `enabled` 要真的传下去：面板这一层没有「整卡降透明度」那种兜底，
  * 不传的话禁用态只是不响应点击、观感上毫无变化。
  */
 @Composable
 private fun <T> SegmentedRow(
     label: String,
-    options: List<Pair<T, String>>,
+    options: List<SegmentOption<T>>,
     selected: T,
     onSelect: (T) -> Unit,
     enabled: Boolean = true,
@@ -244,17 +249,14 @@ private fun <T> SegmentedRow(
             // 分段自己会灰，标签不会 —— 用设置页同一档（行内文字 0.38）
             color = disabledAware(MaterialTheme.colorScheme.onSurface, enabled),
         )
-        SingleChoiceSegmentedButtonRow {
-            options.forEachIndexed { index, (value, optionLabel) ->
-                SegmentedButton(
-                    selected = selected == value,
-                    onClick = { onSelect(value) },
-                    enabled = enabled,
-                    shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                    contentPadding = PaddingValues(horizontal = Spacing.md),
-                ) { Text(optionLabel, maxLines = 1) }
-            }
-        }
+        CapsuleSegmentedButton(
+            options = options,
+            selectedValue = selected,
+            onOptionSelected = onSelect,
+            enabled = enabled,
+            fillWidth = false,
+            modifier = Modifier.padding(start = Spacing.sm),
+        )
     }
 }
 

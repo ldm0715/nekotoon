@@ -250,6 +250,13 @@
   输入层扩展，M3 `InteractiveComponentSize.kt` 的原话），内层的 `size` 才定住可见的底。
   反过来外层会把整棵子树钉死在 `size` 上，槽位就没了。
 - 视觉尺寸小于 48dp 的可点元素必须把触达区撑到 48dp（做法见上一条）。
+- **分段控件走 `CapsuleSegmentedButton`**（`ui/common/SegmentedButton.kt`）—— 阅读设置弹层里那三行
+  （阅读方式 / 阅读质量 / 翻页方向）与设置页「阅读设置」那三行是**同一个控件**（那边叫 `ChoiceBlock`）。
+  ⚠️ **不要用 M3 原生的 `SegmentedButton`**：它 `icon` 槽位默认画一个选中对勾
+  （`SegmentedButtonDefaults.Icon(selected)`），而且那个槽位的宽度是**无条件保留**的
+  （M3 布局里 `IconSize + IconSpacing`）—— 传 `icon = {}` 只是去掉对勾，**文字不会回到正中**，
+  标签一长（「从左往右」）就明显偏左。阅读设置弹层踩过这一次。
+  `LockScreen` 的解锁方式二选一仍在用 M3 那个。
 - **多选态的底部操作条**（`SelectionActionBar`）是一条**贴内容宽**的浮起小胶囊：
   高 `ToolbarHeight`(48dp)、靠右下、左右 16 / 离底 12，与底栏胶囊同一套浮起手法。
   **不铺满整行** —— 它是临时出现的操作簇，不是常驻底栏，铺满会和真底栏抢分量。
