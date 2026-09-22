@@ -20,8 +20,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
@@ -33,11 +36,13 @@ import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.common.isolateHorizontalScroll
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** 每块横向行显示几张作品卡。 */
 private const val ROW_ITEMS = 6
@@ -85,27 +90,44 @@ fun RecommendPane(
     // 每次组合都以相同顺序执行。放在这里就没有这个前提了。
     val listState = rememberLazyListState()
 
+    /**
+     * 首页表头要的信号。见 `ui/common/ListTopConnection.kt`。
+     *
+     * - 连接**必须挂在 `PullToRefreshBox` 的内容这一层**：挂在更外面收不到，
+     *   PTR 在 `distanceFraction < 1` 时把下拉余量整个吃掉。
+     * - 位置上报是为了**程序性复位**（换条件之后列表瞬间回顶，一帧位移都不产生）。
+     */
+    val listTop = LocalListTopConnection.current
+    val listModifier =
+        if (listTop == null) Modifier else Modifier.nestedScroll(listTop.nestedScroll)
+    LaunchedEffect(listTop, listState) {
+        if (listTop == null) return@LaunchedEffect
+        snapshotFlow {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }.distinctUntilChanged().collect(listTop.onAtTop)
+    }
+
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
         modifier = modifier.fillMaxSize(),
     ) {
         when {
-            state.error != null && state.sections.isEmpty() -> PullableState {
+            state.error != null && state.sections.isEmpty() -> PullableState(listModifier) {
                 ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.fillMaxWidth())
             }
 
-            state.sections.isEmpty() && !state.loadedOnce -> PullableState {
+            state.sections.isEmpty() && !state.loadedOnce -> PullableState(listModifier) {
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
-            state.sections.isEmpty() -> PullableState {
+            state.sections.isEmpty() -> PullableState(listModifier) {
                 EmptyBox("首页没有内容", Modifier.fillMaxWidth())
             }
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(listModifier),
                 // 顶部 16dp：tab 条的指示器就画在它自己那 48dp 的**下边缘**上，
                 // 内容贴着它起头（原来 8dp）会像从 tab 缝里挤出来的。
                 // 底部再加一层底栏浮层压住的高度（二级页里是 0）。

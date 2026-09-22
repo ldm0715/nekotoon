@@ -11,6 +11,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 
 /**
@@ -104,6 +105,10 @@ object Motion {
 
     /** 小元素（色条、指示器、进度条）：更快、且不过冲。 */
     val Snappy: SpringSpec<Float> =
+        spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
+
+    /** [Snappy] 的 `Dp` 版 —— 给 `animateDpAsState` 的尺寸动画用。 */
+    val SnappyDp: SpringSpec<Dp> =
         spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
 
     /** 会「落」下来的东西（展开收起、底部操作条升起）：允许一点回弹。 */

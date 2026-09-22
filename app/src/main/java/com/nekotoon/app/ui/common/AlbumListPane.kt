@@ -9,9 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.prefs.AlbumViewMode
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 分页相册列表的统一三态（加载中 / 出错 / 有内容）+ **下拉刷新**，
@@ -115,6 +118,31 @@ fun AlbumListPane(
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
 
+    /**
+     * 首页表头要的信号。见 `ui/common/ListTopConnection.kt`。
+     *
+     * - 连接**必须挂在 `PullToRefreshBox` 的内容这一层**（比 PTR 更深）：挂在更外面收不到，
+     *   PTR 在 `distanceFraction < 1` 时把下拉余量整个吃掉。
+     * - 位置上报是为了**程序性复位**（换条件之后列表瞬间回顶，一帧位移都不产生）。
+     */
+    val topConnection = LocalListTopConnection.current
+    val listModifier =
+        if (topConnection == null) Modifier else Modifier.nestedScroll(topConnection.nestedScroll)
+    // 位置上报：**只有当前生效的那个 state 算数**（网格 / 列表各有一套，另一个没在用、
+    // 永远停在 0，读了会把「不在顶部」误报成「在顶部」）。
+    LaunchedEffect(topConnection, viewMode) {
+        if (topConnection == null) return@LaunchedEffect
+        snapshotFlow {
+            when (viewMode) {
+                AlbumViewMode.GRID ->
+                    gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+
+                AlbumViewMode.LIST ->
+                    listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            }
+        }.distinctUntilChanged().collect(topConnection.onAtTop)
+    }
+
     // index 近似对齐，不是像素级还原 —— 理由见文件头。
     //
     // ⚠️ **必须跳过首次组合**，只在 viewMode 真的变化时才对齐 —— 见文件头
@@ -147,15 +175,15 @@ fun AlbumListPane(
         modifier = modifier.fillMaxWidth(),
     ) {
         when {
-            page.error != null && page.albums.isEmpty() -> PullableState {
+            page.error != null && page.albums.isEmpty() -> PullableState(listModifier) {
                 ErrorBox(page.error, onRetry = onRetry, modifier = Modifier.fillMaxWidth())
             }
 
-            page.albums.isEmpty() && !page.loadedOnce -> PullableState {
+            page.albums.isEmpty() && !page.loadedOnce -> PullableState(listModifier) {
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
-            page.albums.isEmpty() -> PullableState {
+            page.albums.isEmpty() -> PullableState(listModifier) {
                 EmptyBox(emptyText, Modifier.fillMaxWidth())
             }
 
@@ -164,6 +192,7 @@ fun AlbumListPane(
                 imgDomains = imgDomains,
                 onAlbumClick = onAlbumClick,
                 state = listState,
+                modifier = listModifier,
                 onLoadMore = onLoadMore,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 metaOf = metaOf,
@@ -177,6 +206,7 @@ fun AlbumListPane(
                 imgDomains = imgDomains,
                 onAlbumClick = onAlbumClick,
                 state = gridState,
+                modifier = listModifier,
                 onLoadMore = onLoadMore,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
             )

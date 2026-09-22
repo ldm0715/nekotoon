@@ -106,11 +106,14 @@
   它的版本约束与**四处对上游的偏离**见 `libs/backdrop/build.gradle.kts` 头部，**不要顺手升级**。
 - **给玻璃面让位**：`Surface` 的 `color` / `border` 要用 `glassSolidColor` / `glassSolidBorder`
   包一层，否则不透明底会画在玻璃之上（玻璃在修饰符链外侧）。
-- ⚠️ **别把玻璃挂在 M3 的「可点击 `Surface`」上**：那三个带 `onClick` / `selected` 的重载
-  内部会插一个 `minimumInteractiveComponentSize()`，而它量的是 `max(内容, 48dp)` **并把这个
-  撑大后的尺寸报给上层** —— 玻璃在它之外量到 48dp、它自己的底色在它之内量到真实尺寸，
-  短边小于 48dp 的面上就画出**两个同心圆**（`IconButtonSurface` 踩过）。
+- ⚠️ **别把玻璃挂在 M3 的「可点击 `Surface`」上**：那些带 `onClick` / `selected` / `checked`
+  的重载内部会插一个 `minimumInteractiveComponentSize()`（M3 `Surface.kt` 里**只有非点击的
+  那个不插**），而它量的是 `max(内容, 48dp)` **并把这个撑大后的尺寸报给上层** ——
+  玻璃在它之外量到 48dp、它自己的底色在它之内量到真实尺寸，短边小于 48dp 的面上就画出
+  **两个同心圆**（`IconButtonSurface` 踩过，首页搜索胶囊缩到 32dp 时又踩过一次）。
   正解是「不带 `onClick` 的 `Surface` + 自己挂手势」，同第五节第 4 条。
+  ⚠️ **面的尺寸会跨过 48dp 的尤其要查** —— 一直是 48dp 的面看不出问题，缩下去才现出来；
+  而且 MIS 把它撑大的同时还会**把内容居中**，落点要补回那一圈，可见的边缘才落在页面竖线上。
   `FilterChip` 这种绕不开的（它自己就是那个 `Surface`），把它的 MIS 关掉
   （`LocalMinimumInteractiveComponentSize provides 0.dp`）—— ⚠️ **48dp 的槽位必须由
   provider *之外*的一个 MIS 提供**，写进里面会一起失效（按钮会挤成一排，踩过）。
