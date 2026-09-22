@@ -153,7 +153,11 @@ class LineManager(
         val selected = pinnedLine?.baseUrl ?: defaultBase
 
         _state.value = LinesUiState(
-            lines = persisted.map { Line(it.baseUrl, it.rttMs) },
+            // ⚠️ 兜底不可省，与下面的 `imgDomains.ifEmpty` 对称。从没点过 ↻ 时
+            // `knownLines` 是空的，直接映射会让这一组**一条行都不显示** ——
+            // 而 `currentBase` 早已回落到种子第一条，等于「正在用一条列表里看不见的线路」。
+            lines = persisted.map { Line(it.baseUrl, it.rttMs) }
+                .ifEmpty { SEED_LINES.map { Line(it) } },
             currentBase = selected,
             pinnedBase = selected,
             imgDomains = domains.ifEmpty { DEFAULT_IMG_DOMAINS },
