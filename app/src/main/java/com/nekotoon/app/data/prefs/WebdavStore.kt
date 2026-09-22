@@ -41,16 +41,19 @@ import kotlinx.serialization.json.Json
  */
 private val Context.webdavDataStore: DataStore<Preferences> by preferencesDataStore(name = "webdav")
 
+/** 全新配置的默认备份目录名。见 [webdavFolderOrDefault]。 */
+const val DEFAULT_WEBDAV_FOLDER = "nekotoon"
+
 /**
  * 用户的 WebDAV 配置。
  *
  * [url] 和 [folder] 是**两段**：[url] 是服务商给的 WebDAV 入口（用户填 / 粘贴，
  * 例如 `https://dav.jianguoyun.com/dav/`），[folder] 是他在浏览页里**点出来的**
- * 相对路径（例如 `我的备份/wnacg`）。拼成实际基址的规则见 `joinBase`。
+ * 相对目录名（例如 `nekotoon`）。拼成实际基址的规则见 `joinBase`。
  *
- * ⚠️ [folder] 为空就是「直接用入口地址」—— **老配置就是这个形状**（那一版要求把文件夹
- * 写在地址后面），所以加了这一项**不需要任何迁移**：读不到这个 key 就是空串，
- * 有效基址和改之前一模一样。
+ * ⚠️ [folder] 为空串就是「直接用入口地址」—— **老配置就是这个形状**（那一版要求把
+ * 文件夹写在地址后面），所以这一项**没有任何迁移**。读不到这个 key 时给什么，
+ * 见 [webdavFolderOrDefault] —— 那里不能简单地给个默认名。
  */
 @Serializable
 data class WebdavSettings(
@@ -60,6 +63,22 @@ data class WebdavSettings(
     val user: String = "",
     val password: String = "",
 )
+
+/**
+ * 读不到 `folder` 这个 key 时的取值。
+ *
+ * ⚠️ **必须与 [url] 联动，不能直接给 [DEFAULT_WEBDAV_FOLDER]。** 浏览页出现之前，
+ * 用户是把文件夹写在地址里的（`…/dav/我的备份`），那个 key 从来没写过。一律给默认名
+ * 会让他们的基址变成 `…/dav/我的备份/nekotoon` —— 一个服务器上不存在的目录，
+ * 升一次级就变成「目标文件夹在服务器上不存在」，而他们什么也没改。
+ *
+ * 所以只有**从没配过**（地址也空）才给默认目录。
+ */
+fun webdavFolderOrDefault(stored: String?, url: String?): String = when {
+    stored != null -> stored
+    url.isNullOrBlank() -> DEFAULT_WEBDAV_FOLDER
+    else -> ""
+}
 
 /**
  * 上一次备份的结果。
@@ -107,9 +126,7 @@ class WebdavStore(
         WebdavSettings(
             enabled = prefs[Keys.ENABLED] ?: false,
             url = prefs[Keys.URL].orEmpty(),
-            // ⚠️ 读不到就是空串 = 「直接用入口地址」—— 老配置正是这个形状，
-            // 所以加这一项**不需要迁移**
-            folder = prefs[Keys.FOLDER].orEmpty(),
+            folder = webdavFolderOrDefault(prefs[Keys.FOLDER], prefs[Keys.URL]),
             user = prefs[Keys.USER].orEmpty(),
             password = prefs[Keys.PASSWORD].orEmpty(),
         )

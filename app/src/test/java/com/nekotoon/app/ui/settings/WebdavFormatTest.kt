@@ -24,9 +24,11 @@ class WebdavFormatTest {
 
     private fun daysAgo(days: Long) = noon - days * 86_400_000L
 
+    /** 完整可用的一份配置：三个字段都在，也选好了文件夹。 */
     private val configured = WebdavSettings(
         enabled = true,
-        url = "https://dav.example.com/dav/wnacg",
+        url = "https://dav.example.com/dav",
+        folder = "nekotoon",
         user = "u",
         password = "p",
     )
@@ -138,6 +140,15 @@ class WebdavFormatTest {
     }
 
     @Test
+    fun `密码不能为空`() {
+        assertNull(webdavPasswordError("p"))
+        // 落盘时不 trim（首尾空格可能是密码的一部分），但全空格不可能是本意
+        assertNull(webdavPasswordError(" p "))
+        assertEquals("密码不能为空", webdavPasswordError(""))
+        assertEquals("密码不能为空", webdavPasswordError("   "))
+    }
+
+    @Test
     fun `http 地址本身是合法的 只是要被标出来`() {
         // 不能一刀切禁掉：家用 NAS 的 WebDAV 多半就是 http，
         // 局域网里那段明文是用户自己划的安全边界。所以它是「合法但要确认」。
@@ -151,27 +162,44 @@ class WebdavFormatTest {
 
     @Test
     fun `文件夹那一行的摘要`() {
-        assertEquals("用入口地址", webdavFolderLabel(""))
-        assertEquals("用入口地址", webdavFolderLabel("  "))
-        assertEquals("我的备份/wnacg", webdavFolderLabel("我的备份/wnacg"))
+        // 没有「用入口地址」这条出路了：备份必须落在某个子文件夹里
+        assertEquals("还没选", webdavFolderLabel(""))
+        assertEquals("还没选", webdavFolderLabel("  "))
+        assertEquals("nekotoon", webdavFolderLabel("nekotoon"))
+        assertEquals("nekotoon", webdavFolderLabel("/nekotoon/"))
+    }
+
+    @Test
+    fun `填完了和选好文件夹是两件事`() {
+        assertTrue(webdavCredentialsFilled(configured))
+        // ⚠️ 这一条是防死锁的：文件夹为空时「填完了」必须仍然成立 ——
+        // 「备份文件夹」那一行靠它才能点，而那一页正是把文件夹选出来的地方
+        assertTrue(webdavCredentialsFilled(configured.copy(folder = "")))
+        assertTrue(!webdavCredentialsFilled(configured.copy(user = "  ")))
+        assertTrue(!webdavCredentialsFilled(configured.copy(url = "")))
     }
 
     @Test
     fun `配不配得成看的是拼出来的地址`() {
-        // 地址和账号都在，但文件夹带路径穿越 → 不算配好
         assertTrue(webdavConfigured(configured))
         assertTrue(webdavConfigured(configured.copy(folder = "我的备份")))
+        // 文件夹带路径穿越 → 不算配好
         assertTrue(!webdavConfigured(configured.copy(folder = "../别处")))
-        // 密码留空是合法的（有些 WebDAV 服务对局域网开放）
-        assertTrue(webdavConfigured(configured.copy(password = "")))
+        // **必须选了文件夹**：没有目录就不给备份，备份文件不该散落在服务商的入口目录里
+        assertTrue(!webdavConfigured(configured.copy(folder = "")))
+        assertTrue(!webdavConfigured(configured.copy(folder = "  ")))
+        // 密码必填：空密码的 Basic 只在极少数局域网服务上成立，换来的是「确定」测出
+        // 一个成功、真正备份时 401 的假象 —— 用户对着一个绿的开关查不出问题
+        assertTrue(!webdavConfigured(configured.copy(password = "")))
+        assertTrue(!webdavConfigured(configured.copy(password = "   ")))
     }
 
     @Test
     fun `拼出来的基址是入口加文件夹`() {
-        assertEquals("https://dav.example.com/dav/wnacg", webdavBase(configured))
-        // 文件夹为空时就是入口本身 —— **老配置正是这个形状**，
-        // 所以加了 folder 这一项不需要任何迁移
-        assertEquals("https://dav.example.com/dav/wnacg", webdavBase(configured.copy(folder = "")))
+        assertEquals("https://dav.example.com/dav/nekotoon", webdavBase(configured))
+        // 文件夹为空时就是入口本身 —— 老配置（地址里已经带了文件夹）正是这个形状，
+        // 所以 `joinBase` 必须保留这条语义，不能把空串当成默认目录
+        assertEquals("https://dav.example.com/dav", webdavBase(configured.copy(folder = "")))
     }
 
     // ---------------- 新建文件夹的名字 ----------------
@@ -191,19 +219,6 @@ class WebdavFormatTest {
         assertTrue(webdavFolderNameError("字".repeat(65))!!.contains("最多"))
         // 刚好到线还算能用
         assertNull(webdavFolderNameError("字".repeat(64)))
-    }
-
-    // ---------------- 浏览页走过的层级 ----------------
-
-    @Test
-    fun `浏览页只把入口之后的那几层存成路径`() {
-        // 第一项是「入口」自己，它不是「选中的文件夹」
-        assertEquals("", relativeFolderPath(listOf("入口")))
-        assertEquals("我的备份", relativeFolderPath(listOf("入口", "我的备份")))
-        assertEquals("我的备份/wnacg", relativeFolderPath(listOf("入口", "我的备份", "wnacg")))
-        // 中间某一层名字是空的（服务器回了怪东西）不能让路径里出现空段
-        assertEquals("wnacg", relativeFolderPath(listOf("入口", "", "wnacg")))
-        assertEquals("", relativeFolderPath(emptyList()))
     }
 
     // ---------------- 时间换算 ----------------

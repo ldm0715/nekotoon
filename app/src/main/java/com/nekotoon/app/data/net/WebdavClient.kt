@@ -134,7 +134,7 @@ class WebdavClient(
             .header("Authorization", auth)
             .method("MKCOL", null)
             .build()
-        execute(request).use { response ->
+        withResponse(request) { response ->
             when {
                 response.isSuccessful -> Unit
                 response.code == 405 ->
@@ -151,7 +151,7 @@ class WebdavClient(
             .header("Authorization", auth)
             .get()
             .build()
-        return execute(request).use { response ->
+        return withResponse(request) { response ->
             response.requireSuccess()
             Fetched(
                 bytes = response.readCapped(MAX_FILE_BYTES),
@@ -166,7 +166,7 @@ class WebdavClient(
             .header("Authorization", auth)
             .put(bytes.toRequestBody(BINARY_MEDIA))
             .build()
-        execute(request).use { it.requireSuccess() }
+        withResponse(request) { it.requireSuccess() }
     }
 
     /**
@@ -184,7 +184,7 @@ class WebdavClient(
             .header("Overwrite", "T")
             .method("MOVE", null)
             .build()
-        execute(request).use { it.requireSuccess() }
+        withResponse(request) { it.requireSuccess() }
     }
 
     // ---------------- 内部 ----------------
@@ -207,23 +207,38 @@ class WebdavClient(
             .header("Depth", depth.toString())
             .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA))
             .build()
-        return execute(request).use { response ->
+        return withResponse(request) { response ->
             response.requireSuccess()
             response.readCapped(MAX_PROPFIND_BYTES).toString(Charsets.UTF_8)
         }
     }
 
-    private suspend fun execute(request: Request): Response = withContext(Dispatchers.IO) {
-        try {
-            client.newCall(request).execute()
-        } catch (e: IOException) {
-            // ⚠️ 这里的文案必须区别于「服务器返回了 4xx/5xx」——用户能做的事完全不同：
-            // 一个是检查网络 / 地址，一个是检查账号 / 路径。
-            // 底层的 message 要带上（`Unable to resolve host …` / `timeout` 这些），
-            // 不然「连不上」三个字什么也定位不了。
-            throw WebdavException("连不上服务器：${e.message ?: e.javaClass.simpleName}", cause = e)
+    /**
+     * 跑一次请求，**并在 IO 线程上把 body 读完**。
+     *
+     * ⚠️ **读 body 必须留在这个块里。** 只把 `execute()` 放进 `withContext(IO)` 是不够的
+     * —— `Response` 出了这个块，后面每一次 `body.source().read(...)` 都发生在调用方的
+     * 线程上，而调用方是页面的 `rememberCoroutineScope()`，也就是**主线程**。
+     *
+     * 症状取决于服务端怎么分包：body 恰好一次读完（探测那种小响应）时看不出来；
+     * 一旦需要再读一次 socket（备份文件就是），主线程就抛 `NetworkOnMainThreadException`
+     * —— 而**这个异常没有 message**，界面上就是「读不出来：」后面一片空白。
+     */
+    private suspend fun <T> withResponse(request: Request, block: (Response) -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                client.newCall(request).execute().use(block)
+            } catch (e: IOException) {
+                // ⚠️ 这里的文案必须区别于「服务器返回了 4xx/5xx」——用户能做的事完全不同：
+                // 一个是检查网络 / 地址，一个是检查账号 / 路径。
+                // 底层的 message 要带上（`Unable to resolve host …` / `timeout` 这些），
+                // 不然「连不上」三个字什么也定位不了。
+                throw WebdavException(
+                    "连不上服务器：${e.message ?: e.javaClass.simpleName}",
+                    cause = e,
+                )
+            }
         }
-    }
 
     private fun Response.requireSuccess() {
         if (!isSuccessful) throw httpFailure(this)

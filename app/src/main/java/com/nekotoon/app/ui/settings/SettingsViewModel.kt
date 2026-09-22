@@ -36,6 +36,7 @@ import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.Notice
+import com.nekotoon.app.ui.common.brief
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -526,7 +527,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 「测试连接」。**不写入任何状态** —— 该操作为一次性诊断。
+     * 「测试连接」。
      *
      * ⚠️ 使用**已保存的**配置而非界面正在编辑的值：待测地址为 `入口地址 + 选中的文件夹`，
      * 仅测入口地址时选中不存在的文件夹也会报告「连接正常」。
@@ -549,7 +550,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             },
             // ⚠️ **不得添加「连不上」之类的统一前缀。** 失败文案本身即完整语句且各不相同
             // （401 / 403 / 404 / 405 / 301 / 超时等），添加前缀会把真实原因移至第二行。
-            onFailure = { it.message ?: it.javaClass.simpleName },
+            onFailure = { it.brief() },
         )
         return result.isSuccess
     }
@@ -564,7 +565,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                     val stamp = container.webdavStore.last.first()
                     "备份完成：收藏 ${stamp?.favorites ?: 0} 本 · 分组 ${stamp?.groups ?: 0} 个"
                 },
-                onFailure = { "备份失败：${it.message ?: it.javaClass.simpleName}" },
+                onFailure = { "备份失败：${it.brief()}" },
             )
         }
     }
@@ -592,7 +593,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun previewBackup(name: String) {
         container.backupRepo.preview(name).fold(
             onSuccess = { _restorePreview.value = it },
-            onFailure = { _webdavNotice.value = "这份备份读不出来：${it.message.orEmpty()}" },
+            // ⚠️ 带上文件名：恢复页上用户刚点的就是那一行，不带名字定位不到是哪一份。
+            // 判据走 `brief()`，不许只取 `message` —— 它可能是 null，界面上就只剩一个
+            // 「读不出来：」后面什么都没有的弹窗（犯过一次）。
+            onFailure = { _webdavNotice.value = "「$name」读不出来：${it.brief()}" },
         )
     }
 
@@ -613,7 +617,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         if (counts.reusedGroups > 0) append("；合并进 ${counts.reusedGroups} 个同名分组")
                     }
                 },
-                onFailure = { "恢复失败：${it.message ?: it.javaClass.simpleName}" },
+                onFailure = { "恢复失败：${it.brief()}" },
             )
         }
     }

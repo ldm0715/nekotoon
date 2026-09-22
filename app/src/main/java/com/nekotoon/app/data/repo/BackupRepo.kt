@@ -97,7 +97,7 @@ class BackupRepo(
         folder: String,
         user: String,
         password: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = catching {
         WebdavClient(
             client = okhttp,
             config = WebdavConfig(
@@ -260,7 +260,7 @@ class BackupRepo(
     // ---------------- 恢复 ----------------
 
     /** 服务器上有哪些备份。**倒序**（最新的在最上面）。 */
-    suspend fun list(): Result<List<RemoteBackup>> = runCatching {
+    suspend fun list(): Result<List<RemoteBackup>> = catching {
         client().list().sortedByDescending { it.name }
     }
 
@@ -273,7 +273,7 @@ class BackupRepo(
      * 用户在下钻的过程中选中的那个还没保存。
      */
     suspend fun listFolders(url: String): Result<List<RemoteFolder>> =
-        runCatching { client().listFolders(url) }
+        catching { client().listFolders(url) }
 
     /**
      * 在 [parentUrl] 下新建一个文件夹，返回它的地址。
@@ -283,7 +283,7 @@ class BackupRepo(
      * 我们手上已经有算出来的地址，不必再去问。
      */
     suspend fun createFolder(parentUrl: String, name: String): Result<String> =
-        runCatching { client().mkcol(parentUrl, name) }
+        catching { client().mkcol(parentUrl, name) }
 
     /**
      * 把某一份拉下来、解出来、算好它会造成什么影响。
@@ -292,7 +292,7 @@ class BackupRepo(
      * **这份文件的真实内容**，而不是靠文件名猜。文件坏了也在这一步就停下，
      * 本地收藏一个字节都没动。
      */
-    suspend fun preview(name: String): Result<RestorePreview> = runCatching {
+    suspend fun preview(name: String): Result<RestorePreview> = catching {
         val fetched = client().get(name)
         val file = decodeOrThrow(fetched.text())
         RestorePreview(
@@ -360,7 +360,8 @@ class BackupRepo(
             throw e
         } catch (e: Exception) {
             // 只有备份要把失败落到状态里 —— 恢复是用户在场按的，结果当场弹框给他了。
-            val message = e.message ?: e.javaClass.simpleName
+            // ⚠️ 空串也算没有 message：横幅上「上次备份失败：」后面不能一片空白。
+            val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             if (what == Running.BACKUP) markFailure(message)
             Result.failure(e)
         } finally {
@@ -374,3 +375,19 @@ private fun Fetched.text(): String = bytes.toString(Charsets.UTF_8)
 
 private fun sha256(bytes: ByteArray): ByteArray =
     MessageDigest.getInstance("SHA-256").digest(bytes)
+
+/**
+ * 同 `runCatching`，但**让协程取消穿过去**。
+ *
+ * ⚠️ 取消不是失败。列目录 / 拉备份跑在页面的 `rememberCoroutineScope()` 上，用户中途
+ * 退出就会取消 —— 当成失败的话，人已经离开了才弹一个失败提示，而取消异常通常没有
+ * message，于是那句提示后面是空的。同 [BackupRepo.gated]。
+ */
+private inline fun <T> catching(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }

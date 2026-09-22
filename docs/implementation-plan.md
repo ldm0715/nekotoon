@@ -396,10 +396,13 @@ wnacgReader/
         │                                  + 缓存上限滑杆）
         │                                  DownloadLocationScreen ★（只有两行：恢复默认位置 / 选择文件夹，
         │                                  档位是标题行右端的小标记、路径是副标题；迁移进度另起一组）
-        │                                  WebdavBackupScreen ★（四行两组：启用开关 / 配置 · 立即备份 ·
-        │                                  从备份中恢复；「配置」是一个弹窗填四个字段，**确定即测试**）
+        │                                  WebdavBackupScreen ★（五行两组：启用开关 / 配置 ·
+        │                                  备份文件夹 · 立即备份 · 从备份中恢复。「配置」是一个
+        │                                  弹窗填三个字段（地址 / 账号 / 密码），**确定即测试**；
+        │                                  后面三行按行收紧门槛，见 `webdav-backup.md` §3.10）
         │                                  WebdavRestoreScreen ★
-        │                                  WebdavFolderScreen ★（从入口地址逐层浏览 + MKCOL 新建文件夹）
+        │                                  WebdavFolderScreen ★（**只列入口地址下的一层** +
+        │                                  MKCOL 新建文件夹；点一行即选中并返回）
         │                                  WebdavFormat ★（摘要 / 相对日期 / 行内校验，**全纯函数**）
         │                                  ⚠️ 备份这一组是**手动**的：没有任何自动触发。
         │                                     状态行（主页那行的 summary）是唯一的提醒渠道
@@ -466,6 +469,11 @@ wnacgReader/
             │                                      **目录地址带末尾斜杠**、MOVE 的 Destination 与 Overwrite、
             │                                      **MKCOL 的路径与「405 = 重名」**、`get` 的 404 语义
             ├── ui/settings/WebdavFormatTest.kt   摘要文案、相对日期、行内校验，**全纯函数**
+            │                                     （含「填完了」与「选好文件夹」是两个判据 ——
+            │                                      合并会把「备份文件夹」那一页锁死）
+            ├── data/prefs/WebdavStorePureTest.kt 🔐 `webdavFolderOrDefault`：默认目录 `nekotoon`
+            │                                     **只在地址也空时才给** —— 一视同仁会让老配置
+            │                                     （文件夹写在地址里）的基址凭空多出一层目录
             ├── data/storage/StorageUsageTest.kt   ⚠️ 钉死两处：总量为 0 不能算出 NaN、
             │                                     小于 1% 要显示 `<1%` 而不是 `0%`
             ├── ui/common/AlbumsPagerTest.kt
@@ -879,8 +887,9 @@ WebDAV 的地址规范化 / PROPFIND 解析 / 备份编解码 / 合并计划 / �
   「后台失败没人看见」「在移动数据上偷偷上传」「和下载抢带宽」三件事，是一次独立改动
 - ❌ **备份不含阅读进度 / 浏览记录 / 设置** —— 进度换台设备未必有意义（页数可能变了）；
   设置要逐项列白名单，以后每加一个设置项都得回来改
-- ❌ **不支持 WebDAV 的 Digest 认证，也不建目录（MKCOL）** —— 只支持 Basic（含各家
-  app password）；目标文件夹必须已存在，404 就明确报错而不是去猜路径
+- ❌ **不支持 WebDAV 的 Digest 认证，也不替用户猜路径建目录** —— 只支持 Basic（含各家
+  app password）；文件夹由用户在「备份文件夹」页**显式**新建（MKCOL，见 `webdav-backup.md`
+  §3.6），备份时目录不存在就 404 明确报错，不去猜
 - ❌ **不抓取网页** —— 全部走 API
 - ❌ 不调用 `act=app_ads` —— 无广告
 - ❌ 不做 iOS / 跨平台

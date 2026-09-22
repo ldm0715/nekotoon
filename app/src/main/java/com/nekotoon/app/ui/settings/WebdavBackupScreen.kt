@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +82,6 @@ fun WebdavBackupScreen(
 
     var configOpen by rememberSaveable { mutableStateOf(false) }
     var urlDraft by rememberSaveable { mutableStateOf("") }
-    var folderDraft by rememberSaveable { mutableStateOf("") }
     var userDraft by rememberSaveable { mutableStateOf("") }
     var passwordDraft by rememberSaveable { mutableStateOf("") }
     var revealPassword by rememberSaveable { mutableStateOf(false) }
@@ -91,21 +89,23 @@ fun WebdavBackupScreen(
     /** 正在测连接。期间弹窗不关、按钮禁用 —— 否则用户看不到「确定」被按下去了。 */
     var testing by remember { mutableStateOf(false) }
 
-    val configured = webdavConfigured(settings)
-    val ready = settings.enabled && configured && running == null
-    val last = stamp
-
-    // 从「选择文件夹」返回时，把选中的目录同步进草稿。不同步的话，回来一点「确定」
-    // 就会把它覆盖回打开弹窗时那份旧值。
+    // ⚠️ **不做「进页面先探一次连接」。** 目录页和恢复页本来就要连一次
+    // （`listFolders` / `list`），连不上那里有 `ErrorBox` —— 检查该发生在它真正要紧的
+    // 地方。提前探一遍换来的只是把错误提早两秒显示，代价是每进一次页面一个 PROPFIND，
+    // 而且网络一抖就把三行锁死、页面里还没有重试的出路。
     //
-    // ⚠️ 只有弹窗开着才同步：否则用户在弹窗里手敲的文件夹会被任何一次落盘冲掉。
-    LaunchedEffect(settings.folder) {
-        if (configOpen) folderDraft = settings.folder
-    }
+    // 三个判据层层收紧，每行用自己的那一个：
+    //   配置           → 总开关
+    //   备份文件夹     → 总开关 + 三个字段填了（**不能**要求文件夹非空，那一页正是选它的地方）
+    //   备份 / 恢复    → 总开关 + 填完整（含文件夹）
+    val on = settings.enabled
+    val credsFilled = webdavCredentialsFilled(settings)
+    val configured = webdavConfigured(settings)
+    val ready = on && configured && running == null
+    val last = stamp
 
     fun openConfig() {
         urlDraft = settings.url
-        folderDraft = settings.folder
         userDraft = settings.user
         passwordDraft = settings.password
         revealPassword = false
@@ -115,35 +115,34 @@ fun WebdavBackupScreen(
     /**
      * 草稿落盘，并**等它真的写进去**。
      *
-     * ⚠️ 必须等。VM 那四个 setter 走 `viewModelScope`，是异步的；不等的话：
-     * - 「确定」之后的测试读到的是**上一份**配置 —— 测了个寂寞，结果与用户刚填的内容无关；
-     * - 「浏览」跳过去时，文件夹页拿到的是旧地址（它的 `rootUrl` 只跟着 `settings.url` 走）。
+     * ⚠️ 必须等：「确定」之后的测试读的是 store，不等的话测到的是**上一份**配置 ——
+     * 结果与用户刚填的内容无关。
      *
-     * ⚠️ **只写真正变了的字段。** `setWebdavUrl` / `setWebdavFolder` 会清掉「上次备份」
-     * 时间戳（换了位置，那个时间戳就不指向这份备份了）—— 原样确认一遍不该把它抹掉。
+     * ⚠️ **只写真正变了的字段。** `setWebdavUrl` 会清掉「上次备份」时间戳（换了位置，
+     * 那个时间戳就不指向这份备份了）—— 原样确认一遍不该把它抹掉。
+     *
+     * ⚠️ **不碰 `folder`**：它已经不在这个弹窗里了（改由「备份文件夹」那一行去选），
+     * 而它同样会清时间戳。
      */
-    suspend fun commitAndAwait(url: String, folder: String, user: String, password: String) {
+    suspend fun commitAndAwait(url: String, user: String, password: String) {
         if (url != settings.url) viewModel.setWebdavUrl(url)
-        if (folder != settings.folder) viewModel.setWebdavFolder(folder)
         if (user != settings.user) viewModel.setWebdavUser(user)
         if (password != settings.password) viewModel.setWebdavPassword(password)
 
         // 超时兜底：DataStore 写失败时不能让「确定」永远卡在「正在连接…」
         withTimeoutOrNull(FLUSH_TIMEOUT_MS) {
             viewModel.webdavSettings.first {
-                it.url == url && it.folder == folder &&
-                    it.user == user && it.password == password
+                it.url == url && it.user == user && it.password == password
             }
         }
     }
 
     fun confirmConfig() {
         val url = urlDraft.trim()
-        val folder = folderDraft.trim()
         val user = userDraft.trim()
         testing = true
         scope.launch {
-            commitAndAwait(url, folder, user, passwordDraft)
+            commitAndAwait(url, user, passwordDraft)
             // 测的是**已落盘**的配置：待测地址是「入口地址 + 文件夹」，拿草稿测会连到
             // 一个还没保存的地方。`testWebdav` 自己就是读 store 的。
             val ok = viewModel.testWebdav()
@@ -154,6 +153,7 @@ fun WebdavBackupScreen(
                 viewModel.consumeWebdavNotice()
             } else {
                 // ⚠️ 测试失败必须把总开关一起关掉：否则界面显示「已启用」，实际根本连不上。
+                // 这也是「连不上时后面三行点不动」的唯一保证 —— 见 `live`。
                 // 失败原因留在 `webdavNotice` 里，由下面那个弹窗说明。
                 viewModel.setWebdavEnabled(false)
             }
@@ -187,8 +187,8 @@ fun WebdavBackupScreen(
                 )
             }
 
-            // 开关一组、其余三个动作一组：同一组里放「要不要用」和「怎么用」，
-            // 四行会被读成平级的四个选项。
+            // 开关一组、其余四个动作一组：同一组里放「要不要用」和「怎么用」，
+            // 五行会被读成平级的五个选项。
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
@@ -206,11 +206,28 @@ fun WebdavBackupScreen(
                     SettingsActionRow(
                         title = "配置",
                         icon = Icons.Outlined.Tune,
-                        subtitle = "输入 WebDAV 配置",
+                        // 这一行的副标题说它是干什么的，不承担连接状态 ——
+                        // 连不上会在目录页 / 恢复页 / 备份结果里当场报出来
+                        subtitle = "服务器地址、账号与密码",
                         // 进弹窗也是「去别处」，照样给尖括号
-                        enabled = settings.enabled,
-                        trailing = { RowChevron(enabled = settings.enabled) },
+                        enabled = on,
+                        trailing = { RowChevron(enabled = on) },
                         onClick = ::openConfig,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    // ⚠️ **文件夹不放在配置弹窗里。** 它是连接成功之后才谈得上的事，
+                    // 而且手敲路径很难猜 —— 单独一行，点进去从服务器上选。
+                    //
+                    // ⚠️ 判据是 `credsFilled` 而不是 `configured`：后者要求文件夹非空，
+                    // 而这一页正是把文件夹选出来的地方 —— 拿它当判据会把自己锁死。
+                    SettingsActionRow(
+                        title = "备份文件夹",
+                        icon = Icons.Outlined.FolderOpen,
+                        subtitle = webdavFolderLabel(settings.folder),
+                        enabled = on && credsFilled,
+                        trailing = { RowChevron(enabled = on && credsFilled) },
+                        onClick = onOpenFolderPicker,
                     )
                 }
                 SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -221,6 +238,9 @@ fun WebdavBackupScreen(
                         icon = Icons.Outlined.CloudUpload,
                         subtitle = when {
                             running != null -> "正在${running?.label}…"
+                            // 灰着的时候要说清缺哪一步，不然用户只会觉得「点了没反应」
+                            !on -> "先打开上面的开关"
+                            settings.folder.isBlank() -> "先选一个「备份文件夹」"
                             last?.hasSuccess == true -> buildString {
                                 append("最近备份：")
                                 append(webdavStamp(last!!.okAt))
@@ -250,8 +270,6 @@ fun WebdavBackupScreen(
         WebdavConfigDialog(
             url = urlDraft,
             onUrlChange = { urlDraft = it },
-            folder = folderDraft,
-            onFolderChange = { folderDraft = it },
             user = userDraft,
             onUserChange = { userDraft = it },
             password = passwordDraft,
@@ -259,19 +277,6 @@ fun WebdavBackupScreen(
             revealed = revealPassword,
             onToggleReveal = { revealPassword = !revealPassword },
             busy = testing,
-            // 浏览要**先落盘并等一等**：文件夹页读的是 store 里的地址与账号，
-            // 草稿还没写进去的话它会拿着上一份配置去连。
-            onBrowse = {
-                scope.launch {
-                    commitAndAwait(
-                        urlDraft.trim(),
-                        folderDraft.trim(),
-                        userDraft.trim(),
-                        passwordDraft,
-                    )
-                    onOpenFolderPicker()
-                }
-            },
             onConfirm = ::confirmConfig,
             onDismiss = { configOpen = false },
         )
@@ -290,20 +295,24 @@ fun WebdavBackupScreen(
 }
 
 /**
- * 连接配置弹窗：地址 / 文件夹 / 账号 / 密码四个输入框 + 取消 / 确定。
+ * 连接配置弹窗：地址 / 账号 / 密码三个输入框 + 取消 / 确定。
  *
  * 控件与校验沿用的是原来的单字段弹窗（`OutlinedTextField` + `supportingText` 行内校验 +
- * 密码「显示」开关），只是把四次输入合并到一次 —— 四个字段本来就属于同一件事，
- * 逐个弹窗要开关四遍。
+ * 密码「显示」开关），只是把三次输入合并到一次 —— 三个字段本来就属于同一件事，
+ * 逐个弹窗要开关三遍。
  *
  * ⚠️ **没有「测试连接」按钮**：「确定」就是测试。
+ *
+ * ⚠️ **三个字段都是连接的前置条件**，齐了才放行「确定」。少一样都连不上，
+ * 让人先去点一下再吃一个 401 是白跑一趟。
+ *
+ * ⚠️ **「文件夹」不在这里**，它是「备份文件夹」那一行的事：连接之后才谈得上存到哪，
+ * 而手敲路径很难猜 —— 那一项从服务器上点选。
  */
 @Composable
 private fun WebdavConfigDialog(
     url: String,
     onUrlChange: (String) -> Unit,
-    folder: String,
-    onFolderChange: (String) -> Unit,
     user: String,
     onUserChange: (String) -> Unit,
     password: String,
@@ -311,15 +320,17 @@ private fun WebdavConfigDialog(
     revealed: Boolean,
     onToggleReveal: () -> Unit,
     busy: Boolean,
-    onBrowse: () -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val urlError = webdavUrlError(url)
     val userError = webdavUserError(user)
+    val passwordError = webdavPasswordError(password)
     // 初始为空时不显示「不能为空」：用户此时尚未执行任何操作
     val urlProblem = urlError?.takeIf { url.isNotEmpty() }
     val userProblem = userError?.takeIf { user.isNotEmpty() }
+    val passwordProblem = passwordError?.takeIf { password.isNotEmpty() }
+    val credsOk = urlError == null && userError == null && passwordError == null
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -353,25 +364,6 @@ private fun WebdavConfigDialog(
                 )
 
                 OutlinedTextField(
-                    value = folder,
-                    onValueChange = onFolderChange,
-                    singleLine = true,
-                    enabled = !busy,
-                    label = { Text("文件夹") },
-                    // 手敲路径很难猜，所以留着从服务器逐层点选的入口
-                    trailingIcon = {
-                        IconButton(onClick = onBrowse, enabled = !busy) {
-                            Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = "浏览服务器上的文件夹",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    supportingText = { Text("留空 = 直接用入口地址") },
-                )
-
-                OutlinedTextField(
                     value = user,
                     onValueChange = onUserChange,
                     singleLine = true,
@@ -381,7 +373,8 @@ private fun WebdavConfigDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     supportingText = {
                         Text(
-                            text = userProblem ?: "多数网盘要用「应用密码」",
+                            // ⚠️ 「应用密码」那句挂在密码那一格上，不在这里重复
+                            text = userProblem ?: "服务商给的登录用户名",
                             color = if (userProblem != null) {
                                 MaterialTheme.colorScheme.error
                             } else {
@@ -396,6 +389,7 @@ private fun WebdavConfigDialog(
                     onValueChange = onPasswordChange,
                     singleLine = true,
                     enabled = !busy,
+                    isError = passwordProblem != null,
                     label = { Text("密码") },
                     // ⚠️ 密码框必须提供「显示」入口：密码错误时无法核对掩码字符，
                     // 只能整段重新输入。
@@ -418,7 +412,16 @@ private fun WebdavConfigDialog(
                         }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    supportingText = { Text("可留空") },
+                    supportingText = {
+                        Text(
+                            text = passwordProblem ?: "多数网盘要用「应用密码」",
+                            color = if (passwordProblem != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
                 )
             }
         },
@@ -426,7 +429,7 @@ private fun WebdavConfigDialog(
             // 「确定」= 存盘 + 测试连接，所以文案随测试状态走
             TextButton(
                 onClick = onConfirm,
-                enabled = !busy && urlError == null && userError == null,
+                enabled = !busy && credsOk,
             ) { Text(if (busy) "正在连接…" else "确定") }
         },
         dismissButton = {

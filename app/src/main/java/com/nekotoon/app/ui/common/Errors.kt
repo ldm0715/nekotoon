@@ -17,6 +17,15 @@ import retrofit2.HttpException
 data class UiError(val message: String, val detail: String? = null)
 
 /**
+ * 排障用的原始判据：没有 `message`（或只有空白）就退回类名。
+ *
+ * ⚠️ 不能只写 `message ?: simpleName` —— 有些异常带的是**空串**，那样界面上会是
+ * 「这份备份读不出来：」后面一片空白，一个字的线索都没有。
+ */
+fun Throwable.brief(): String =
+    message?.takeIf { it.isNotBlank() } ?: this::class.simpleName ?: javaClass.name
+
+/**
  * 把异常翻成人话 + 原文。
  *
  * ⚠️ 注意区分两种 404：
@@ -56,5 +65,5 @@ fun Throwable.toUiError(): UiError = when (this) {
 
     is IOException -> UiError("网络不可用", this::class.simpleName)
 
-    else -> UiError("出了点问题", message ?: this::class.simpleName)
+    else -> UiError("出了点问题", brief())
 }

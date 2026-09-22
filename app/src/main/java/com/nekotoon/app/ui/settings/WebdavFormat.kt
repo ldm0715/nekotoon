@@ -23,13 +23,37 @@ const val WEBDAV_STALE_DAYS = 7L
 fun webdavBase(settings: WebdavSettings): String? =
     normalizeBase(joinBase(settings.url, settings.folder).orEmpty()).urlOrNull()
 
-/** 配置是否可用。**密码留空合法** —— 部分 WebDAV 服务对局域网开放。 */
-fun webdavConfigured(settings: WebdavSettings): Boolean =
-    settings.user.isNotBlank() && webdavBase(settings) != null
+/**
+ * 三个字段都填了，而且**入口地址**能用 —— **不含文件夹**。
+ *
+ * ⚠️ 「备份文件夹」那一行用它，不能用 [webdavConfigured]：后者要求文件夹非空，
+ * 而那一页正是把文件夹选出来的地方 —— 拿它当判据，文件夹为空时那一行会被自己锁死，
+ * 用户永远选不了。
+ */
+fun webdavCredentialsFilled(settings: WebdavSettings): Boolean =
+    settings.user.isNotBlank() &&
+        settings.password.isNotBlank() &&
+        webdavBase(settings.copy(folder = "")) != null
 
-/** 「文件夹」一行的摘要。空 = 直接使用入口地址。 */
+/**
+ * 配置**填完整了**：三样都填了，且已经选好文件夹。
+ *
+ * ⚠️ **这只是「填完了」，不是「连得上」。** 连接不预检 —— 真连不上的时候，
+ * 目录页 / 恢复页 / 备份结果会各自报出来（那才是错误发生的地方）。
+ * 预检一次既挡不住下一秒的断网，又会因为网络抖一下就把整块界面锁死。
+ *
+ * ⚠️ **必须有文件夹。** 备份文件不该散落在服务商的入口目录里；而且「入口地址」
+ * 那一层有的服务商根本不给写。`folder` 为空的一律不算 —— 界面上表现为
+ * 「立即备份」「从备份中恢复」灰着，出路就是去「备份文件夹」选一个。
+ */
+fun webdavConfigured(settings: WebdavSettings): Boolean =
+    webdavCredentialsFilled(settings) &&
+        settings.folder.isNotBlank() &&
+        webdavBase(settings) != null
+
+/** 「备份文件夹」那一行的摘要。空 = 还没选。 */
 fun webdavFolderLabel(folder: String): String =
-    folder.trim().trim('/').ifEmpty { "用入口地址" }
+    folder.trim().trim('/').ifEmpty { "还没选" }
 
 /** 地址是否为不安全的 `http://`。界面据此决定是否显示常驻的明文风险说明。 */
 fun isInsecureHttp(url: String): Boolean = normalizeBase(url) is BaseUrl.InsecureHttp
@@ -96,6 +120,9 @@ fun webdavUrlError(raw: String): String? =
 
 fun webdavUserError(raw: String): String? =
     if (raw.isBlank()) "账号不能为空" else null
+
+fun webdavPasswordError(raw: String): String? =
+    if (raw.isBlank()) "密码不能为空" else null
 
 /** 新建文件夹名称的长度上限。**属显示约束而非协议约束**（主流文件系统提供 255 字节）。 */
 private const val MAX_FOLDER_NAME = 64
