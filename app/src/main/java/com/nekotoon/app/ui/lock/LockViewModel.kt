@@ -42,6 +42,9 @@ internal const val MAX_ATTEMPTS = 5
  * 第 5 次错了就退出，下次进来重新从 [MAX_ATTEMPTS] 开始。持久化会把自己
  * 永久锁在 App 外面，而这个锁要防的是「手机被旁边人拿去翻」，不是防取证 ——
  * 代价和收益不成比例。
+ *
+ * ⚠️ **重置点是一次成功的验证**（凭据或指纹），不是进程重启也不是 [relock] ——
+ * 否则「错一次 → 输对进来 → 超时重新上锁」这一趟会话里会一直少一次机会。
  */
 class LockViewModel : ViewModel() {
 
@@ -114,6 +117,7 @@ class LockViewModel : ViewModel() {
             verifying = false
             clearInput()
             if (ok) {
+                attemptsLeft = MAX_ATTEMPTS
                 unlocked = true
                 return@launch
             }
@@ -130,12 +134,14 @@ class LockViewModel : ViewModel() {
     /**
      * 指纹验证通过。
      *
-     * 和输对主凭据走**同一个出口**（[unlocked]），但不扣次数 —— 指纹失败由系统
+     * 和输对主凭据走**同一个出口**（[unlocked]），失败也不扣次数 —— 指纹失败由系统
      * 自己管（连续失败会临时锁定），不该和「密码错了几次」混在一个计数器里。
+     * 但成功**要复位**：进来的人已经验明正身，没有理由留着之前错的那几次。
      */
     fun onBiometricSuccess() {
         clearInput()
         error = null
+        attemptsLeft = MAX_ATTEMPTS
         unlocked = true
     }
 
@@ -148,7 +154,7 @@ class LockViewModel : ViewModel() {
      * 重新上锁。由宿主在「离开超过 1 分钟又回来」时调用。
      *
      * 次数**不重置** —— 同一次前台会话里反复超时回来，不该把机会刷新掉。
-     * 真正的重置点是进程重启（这个 VM 重建）。
+     * 重置点是成功解锁（见 [submit] / [onBiometricSuccess]），这里不动它。
      */
     fun relock() {
         unlocked = false

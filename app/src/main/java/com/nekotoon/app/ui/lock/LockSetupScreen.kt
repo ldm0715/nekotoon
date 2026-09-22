@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,8 @@ private enum class Stage {
  *
  * ⚠️ **已设置过时必须先验证原凭据** —— 否则持有已解锁设备者可直接进入设置关闭该锁；
  * 连续失败 5 次退出本页。整个流程仅在最后一步落盘。
+ * **保存成功后停在本页**（退回「选择解锁方式」）—— 紧接着常要做的是开指纹，
+ * 弹回设置首页会逼用户重进一次、再验一遍旧凭据。
  * 返回键（顶栏箭头与系统键同源）先把流程往回退一步，退到「选择方式」再按才离开本页。
  *
  * @param current 当前凭据；`null` 表示尚未设置。
@@ -101,6 +104,10 @@ fun LockSetupScreen(
      */
     var pendingEnable by remember { mutableStateOf(false) }
     val lockEnabled = current != null || pendingEnable
+
+    // 凭据一旦落地，临时标记就该交还 —— 保存成功后停在本页，若它还留着 true，
+    // 在同一趟会话里回头关掉锁时 `lockEnabled` 会靠它撑着，开关卡在打开位置。
+    LaunchedEffect(current) { if (current != null) pendingEnable = false }
 
     /** 正在计算哈希。PBKDF2 为同步阻塞，期间需阻止重复提交。 */
     var verifying by remember { mutableStateOf(false) }
@@ -168,6 +175,12 @@ fun LockSetupScreen(
                 if (secret == firstSecret) {
                     // 哈希在 SettingsViewModel 中计算，已切换至 `Dispatchers.Default`
                     onSave(method, secret)
+                    // 落盘是异步的，这里不等待：退回方式列表，选中态随后由 `current`
+                    // 随 DataStore 回流补上（几十毫秒），不值得为它加一层「保存中」。
+                    firstSecret = null
+                    clearInput()
+                    error = null
+                    stage = Stage.CHOOSE
                 } else {
                     // 不一致时退回第一步：仅清除确认输入会使用户无法判断出错的是哪一遍
                     clearInput()
