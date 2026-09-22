@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.db.QueueRow
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.di.AppContainer
@@ -48,6 +49,17 @@ data class DownloadsUiState(
         get() = queue.count { it.download.aid in selected && it.download.status.canStart }
 
     val allSelected: Boolean get() = queue.isNotEmpty() && selected.size == queue.size
+
+    /** 正在下载的条数。顶部那条读数用它，见 `DownloadsSummaryBar`。 */
+    val runningCount: Int get() = queue.count { it.download.status == DownloadStatus.RUNNING }
+
+    /**
+     * 队列里除「下载中」以外的条数（排队中 / 等待 / 失败 / 已取消）。
+     *
+     * ⚠️ 直接用减法而不是再数一遍：两个桶加起来必须恒等于 [queue] 的条数，
+     * 否则顶部读数会和列表对不上。
+     */
+    val waitingCount: Int get() = queue.size - runningCount
 }
 
 class DownloadsViewModel(private val container: AppContainer) : ViewModel() {

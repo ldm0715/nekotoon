@@ -344,6 +344,11 @@ wnacgReader/
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
         │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；
         │           │                        筛选**只有 M3 FilterChip 一条路径**）
+        │           │                      CountPill ★（工具条上的读数胶囊，中性不可点；
+        │           │                        可点的同一颗 CountPillButton —— 两者共用外壳，
+        │           │                        免得几何各漂 1dp）
+        │           │                      GoCached ★（LocalGoCached：切到书架 tab **并落到
+        │           │                        「已缓存」列**，两件事合成一个动作，同 LocalGoHome）
         │           │                      SegmentedButton ★（CapsuleSegmentedButton，
         │           │                        建在 Expressive 的 ToggleButton 上）
         │           │                      RouteListItem · WorkSafe ★ · WorkModeDialog ★
@@ -368,9 +373,13 @@ wnacgReader/
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
         │           │                        找/管弹层：点一行 = 切分组，`⋯` = 重命名/删除）
-        │           ├── downloads/         DownloadsScreen（平时**只剩一列队列卡片**，见 queue-actions-dial.md）
+        │           ├── downloads/         DownloadsScreen（顶端一条常驻读数，其余是一列队列卡片，
+        │           │                        见 downloads-summary-bar.md）
+        │           │                      DownloadsSummaryBar ★ 顶部那条：左边 [↓N] [⌛M] 两颗读数
+        │           │                        胶囊（字形与逐行状态同源）、右边「已缓存 →」入口；
+        │           │                        **与 SelectionToolbar 共用同一槽位、互斥显示（恒 56dp）**
         │           │                      QueueActionsMenu ★ 右下角浮起舱（全部开始 / 全部暂停 / 多选），
-        │           │                        仅「队列非空且非多选态」出现；多选态才挂 SelectionToolbar
+        │           │                        仅「队列非空且非多选态」出现
         │           │                      行 = 封面 + 标题 + [状态图标] 状态·体积 + 进度条 + 一对按钮
         │           │                      ⚠️ 行会因状态重排而换位，靠 Modifier.animateItem() + key
         │           │                      DownloadsViewModel · DownloadsUiState

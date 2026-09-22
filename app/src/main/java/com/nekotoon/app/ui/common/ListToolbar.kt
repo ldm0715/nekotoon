@@ -42,7 +42,10 @@ import com.nekotoon.app.ui.theme.glassSolidBorder
 /**
  * 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。
  *
- * 值以 [Sizes.ToolbarHeight] 为准，这里只是别名 —— `ui/common` 之外的下载页仍在用这个名字。
+ * 值以 [Sizes.ToolbarHeight] 为准，这里只是 `ui/common` 内部几个工具条形态共用的别名
+ * （[ListToolbar] / `SelectionToolbar` / `SearchBar`）。**`ui/common` 之外的件一律直接写
+ * [Sizes.ToolbarHeight]** —— 下载页那条 `DownloadsSummaryBar` 就是这么写的，
+ * 它和 `SelectionToolbar` 是靠「同高 56dp」这条约定对齐的，不经这个别名。
  */
 internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
 

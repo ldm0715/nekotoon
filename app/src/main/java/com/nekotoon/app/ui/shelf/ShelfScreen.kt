@@ -55,7 +55,14 @@ import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.theme.Spacing
 
+/**
+ * ⚠️ 这三个字符串是内层 `HorizontalPager` 的 **key**（本文件 `:360` 的
+ * `key = { SHELF_TABS[it] }`），改一个字都会清掉那一列保存的滚动位置。
+ */
 private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
+
+/** 「已缓存」那一列。**从 [SHELF_TABS] 反查**，下标会随 tab 增删漂移，别写死数字。 */
+internal val SHELF_CACHED_TAB: Int = SHELF_TABS.indexOf("已缓存")
 
 /**
  * 待确认的批量操作。
@@ -109,6 +116,12 @@ private data class PendingDelete(val kind: DeleteKind, val aids: List<Long>)
  *
  * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
  * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
+ *
+ * ## 内层列可以被**外部**点名切
+ *
+ * 下载页那条「已缓存」入口要落到这里的第三列。请求从 `ShelfViewModel.tabRequest` 来、
+ * 在本页消费（那条路 `LocalGoCached` 是入口），切法是 [TabPager.jumpTo] 而不是 `select` ——
+ * 请求到达时本页还在屏外，切换不该被看见。
  */
 @Composable
 fun ShelfScreen(
@@ -121,6 +134,17 @@ fun ShelfScreen(
     // 内部三个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
     // 点 tab、手滑、`visited` 门禁三件事全收在 `TabPager` 里，首页用的是同一套。
     val tabPager = rememberTabPager(SHELF_TABS.size)
+
+    // 外部点名切列（下载页那枚「已缓存」）。**必须消费**，否则用户手滑换列之后
+    // 转屏 / 重建时会被重放拽回来 —— 见 `ShelfViewModel.tabRequest`。
+    val tabRequest by viewModel.tabRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(tabRequest?.id) {
+        val target = tabRequest?.index ?: return@LaunchedEffect
+        // 瞬移而不是 [TabPager.select]：请求到达时本页还在屏外，切换不该被看见，
+        // 更不该和外层切 tab 的转场各滑一次。
+        tabPager.jumpTo(target)
+        viewModel.consumeTabRequest()
+    }
 
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()

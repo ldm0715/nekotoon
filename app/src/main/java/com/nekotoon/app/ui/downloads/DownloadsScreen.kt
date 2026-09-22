@@ -53,6 +53,7 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.lightButtonBorder
 import com.nekotoon.app.ui.common.SecondaryButton
+import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -79,11 +80,14 @@ import kotlinx.coroutines.flow.filter
  * 所以这里没有「已下载 / 未下载」的分栏：**能出现在这一页的本来就是未下载的**，
  * 分栏等于给自己出一个永远空一半的选择题。
  *
- * ## 没有页面标题，也没有常驻工具条
+ * ## 没有页面标题，但顶部有一条常驻的读数
  *
- * 大标题去掉了：底部导航的胶囊已经写着「下载」。整页操作（全部开始 / 全部暂停 /
- * 多选）收进右下角的 `QueueActionsMenu`，队列为空时整舱不出现 —— 于是这一页平时
- * **只剩一列卡片**。
+ * 大标题去掉了：底部导航的胶囊已经写着「下载」。整页操作（全部开始 / 全部暂停 / 多选）
+ * 收进右下角的 `QueueActionsMenu`，队列为空时整舱不出现。
+ *
+ * 顶端那一条（`DownloadsSummaryBar`：队列读数 + 已缓存入口）**常驻**，理由不是「多显示点信息」，
+ * 而是**多选态要能在同一个槽位原地替换**：`SelectionToolbar` 与它同高（56dp），
+ * 互斥显示时整页零位移。队列空了它也不撤（那时右边那枚恰恰最有用）。
  *
  * ⚠️ 「加入队列 ≠ 开始下载」那句说明**也一起删了**。详情页那个开关只把书写进队列
  * （状态 `PAUSED`），要在这里点「开始」才真跑。现在靠列表里逐行的开始 / 暂停按钮
@@ -104,6 +108,10 @@ fun DownloadsScreen(
     // 拿到的是 AppNav 覆写过的那一份，会先 pop 掉二级页再切 tab —— 见 `LocalGoHome`。
     val goHome = LocalGoHome.current
     val notify = LocalNotifier.current
+
+    // 顶部那条右边的入口。与 `goHome` 同一形态 —— 两件事（切 tab、弹掉二级页）
+    // 都收在 `AppNavHost` 的那一处实现里，本页签名不用多一个参数（它有两个调用点）。
+    val goCached = LocalGoCached.current
 
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
     var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
@@ -143,8 +151,12 @@ fun DownloadsScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        // 平时**没有顶部条**：大标题删了，那三个动作收进了浮起舱。只有多选态才需要这一条
-        // —— 它和书架两列共用同一个（`SelectionChrome`）。
+        // 顶端这一格**恒占 56dp**：平时是队列读数 + 已缓存入口，多选态换成下面这条工具栏。
+        //
+        // ⚠️ **两个形态互斥、共用这一个槽位，不许叠起来**：叠起来 = 进多选时下面的列表整条
+        // 下移 56dp（`Box(weight(1f))` 的上沿就是列表的基准），而且空态会被 `StateLayout` 的
+        // 窗口居中补偿再顶一下，两头都在动。互斥则槽位高度一字不变，列表和空态一个像素都不动。
+        // 这也是 `SelectionToolbar` 那句「同构替换」唯一正确的用法。
         if (state.selecting) {
             SelectionToolbar(
                 selectedCount = state.selectedCount,
@@ -152,10 +164,18 @@ fun DownloadsScreen(
                 onToggleSelectAll = viewModel::toggleSelectAll,
                 onExit = { viewModel.setSelecting(false) },
             )
+        } else {
+            DownloadsSummaryBar(
+                runningCount = state.runningCount,
+                waitingCount = state.waitingCount,
+                onGoCached = goCached,
+            )
         }
 
         Box(Modifier.weight(1f)) {
             if (state.queue.isEmpty()) {
+                // ⚠️ 必须仍然直接挂在这个 `Box` 下：`StateLayout` 靠 `positionInWindow()`
+                // 把自己补成**窗口居中**（见它的注释），中间多一层容器测量基准就变了。
                 EmptyBox(
                     icon = Icons.Outlined.CloudDownload,
                     title = "队列是空的",
@@ -172,9 +192,12 @@ fun DownloadsScreen(
                     // 钮离底 12 + 钮高 48 + 一点呼吸。展开态会盖住最后两行 —— 浮层的正常行为，
                     // 那时用户在操作菜单，不在看那两行；按展开态留会让底部常年空掉一大块。
                     // 再加一层底栏浮层压住的高度（二级页里是 0）。
+                    //
+                    // 顶部 8 而不是 16：上面那条读数自己下面已留了 8dp（它 48dp 的行里
+                    // 32dp 的胶囊上下各 8），合起来才是「胶囊上 16 / 下 16」—— 同 `ListToolbar`。
                     contentPadding = PaddingValues(
                         start = Spacing.lg,
-                        top = Spacing.lg,
+                        top = Spacing.sm,
                         end = Spacing.lg,
                         bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm +
                             LocalBottomBarOverlap.current,

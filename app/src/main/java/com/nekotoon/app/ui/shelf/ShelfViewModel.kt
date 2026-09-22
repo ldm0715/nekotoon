@@ -28,6 +28,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * 一次「切到书架某一列」的请求，见 [ShelfViewModel.tabRequest]。
+ *
+ * [id] 单调递增 —— 消费端拿它当 `LaunchedEffect` 的 key，同 `ReaderViewModel.SeekRequest`。
+ * 只有下标而 id 不变的话，连着两次跳到同一列会被 `StateFlow` 的相等性去重吞掉。
+ */
+data class ShelfTabRequest(val id: Long, val index: Int)
+
 class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     private val library: LibraryRepo = container.libraryRepo
@@ -60,6 +68,32 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     val memberships: StateFlow<Map<Long, Set<Long>>> = library.observeMemberships()
         .map { rows -> rows.groupBy({ it.aid }, { it.groupId }).mapValues { (_, v) -> v.toSet() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * 一次「切到书架某一列」的外部请求。由下载页那枚「已缓存」投递（见 `LocalGoCached`）。
+     *
+     * 形态与 `ReaderViewModel.SeekRequest` 同源（`StateFlow<Request?>` + 单调递增 `id`），
+     * 但**多了一步消费**，这一点和它不同：`SeekRequest` 重放无害（新阅读器的起始页恰好就是它，
+     * 等于空操作），而这条**没有那个性质** —— 用户到了已缓存之后手滑回「收藏」，
+     * 此时转屏 / Activity 重建会让 `LaunchedEffect` 重放，把他从收藏又拽回已缓存。
+     *
+     * 放 ViewModel 而不是 `remember`：VM 重建即请求消失，冷启动与重建两种重放一起解决。
+     *
+     * ⚠️ 依赖 `AppNavHost` 顶层那个 `viewModel(...)` 与本页拿到的是**同一个实例**
+     * （`LocalViewModelStoreOwner` 是 Activity、按类名做 key，同 `Routes.DOWNLOADS_PAGE`
+     * 那条注释记的契约）。这条断了，症状是「按钮点了没反应」。
+     */
+    private var tabRequestId = 0L
+    private val _tabRequest = MutableStateFlow<ShelfTabRequest?>(null)
+    val tabRequest: StateFlow<ShelfTabRequest?> = _tabRequest.asStateFlow()
+
+    fun requestTab(index: Int) {
+        _tabRequest.value = ShelfTabRequest(++tabRequestId, index)
+    }
+
+    fun consumeTabRequest() {
+        _tabRequest.value = null
+    }
 
     /** 弹层的行，已含合成的「全部」与「未分组」。 */
     val groups: StateFlow<List<FavoriteGroupItem>> =

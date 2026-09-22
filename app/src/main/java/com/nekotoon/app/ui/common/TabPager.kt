@@ -67,14 +67,14 @@ class TabPager internal constructor(
      */
     val visited: List<Int> get() = visitedPages
 
-    /** 当前 tab，见类注释。**只读**，写入口只有 [select] 和手滑。 */
+    /** 当前 tab，见类注释。**只读**，写入口只有 [select] 与 [jumpTo]，以及手滑。 */
     var index by mutableIntStateOf(pager.currentPage)
         private set
 
     private var switchJob: Job? = null
 
     /**
-     * 点 tab。**唯一的写入口**。
+     * 点 tab。**唯一的带动画的写入口**。
      *
      * 顺序是有意的：先把 [index] 和 `visited` 落定，再启动动画 ——
      * 目标页要在动画开始前就组合好，否则顿挫会落在动画中途。
@@ -85,6 +85,23 @@ class TabPager internal constructor(
         index = target
         switchJob?.cancel()
         switchJob = scope.launch { pager.switchTo(target) }
+    }
+
+    /**
+     * 切到 [target]，**不带动画**。给「从别的页面跳进来」用 —— 那时这一页还在屏外，
+     * 用户看不到这次切换，动画只会和外层那个转场打架（两层各滑一次，内层还比外层晚收尾）。
+     * 瞬移之后的效果是「这一页滑进来时本来就在那一列」，等于切换从头到尾没被看见。
+     *
+     * ⚠️ 其余逐字同 [select]：[markVisited] 不能漏（少了它，目标页会以空 `Box` 被滑进来，
+     * 用户看到一片空白），`switchJob` 也照旧要 cancel 并占位，否则 collector 会把这次
+     * `currentPage` 变化当成「路过」而丢掉。
+     */
+    fun jumpTo(target: Int) {
+        if (target == index) return
+        markVisited(target)
+        index = target
+        switchJob?.cancel()
+        switchJob = scope.launch { pager.scrollToPage(target) }
     }
 
     /** 登记某一页「访问过」。 */

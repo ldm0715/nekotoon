@@ -88,6 +88,7 @@ import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -107,6 +108,7 @@ import com.nekotoon.app.ui.settings.SettingsDetailScreen
 import com.nekotoon.app.ui.settings.SettingsScreen
 import com.nekotoon.app.ui.settings.SettingsSection
 import com.nekotoon.app.ui.settings.SettingsViewModel
+import com.nekotoon.app.ui.shelf.SHELF_CACHED_TAB
 import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
@@ -233,6 +235,9 @@ private val TABS = listOf(
 
 /** [TABS] 里「首页」那一页的下标，返回键要回到它。 */
 private const val HOME_PAGE = 0
+
+/** [TABS] 里「书架」那一页的下标。下载页右端那枚「已缓存」要切到它。 */
+private const val SHELF_PAGE = 1
 
 /**
  * 二级页的转场：**从右侧短距离推入**。
@@ -404,6 +409,15 @@ fun AppNavHost(
         viewModel(factory = SettingsViewModel.factory(container))
 
     /**
+     * ⚠️ **必须与 pager 里那一页拿到的是同一个实例**（`viewModel()` 的作用域是 Activity、
+     * 按类名做 key —— 同 [Routes.DOWNLOADS_PAGE] 那条注释记的契约）。这里建一次、下面一处共用。
+     *
+     * 依赖它的是 `LocalGoCached`：那个动作要把「切到已缓存列」的请求投到**书架真正在用的**
+     * 那个 VM 上。这条契约断了，症状是「按钮点了没反应」（请求投进了一个没人读的 VM）。
+     */
+    val shelfViewModel: ShelfViewModel = viewModel(factory = ShelfViewModel.factory(container))
+
+    /**
      * 全 App 唯一一条提示条（`AppSnackbarHost`）。发送入口经 [LocalNotifier] 下发。
      *
      * ⚠️ 宿主与发送都建在**这一层**、不建在页面里：像「就用这个文件夹」这种点完立刻
@@ -537,6 +551,17 @@ fun AppNavHost(
             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
         },
         LocalNotifier provides notifier,
+        // 下载页右端那枚「已缓存」。**三件事缺一不可**（同上面 LocalGoHome 那句「两件事都要做」）：
+        //   ① 告诉书架落到「已缓存」那一列 —— 它自己的内层 pager 不在这一层，够不着，
+        //      所以只能把请求投给它的 ViewModel；
+        //   ② 弹掉所有二级页 —— 影子路由（设置 → 存储 → 去下载页管理）那条路上，
+        //      少了它就会「切了 tab 但二级页还压在上面」= 点了没反应；tab 层它是 no-op；
+        //   ③ 切到书架 tab。
+        LocalGoCached provides {
+            shelfViewModel.requestTab(SHELF_CACHED_TAB)
+            navController.popBackStack(Routes.SHELL, inclusive = false)
+            scope.launch { pagerState.switchTo(SHELF_PAGE) }
+        },
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层）在下
@@ -592,7 +617,8 @@ fun AppNavHost(
 
                         1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
                             ShelfScreen(
-                                viewModel = viewModel(factory = ShelfViewModel.factory(container)),
+                                // 与这一层那一个共用实例，见上面的注释
+                                viewModel = shelfViewModel,
                                 imgDomains = imgDomains,
                                 onOpenDetail = { navController.navigate(Routes.detail(it)) },
                                 // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
