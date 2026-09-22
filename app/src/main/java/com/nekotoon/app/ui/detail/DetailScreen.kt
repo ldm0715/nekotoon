@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.AlbumCover
+import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.ErrorBox
@@ -219,7 +219,7 @@ fun DetailScreen(
             }
         }
 
-        SnackbarHost(
+        AppSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

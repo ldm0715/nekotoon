@@ -324,6 +324,9 @@ wnacgReader/
         │           │                        RowAction / RowActionBar）
         │           │                      LibraryIds ★（LocalLibraryIds：全 App 一份的本地状态）
         │           │                      ReaderPageImage ★（页图唯一入口，失败退避重试 + 等待提示）
+        │           │                      AppSnackbar ★（提示条唯一入口：**不走 M3 默认的
+        │           │                        `inverseSurface`** —— 那是全 App 唯一不听色板的浮面，
+        │           │                        浅色主题下弹深色块、深色主题下弹亮色块）
         │           │                      AppTopBar · Buttons · SettingsCard
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
         │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；

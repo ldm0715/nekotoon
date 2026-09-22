@@ -105,17 +105,6 @@ internal fun ShareSheet(
                     }
                 }
             }
-
-            Text(
-                text = "点任意一项复制到剪贴板",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(
-                    start = Spacing.lg,
-                    end = Spacing.lg,
-                    top = Spacing.lg,
-                ),
-            )
         }
     }
 }
