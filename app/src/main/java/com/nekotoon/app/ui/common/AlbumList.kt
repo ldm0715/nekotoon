@@ -61,9 +61,8 @@ private const val LOAD_MORE_THRESHOLD = 5
  * ┌────────┬────────────────────────────────────┐
  * │        │ 标题（14sp SemiBold，固定两行）        │
  * │▒ 封面 ▒ │ 24P · 收藏：2734 · 上传：2024-09-17  │
- * │▒[同人誌]│ ▓▓▓░░░░░░（有进度才画，槽位恒定占位）  │
- * │        │ [ 收藏 ]   [ 下载 ]                  │
- * └────────┴────────────────────────────────────┘
+ * │▒[同人誌]│ [ 收藏 ]   [ 下载 ]                  │
+ * └────────┴▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░┘ ← 有进度才画，从封面右缘铺到底
  * ```
  *
  * ## 缩略图出血贴死卡片左上角
@@ -71,10 +70,32 @@ private const val LOAD_MORE_THRESHOLD = 5
  * 行内**没有**左 / 上 / 下内边距，缩略图左上的圆角由卡片自己的 `clip` 提供
  * （所以它不再自己 `clip(AppShapes.Cover)`，否则右上 / 右下会各自再圆一圈）。
  *
- * ⚠️ **代价是缩略图同时也是卡片的最小高度**：右栏内容必须塞进它的 133dp。
- * 文字列上下内边距（`sm`）、元素间距（`xs`）、进度槽（[Sizes.ProgressSlot]）
- * 三个数是一组算出来的，动一个就会让卡片被文字撑高、缩略图下方露出一条卡片底色。
- * 系统字号超过约 1.15 倍时这条不再成立，是**已知边界**。
+ * ⚠️ **代价是缩略图同时也是卡片的最小高度**：右栏的内容必须塞进它的 133dp
+ * （= [Sizes.ThumbRowHeight]）。右栏宽 239dp、内容高 120dp，两者都是算出来的：
+ *
+ * ```
+ * 右栏宽 = 卡片 363 − 缩略图 100 − 间隔 12 − 行右边距 12
+ * 内容高 = 上下内边距 8×2 + 标题 40 + 元信息 16 + 按钮 32 + 元素间隙 8×2
+ * ```
+ *
+ * 余下那 13dp 是**给系统字号放大的余量**，不是可以随便花掉的空间：字放大到约
+ * 1.15 倍以上时卡片就会被文字撑高、缩略图下方露出一条卡片底色，是**已知边界**。
+ *
+ * ## 进度条不在内容流里
+ *
+ * 它挂在**卡片这一层**（Surface 内容外面那个 `Box`），`align(BottomStart)` +
+ * `fillMaxWidth()` 横铺底边、右端由卡片的 `clip` 收口，**不占一行**。
+ * 早先它是一条独立的内容带 —— 「标题 / 元信息 / 进度 / 按钮」四条带各隔 4dp
+ * 堆在 133dp 里，挤得不透气；而且分类 / 排行 / 搜索页每一行都在为一条永远不会
+ * 画的进度条占着 12dp 的空带。
+ *
+ * ⚠️ **起点是封面的右缘（`start = ThumbRowTall`），不是卡片的左缘**：
+ * 卡片底边的左 100dp 是封面，铺过去就是压在图片上，而它用的是主题色
+ * （不是封面叠加物那套固定黑白），浅色封面上读不出来。
+ *
+ * 搬出来之后省下的 8dp 全部还给元素间隙（`xs` → `sm`），总高仍是 120dp ——
+ * 观感松了，字号放大的边界一点没动。网格卡片那边**不动**：那张卡的文字区只有
+ * 标题 + 一条进度线，本来就不挤，见 `AlbumCard`。
  *
  * ## 和网格卡片共用一套语言
  *
@@ -106,7 +127,7 @@ private const val LOAD_MORE_THRESHOLD = 5
  * @param meta 底部那行元信息，段之间由 [MetaLine] 用 ` · ` 拼起来。
  *   **返回 `null` 或空列表都表示「我不提供」** —— 两种都回落到 [defaultAlbumMeta]；
  *   回落之后仍为空则整行不渲染。
- * @param progress 阅读进度 `0f..1f`。非 `null` 就在元信息行下面画一条。
+ * @param progress 阅读进度 `0f..1f`。非 `null` 就横铺一条在**卡片底边**上（不占内容流）。
  * @param onLongClick 同 [AlbumCard]：**按 tab 变意思**的次要动作，标签取通用的
  *   [LONG_CLICK_LABEL]。用的是**没有 `onClick` 的 `Surface`** 自己挂
  *   `combinedClickable`，`clip` 必须在它之前。
@@ -233,91 +254,100 @@ fun AlbumRow(
             MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            // 默认 Top 对齐：缩略图出血贴死在左上角，文字列从卡片上边缘往下排。
-            verticalAlignment = Alignment.Top,
-        ) {
-            AlbumCover(
-                coverUrl = coverUrl(album.cover, imgDomains),
-                albumId = album.id,
-                // 缩略图不大，占位图标要跟着缩，否则会顶满整格
-                iconSize = Sizes.IconRow,
-                favorite = showFavoriteBadge && album.id in ids.favorites,
-                cached = album.id in ids.cached,
-                queued = album.id in ids.queued,
-                // `Sizes.BadgeList` 的 16dp 下两个并排 16 + 4 + 16 = 36dp，
-                // 正好是缩略图宽度的一半以内。选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
-                badgeSize = Sizes.BadgeList,
-                selected = selected,
-                // 类别压在缩略图**右上角** —— **和网格卡片是同一套语言**（页码左上 / 类别右上 /
-                // 分组左下 / 状态角标右下）。它替代了原来右栏里那行类别文字：那条既和这里的
-                // 胶囊重复，又让列表看起来像另一个 App。
-                topEnd = album.category.ifBlank { "未分类" },
-                // ⚠️ 不自己 `clip(AppShapes.Cover)`：圆角唯一的来源是卡片那层 `clip(shape)`，
-                // 否则缩略图右上 / 右下会各自再圆一圈，中间那道直角反而露出来。
-                // 出血贴死左上角，行内没有左 / 上 / 下内边距 —— 高度预算见 KDoc。
-                modifier = Modifier
-                    .width(Sizes.ThumbRowTall)
-                    .aspectRatio(Sizes.CoverAspect),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    // 上下 8dp 而不是 12dp：右栏要压进缩略图的 133dp 里，
-                    // 这是核算出来的余量，不是审美偏好（见 KDoc 的高度预算）。
-                    .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
-                // ⚠️ **4dp，不是 8dp**：同上的高度预算。M3 按钮自带 8dp 上下内边距，
-                // 4dp 的 arrangement 间隙光学上并不紧。
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        // 进度条挂在**卡片这一层**，不在右栏里 —— 它要横跨整张卡片的底边，
+        // 从卡片的左圆角一直铺到右圆角（两端由卡片自己的 `clip` 收口）。
+        Box {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                // 默认 Top 对齐：缩略图出血贴死在左上角，文字列从卡片上边缘往下排。
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    text = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                    // 和网格卡片的标题**同一档**：同一个 App 里「作品标题」不该因为
-                    // 形态不同而大一号小一号。
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    // ⚠️ `minLines = 2`：标题占满两行，**行高才会恒定**。
-                    // 只给 `maxLines` 的话，一行标题的行会比两行的矮一截。
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                AlbumCover(
+                    coverUrl = coverUrl(album.cover, imgDomains),
+                    albumId = album.id,
+                    // 缩略图不大，占位图标要跟着缩，否则会顶满整格
+                    iconSize = Sizes.IconRow,
+                    favorite = showFavoriteBadge && album.id in ids.favorites,
+                    cached = album.id in ids.cached,
+                    queued = album.id in ids.queued,
+                    // `Sizes.BadgeList` 的 16dp 下两个并排 16 + 4 + 16 = 36dp，
+                    // 正好是缩略图宽度的一半以内。选中标记也用这个尺寸（`AlbumCover` 里同一个 `badgeSize`）
+                    badgeSize = Sizes.BadgeList,
+                    selected = selected,
+                    // 类别压在缩略图**右上角** —— **和网格卡片是同一套语言**（页码左上 / 类别右上 /
+                    // 分组左下 / 状态角标右下）。它替代了原来右栏里那行类别文字：那条既和这里的
+                    // 胶囊重复，又让列表看起来像另一个 App。
+                    topEnd = album.category.ifBlank { "未分类" },
+                    // ⚠️ 不自己 `clip(AppShapes.Cover)`：圆角唯一的来源是卡片那层 `clip(shape)`，
+                    // 否则缩略图右上 / 右下会各自再圆一圈，中间那道直角反而露出来。
+                    // 出血贴死左上角，行内没有左 / 上 / 下内边距 —— 高度预算见 KDoc。
+                    modifier = Modifier
+                        .width(Sizes.ThumbRowTall)
+                        .aspectRatio(Sizes.CoverAspect),
                 )
 
-                // 一段都没有时**整行不渲染** —— 渲染一条空的 `Text` 仍会吃掉
-                // 一行高度。书架的作品来自本地库，这几个字段一个都没有，一定会走到这一支。
-                if (metaItems.isNotEmpty()) {
-                    MetaLine(metaItems)
-                }
-
-                // 进度槽**无条件占位**（和网格卡同一条规则）—— 让槽位跟着进度出现或消失，
-                // 同一列里就会出现两种行高，滚起来看着就是没对齐。
-                Box(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Sizes.ProgressSlot),
+                        .weight(1f)
+                        // 上下 8dp 而不是 12dp：右栏要压进缩略图的 133dp 里，
+                        // 这是核算出来的余量，不是审美偏好（见 KDoc 的高度预算）。
+                        .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
+                    // 8dp：进度条搬出内容流之后，三个元素之间放得下 `sm` 了 ——
+                    // 这正是「这一列太挤」的解药，**别退回 `xs`**。
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                            // 中性色。默认的 primary 一屏十几条会把强调色摊薄。
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // ⚠️ 默认轨道色是 `surfaceVariant`，而本主题把它**映射成了卡片色**
-                            // （浅色下就是白），轨道在卡面上等于隐形。换成 `outlineVariant`。
-                            trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        )
+                    Text(
+                        text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                        // 和网格卡片的标题**同一档**：同一个 App 里「作品标题」不该因为
+                        // 形态不同而大一号小一号。
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        // ⚠️ `minLines = 2`：标题占满两行，**行高才会恒定**。
+                        // 只给 `maxLines` 的话，一行标题的行会比两行的矮一截。
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    // 一段都没有时**整行不渲染** —— 渲染一条空的 `Text` 仍会吃掉
+                    // 一行高度。书架的作品来自本地库，这几个字段一个都没有，一定会走到这一支。
+                    if (metaItems.isNotEmpty()) {
+                        MetaLine(metaItems)
+                    }
+
+                    // 行尾的动作按钮。**多选态下一律不渲染** ——
+                    // 选中行的底色也是 `secondaryContainer`，按钮会融进底色；
+                    // 而且多选态下「点行 = 勾选」，整屏只该有一套操作。
+                    if (selected == null) {
+                        RowActionBar(rowActions)
                     }
                 }
+            }
 
-                // 行尾的动作按钮。**多选态下一律不渲染** ——
-                // 选中行的底色也是 `secondaryContainer`，按钮会融进底色；
-                // 而且多选态下「点行 = 勾选」，整屏只该有一套操作。
-                if (selected == null) {
-                    RowActionBar(rowActions)
-                }
+            // 阅读进度。**不占内容流**：横铺在卡片底边上，省掉原来那一整条
+            // 「槽 + 两条缝」（12dp），而且没进度的行连这条线都不存在
+            // （分类 / 排行 / 搜索页每一行都不传进度，那边本来占的是一条空带）。
+            //
+            // ⚠️ **起点贴封面的右缘，不是卡片的左缘。**
+            // 铺满整张卡就会横穿封面 —— 那 100dp 上它压在图片上，用的是主题色
+            // （不是封面叠加物那套固定黑白），压在浅色封面上读不出来；而且它正好
+            // 从封面左下角的体积 / 分组胶囊底下穿过去。
+            // 右端则**不加内边距**，让它一直铺到卡片右缘、由圆角收口。
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = Sizes.ThumbRowTall)
+                        .height(Sizes.ProgressSlot),
+                    // 中性色。默认的 primary 一屏十几条会把强调色摊薄。
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // ⚠️ 默认轨道色是 `surfaceVariant`，而本主题把它**映射成了卡片色**
+                    // （浅色下就是白），轨道在卡面上等于隐形。换成 `outlineVariant`。
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
         }
     }

@@ -225,113 +225,117 @@ private fun CachedRow(
             MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
-        // 缩略图出血贴死卡片左上角，行内没有左 / 上 / 下内边距 ——
-        // 高度预算见 `AlbumRow` 的 KDoc，三处列表行是同一个形状。
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            verticalAlignment = Alignment.Top,
-        ) {
-            AlbumCover(
-                coverUrl = coverUrl(item.cover, imgDomains),
-                albumId = item.aid,
-                iconSize = Sizes.IconRow,
-                // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
-                selected = selected,
-                // 收藏角标（右下角）。**不带 `cached`** —— 这一列每本都是下完的，
-                // 给每张封面挂一个 ⬇✓ 才是纯噪声（同网格卡片的 `showDownloadBadge = false`）。
-                favorite = item.aid in favorites,
-                // 类别压在缩略图底部 —— 和网格卡片、别的列表行是同一套语言。
-                // `null`（库里没有这一列的值）时**整块不显示**，不是「未分类」。
-                topEnd = category?.takeIf { it.isNotBlank() },
-                // 体积压在缩略图**左下角**。原来它挤在右栏那行元信息里
-                // （「N 页 · 12.3 MB · 下载：日期」），把最后那个日期顶出去了 ——
-                // 元信息行是一条 `bodySmall` 单行省略，三段里最长的那段先被吃掉。
-                // 放到封面上之后右栏只剩两段，日期回到了它该在的位置。
-                //
-                // ⚠️ 左下角同时是**多选标记**的位置，两个是并排的（标记在最左，
-                // 胶囊跟在它右边）—— 见 `AlbumCover` 里那条 `Row`。
-                bottomStartText = formatBytes(item.bytes),
-                // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
-                modifier = Modifier
-                    .width(Sizes.ThumbRowTall)
-                    .aspectRatio(Sizes.CoverAspect),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        // 进度条挂在**卡片这一层**（不在右栏里）—— 它要横跨整张卡片的底边，
+        // 两端由卡片自己的 `clip` 收口。见 `AlbumRow` 的说明。
+        Box {
+            // 缩略图出血贴死卡片左上角，行内没有左 / 上 / 下内边距 ——
+            // 高度预算见 `AlbumRow` 的 KDoc，三处列表行是同一个形状。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.Top,
             ) {
-                // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyMedium` + SemiBold + 两行固定）：
-                // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
-                // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
-                Text(
-                    text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                MetaLine(
-                    listOf(
-                        "${item.pageCount} 页",
-                        // 体积不在这里了 —— 它压在封面左下角（见上面 `bottomStartText`），
-                        // 就是这一行三段里最长的那段，摆在这儿会把「下载：日期」顶掉。
-                        "下载：${formatDate(item.updatedAt)}",
-                    ),
-                )
-
-                // 进度槽**无条件占位**（同 `AlbumRow`）—— 有进度 / 没进度两种行高差 4dp。
-                Box(
+                AlbumCover(
+                    coverUrl = coverUrl(item.cover, imgDomains),
+                    albumId = item.aid,
+                    iconSize = Sizes.IconRow,
+                    // 选中标记画在封面左上角，不另开一列（和列表行 / 网格卡片一致）
+                    selected = selected,
+                    // 收藏角标（右下角）。**不带 `cached`** —— 这一列每本都是下完的，
+                    // 给每张封面挂一个 ⬇✓ 才是纯噪声（同网格卡片的 `showDownloadBadge = false`）。
+                    favorite = item.aid in favorites,
+                    // 类别压在缩略图底部 —— 和网格卡片、别的列表行是同一套语言。
+                    // `null`（库里没有这一列的值）时**整块不显示**，不是「未分类」。
+                    topEnd = category?.takeIf { it.isNotBlank() },
+                    // 体积压在缩略图**左下角**。原来它挤在右栏那行元信息里
+                    // （「N 页 · 12.3 MB · 下载：日期」），把最后那个日期顶出去了 ——
+                    // 元信息行是一条 `bodySmall` 单行省略，三段里最长的那段先被吃掉。
+                    // 放到封面上之后右栏只剩两段，日期回到了它该在的位置。
+                    //
+                    // ⚠️ 左下角同时是**多选标记**的位置，两个是并排的（标记在最左，
+                    // 胶囊跟在它右边）—— 见 `AlbumCover` 里那条 `Row`。
+                    bottomStartText = formatBytes(item.bytes),
+                    // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Sizes.ProgressSlot),
-                ) {
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    }
-                }
+                        .width(Sizes.ThumbRowTall)
+                        .aspectRatio(Sizes.CoverAspect),
+                )
 
-                // 左边是这一行的**主动作**（主色实心，一屏里主色只出现在这里），
-                // 右边是破坏性动作 —— 降权成浅描边，不再和主动作抢视觉重量。
-                // 两个按钮平分列宽、各占一半、高度压在 [Sizes.ButtonRow]（同 `RowActionBar`）。
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    PrimaryButton(
-                        onClick = onOpen,
-                        modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                        contentPadding = PaddingValues(horizontal = Spacing.md),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(Sizes.IconInline),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("阅读", maxLines = 1)
-                    }
-                    SecondaryButton(
-                        onClick = onDelete,
-                        modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                        contentPadding = PaddingValues(horizontal = Spacing.sm),
-                        border = lightButtonBorder(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(Sizes.IconInline),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("删除", maxLines = 1)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
+                    // 8dp：进度条搬出内容流之后放得下的间隙，见 `AlbumRow` 的高度预算。
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyMedium` + SemiBold + 两行固定）：
+                    // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
+                    // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
+                    Text(
+                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    MetaLine(
+                        listOf(
+                            "${item.pageCount} 页",
+                            // 体积不在这里了 —— 它压在封面左下角（见上面 `bottomStartText`），
+                            // 就是这一行三段里最长的那段，摆在这儿会把「下载：日期」顶掉。
+                            "下载：${formatDate(item.updatedAt)}",
+                        ),
+                    )
+
+                    // 左边是这一行的**主动作**（主色实心，一屏里主色只出现在这里），
+                    // 右边是破坏性动作 —— 降权成浅描边，不再和主动作抢视觉重量。
+                    // 两个按钮平分列宽、各占一半、高度压在 [Sizes.ButtonRow]（同 `RowActionBar`）。
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        PrimaryButton(
+                            onClick = onOpen,
+                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
+                            contentPadding = PaddingValues(horizontal = Spacing.md),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(Sizes.IconInline),
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text("阅读", maxLines = 1)
+                        }
+                        SecondaryButton(
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                            border = lightButtonBorder(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(Sizes.IconInline),
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text("删除", maxLines = 1)
+                        }
                     }
                 }
+            }
+
+            // 阅读进度。**不占内容流**：横铺在卡片底边上，起点贴封面的右缘
+            // （不是卡片左缘），右端铺到卡片右缘由圆角收口 —— 两端理由见 `AlbumRow`。
+            if (progress != null) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = Sizes.ThumbRowTall)
+                        .height(Sizes.ProgressSlot),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
         }
     }

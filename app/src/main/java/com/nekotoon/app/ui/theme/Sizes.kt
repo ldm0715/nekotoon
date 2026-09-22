@@ -207,11 +207,27 @@ object Sizes {
     const val PageAspect = 0.72f
 
     /**
-     * 4dp：进度条的**预留槽高**，同时也是进度条本身的高度（M3 `LinearProgressIndicator`
-     * 的默认轨道高）。
+     * 133dp：**列表行**右栏的高度预算 = [ThumbRowTall] ÷ [CoverAspect]。
      *
-     * ⚠️ **有没有进度都必须占位**：网格项和列表行都是按内容定高的，
-     * 让槽位跟着进度出现或消失，同一行里两张卡的底边就会差 4dp。
+     * 缩略图出血贴死在卡片左上角，它自己就是卡片的高度来源，所以这个值没有哪处布局
+     * 代码直接读 —— 它是**改这一列时要引用的那个数字**（`ButtonRow` / `AlbumRow`
+     * 的说明都指向它）。
+     *
+     * ⚠️ 右栏内容（上下内边距 16 + 标题 40 + 元信息 16 + 按钮 32 + 两个 `sm` 缝）
+     * 合计 120dp，余下那 13dp 是**给系统字号放大的余量**，不是可以随便花掉的空间 ——
+     * 花光了字放大到 1.15 倍以上时卡片就会被文字撑高、缩略图下方露出一条卡片底色。
+     */
+    val ThumbRowHeight = ThumbRowTall / CoverAspect
+
+    /**
+     * 4dp：进度条的高度（M3 `LinearProgressIndicator` 的默认轨道高）。
+     *
+     * 两种落法：
+     * - **网格卡**：预留槽高。网格项按内容定高，**有没有进度都必须占位**，
+     *   否则同一行里两张卡的底边会差 4dp。
+     * - **列表行**：横铺在**卡片底边**上的那条线。它**不在内容流里**
+     *   （挂在卡片那一层的 `Box` 上，`align(BottomStart)` + `fillMaxWidth()`，
+     *   两端由卡片的 `clip` 收口），所以有没有进度都不影响行高。
      */
     val ProgressSlot = 4.dp
 
@@ -222,7 +238,7 @@ object Sizes {
      * 压到 32dp 之后它们退成一条窄条。宽度仍是平分列宽的，触达区也还是整条。
      *
      * ⚠️ 高度靠 `Modifier.height()` 显式盖掉 M3 的 `ButtonDefaults.MinHeight`；动它之前
-     * 先回读 `AlbumRow` 的高度预算（右栏要塞进缩略图的 133dp）。
+     * 先回读 `AlbumRow` 的高度预算（右栏要塞进 [ThumbRowHeight]）。
      */
     val ButtonRow = 32.dp
 

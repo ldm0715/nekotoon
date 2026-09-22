@@ -348,165 +348,170 @@ private fun DownloadRow(
             MaterialTheme.colorScheme.surfaceContainerLow
         },
     ) {
-        // ⚠️ 进度条和按钮都在**封面右边那一列里**，不是铺在整行下面。
+        // 进度条挂在**卡片这一层**（不在右栏里）—— 它要横跨整张卡片的底边，
+        // 两端由卡片自己的 `clip` 收口。见 `AlbumRow` 的说明。
+        //
+        // ⚠️ 按钮在**封面右边那一列里**，不是铺在整行下面。
         // 早先它们是 `Column` 里并排的兄弟：封面上一行、进度条一行、按钮一行 ——
         // 每一行都只有左半边有内容，右半边全空，而封面反而成了这一块里最小的东西。
-        // 收进文字列之后，右边那一列自成一块（标题 → 状态 → 进度 → 操作），
-        // 封面回到「这一块的配图」的位置。
+        // 收进文字列之后，右边那一列自成一块（标题 → 状态 → 操作），
+        // 封面回到「这一块的配图」的位置；进度条横铺在整张卡片的底边上。
         //
         // 缩略图出血贴死卡片左上角，行内没有左 / 上 / 下内边距 ——
         // 高度预算见 `AlbumRow` 的 KDoc，三处列表行是同一个形状。
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            verticalAlignment = Alignment.Top,
-        ) {
-            AlbumCover(
-                coverUrl = coverUrl(item.cover, imgDomains),
-                albumId = item.aid,
-                iconSize = Sizes.IconRow,
-                // ⚠️ 多选标记画在**封面左上角**，不在行首另开一列 —— 同 `AlbumRow`。
-                // 原来这里是行首一个 `Checkbox`，它把封面整体右推：
-                // 多选态和平时是两种行布局，切换时整行会横移一下。
-                // `AlbumCover` 里的标记和角标一样是自绘的小圆，不带 48dp 触达热区
-                // （整行已经是点击目标，勾选框自己不接事件）。
-                selected = if (selecting) selected else null,
-                badgeSize = Sizes.BadgeList,
-                // 收藏角标（右下角），见上面 `favorites` 那条说明。
-                favorite = item.aid in favorites,
-                // 类别压在缩略图底部 —— **和网格卡片、别的列表行是同一套语言**。
-                // 取不到就整块不显示，见参数说明。
-                topEnd = category?.takeIf { it.isNotBlank() },
-                // 体积压在缩略图**左下角**。原来它跟在状态文案后面
-                // （「下载中 5 / 20 · 12.3 MB」）—— 状态那句本身就会随进度变长，
-                // 后面再挂一个只会把「扫一眼看哪本在跑」要读的那半句先挤掉。
-                bottomStartText = item.sizeText(),
-                // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
-                modifier = Modifier
-                    .width(Sizes.ThumbRowTall)
-                    .aspectRatio(Sizes.CoverAspect),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        Box {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.Top,
             ) {
-                // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyMedium` + SemiBold + 两行固定）：
-                // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
-                // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
-                Text(
-                    text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                AlbumCover(
+                    coverUrl = coverUrl(item.cover, imgDomains),
+                    albumId = item.aid,
+                    iconSize = Sizes.IconRow,
+                    // ⚠️ 多选标记画在**封面左上角**，不在行首另开一列 —— 同 `AlbumRow`。
+                    // 原来这里是行首一个 `Checkbox`，它把封面整体右推：
+                    // 多选态和平时是两种行布局，切换时整行会横移一下。
+                    // `AlbumCover` 里的标记和角标一样是自绘的小圆，不带 48dp 触达热区
+                    // （整行已经是点击目标，勾选框自己不接事件）。
+                    selected = if (selecting) selected else null,
+                    badgeSize = Sizes.BadgeList,
+                    // 收藏角标（右下角），见上面 `favorites` 那条说明。
+                    favorite = item.aid in favorites,
+                    // 类别压在缩略图底部 —— **和网格卡片、别的列表行是同一套语言**。
+                    // 取不到就整块不显示，见参数说明。
+                    topEnd = category?.takeIf { it.isNotBlank() },
+                    // 体积压在缩略图**左下角**。原来它跟在状态文案后面
+                    // （「下载中 5 / 20 · 12.3 MB」）—— 状态那句本身就会随进度变长，
+                    // 后面再挂一个只会把「扫一眼看哪本在跑」要读的那半句先挤掉。
+                    bottomStartText = item.sizeText(),
+                    // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
+                    modifier = Modifier
+                        .width(Sizes.ThumbRowTall)
+                        .aspectRatio(Sizes.CoverAspect),
                 )
-                // 状态行：**图标 + 文案 + 体积**。
-                //
-                // 图标随状态变（见 `DownloadEntity.statusIcon`）—— 光靠文字的话
-                // 「排队中 / 等待下载 / 下载中」三个词扫过去是一片，而这一页最常见的
-                // 动作恰恰是「扫一眼看哪本在跑」。**这个图标是状态而不是装饰，
-                // 所以不跟着别处的元信息一起去掉。**
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = item.statusIcon(),
-                        contentDescription = null,
-                        tint = if (item.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier
-                            .padding(end = Spacing.xs)
-                            .size(Sizes.IconInline),
-                    )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
+                    // 8dp：进度条搬出内容流之后放得下的间隙，见 `AlbumRow` 的高度预算。
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyMedium` + SemiBold + 两行固定）：
+                    // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
+                    // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
                     Text(
-                        // 只剩状态。体积搬到封面左下角了（见上面的 `bottomStartText`）。
-                        text = item.statusText(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (item.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
+                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        minLines = 2,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-
-                // 进度槽**无条件占位**（同 `AlbumRow`）：有没有进度不影响行高，
-                // 否则同一列里有的行矮 4dp。
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Sizes.ProgressSlot),
-                ) {
-                    // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
-                    // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。
-                    if (item.status == DownloadStatus.RUNNING ||
-                        (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { item.progress },
-                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // 默认轨道色是 `surfaceVariant`，本主题把它映射成了卡片色（等于隐形）
-                            trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    // 状态行：**图标 + 文案 + 体积**。
+                    //
+                    // 图标随状态变（见 `DownloadEntity.statusIcon`）—— 光靠文字的话
+                    // 「排队中 / 等待下载 / 下载中」三个词扫过去是一片，而这一页最常见的
+                    // 动作恰恰是「扫一眼看哪本在跑」。**这个图标是状态而不是装饰，
+                    // 所以不跟着别处的元信息一起去掉。**
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = item.statusIcon(),
+                            contentDescription = null,
+                            tint = if (item.status == DownloadStatus.FAILED) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .padding(end = Spacing.xs)
+                                .size(Sizes.IconInline),
+                        )
+                        Text(
+                            // 只剩状态。体积搬到封面左下角了（见上面的 `bottomStartText`）。
+                            text = item.statusText(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (item.status == DownloadStatus.FAILED) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
 
-                // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
-                if (!selecting) {
-                    // 两个按钮走**两套**样式，但都平分列宽、各占一半：
-                    //
-                    // - 左边那个是这一行的主动作，用填充的主色。图标跟着状态走 ——
-                    //   在跑的给 ⏸（按下去是暂停），等着的给 ▶（按下去是开始）。
-                    //   只靠「暂停 / 开始」两个字区分，扫一眼分不出这行在不在跑。
-                    // - 右边是删除，是个**破坏性**动作，降权成描边 —— 一屏十几行
-                    //   各挂两个实心药丸，加起来就是一片强调色，会把它自己摊薄。
-                    //   和底部多选那一对（`SelectionActions`）是同一套分工。
-                    val running = item.status == DownloadStatus.RUNNING ||
-                        item.status == DownloadStatus.QUEUED
+                    // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
+                    if (!selecting) {
+                        // 两个按钮走**两套**样式，但都平分列宽、各占一半：
+                        //
+                        // - 左边那个是这一行的主动作，用填充的主色。图标跟着状态走 ——
+                        //   在跑的给 ⏸（按下去是暂停），等着的给 ▶（按下去是开始）。
+                        //   只靠「暂停 / 开始」两个字区分，扫一眼分不出这行在不在跑。
+                        // - 右边是删除，是个**破坏性**动作，降权成描边 —— 一屏十几行
+                        //   各挂两个实心药丸，加起来就是一片强调色，会把它自己摊薄。
+                        //   和底部多选那一对（`SelectionActions`）是同一套分工。
+                        val running = item.status == DownloadStatus.RUNNING ||
+                            item.status == DownloadStatus.QUEUED
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        PrimaryButton(
-                            onClick = if (running) onPause else onStart,
-                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                            contentPadding = PaddingValues(horizontal = Spacing.md),
-                        ) {
-                            Icon(
-                                imageVector = if (running) {
-                                    Icons.Filled.Pause
-                                } else {
-                                    Icons.Filled.PlayArrow
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(Sizes.IconInline),
-                            )
-                            Spacer(Modifier.width(Spacing.xs))
-                            Text(if (running) "暂停" else "开始", maxLines = 1)
-                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            PrimaryButton(
+                                onClick = if (running) onPause else onStart,
+                                modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
+                                contentPadding = PaddingValues(horizontal = Spacing.md),
+                            ) {
+                                Icon(
+                                    imageVector = if (running) {
+                                        Icons.Filled.Pause
+                                    } else {
+                                        Icons.Filled.PlayArrow
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(Sizes.IconInline),
+                                )
+                                Spacer(Modifier.width(Spacing.xs))
+                                Text(if (running) "暂停" else "开始", maxLines = 1)
+                            }
 
-                        SecondaryButton(
-                            onClick = onDelete,
-                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                            contentPadding = PaddingValues(horizontal = Spacing.sm),
-                            border = lightButtonBorder(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(Sizes.IconInline),
-                            )
-                            Spacer(Modifier.width(Spacing.xs))
-                            Text("删除", maxLines = 1)
+                            SecondaryButton(
+                                onClick = onDelete,
+                                modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
+                                contentPadding = PaddingValues(horizontal = Spacing.sm),
+                                border = lightButtonBorder(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(Sizes.IconInline),
+                                )
+                                Spacer(Modifier.width(Spacing.xs))
+                                Text("删除", maxLines = 1)
+                            }
                         }
                     }
                 }
+            }
+
+            // 下载进度。**不占内容流**：横铺在卡片底边上，起点贴封面的右缘
+            // （不是卡片左缘），右端铺到卡片右缘由圆角收口 —— 两端理由见 `AlbumRow`。
+            //
+            // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
+            // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。
+            if (item.status == DownloadStatus.RUNNING ||
+                (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
+            ) {
+                LinearProgressIndicator(
+                    progress = { item.progress },
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(start = Sizes.ThumbRowTall)
+                        .height(Sizes.ProgressSlot),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // 默认轨道色是 `surfaceVariant`，本主题把它映射成了卡片色（等于隐形）
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
         }
     }
