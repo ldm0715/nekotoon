@@ -18,6 +18,7 @@ import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
@@ -194,7 +195,7 @@ class ReaderViewModel(
         }
         viewModelScope.launch {
             library.observeGroups().collect { groups ->
-                _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(g.id, g.name) }) }
+                _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(GroupFilter.In(g.id), g.name) }) }
             }
         }
         viewModelScope.launch {

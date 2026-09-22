@@ -199,7 +199,7 @@ internal fun GroupPickRow(
  * 和 [GroupPickRow] 的差别只在指示物：那个是行首勾选框（多选、要保存），
  * 这个是行尾对勾（点了就走）—— 同 `RankingBoardSheet` / `CategoryPickerSheet` 的读法。
  *
- * @param trailing 行尾的管理入口（`⋯`）。「默认」不传 —— 它没有一个能被改的实体，
+ * @param trailing 行尾的管理入口（`⋯`）。合成的「全部」「未分组」不传 —— 它们没有一个能被改的实体，
  *   这个不对称正好说明它动不了。
  */
 @Composable
@@ -309,7 +309,7 @@ internal fun GroupSearchField(query: String, onQueryChange: (String) -> Unit, sh
     )
 }
 
-/** 一行浅色说明。用来交代「默认」是什么，或解释当前状态。 */
+/** 一行浅色说明。用来解释某个取值的含义，或交代当前状态。 */
 @Composable
 internal fun GroupSheetHint(text: String) {
     Text(

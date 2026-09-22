@@ -11,7 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.nekotoon.app.data.repo.DEFAULT_GROUP_NAME
+import com.nekotoon.app.data.repo.ALL_GROUP_NAME
+import com.nekotoon.app.data.repo.UNGROUPED_GROUP_NAME
 
 /**
  * 分组名长度上限。
@@ -22,6 +23,9 @@ import com.nekotoon.app.data.repo.DEFAULT_GROUP_NAME
  */
 private const val MAX_GROUP_NAME = 12
 
+/** 合成行的名字，用户不能再拿它们命名分组 —— 撞上了列表里就看不出谁是谁。 */
+private val SYNTHETIC_GROUP_NAMES = setOf(ALL_GROUP_NAME, UNGROUPED_GROUP_NAME)
+
 /** 分组名不合法的几种情况。 */
 enum class GroupNameError {
     /** 空或全是空白。 */
@@ -30,7 +34,7 @@ enum class GroupNameError {
     /** 超过 [MAX_GROUP_NAME]。 */
     TooLong,
 
-    /** 叫「默认」——会和虚拟分组撞名。 */
+    /** 和「全部」/「未分组」这两个合成行撞名。 */
     Reserved,
 
     /** 和已有分组重名。 */
@@ -44,14 +48,14 @@ enum class GroupNameError {
  * [existing] 是**全量**的已有分组名，不是当前搜出来的那批 —— 否则搜「本子」时
  * 建一个屏上看不见的重名分组，两行会一模一样。
  *
- * ⚠️ 「默认2」「默认本」**不**算保留字：胶囊上不会看混，只有完全相等才拦。
+ * ⚠️ 「全部2」「未分组本」**不**算保留字：列表上不会看混，只有完全相等才拦。
  */
 internal fun groupNameError(raw: String, existing: List<String>): GroupNameError? {
     val name = raw.trim()
     return when {
         name.isEmpty() -> GroupNameError.Blank
         name.length > MAX_GROUP_NAME -> GroupNameError.TooLong
-        name == DEFAULT_GROUP_NAME -> GroupNameError.Reserved
+        name in SYNTHETIC_GROUP_NAMES -> GroupNameError.Reserved
         existing.any { it.trim() == name } -> GroupNameError.Duplicate
         else -> null
     }
@@ -60,7 +64,7 @@ internal fun groupNameError(raw: String, existing: List<String>): GroupNameError
 private fun GroupNameError.message() = when (this) {
     GroupNameError.Blank -> "分组名不能为空"
     GroupNameError.TooLong -> "最多 $MAX_GROUP_NAME 个字"
-    GroupNameError.Reserved -> "「$DEFAULT_GROUP_NAME」是保留名，换一个"
+    GroupNameError.Reserved -> "「${SYNTHETIC_GROUP_NAMES.joinToString("」「")}」是保留名，换一个"
     GroupNameError.Duplicate -> "已经有同名分组了"
 }
 

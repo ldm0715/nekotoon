@@ -428,7 +428,7 @@ wnacgReader/
             ├── data/download/TreePathLabelTest.kt  ⚠️ `TreeStore` **只测这一个纯函数** ——
             │                                      别的只有真机能验，mock 出来的只会是假信心
             ├── data/repo/DownloadRepoTest.kt
-            ├── data/repo/FavoriteGroupsTest.kt    收藏分组的两个纯函数
+            ├── data/repo/FavoriteGroupsTest.kt    收藏分组的几个纯函数（计数 / 筛选 / 卡片角标）
             ├── data/repo/ReaderPageTest.kt
             ├── data/backup/BackupFileTest.kt     🔐 文件名往返、**format/version 一定写得出**、
             │                                      version 太新要拒（且理由要说明白）
@@ -711,22 +711,32 @@ GET {base}/?ctl=api&act={action}
 - 书架是**三个 tab**（收藏 / 浏览记录 / 已缓存），收藏独立成一个 tab
 - 「浏览记录」按 `COALESCE(progress.updatedAt, history.viewedAt)` 排序 ——
   读过的排前面，直接就是「继续阅读」入口，不需要再单开一条查询
-- 浏览记录 tab 点卡片**直接进阅读器**，收藏 tab 点卡片进详情页
+- 三列点卡片**都是接着读**（直接进阅读器），长按才进详情
 - 进度保存用 `MutableSharedFlow` + `debounce(500ms)`，`onCleared` 时再刷一次盘
 
 **后续追加**（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md)）：
 收藏 tab 支持**分组**。DB 升到 v3，加 `favorite_groups` / `favorite_group_members` 两张表
 （靠手写 `MIGRATION_2_3`，没有 `fallbackToDestructiveMigration`）。
-「默认」是**虚拟分组**（= 全部收藏，不落表），筛选**不持久化**。
+合成行**不落表**，筛选**不持久化**。
 界面按动作分三种形态（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md) §二）：
-书架顶部一条**常驻胶囊条**负责快切，`⌕` 打开**带搜索的行列表弹层**负责找与管，
-长按作品 / 详情页 ♥ / 阅读器 ♥ 打开**勾选行弹层**负责多选。
+`⌕` 打开**带搜索的行列表弹层**负责找与管，长按作品 / 详情页 ♥ / 阅读器 ♥
+打开**勾选行弹层**负责多选。
+（顶部那条常驻胶囊条已在 [`changes/shelf-and-downloads-polish.md`](./changes/shelf-and-downloads-polish.md)
+里换成通用 `ListToolbar` 上的一个筛选 chip —— 下面「再后续」里提到的钉住也跟着作废。）
 
 **再后续**（见 [`changes/favorites-pin-and-multiselect.md`](./changes/favorites-pin-and-multiselect.md)）：
 DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）。
-胶囊条改成**只显示钉住的分组**（外加 `默认` 和当前选中项），`⌕` 从行首挪到最右；
-收藏列也补上了搜索与多选（**作用范围仅限当前分组**），
+收藏列补上搜索与多选（**作用范围仅限当前分组**），
 底部批量动作为「移出分组」+「取消收藏」两个。
+
+**再再后续**（见 [`changes/group-label-and-ungrouped-filter.md`](./changes/group-label-and-ungrouped-filter.md)
+与 [`changes/reader-entry-records-history.md`](./changes/reader-entry-records-history.md)）：
+
+- 合成行从一格变两格：**「全部」**（= 不筛，原「默认」）+ **「未分组」**（没归类的那些）。
+  筛选取值收敛成 `GroupFilter` 三态（`LibraryRepo.kt`），过滤函数 `favoritesInFilter`。
+- 卡片左下角的分组名在多个分组时是 `名字 | +N`；**筛到某个分组的那一列不显示分组名**。
+- **进阅读器也算一笔浏览记录**（详情页那条路径不变），元数据走
+  `localAlbum() ?: downloadAlbum()`，阅读器加载路径**仍然零网络请求**。
 
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 

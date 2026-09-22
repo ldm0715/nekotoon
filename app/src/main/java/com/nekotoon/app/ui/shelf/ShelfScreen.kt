@@ -34,14 +34,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
-import com.nekotoon.app.data.repo.DEFAULT_GROUP_NAME
-import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.ALL_GROUP_NAME
+import com.nekotoon.app.data.repo.GroupFilter
+import com.nekotoon.app.data.repo.groupLabelOf
 import com.nekotoon.app.data.repo.toBrief
 import com.nekotoon.app.ui.common.AlbumGrid
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
-import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalGoHome
@@ -126,7 +126,7 @@ fun ShelfScreen(
     val cached by viewModel.cached.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val selectedGroupId by viewModel.selectedGroupId.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
 
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
@@ -134,21 +134,22 @@ fun ShelfScreen(
 
     // 收藏分组名，卡片左下角那个胶囊用它。
     //
-    // ⚠️ **一本可以同时属于多个分组**，卡片上放不下全部 —— 取 `groups` 顺序里的**第一个**。
-    // 用 `groups` 的顺序而不是 `Set` 的迭代顺序：后者不稳定，同一本会在两次重组之间
-    // 跳来跳去。`groups` 里「默认」那一项的 `id` 是 `null`，这里天然跳过。
-    val groupNameOf: (AlbumBrief) -> String? = remember(groups, memberships) {
-        { brief ->
-            val mine = memberships[brief.id].orEmpty()
-            groups.firstOrNull { g -> g.id?.let { it in mine } == true }?.name
+    // ⚠️ **只在「全部」这一列显示**。筛到某个分组时整列都是那一组，每张卡片再挂一个
+    // 同一个名字是纯冗余；「未分组」那一列更是天然没有名字可挂。
+    //
+    // 一本作品在多个分组里时，胶囊是「名字 | +N」（见 `groupLabelOf`）——
+    // 卡片放不下全部，但也不该假装它只属于一个。
+    val groupNameOf: (AlbumBrief) -> String? = remember(groups, memberships, filter) {
+        if (filter is GroupFilter.In) {
+            { null }
+        } else {
+            { brief -> groupLabelOf(groups, memberships, brief.id) }
         }
     }
 
     // 弹层的可见性归屏幕本地状态，不进 ViewModel —— 全 App 惯例（见 `DownloadsScreen` 的删除确认）
     var groupSheetOpen by rememberSaveable { mutableStateOf(false) }
     var groupTarget by remember { mutableStateOf<AlbumBrief?>(null) }
-    var renaming by remember { mutableStateOf<FavoriteGroupItem?>(null) }
-    var deleting by remember { mutableStateOf<FavoriteGroupItem?>(null) }
 
     // ---- 搜索 / 多选 ----
     //
@@ -215,14 +216,9 @@ fun ShelfScreen(
     // 页面组合晚于 `AppNav` 那个 BackHandler，所以这里天然优先，那边不用改。
     BackHandler(enabled = LocalActiveTab.current && selecting) { exitSelection() }
 
-    // 查重按全量算；重命名时把分组自己原来的名字排掉，否则「不改名直接确定」会被判重
-    val existingGroupNames = remember(groups, renaming) {
-        groups.map { it.name }.filter { it != renaming?.name }
-    }
-
-    // 工具栏那个筛选 chip 上的字：当前在哪个分组。`selectedGroupId == null` 就是「默认」= 全部收藏
-    val currentGroupLabel = groups.firstOrNull { it.id == selectedGroupId }?.name
-        ?: DEFAULT_GROUP_NAME
+    // 工具栏那个筛选 chip 上的字：当前取值。三态（全部 / 未分组 / 某个分组）都从
+    // `groups` 这张合成表里查，没有兜底特例。
+    val currentGroupLabel = groups.firstOrNull { it.filter == filter }?.name ?: ALL_GROUP_NAME
 
     // 当前这一列**有没有内容**。按未经查询过滤的那份算 —— 搜索时整条工具栏换成了
     // `SearchBar`，下面那个分支根本走不到，用哪一份都一样。
@@ -302,7 +298,7 @@ fun ShelfScreen(
             // 整个浮起舱不出现）：没有东西可搜、可选、可切视图。
             //
             // ⚠️ 但「收藏」列的空列表上**留着分组 chip** —— 它显示的是当前取值而不是动作，
-            // 而且是空分组**唯一的出口**：撤掉它，用户在某个空分组里就再也回不到「默认」了
+            // 而且是空分组**唯一的出口**：撤掉它，用户在某个空分组里就再也回不到「全部」了
             // （空态文案还写着「这个分组还没有作品」，纯死路）。
             //
             // 另外两列没有 chip 可留，空的时候**整条工具栏撤掉** —— 否则会剩一条
@@ -313,8 +309,8 @@ fun ShelfScreen(
                     onViewModeChange = viewModel::setViewMode,
                     // 只有收藏列有可筛的维度；另外两列传 null = 不显示筛选按钮
                     filterLabel = if (tabPager.index == 0) currentGroupLabel else null,
-                    // 高亮只用来标「筛选正在生效」——「默认」= 全部收藏，是默认条件，不高亮
-                    filterActive = tabPager.index == 0 && selectedGroupId != null,
+                    // 高亮只用来标「筛选正在生效」——「全部」是不筛，落地条件，不高亮
+                    filterActive = tabPager.index == 0 && filter != GroupFilter.All,
                     onFilterClick = { groupSheetOpen = true },
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },
@@ -352,12 +348,18 @@ fun ShelfScreen(
                             when {
                                 query.isNotBlank() -> NoMatchBox()
 
-                                // 空分组**不给动作** —— 出路是上面那枚分组 chip，
-                                // 把人往首页赶只会让他丢掉刚选的分组
-                                selectedGroupId != null -> EmptyBox(
+                                // 空分组 / 没有未归类的**都不给动作** —— 出路是上面那枚
+                                // 筛选 chip，把人往首页赶只会让他丢掉刚选的取值
+                                filter is GroupFilter.In -> EmptyBox(
                                     icon = Icons.Outlined.FolderOff,
                                     title = "这个分组还是空的",
                                     description = "长按收藏里的作品可以把它加进来。",
+                                )
+
+                                filter is GroupFilter.Ungrouped -> EmptyBox(
+                                    icon = Icons.Outlined.FolderOff,
+                                    title = "没有未归类的作品",
+                                    description = "每一本收藏都已经在某个分组里了。",
                                 )
 
                                 else -> EmptyBox(
@@ -385,8 +387,8 @@ fun ShelfScreen(
                         timeMetaOf = { row -> row.addedAt?.let { "收藏：${formatDate(it)}" } },
                         // 收藏列独有的：卡片左下角标出这本在哪个分组（列表视图只给图标）
                         groupOf = groupNameOf,
-                        // 换分组 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
-                        scrollKey = selectedGroupId,
+                        // 换筛选 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
+                        scrollKey = filter,
                     )
 
                     1 -> ShelfTab(
@@ -459,10 +461,9 @@ fun ShelfScreen(
         // （`Column` 里 `Box(weight(1f))` 的兄弟位置），否则会跟着列表一起滚
         if (selecting) {
             SelectionActionBar {
-                // 「移出分组」只在**选中了具体分组**时才有意义 ——
-                // 「默认」是「全部收藏」这个虚拟集合，没有「移出去」可言，
-                // 摆一个点了没用的项是假的。
-                if (tabPager.index == 0 && selectedGroupId != null) {
+                // 「移出分组」只在**选中了具体分组**时才有意义 —— 「全部」是不筛，
+                // 「未分组」里本来就没有可移出的分组，摆一个点了没用的项是假的。
+                if (tabPager.index == 0 && filter is GroupFilter.In) {
                     SelectionAction(
                         icon = Icons.Outlined.RemoveCircleOutline,
                         label = "移出分组",
@@ -508,7 +509,8 @@ fun ShelfScreen(
     pendingDelete?.let { pending ->
         val count = pending.aids.size
         // 分组名进确认文案 —— 「移出分组」不点名的话用户不知道移出的是哪个
-        val groupName = groups.firstOrNull { it.id == selectedGroupId }?.name.orEmpty()
+        val groupName = groups.firstOrNull { it.filter == filter }?.name.orEmpty()
+        val filteredGroupId = (filter as? GroupFilter.In)?.groupId
 
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -544,16 +546,15 @@ fun ShelfScreen(
                 TextButton(onClick = {
                     val aids = pending.aids
                     val kind = pending.kind
-                    val groupId = selectedGroupId
                     pendingDelete = null
                     // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
                     exitSelection()
                     when (kind) {
                         DeleteKind.CACHED -> viewModel.deleteDownloads(aids)
                         DeleteKind.HISTORY -> viewModel.forgetHistory(aids)
-                        // 「移出分组」只有在选中了具体分组时才会被发起，这里再兜一次
+                        // 「移出分组」只有在筛着具体分组时才会被发起，这里再兜一次
                         DeleteKind.REMOVE_FROM_GROUP ->
-                            groupId?.let { viewModel.removeFromGroup(it, aids) }
+                            filteredGroupId?.let { viewModel.removeFromGroup(it, aids) }
 
                         DeleteKind.UNFAVORITE -> viewModel.unfavorite(aids)
                     }
@@ -568,10 +569,10 @@ fun ShelfScreen(
     if (groupSheetOpen) {
         FavoriteGroupSheet(
             groups = groups,
-            selectedId = selectedGroupId,
+            selected = filter,
             onDismiss = { groupSheetOpen = false },
-            onSelect = { id ->
-                viewModel.selectGroup(id)
+            onSelect = { selected ->
+                viewModel.selectGroup(selected)
                 groupSheetOpen = false
             },
             onCreate = viewModel::createGroup,
@@ -580,47 +581,11 @@ fun ShelfScreen(
         )
     }
 
-    // 弹层里的 `⋯` → 这两个对话框。
-    renaming?.let { item ->
-        GroupNameDialog(
-            title = "重命名分组",
-            existing = existingGroupNames,
-            initial = item.name,
-            onConfirm = { name ->
-                viewModel.renameGroup(item.id!!, name)
-                renaming = null
-            },
-            onDismiss = { renaming = null },
-        )
-    }
-
-    deleting?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("删除分组「${item.name}」？") },
-            text = {
-                Text(
-                    "只是解散这个分组，里面的 ${item.count} 本作品不会取消收藏，" +
-                        "它们仍然留在「默认」里。",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteGroup(item.id!!)
-                        deleting = null
-                    },
-                ) { Text("删除") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
-        )
-    }
-
     groupTarget?.let { album ->
         FavoriteGroupPickerSheet(
             groups = groups,
             checked = memberships[album.id].orEmpty(),
-            // 「收藏」tab 里的每一行都是收藏过的，所以「默认」那行恒为已勾选
+            // 「收藏」tab 里的每一行都是收藏过的 —— 这里不能为了好看撒谎
             favorited = true,
             onDismiss = { groupTarget = null },
             onConfirm = { ids, newNames ->
@@ -643,7 +608,7 @@ private fun ShelfTab(
     /**
      * 变这个值表示「换了筛选条件」，两个滚动 state 会跟着重建。
      *
-     * ⚠️ 不重建的话，从「默认」（可能几百条）切到某个只有 3 条的分组时，
+     * ⚠️ 不重建的话，从「全部」（可能几百条）切到某个只有 3 条的分组时，
      * `firstVisibleItemIndex` 还是旧分组的 —— 新列表一进去就被顶到中段甚至直接触发加载更多。
      * 同一件事在 `AlbumListPane` 里也是显式回顶处理的。传 `null`（浏览记录）则不重建，
      * 换视图模式时的位置保持不受影响。
@@ -675,7 +640,7 @@ private fun ShelfTab(
      * 网格卡片显示**文字**，列表行只显示**图标**（缩略图放不下名字），
      * 这个差别在 `AlbumCover` 里收口。
      *
-     * ⚠️ 一本可以同时属于多个分组，这里取 `groups` 顺序里的**第一个**。
+     * 取值由调用方决定，见 `groupNameOf`（多个分组时是「名字 | +N」，筛到某个分组时整块不显示）。
      */
     groupOf: (AlbumBrief) -> String? = { null },
     /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */

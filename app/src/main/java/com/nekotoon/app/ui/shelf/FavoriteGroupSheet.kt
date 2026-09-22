@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.ui.common.GROUP_SEARCH_THRESHOLD
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupNameDialog
@@ -37,7 +38,7 @@ import com.nekotoon.app.ui.common.GroupSheetTitle
 import com.nekotoon.app.ui.common.NewGroupRow
 
 /**
- * 「找分组」弹层。书架顶部那个 `⌕` 打开的，**不是**换分组的常规路径。
+ * 「找分组」弹层。书架顶部那个筛选 chip 打开的，**不是**换分组的常规路径。
  *
  * ```
  * ┌────────────────────────────────────┐
@@ -45,7 +46,9 @@ import com.nekotoon.app.ui.common.NewGroupRow
  * ├────────────────────────────────────┤
  * │ [⌕ 搜索分组]                        │
  * │ ╭────────────────────────────────╮ │
- * │ │ 默认                    12   ✓ │ │
+ * │ │ 全部                    12   ✓ │ │
+ * │ │ ────────────────────────────── │ │
+ * │ │ 未分组                   3     │ │
  * │ │ ────────────────────────────── │ │
  * │ │ 本子                     5 ✓ ⋯│ │
  * │ │ ────────────────────────────── │ │
@@ -62,8 +65,11 @@ import com.nekotoon.app.ui.common.NewGroupRow
  * 所以这里提供的是**打字定位**：搜索框 + 一条纵向扫描路径。
  * 顺带把低频的管理动作（新建 / 重命名 / 删除）也收在这儿，条上就不用再占固定宽度。
  *
- * 因此这里**没有**「选中」以外的任何按钮 —— 点一行 = 筛到那个分组并关闭，
+ * 因此这里**没有**「选中」以外的任何按钮 —— 点一行 = 筛到那个取值并关闭，
  * 同 `RankingBoardSheet` 的读法。
+ *
+ * ⚠️ 前两行（「全部」「未分组」）是**合成的取值**，不是真的分组：它们没有 id，
+ * 不给 `⋯` 管理菜单，搜索时也一并藏起来（它们不是可以搜出来的分组名）。
  *
  * ## 行装进卡片
  *
@@ -74,17 +80,17 @@ import com.nekotoon.app.ui.common.NewGroupRow
 @Composable
 fun FavoriteGroupSheet(
     groups: List<FavoriteGroupItem>,
-    selectedId: Long?,
+    selected: GroupFilter,
     onDismiss: () -> Unit,
-    onSelect: (Long?) -> Unit,
+    onSelect: (GroupFilter) -> Unit,
     onCreate: (String) -> Unit,
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // groups[0] 恒为「默认」（见 buildGroupItems），它不参与搜索，也没有管理入口
-    val defaultItem = groups.firstOrNull { it.id == null }
+    // 前两行恒为「全部」「未分组」（见 buildGroupItems），它们不参与搜索，也没有管理入口
+    val syntheticItems = remember(groups) { groups.filter { it.id == null } }
     val userGroups = remember(groups) { groups.filter { it.id != null } }
 
     var query by remember { mutableStateOf("") }
@@ -116,23 +122,24 @@ fun FavoriteGroupSheet(
 
                 GroupScroll {
                     GroupCard {
-                        // 搜索时藏起「默认」—— 它是筛选项不是用户分组，不该出现在搜索结果里
-                        val showDefault = query.isBlank() && defaultItem != null
-                        if (showDefault) {
-                            GroupSelectRow(
-                                label = defaultItem!!.name,
-                                count = defaultItem.count,
-                                selected = selectedId == null,
-                                onClick = { onSelect(null) },
-                            )
+                        // 搜索时藏起合成的两行 —— 它们是取值不是用户分组，不该出现在搜索结果里
+                        if (query.isBlank()) {
+                            syntheticItems.forEach { item ->
+                                GroupSelectRow(
+                                    label = item.name,
+                                    count = item.count,
+                                    selected = item.filter == selected,
+                                    onClick = { onSelect(item.filter) },
+                                )
+                            }
                         }
 
                         visible.forEach { item ->
                             GroupSelectRow(
                                 label = item.name,
                                 count = item.count,
-                                selected = item.id == selectedId,
-                                onClick = { onSelect(item.id) },
+                                selected = item.filter == selected,
+                                onClick = { onSelect(item.filter) },
                                 trailing = {
                                     ManageMenu(
                                         name = item.name,
@@ -191,7 +198,7 @@ fun FavoriteGroupSheet(
             text = {
                 Text(
                     "只是解散这个分组，里面的 ${item.count} 本作品不会取消收藏，" +
-                        "它们仍然留在「默认」里。",
+                        "只是不再属于任何分组。",
                 )
             },
             confirmButton = {

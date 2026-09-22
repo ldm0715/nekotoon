@@ -35,7 +35,7 @@ data class FavoriteEntity(
 
 /**
  * 收藏分组。**只有用户自己建的那些** ——
- * 「默认」是虚拟的（= 全部收藏），不在这张表里，也就没有「默认被删掉」这个状态。
+ * 「全部」「未分组」是合成的，不在这张表里，也就没有「默认被删掉」这个状态。
  *
  * ⚠️ **不加 `name` 唯一索引**：查重放在 UI 层做（要给出「重名了」的行内提示），
  * 加了 DB 唯一约束反而会在竞态时抛未捕获的 `SQLiteConstraintException`。
@@ -74,7 +74,7 @@ data class FavoriteGroupEntity(
  * 方法维护（`setFavorite` / `setGroups`）。
  *
  * ⚠️ 刻意**不存 `addedAt`**：分组列表是收藏列表的子集，排序统一走 `favorites.addedAt`，
- * 同一本作品在「默认」和各个分组里的相对位置一致 —— 加个分组不会让列表重排。
+ * 同一本作品在「全部」和各个分组里的相对位置一致 —— 加个分组不会让列表重排。
  */
 @Entity(tableName = "favorite_group_members", primaryKeys = ["groupId", "aid"])
 data class FavoriteGroupMemberEntity(

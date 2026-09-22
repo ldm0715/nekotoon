@@ -144,8 +144,8 @@ fun planMerge(snapshot: BackupSnapshot, remote: BackupFile, at: Long): MergePlan
     val newGroups = mutableListOf<FavoriteGroupEntity>()
     var reusedGroups = 0
     remoteGroups.forEach { (name, group) ->
-        // 「默认」是虚拟分组，不在表里。备份里出现它只可能是手改过的文件，跳过。
-        if (name == DEFAULT_GROUP_NAME) return@forEach
+        // 「全部」「未分组」是合成行，不在表里。备份里出现它们只可能是手改过的文件，跳过。
+        if (name == ALL_GROUP_NAME || name == UNGROUPED_GROUP_NAME) return@forEach
         if (localGroupIds.containsKey(name)) {
             reusedGroups++
             return@forEach

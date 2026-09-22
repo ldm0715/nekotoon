@@ -73,8 +73,8 @@ abstract class LibraryDatabase : RoomDatabase() {
          * 子句 —— 上面 `MIGRATION_1_2` 的 `downloads` 是另一种形状（独立子句、无 AUTOINCREMENT），
          * 因为 `downloads.aid` 不是自增的。**别照抄那一条。**
          *
-         * 两张都是**新表，不需要搬任何数据** —— 这正是把「默认」做成虚拟分组换来的：
-         * 没有「默认分组」那一行要补。
+         * 两张都是**新表，不需要搬任何数据** —— 这正是把「全部」「未分组」做成合成行
+         * 换来的：没有「默认分组」那一行要补。
          */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -97,7 +97,7 @@ abstract class LibraryDatabase : RoomDatabase() {
          * v3 → v4：`favorite_groups` 加 `pinned`（是否钉在顶部胶囊条上）。
          *
          * ⚠️ **`DEFAULT 1` 不是随手写的。** 已有分组升级后必须全部保持可见 ——
-         * 给 0 的话用户升一次版本，分组条会瞬间空掉、只剩「默认」，
+         * 给 0 的话用户升一次版本，分组条会瞬间空掉、只剩「全部」和「未分组」，
          * 看起来就是「我的分组没了」。新增默认为 `true` 也是同一个理由
          * （见 `FavoriteGroupEntity.pinned`）。
          *

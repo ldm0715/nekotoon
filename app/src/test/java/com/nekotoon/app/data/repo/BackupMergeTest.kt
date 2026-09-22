@@ -232,14 +232,14 @@ class BackupMergeTest {
     // ---------------- 合并：刻意的取舍 ----------------
 
     @Test
-    fun `「默认」是虚拟分组 备份里出现也要跳过`() {
+    fun `「全部」是合成取值 备份里出现也要跳过`() {
         val remote = remoteFile(
-            groups = listOf(BackupGroup(DEFAULT_GROUP_NAME, createdAt = 1)),
-            favorites = listOf(remoteFavorite(1, groups = listOf(DEFAULT_GROUP_NAME, "待读"))),
+            groups = listOf(BackupGroup(ALL_GROUP_NAME, createdAt = 1)),
+            favorites = listOf(remoteFavorite(1, groups = listOf(ALL_GROUP_NAME, "待读"))),
         )
         val plan = planMerge(empty, remote, now)
-        assertTrue("不该建出一个叫「默认」的分组", plan.newGroups.isEmpty())
-        assertTrue("归属里也不该有它", plan.membershipsByGroup.keys.none { it == DEFAULT_GROUP_NAME })
+        assertTrue("不该建出一个叫「全部」的分组", plan.newGroups.isEmpty())
+        assertTrue("归属里也不该有它", plan.membershipsByGroup.keys.none { it == ALL_GROUP_NAME })
     }
 
     @Test

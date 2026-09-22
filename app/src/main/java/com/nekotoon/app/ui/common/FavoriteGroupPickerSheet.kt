@@ -25,7 +25,7 @@ import com.nekotoon.app.data.repo.FavoriteGroupItem
  * ┌────────────────────────────────────┐
  * │ 加入分组                            │
  * ├────────────────────────────────────┤
- * │ 「默认」= 全部收藏，这本已经在里面。  │
+ * │ 不勾任何分组 = 「未分组」。          │
  * │ ╭────────────────────────────────╮ │
  * │ │ ☑ 本子                          │ │
  * │ │ ────────────────────────────── │ │
@@ -44,11 +44,10 @@ import com.nekotoon.app.data.repo.FavoriteGroupItem
  * 而且**看不出来**（分组名往往只差一两个字）；长短不一的名字铺下来还会参差不齐。
  * 整行 52dp 高、通栏宽，两个问题一起消失。
  *
- * ## 「默认」只是一行说明，不是一个可勾的行
+ * ## 合成的「全部」「未分组」不在这张弹层里
  *
- * 它是虚拟分组（= 全部收藏），勾不动也不该被勾。摆成勾选行会在一排可勾的选项里
- * 混一个点不下去的，而且它的「选中」含义和别的分组根本不同。所以拆成一句说明，
- * 卡片里就是纯粹的可选分组。
+ * 它们只存在于**筛选**侧（书架那个弹层）。归属侧表达「没有分组」的方式就是
+ * **一个都不勾** —— 再摆一个「未分组」勾选项等于把同一件事说两遍。
  *
  * 勾选非空时 `setGroups` 会顺手把这本一起收藏（不变式：在分组里 ⇒ 一定在收藏里），
  * 所以未收藏的作品勾一个分组再保存，等于同时完成收藏 —— 说明文字照实写。
@@ -74,7 +73,7 @@ fun FavoriteGroupPickerSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // 「默认」那一行是合成的，不参与多选（见 KDoc）
+    // 只有真实的分组可以勾（合成的两行 id 为 null）
     val userGroups = remember(groups) { groups.filter { it.id != null } }
 
     var checkedIds by remember(checked) { mutableStateOf(checked) }
@@ -100,9 +99,9 @@ fun FavoriteGroupPickerSheet(
             GroupSheetBody {
                 GroupSheetHint(
                     if (favorited) {
-                        "「默认」= 全部收藏，这本已经在里面。"
+                        "不勾任何分组就是「未分组」，收藏本身不受影响。"
                     } else {
-                        "「默认」= 全部收藏。勾选任意分组后，这本会一并收藏。"
+                        "勾选任意分组后，这本会一并收藏。"
                     },
                 )
 

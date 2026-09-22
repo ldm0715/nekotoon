@@ -50,25 +50,45 @@ fun DownloadEntity.toAlbumEntity(now: Long = System.currentTimeMillis()) = Album
 )
 
 /**
- * 虚拟分组的名字。**只用来显示** —— 判据永远是 `FavoriteGroupItem.id == null`，
- * 不要在任何地方拿这个字符串做匹配。
+ * 收藏列「不筛」那一行的名字。**只用来显示** —— 判据永远是
+ * `FavoriteGroupItem.filter == GroupFilter.All`，不要拿这个字符串做匹配。
  */
-const val DEFAULT_GROUP_NAME = "默认"
+const val ALL_GROUP_NAME = "全部"
+
+/** 「一个分组都没归」那一行的名字。同 [ALL_GROUP_NAME]，只用来显示。 */
+const val UNGROUPED_GROUP_NAME = "未分组"
 
 /**
- * 分组弹层的一行。
+ * 收藏列的筛选取值。
  *
- * [id] 为 `null` 表示虚拟的「默认」分组（= 全部收藏）：它不是 `favorite_groups` 里的一行，
- * **永远排第一**，也永远不可能被取消 —— 离开它的唯一方式是取消收藏。
+ * 前两个是**合成的取值**，不是 `favorite_groups` 里的行：`All` 是落地值（不筛），
+ * `Ungrouped` 只存在于筛选侧 —— 一本作品「不属于任何分组」不是一个分组，
+ * 它在归属侧的表达就是「一个都不勾」。
+ */
+sealed interface GroupFilter {
+    data object All : GroupFilter
+
+    data object Ungrouped : GroupFilter
+
+    data class In(val groupId: Long) : GroupFilter
+}
+
+/**
+ * 筛选弹层的一行。
+ *
+ * [filter] 是三态取值的唯一表达，弹层的高亮、工具栏 chip 的文案、列表的过滤都拿它对齐。
  */
 data class FavoriteGroupItem(
-    val id: Long?,
+    val filter: GroupFilter,
     val name: String,
     val count: Int = 0,
-)
+) {
+    /** 用户分组的 id。合成的「全部」「未分组」没有 id，`⋯` 管理菜单也不给它们。 */
+    val id: Long? get() = (filter as? GroupFilter.In)?.groupId
+}
 
 /**
- * 合成弹层的行：`「默认」+ 用户分组`。
+ * 合成弹层的行：`「全部」+「未分组」+ 用户分组`。
  *
  * ⚠️ 数量按**收藏集**反着算，不按成员表算。`favorite_group_members` 里可能残留指向
  * 已取消收藏作品的孤儿行（正是 `LibraryDao.setFavorite` 里那条级联清理要防的东西），
@@ -84,29 +104,56 @@ fun buildGroupItems(
     favoriteAids: Set<Long>,
 ): List<FavoriteGroupItem> {
     val counts = HashMap<Long, Int>()
+    var ungrouped = 0
     favoriteAids.forEach { aid ->
-        memberships[aid]?.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
+        val mine = memberships[aid].orEmpty()
+        if (mine.isEmpty()) ungrouped++
+        mine.forEach { gid -> counts[gid] = (counts[gid] ?: 0) + 1 }
     }
     return buildList {
-        // 「默认」恒排第一 —— 它是「全部收藏」，不给它留位置就没地方退回全量了
-        add(FavoriteGroupItem(id = null, name = DEFAULT_GROUP_NAME, count = favoriteAids.size))
-        groups.forEach { add(FavoriteGroupItem(it.id, it.name, counts[it.id] ?: 0)) }
+        // 「全部」恒排第一 —— 它是「不筛」，不给它留位置就没地方退回全量了
+        add(FavoriteGroupItem(GroupFilter.All, ALL_GROUP_NAME, favoriteAids.size))
+        add(FavoriteGroupItem(GroupFilter.Ungrouped, UNGROUPED_GROUP_NAME, ungrouped))
+        groups.forEach { add(FavoriteGroupItem(GroupFilter.In(it.id), it.name, counts[it.id] ?: 0)) }
     }
 }
 
 /**
- * 收藏页的分组筛选。
+ * 收藏页的筛选。
  *
- * [groupId] 为 `null` = 「默认」= 不筛，直接返回原列表。
- * 其余情况只保留属于该分组的行，**顺序沿用收藏列表的顺序**（`favorites.addedAt` 倒序）——
- * 同一本作品在「默认」和各个分组里的相对位置因此是一致的。
+ * `All` 直接返回原列表本身。其余情况只保留命中的行，**顺序沿用收藏列表的顺序**
+ * （`favorites.addedAt` 倒序）—— 同一本作品在各个取值下的相对位置因此是一致的。
  */
-fun favoritesInGroup(
+fun favoritesInFilter(
     rows: List<ShelfRow>,
     memberships: Map<Long, Set<Long>>,
-    groupId: Long?,
-): List<ShelfRow> =
-    if (groupId == null) rows else rows.filter { groupId in memberships[it.album.aid].orEmpty() }
+    filter: GroupFilter,
+): List<ShelfRow> = when (filter) {
+    GroupFilter.All -> rows
+    GroupFilter.Ungrouped -> rows.filter { memberships[it.album.aid].isNullOrEmpty() }
+    is GroupFilter.In -> rows.filter { filter.groupId in memberships[it.album.aid].orEmpty() }
+}
+
+/**
+ * 卡片左下角那个分组名胶囊。
+ *
+ * 一本作品可以同时属于多个分组，卡片上放不下全部 —— 所以显示**第一个**（`groups` 顺序
+ * 里最早建的那个分组），后面用 `|` 隔开补一个 `+N` 说明它还在别处。假装只有一个才是真的在骗人。
+ *
+ * ⚠️ 那条 `|` 不能省：直接写「本子 +1」会被读成分组名的一部分。
+ *
+ * 顺序只能按分组的创建时间算：成员表里没记「什么时候加进去的」。
+ */
+fun groupLabelOf(
+    groups: List<FavoriteGroupItem>,
+    memberships: Map<Long, Set<Long>>,
+    aid: Long,
+): String? {
+    val mine = memberships[aid].orEmpty()
+    val names = groups.mapNotNull { item -> item.id?.takeIf { it in mine }?.let { item.name } }
+    val first = names.firstOrNull() ?: return null
+    return if (names.size > 1) "$first | +${names.size - 1}" else first
+}
 
 /**
  * 书架的读写入口。把 DAO 的实体翻成 UI 友好的模型，并**把时间源做成可注入的**，

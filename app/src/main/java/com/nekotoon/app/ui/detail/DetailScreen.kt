@@ -231,7 +231,7 @@ fun DetailScreen(
         FavoriteGroupPickerSheet(
             groups = state.groups,
             checked = state.memberGroupIds,
-            // 还没收藏时「默认」那行**不勾** —— 这里不能为了好看撒谎。
+            // 还没收藏时提示语要说清「勾了才会收藏」—— 这里不能为了好看撒谎。
             // 勾上任意分组再保存，`setGroups` 会顺手把这本一起收藏。
             favorited = state.favorite,
             onDismiss = { groupPickerOpen = false },

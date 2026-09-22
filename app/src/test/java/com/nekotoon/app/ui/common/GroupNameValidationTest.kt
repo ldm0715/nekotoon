@@ -22,16 +22,17 @@ class GroupNameValidationTest {
     }
 
     @Test
-    fun `默认是保留名`() {
-        assertEquals(GroupNameError.Reserved, groupNameError("默认", existing))
-        // 先 trim 再判，否则「  默认 」能绕过去，筛选按钮上就出现两个「默认」
-        assertEquals(GroupNameError.Reserved, groupNameError("  默认 ", existing))
+    fun `全部与未分组是保留名`() {
+        assertEquals(GroupNameError.Reserved, groupNameError("全部", existing))
+        assertEquals(GroupNameError.Reserved, groupNameError("未分组", existing))
+        // 先 trim 再判，否则「  全部 」能绕过去，筛选按钮上就出现两个「全部」
+        assertEquals(GroupNameError.Reserved, groupNameError("  全部 ", existing))
     }
 
     @Test
-    fun `只是包含默认两个字的名字不算保留`() {
-        assertNull(groupNameError("默认2", existing))
-        assertNull(groupNameError("不是默认", existing))
+    fun `只是包含保留字的名字不算保留`() {
+        assertNull(groupNameError("全部2", existing))
+        assertNull(groupNameError("不是未分组的", existing))
     }
 
     @Test

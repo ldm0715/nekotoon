@@ -11,9 +11,10 @@ import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.buildGroupItems
-import com.nekotoon.app.data.repo.favoritesInGroup
+import com.nekotoon.app.data.repo.favoritesInFilter
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
@@ -60,29 +61,29 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         .map { rows -> rows.groupBy({ it.aid }, { it.groupId }).mapValues { (_, v) -> v.toSet() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** 弹层的行，已含合成的「默认」。 */
+    /** 弹层的行，已含合成的「全部」与「未分组」。 */
     val groups: StateFlow<List<FavoriteGroupItem>> =
         combine(library.observeGroups(), memberships, allFavorites) { groups, member, favs ->
             buildGroupItems(groups, member, favs.mapTo(HashSet(favs.size)) { it.album.aid })
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * 当前筛选的分组。`null` = 「默认」= 全部收藏。
+     * 当前筛选取值，见 `GroupFilter`。
      *
-     * ⚠️ **刻意不持久化** —— 每次进书架、每次切 tab 回来都是从「默认」开始。
+     * ⚠️ **刻意不持久化** —— 每次进书架、每次切 tab 回来都是从「全部」开始。
      * （视图模式是另一回事，那个进 DataStore，见 [viewMode]。）
      */
-    private val _selectedGroupId = MutableStateFlow<Long?>(null)
-    val selectedGroupId: StateFlow<Long?> = _selectedGroupId.asStateFlow()
+    private val _filter = MutableStateFlow<GroupFilter>(GroupFilter.All)
+    val filter: StateFlow<GroupFilter> = _filter.asStateFlow()
 
     /**
-     * ⚠️ 用 `combine` 而不是 `flatMapLatest`：换分组只是换一个谓词，
+     * ⚠️ 用 `combine` 而不是 `flatMapLatest`：换筛选只是换一个谓词，
      * 不重新订阅查询，也就不会先闪一帧上一组的列表。
      * 上游三条 Room 查询仍然是 `WhileSubscribed`，`Eagerly` 的代价没有被引进来。
      */
     val favorites: StateFlow<List<ShelfRow>> =
-        combine(allFavorites, memberships, _selectedGroupId) { rows, member, groupId ->
-            favoritesInGroup(rows, member, groupId)
+        combine(allFavorites, memberships, _filter) { rows, member, filter ->
+            favoritesInFilter(rows, member, filter)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
@@ -102,8 +103,8 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setShelfViewMode(mode) }
     }
 
-    fun selectGroup(id: Long?) {
-        _selectedGroupId.value = id
+    fun selectGroup(filter: GroupFilter) {
+        _filter.value = filter
     }
 
     fun createGroup(name: String) {
@@ -119,13 +120,13 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 解散分组：里面的作品退回「默认」，**不动收藏本身**。
+     * 解散分组：里面的作品退回「未分组」，**不动收藏本身**。
      *
-     * ⚠️ 删的正是当前筛选的那个分组时，必须先把筛选退回「默认」——
+     * ⚠️ 删的正是当前筛选的那个分组时，必须先把筛选退回「全部」——
      * 否则列表会一直空着，筛选按钮上还挂着一个已经不存在的名字。
      */
     fun deleteGroup(id: Long) {
-        if (_selectedGroupId.value == id) _selectedGroupId.value = null
+        if (_filter.value == GroupFilter.In(id)) _filter.value = GroupFilter.All
         viewModelScope.launch { runCatching { library.deleteGroup(id) } }
     }
 

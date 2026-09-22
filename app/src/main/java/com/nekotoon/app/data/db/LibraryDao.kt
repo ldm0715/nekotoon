@@ -149,8 +149,8 @@ abstract class LibraryDao {
 
     // ---- 分组 ----
     //
-    // 「默认」不是这张表里的一行 —— 它是「全部收藏」这个虚拟分组，由
-    // `LibraryRepo.buildGroupItems` 合成、永远排第一。所以没有「新建分组时补一行默认」
+    // 合成的两行（「全部」= 不筛、「未分组」）不是这张表里的一行 —— 它们由
+    // `LibraryRepo.buildGroupItems` 合成。所以没有「新建分组时补一行默认」
     // 的迁移负担，也不存在「默认分组被删掉」这个状态。
 
     @Query("SELECT * FROM favorite_groups ORDER BY createdAt ASC, id ASC")
@@ -177,7 +177,7 @@ abstract class LibraryDao {
     /**
      * 钉住 / 取消钉住。钉住的才会出现在书架顶部的胶囊条上。
      *
-     * 「默认」不在这张表里（它是合成的），所以这一列只对用户自己建的分组有意义。
+     * 合成的两行不在这张表里，所以这一列只对用户自己建的分组有意义。
      */
     /**
      * 把这几本从**某一个**分组里移出。
@@ -193,7 +193,7 @@ abstract class LibraryDao {
     /**
      * 解散分组：先清成员再删行。
      *
-     * ⚠️ **不碰 `favorites`** —— 里面的作品原样退回「默认」，删分组不是取消收藏。
+     * ⚠️ **不碰 `favorites`** —— 里面的作品原样退回「未分组」，删分组不是取消收藏。
      */
     @Transaction
     open suspend fun deleteGroup(id: Long) {
@@ -221,7 +221,7 @@ abstract class LibraryDao {
      * 顺序不能反：`observeFavorites()` 是内连接，先写成员会有一瞬间出现
      * 「有分组但书架里看不见」的行。
      *
-     * ⚠️ `ids` 与 `newNames` 都空 = 「保存成只留在默认」，这里**不删收藏** ——
+     * ⚠️ `ids` 与 `newNames` 都空 = 「保存成一个分组都不属于」，这里**不删收藏** ——
      * 取消收藏是 [setFavorite] 的事，两件事别混。
      *
      * ⚠️ 新建与勾选**同一个事务**：弹层上「＋新建分组」是一次动作，半途失败留下一个
@@ -239,7 +239,7 @@ abstract class LibraryDao {
         val all = ids.toMutableSet()
         newNames.forEach { all += insertGroup(FavoriteGroupEntity(name = it, createdAt = at)) }
         // `insertFavorite` 是 IGNORE：本来就在收藏里的话不会刷新 `addedAt`，
-        // 所以这次保存不会把书顶到「默认」的最前面。
+        // 所以这次保存不会把书顶到收藏列表的最前面。
         if (all.isNotEmpty()) insertFavorite(FavoriteEntity(aid, at))
         // 先清后插，顺序不能反 —— 反了会把刚插进去的成员又删掉。
         // `insertMemberships(emptyList())` 是空操作，没有 `IN ()` 那个坑。
