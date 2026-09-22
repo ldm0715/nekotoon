@@ -50,7 +50,7 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方客户端。
 ## 3. 目录结构
 
 ```
-app/src/main/java/com/wnacgreader/app/
+app/src/main/java/com/nekotoon/app/
 ├── App.kt                 Application：建容器、初始化 WorkManager、Coil 工厂、JankMonitor
 ├── MainActivity.kt        FragmentActivity：主题解析、窗口底色、edge-to-edge、两层启动门
 ├── di/AppContainer.kt     手写依赖容器
@@ -93,7 +93,7 @@ MainActivity.onCreate
   │                                  首帧就位，否则改过配色的用户每次冷启动闪一帧默认色
   ├── window.setBackgroundDrawable(当前色板的页面底色)
   └── setContent
-        └── WnacgReaderTheme
+        └── NekoToonTheme
               └── AppLockGate      启动密码门
                     └── ProxyGate  代理检测门 → 放行后调 container.bootstrapDownloads()
                           └── AppNavHost
@@ -201,3 +201,19 @@ WebDAV 的 PROPFIND 解析与错误文案，以及用 **MockWebServer 起真 HTT
 不安装构建环境 · 不实现账号系统 · 不抓网页 · 不调广告接口 · 不做 iOS / 跨平台 ·
 不做自动备份与双向同步 · 备份不含进度 / 历史 / 设置 · 不支持 WebDAV Digest 认证 ·
 不做「按图片数排序」（API 不支持）。
+
+## 10. 命名边界
+
+应用自身的名字已统一为 `nekotoon`（包名 `com.nekotoon.app` · `NekoToonTheme` ·
+`rootProject.name` · log tag）。**源码里剩下的 `wnacg` 一律是刻意保留，不要顺手改掉**：
+
+| 位置 | 为什么不动 |
+|---|---|
+| 站点域名与参数 | `*.wnacg.download` · `wnacg.com` · `wnacg.js` · `api.wnacgapp1.date` · `act=` —— 站点标识，改了直接不通 |
+| `WnacgService` | Retrofit 接口名，指的就是这个站点 |
+| 编号前缀 `wnacg` | `#wnacg385414` 是站内「編號」的形态（`AlbumIdQuery`），不是我们的品牌 |
+| 备份 `format` = `wnacgreader.favorites` | **线格式**。已发布的 v0.1.0 写出的就是这个值，解码逐字比对，改了老备份会被判成「这不是本应用的备份文件」；而它埋在 JSON 里没人看得见，改名零收益 |
+| `FrameHint.kt` 的 `comm=wnacgreader.app` | 抓包**原文**，当时的进程名。改了就不再对应任何真实 trace，那串性能结论也随之失去出处 |
+
+判据一句话：**用户看得见的标识随应用改名，机器之间的约定与历史记录不动。**
+注释里拿 `Documents/wnacg` 举的路径例子同理，只是示例，不代表品牌。

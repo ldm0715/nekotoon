@@ -28,7 +28,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "wnacgReader"
+rootProject.name = "nekotoon"
 include(":app")
 // 液态玻璃库的本地 fork（Apache-2.0，见 libs/backdrop/NOTICE）。
 // 为什么 vendor 而不是走 Maven：上游 2.0.1 是 Kotlin 2.4.10 编的，本项目 2.3.21 读不了。
