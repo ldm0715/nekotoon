@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.SectionHeader
+import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.isolateHorizontalScroll
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -122,7 +124,14 @@ fun RecommendPane(
             }
 
             state.sections.isEmpty() -> PullableState(listModifier) {
-                EmptyBox("首页没有内容", Modifier.fillMaxWidth())
+                EmptyBox(
+                    icon = Icons.Outlined.CloudOff,
+                    title = "首页没有内容",
+                    description = "下拉可以刷新。",
+                    modifier = Modifier.fillMaxWidth(),
+                    // 描边而不是实心：下拉刷新是同一件事的主路径，这颗只是给它一个看得见的位置
+                    action = { SecondaryButton(onClick = viewModel::refresh) { Text("刷新") } },
+                )
             }
 
             else -> LazyColumn(

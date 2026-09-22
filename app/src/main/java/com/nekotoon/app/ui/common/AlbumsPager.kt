@@ -25,7 +25,7 @@ data class AlbumsPageState(
      * 下拉指示器不该跟着转 —— 否则一进页面就顶着一个转圈的下拉头，很怪。
      */
     val refreshing: Boolean = false,
-    val error: String? = null,
+    val error: UiError? = null,
     /** 首次加载是否已经完成（成功或失败），用于区分「加载中」和「空」 */
     val loadedOnce: Boolean = false,
 )
@@ -95,7 +95,7 @@ class AlbumsPager(
             } catch (e: Exception) {
                 if (gen != generation) return@launch
                 _state.update {
-                    it.copy(loading = false, loadedOnce = true, error = e.friendlyMessage())
+                    it.copy(loading = false, loadedOnce = true, error = e.toUiError())
                 }
             }
         }
@@ -139,7 +139,7 @@ class AlbumsPager(
                 throw e
             } catch (e: Exception) {
                 if (gen != generation) return@launch
-                _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
+                _state.update { it.copy(refreshing = false, error = e.toUiError()) }
             }
         }
     }

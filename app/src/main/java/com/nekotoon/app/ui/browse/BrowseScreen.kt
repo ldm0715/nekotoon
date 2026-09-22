@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.browse
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.CategoryNode
 import com.nekotoon.app.ui.common.AlbumListPane
+import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.ListToolbar
 
@@ -66,6 +68,13 @@ fun BrowseScreen(
                 onLoadMore = viewModel.pager::loadMore,
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
+                emptyContent = {
+                    EmptyBox(
+                        icon = Icons.Outlined.Inbox,
+                        title = "这个分类下没有内容",
+                        description = "换个分类看看。",
+                    )
+                },
                 onAddDownload = viewModel::addToQueue,
                 onAddFavorite = viewModel::addFavorite,
                 onRemoveFavorite = viewModel::removeFavorite,

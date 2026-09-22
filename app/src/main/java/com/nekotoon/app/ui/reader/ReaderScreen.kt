@@ -50,6 +50,7 @@ import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.ErrorBox
+import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalPlayingPages
@@ -164,7 +165,8 @@ fun ReaderScreen(
             // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
             !state.ready && state.error == null -> LoadingBox()
             state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() })
-            state.pages.isEmpty() -> ErrorBox("没有取到任何页", onRetry = { viewModel.load() })
+            state.pages.isEmpty() ->
+                ErrorBox(UiError("没有取到任何页"), onRetry = { viewModel.load() })
             else -> ReaderContent(
                 state = state,
                 pageIndex = pageIndex,

@@ -85,6 +85,7 @@ import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.WorkModeDialog
@@ -496,6 +497,14 @@ fun AppNavHost(
         LocalLibraryIds provides libraryIds,
         // 底栏可见时页面要让出的高度。二级页没有底栏，那边是 0（见 CompositionLocal 的说明）。
         LocalBottomBarOverlap provides if (atTabLevel) Sizes.NavBarOverlap else 0.dp,
+        // 空态里那颗「去首页逛逛」。**两件事都要做，缺一不可**，同 `onBackToHome`：
+        //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
+        //   ② 把 tab 层切回首页。
+        // 在 tab 层时 ① 是 no-op，所以这两句放在**顶层**这一处就够，二级页不用各自再包一层。
+        LocalGoHome provides {
+            navController.popBackStack(Routes.SHELL, inclusive = false)
+            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+        },
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层）在下

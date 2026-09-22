@@ -7,7 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.HomeSection
 import com.nekotoon.app.data.repo.BrowseRepo
-import com.nekotoon.app.ui.common.friendlyMessage
+import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +23,7 @@ data class HomeUiState(
      * 首屏加载转的是页面中央的 LoadingBox。
      */
     val refreshing: Boolean = false,
-    val error: String? = null,
+    val error: UiError? = null,
     val loadedOnce: Boolean = false,
 )
 
@@ -47,7 +48,7 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
                     _state.update { it.copy(
                         loading = false,
                         loadedOnce = true,
-                        error = e.friendlyMessage(),
+                        error = e.toUiError(),
                     ) }
                 }
         }
@@ -63,7 +64,7 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
                     _state.value = HomeUiState(sections = data.sections, loadedOnce = true)
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(refreshing = false, error = e.friendlyMessage()) }
+                    _state.update { it.copy(refreshing = false, error = e.toUiError()) }
                 }
         }
     }

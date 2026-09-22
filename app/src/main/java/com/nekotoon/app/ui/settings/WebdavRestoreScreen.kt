@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.settingsCardPosition
+import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.theme.Spacing
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -53,7 +56,8 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var loading by remember { mutableStateOf(true) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    // 存异常本身而不是它的 message：主句 / 详情两层要分开展示，见 `UiError`
+    var failure by remember { mutableStateOf<Throwable?>(null) }
     var backups by remember { mutableStateOf<List<RemoteBackup>>(emptyList()) }
     /** 正在拉取并解析的备份名；解析完成后才弹出确认框。 */
     var reading by remember { mutableStateOf<String?>(null) }
@@ -63,7 +67,7 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         failure = null
         viewModel.listBackups().fold(
             onSuccess = { backups = it },
-            onFailure = { failure = it.message ?: it.javaClass.simpleName },
+            onFailure = { failure = it },
         )
         loading = false
     }
@@ -78,9 +82,13 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             when {
                 loading -> LoadingBox()
 
-                error != null -> ErrorBox(error, onRetry = { scope.launch { reload() } })
+                error != null -> ErrorBox(error.toUiError(), onRetry = { scope.launch { reload() } })
 
-                backups.isEmpty() -> EmptyBox("还没有备份。")
+                backups.isEmpty() -> EmptyBox(
+                    icon = Icons.Outlined.Backup,
+                    title = "还没有备份",
+                    description = "在「WebDAV 备份」页把收藏传上去。",
+                )
 
                 // 与其余二级页同一骨架：左右 16dp 由页面提供、组间 28dp。
                 else -> Column(

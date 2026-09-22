@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.settingsCardPosition
+import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
@@ -66,7 +68,8 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
     var folders by remember { mutableStateOf<List<RemoteFolder>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    // 存异常本身而不是它的 message：主句 / 详情两层要分开展示，见 `UiError`
+    var failure by remember { mutableStateOf<Throwable?>(null) }
     var creating by remember { mutableStateOf(false) }
 
     val current = path.lastOrNull()?.url.orEmpty()
@@ -76,7 +79,7 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         failure = null
         viewModel.listFolders(url).fold(
             onSuccess = { folders = it },
-            onFailure = { failure = it.message ?: it.javaClass.simpleName },
+            onFailure = { failure = it },
         )
         loading = false
     }
@@ -93,7 +96,11 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         AppTopBar(onBack = onBack, title = SettingsSection.WEBDAV_FOLDER.title)
 
         if (rootUrl.isEmpty()) {
-            EmptyBox("先把服务器地址填好，再回来选文件夹。")
+            EmptyBox(
+                icon = Icons.Outlined.FolderOff,
+                title = "还没设置服务器",
+                description = "先在上一页把 WebDAV 地址填好。",
+            )
             return@Column
         }
 
@@ -102,7 +109,7 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             when {
                 loading -> LoadingBox()
 
-                error != null -> ErrorBox(error, onRetry = { scope.launch { load(current) } })
+                error != null -> ErrorBox(error.toUiError(), onRetry = { scope.launch { load(current) } })
 
                 else -> Column(
                     Modifier

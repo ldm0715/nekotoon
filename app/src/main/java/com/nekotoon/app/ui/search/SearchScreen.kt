@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Numbers
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -181,7 +182,12 @@ fun SearchScreen(
                 if (id != null) {
                     IdDirectCard(id = id, onClick = { onOpenAlbumId(id) })
                 } else {
-                    EmptyBox("编号格式：#385414 或 #wnacg385414", Modifier.weight(1f))
+                    EmptyBox(
+                        icon = Icons.Outlined.Numbers,
+                        title = "输入作品编号",
+                        description = "格式：#385414 或 #wnacg385414。",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             } else if (suggestions.isNotEmpty()) {
                 // weight(1f)：限到输入框以下的剩余空间。Column 给非 weight 子项的是
@@ -212,7 +218,12 @@ fun SearchScreen(
             } else if (submitted.isBlank()) {
                 // weight(1f)：空态文案居中在输入框以下的剩余空间里，而不是被
                 // fillMaxSize 撑到全屏高、中心点往下偏一个输入框。
-                EmptyBox("输入关键词开始搜索", Modifier.weight(1f))
+                EmptyBox(
+                    icon = Icons.Filled.Search,
+                    title = "输入关键词开始搜索",
+                    description = "也可以直接输入 #编号。",
+                    modifier = Modifier.weight(1f),
+                )
             } else {
                 // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
                 // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
@@ -236,7 +247,13 @@ fun SearchScreen(
                     onLoadMore = viewModel.pager::loadMore,
                     onRefresh = viewModel.pager::pullRefresh,
                     viewMode = viewMode,
-                    emptyText = "没有搜到「$submitted」",
+                    emptyContent = {
+                        EmptyBox(
+                            icon = Icons.Outlined.SearchOff,
+                            title = "没有搜到「$submitted」",
+                            description = "换个关键词，或用 #编号 精确查找。",
+                        )
+                    },
                     onAddDownload = viewModel::addToQueue,
                     onAddFavorite = viewModel::addFavorite,
                     onRemoveFavorite = viewModel::removeFavorite,

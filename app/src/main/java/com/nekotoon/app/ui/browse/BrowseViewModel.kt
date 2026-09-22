@@ -11,7 +11,8 @@ import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
 import com.nekotoon.app.ui.common.addAlbumToQueue
-import com.nekotoon.app.ui.common.friendlyMessage
+import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.common.addAlbumFavorite
 import com.nekotoon.app.ui.common.removeAlbumFavorite
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
 data class CategoryTreeUiState(
     val tree: List<CategoryNode> = emptyList(),
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: UiError? = null,
 )
 
 class BrowseViewModel(private val container: AppContainer) : ViewModel() {
@@ -88,7 +89,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
                     pager.refresh()
                 }
                 .onFailure { e ->
-                    _tree.update { it.copy(loading = false, error = e.friendlyMessage()) }
+                    _tree.update { it.copy(loading = false, error = e.toUiError()) }
                 }
         }
     }

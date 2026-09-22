@@ -28,7 +28,8 @@ internal const val RECOMMEND_LIMIT = 3
 /**
  * 浏览相关的全部接口。
  *
- * 每个方法都经 [LineManager.withLine] 执行，网络层失败会自动换线路重试。
+ * 每个方法都经 [LineManager.withLine] 执行 —— 它只把当前的线路 base 交给调用方，
+ * **不重试、不切换**。换线路只有用户在设置页点某一行、或点顶栏 ↻ 测速这两条路。
  */
 class BrowseRepo(
     private val service: WnacgService,

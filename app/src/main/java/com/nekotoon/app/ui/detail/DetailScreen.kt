@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AppSnackbarHost
+import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.ErrorBox
@@ -207,10 +207,10 @@ fun DetailScreen(
                     imgDomains = imgDomains,
                     resumePage = state.resumePage,
                     previewPages = state.previewPages,
-                    previewError = state.previewError,
+                    previewFailed = state.previewFailed,
                     onRetryPreview = viewModel::retryPreview,
                     recommend = state.recommend,
-                    recommendError = state.recommendError,
+                    recommendFailed = state.recommendFailed,
                     onRetryRecommend = viewModel::retryRecommend,
                     onRead = onRead,
                     onTagClick = onTagClick,
@@ -264,10 +264,10 @@ private fun DetailContent(
     imgDomains: List<String>,
     resumePage: Int?,
     previewPages: List<ReaderPage>,
-    previewError: String?,
+    previewFailed: Boolean,
     onRetryPreview: () -> Unit,
     recommend: List<AlbumBrief>,
-    recommendError: String?,
+    recommendFailed: Boolean,
     onRetryRecommend: () -> Unit,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
@@ -397,7 +397,7 @@ private fun DetailContent(
                 onOpenPage = { index -> onRead(index) },
                 onOpenAll = { onRead(null) },
             )
-        } else if (previewError != null) {
+        } else if (previewFailed) {
             InlineRetryRow(text = "内容预览没加载出来", onRetry = onRetryPreview)
         }
 
@@ -410,7 +410,7 @@ private fun DetailContent(
                 imgDomains = imgDomains,
                 onAlbumClick = onAlbumClick,
             )
-        } else if (recommendError != null) {
+        } else if (recommendFailed) {
             InlineRetryRow(text = "热门推荐没加载出来", onRetry = onRetryRecommend)
         }
     }
@@ -436,7 +436,7 @@ private fun InlineRetryRow(text: String, onRetry: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onRetry) { Text("重试") }
+        AppTextButton(onClick = onRetry) { Text("重试") }
     }
 }
 

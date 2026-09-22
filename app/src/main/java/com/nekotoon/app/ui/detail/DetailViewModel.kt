@@ -20,7 +20,8 @@ import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.RECOMMEND_LIMIT
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
-import com.nekotoon.app.ui.common.friendlyMessage
+import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,7 @@ private const val PREVIEW_COUNT = 8
 data class DetailUiState(
     val detail: AlbumDetail? = null,
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: UiError? = null,
     /** 本地收藏状态。**不能用 `detail.faved`** —— 那是服务端字段，匿名访问恒为 0。 */
     val favorite: Boolean = false,
     val progress: ProgressEntity? = null,
@@ -41,13 +42,17 @@ data class DetailUiState(
     /** 内容预览用的前几张页图。它是增值信息，拿不到不影响详情页可用。 */
     val previewPages: List<ReaderPage> = emptyList(),
     val previewLoading: Boolean = false,
-    val previewError: String? = null,
+    /**
+     * 只当「这一块失败了」的标记 —— 失败文案是 `InlineRetryRow` 写死的
+     * （「内容预览没加载出来」），详情页的增值区块不需要给用户看原始错误。
+     */
+    val previewFailed: Boolean = false,
     /**
      * 「热门推荐」那三本。和 [previewPages] 一样是增值信息 —— 拿不到不影响详情页可用。
-     * 但**失败要留个错**（[recommendError]），静默消失会被读成「这本没有推荐」。
+     * 但**失败要留个标记**（[recommendFailed]），静默消失会被读成「这本没有推荐」。
      */
     val recommend: List<AlbumBrief> = emptyList(),
-    val recommendError: String? = null,
+    val recommendFailed: Boolean = false,
     /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画勾选框，不显示计数。 */
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
@@ -113,7 +118,7 @@ class DetailViewModel(
                     loadRecommend(detail.cate_id)
                 }
                 .onFailure { e ->
-                    _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
+                    _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
                 }
         }
         loadPreview()
@@ -132,7 +137,7 @@ class DetailViewModel(
      * 失败**不影响详情页本身** —— 预览是增值信息，只在它那一块显示一句错误。
      */
     private fun loadPreview() {
-        _state.update { it.copy(previewLoading = true, previewError = null) }
+        _state.update { it.copy(previewLoading = true, previewFailed = false) }
         viewModelScope.launch {
             runCatching {
                 // ⚠️ 用 `localFirstPages` 而不是 `localPagesOrNull() ?: overlayLocal(…)` ——
@@ -147,8 +152,8 @@ class DetailViewModel(
                         )
                     }
                 }
-                .onFailure { e ->
-                    _state.update { it.copy(previewLoading = false, previewError = e.friendlyMessage()) }
+                .onFailure {
+                    _state.update { it.copy(previewLoading = false, previewFailed = true) }
                 }
         }
     }
@@ -166,7 +171,7 @@ class DetailViewModel(
      * 会返回它自己的默认条数，直接渲染会把这一行撑爆。
      */
     private fun loadRecommend(cateId: Int) {
-        _state.update { it.copy(recommendError = null) }
+        _state.update { it.copy(recommendFailed = false) }
         viewModelScope.launch {
             runCatching { browse.recommend(cateId) }
                 .onSuccess { albums ->
@@ -174,8 +179,8 @@ class DetailViewModel(
                         it.copy(recommend = albums.filterNot { a -> a.id == aid }.take(RECOMMEND_LIMIT))
                     }
                 }
-                .onFailure { e ->
-                    _state.update { it.copy(recommendError = e.friendlyMessage()) }
+                .onFailure {
+                    _state.update { it.copy(recommendFailed = true) }
                 }
         }
     }

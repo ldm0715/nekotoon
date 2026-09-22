@@ -2,6 +2,8 @@ package com.nekotoon.app.ui.ranking
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.ui.common.AlbumListPane
+import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
 
 internal val TYPE_LABELS = mapOf(
@@ -65,7 +68,13 @@ fun RankingScreen(
             onLoadMore = viewModel.pager::loadMore,
             onRefresh = viewModel.pager::pullRefresh,
             viewMode = viewMode,
-            emptyText = "榜单暂时没有内容",
+            emptyContent = {
+                EmptyBox(
+                    icon = Icons.Outlined.Inbox,
+                    title = "榜单暂时没有内容",
+                    description = "换个榜单看看。",
+                )
+            },
             onAddDownload = viewModel::addToQueue,
             onAddFavorite = viewModel::addFavorite,
             onRemoveFavorite = viewModel::removeFavorite,

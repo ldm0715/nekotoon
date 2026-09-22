@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.lightButtonBorder
 import com.nekotoon.app.ui.common.SecondaryButton
+import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SelectionAction
@@ -96,6 +98,10 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // 空队列那一屏唯一的去处。二级页（「设置 → 存储 → 去下载页管理」压上来的那个）
+    // 拿到的是 AppNav 覆写过的那一份，会先 pop 掉二级页再切 tab —— 见 `LocalGoHome`。
+    val goHome = LocalGoHome.current
 
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
     var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
@@ -149,9 +155,11 @@ fun DownloadsScreen(
         Box(Modifier.weight(1f)) {
             if (state.queue.isEmpty()) {
                 EmptyBox(
-                    "队列是空的。\n\n在作品详情页右上角点「下载」把书加进队列，" +
-                        "下完的会出现在书架的「已缓存」里。",
-                    Modifier.fillMaxSize(),
+                    icon = Icons.Outlined.CloudDownload,
+                    title = "队列是空的",
+                    description = "在作品详情页点「下载」把书加进队列。",
+                    modifier = Modifier.fillMaxSize(),
+                    action = { PrimaryButton(onClick = goHome) { Text("去首页逛逛") } },
                 )
             } else {
                 LazyColumn(

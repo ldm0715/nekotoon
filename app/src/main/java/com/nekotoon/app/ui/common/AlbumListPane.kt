@@ -102,7 +102,12 @@ fun AlbumListPane(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     viewMode: AlbumViewMode = AlbumViewMode.GRID,
-    emptyText: String = "没有内容",
+    /**
+     * 一条都没搜到时给谁看。**由调用方整块给** —— 分类 / 榜单 / 搜索三处的空态
+     * 图形和文案都不一样（「这个分类下没有内容」/「榜单暂时没有内容」/「没有搜到「x」」），
+     * 收在这里就得分三个参数各传一遍。
+     */
+    emptyContent: @Composable () -> Unit,
     /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
     metaOf: (AlbumBrief) -> List<String>? = { null },
     /**
@@ -183,9 +188,7 @@ fun AlbumListPane(
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
-            page.albums.isEmpty() -> PullableState(listModifier) {
-                EmptyBox(emptyText, Modifier.fillMaxWidth())
-            }
+            page.albums.isEmpty() -> PullableState(listModifier) { emptyContent() }
 
             viewMode == AlbumViewMode.LIST -> AlbumList(
                 albums = page.albums,

@@ -11,7 +11,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
@@ -40,6 +44,8 @@ import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.LocalActiveTab
+import com.nekotoon.app.ui.common.LocalGoHome
+import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SearchBar
 import com.nekotoon.app.ui.common.SelectionAction
 import com.nekotoon.app.ui.common.SelectionActionBar
@@ -122,6 +128,9 @@ fun ShelfScreen(
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val selectedGroupId by viewModel.selectedGroupId.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
+
+    // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
+    val goHome = LocalGoHome.current
 
     // 收藏分组名，卡片左下角那个胶囊用它。
     //
@@ -339,12 +348,25 @@ fun ShelfScreen(
                         imgDomains = imgDomains,
                         viewMode = viewMode,
                         // 搜不到时不要说「还没有收藏」—— 那句会让用户以为收藏丢了
-                        emptyText = when {
-                            query.isNotBlank() -> "没有匹配的作品。"
-                            selectedGroupId == null ->
-                                "还没有收藏。\n\n在作品详情页点 ♥ 就加进来了。"
-                            else ->
-                                "这个分组还没有作品。\n\n长按收藏里的作品可以把它加进来。"
+                        empty = {
+                            when {
+                                query.isNotBlank() -> NoMatchBox()
+
+                                // 空分组**不给动作** —— 出路是上面那枚分组 chip，
+                                // 把人往首页赶只会让他丢掉刚选的分组
+                                selectedGroupId != null -> EmptyBox(
+                                    icon = Icons.Outlined.FolderOff,
+                                    title = "这个分组还是空的",
+                                    description = "长按收藏里的作品可以把它加进来。",
+                                )
+
+                                else -> EmptyBox(
+                                    icon = Icons.Filled.FavoriteBorder,
+                                    title = "还没有收藏",
+                                    description = "在作品详情页点 ♥ 就加进来了。",
+                                    action = { GoHomeButton(goHome) },
+                                )
+                            }
                         },
                         // ⚠️ 点按 = **接着读**，长按 = 看详情 —— 和「浏览记录」那一列完全一致。
                         // 2026-09-20 之前这里是「点按进详情」，两列行为不同；
@@ -373,10 +395,17 @@ fun ShelfScreen(
                         viewMode = viewMode,
                         // 搜不到时说「没有匹配的作品」，**不能**沿用「还没有浏览记录」——
                         // 那句会让用户以为记录被清空了
-                        emptyText = if (query.isNotBlank()) {
-                            "没有匹配的作品。"
-                        } else {
-                            "还没有浏览记录。\n\n看过的作品会自动出现在这里。"
+                        empty = {
+                            if (query.isNotBlank()) {
+                                NoMatchBox()
+                            } else {
+                                EmptyBox(
+                                    icon = Icons.Outlined.History,
+                                    title = "还没有浏览记录",
+                                    description = "看过的作品会自动出现在这里。",
+                                    action = { GoHomeButton(goHome) },
+                                )
+                            }
                         },
                         // 多选态下点一下是**勾选**，不是接着读
                         onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
@@ -399,10 +428,17 @@ fun ShelfScreen(
                         items = cachedShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
-                        emptyText = if (query.isNotBlank()) {
-                            "没有匹配的作品。"
-                        } else {
-                            "还没有下载完成的内容。\n\n在「下载」页把书下完，这里就能断网读。"
+                        empty = {
+                            if (query.isNotBlank()) {
+                                NoMatchBox()
+                            } else {
+                                EmptyBox(
+                                    icon = Icons.Outlined.DownloadDone,
+                                    title = "还没有下载完成的内容",
+                                    description = "在「下载」页把书下完，这里断网也能读。",
+                                    action = { GoHomeButton(goHome) },
+                                )
+                            }
                         },
                         onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
                         selectedOf = { row ->
@@ -600,7 +636,8 @@ private fun ShelfTab(
     rows: List<ShelfRow>,
     imgDomains: List<String>,
     viewMode: AlbumViewMode,
-    emptyText: String,
+    /** 一条都没有时给谁看。三列的空态图形和文案都不一样，整块由调用方给。 */
+    empty: @Composable () -> Unit,
     onClick: (Long) -> Unit,
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
     /**
@@ -675,7 +712,7 @@ private fun ShelfTab(
     }
 
     if (rows.isEmpty()) {
-        EmptyBox(emptyText)
+        empty()
         return
     }
 
@@ -752,4 +789,23 @@ private fun ShelfTab(
             onAlbumLongClick = onAlbumLongClick,
         )
     }
+}
+
+/**
+ * 搜不到时的空态。三列共用。
+ *
+ * ⚠️ 文案必须区别于「还没有…」那一套：搜索命中 0 时说「还没有收藏」会让用户
+ * 以为收藏丢了。
+ */
+@Composable
+private fun NoMatchBox() = EmptyBox(
+    icon = Icons.Outlined.SearchOff,
+    title = "没有匹配的作品",
+    description = "换个关键词试试。",
+)
+
+/** 空态里那颗唯一的引导按钮。三处共用 —— 文案改一处，三处跟着变。 */
+@Composable
+private fun GoHomeButton(onGoHome: () -> Unit) {
+    PrimaryButton(onClick = onGoHome) { Text("去首页逛逛") }
 }

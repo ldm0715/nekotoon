@@ -22,7 +22,8 @@ import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
-import com.nekotoon.app.ui.common.friendlyMessage
+import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ data class ReaderUiState(
      */
     val ready: Boolean = false,
     val loading: Boolean = true,
-    val error: String? = null,
+    val error: UiError? = null,
     val source: PageSource = PageSource.NETWORK,
     val mode: ReaderMode = ReaderMode.VERTICAL,
     /** 高速模式：用 `lq` 低画质图代替原图 */
@@ -266,7 +267,7 @@ class ReaderViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _state.update { s -> s.copy(loading = false, error = e.friendlyMessage()) }
+                    _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
                     return@launch
                 }
                 remote to PageSource.NETWORK
@@ -276,7 +277,9 @@ class ReaderViewModel(
             // 少数作品 API 会返回 `pages: []` 而 code 仍是 0。不显式处理的话
             // ready 永远为 false，界面会卡在转圈上。
             if (pages.isEmpty()) {
-                _state.update { it.copy(loading = false, error = "这个作品没有页图") }
+                _state.update {
+                    it.copy(loading = false, error = UiError("这个作品没有页图"))
+                }
                 return@launch
             }
 

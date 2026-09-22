@@ -80,6 +80,8 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `AlbumCard` / `AlbumRow` | 网格卡 / 列表行 |
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
 | `Buttons.kt` | 全部按钮 |
+| `StateViews.kt` | **全部空态 / 错误态 / 加载态**（`EmptyBox` / `ErrorBox` / `LoadingBox`） |
+| `Errors.kt` | 异常 → 文案的唯一转换点（`toUiError()`，两层表述见 `ui-design.md` 第七节） |
 | `AppTopBar` | 全部二级页顶栏 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
@@ -99,6 +101,8 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   实时值会翻转 `when` 分支，Compose 会拆掉整个 `content()` 重建（表现为「拨一下开关整个应用刷新」）。
   这类 `when` 里 `content()` **只能出现一次**。
 - 跨页共享的轻量状态走 `CompositionLocal`：`LocalWorkMode` · `LocalLibraryIds` · `LocalSpeedColors`。
+- **跨页的「动作」也走 `CompositionLocal`**：`LocalGoHome`（空态里「回首页」的唯一出口，
+  语义 = 弹掉所有二级页 + 切到首页，provider 在 `AppNavHost` 顶层一处）。
 - **离开页面就该停的协程**用 `rememberCoroutineScope()`（探测、测速）；
   **离开页面也必须跑完的**用 `container.appScope`（备份 / 恢复、阅读器最后一次进度落盘）。
 

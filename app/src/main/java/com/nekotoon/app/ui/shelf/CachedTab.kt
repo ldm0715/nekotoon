@@ -49,7 +49,6 @@ import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.DEFAULT_COLUMNS
-import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
@@ -103,8 +102,8 @@ fun CachedTab(
     items: List<DoneRow>,
     imgDomains: List<String>,
     viewMode: AlbumViewMode,
-    /** 一条都没有时给谁看。搜索命中 0 和「一本都没下」不是同一句话。 */
-    emptyText: String,
+    /** 一条都没有时给谁看。搜索命中 0 和「一本都没下」不是同一句话，所以整块由调用方给。 */
+    empty: @Composable () -> Unit,
     onClick: (Long) -> Unit,
     /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
     selectedOf: (DoneRow) -> Boolean?,
@@ -121,7 +120,7 @@ fun CachedTab(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
-        EmptyBox(emptyText, modifier)
+        empty()
         return
     }
 
