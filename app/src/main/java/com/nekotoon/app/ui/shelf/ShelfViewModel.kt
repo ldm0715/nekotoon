@@ -141,6 +141,22 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         _filter.value = filter
     }
 
+    /**
+     * 「浏览记录」的时间分档，见 `HistoryTimeFilter`。
+     *
+     * 和 [_filter] 是**同一个位置上的同一类东西**（工具条左边那枚取值 chip 的取值），
+     * 所以它放在这里、也照抄那条约定：**刻意不持久化**，每次进书架都从「全部时间」开始。
+     *
+     * ⚠️ 它**不是** [_filter] 的兄弟，别合并：两者作用在**不同的列**上
+     * （分组只筛收藏，时间只筛浏览记录），各自只有一个 tab 读。
+     */
+    private val _historyTime = MutableStateFlow(HistoryTimeFilter.ALL)
+    val historyTime: StateFlow<HistoryTimeFilter> = _historyTime.asStateFlow()
+
+    fun selectHistoryTime(time: HistoryTimeFilter) {
+        _historyTime.value = time
+    }
+
     fun createGroup(name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return

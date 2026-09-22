@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
@@ -54,6 +55,7 @@ import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.theme.Spacing
+import java.time.ZoneId
 
 /**
  * ⚠️ 这三个字符串是内层 `HorizontalPager` 的 **key**（本文件 `:360` 的
@@ -152,6 +154,7 @@ fun ShelfScreen(
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val historyTime by viewModel.historyTime.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
 
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
@@ -175,6 +178,7 @@ fun ShelfScreen(
 
     // 弹层的可见性归屏幕本地状态，不进 ViewModel —— 全 App 惯例（见 `DownloadsScreen` 的删除确认）
     var groupSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var timeSheetOpen by rememberSaveable { mutableStateOf(false) }
     var groupTarget by remember { mutableStateOf<AlbumBrief?>(null) }
 
     // ---- 搜索 / 多选 ----
@@ -198,8 +202,19 @@ fun ShelfScreen(
     // ⚠️ 收藏那份喂进去的是 `favorites`（**已经按分组筛过**），所以搜索天然只作用于
     // 当前分组。喂全量的话，在某个分组里搜索会冒出别的分组的作品。
     val favoritesShown = remember(favorites, query) { filterFavorites(favorites, query) }
-    val historyShown = remember(history, query) { filterHistory(history, query) }
     val cachedShown = remember(cached, query) { filterCached(cached, query) }
+
+    // 时间分档的窗口锚在**选档那一刻**，不是每帧的 `now`：`System.currentTimeMillis()`
+    // 每帧都在变，拿它当 `remember` 的 key 就是每帧把整个列表重筛一遍。
+    // 锚在选档那一刻也更符合直觉 —— 「近 7 天」是按下那一下的 7 天。
+    //
+    // 和搜索**叠加**，不是二选一：搜索只在当前时间档里找 —— 同收藏列「搜索仅限当前分组」
+    // 那条（`filterFavorites` 喂的也是已经筛过的那份）。
+    val timeAnchor = remember(historyTime) { System.currentTimeMillis() }
+    val historyShown = remember(history, query, historyTime, timeAnchor) {
+        val zone = ZoneId.systemDefault()
+        filterHistoryByTime(filterHistory(history, query), historyTime, timeAnchor, zone)
+    }
 
     // 「选中集 ⊆ 可见集」。
     //
@@ -280,11 +295,6 @@ fun ShelfScreen(
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
         // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。
         //
-        // 浏览记录 tab：只有右边的视图切换，用通用工具栏 —— 那一列没有可筛的维度，
-        // 摆一个点了没用的筛选按钮是假的（同 `SearchScreen`）。
-        //
-        // 「已缓存」也用通用工具栏（只有右边的视图切换）：它现在是和另外两列同一套
-        // 行/卡片了，网格形态装得下。
         // 三列各自三种形态，占的是同一个位置：平时 / 搜索中 / 多选中。
         //
         // **搜索态和多选态互斥** —— 进多选时先关掉搜索，否则「全选」选的是
@@ -329,15 +339,30 @@ fun ShelfScreen(
             //
             // 另外两列没有 chip 可留，空的时候**整条工具栏撤掉** —— 否则会剩一条
             // 48dp + 上下 8dp 的空白横带。
-            else -> if (hasItems || tabPager.index == 0) {
+            else -> if (hasItems || tabPager.index == 0 ||
+                // ⚠️ 时间分档正在生效时工具栏必须留着 —— 那枚 chip 是它的**唯一出口**
+                tabPager.index == 1 && historyTime != HistoryTimeFilter.ALL
+            ) {
                 ListToolbar(
                     viewMode = viewMode,
                     onViewModeChange = viewModel::setViewMode,
-                    // 只有收藏列有可筛的维度；另外两列传 null = 不显示筛选按钮
-                    filterLabel = if (tabPager.index == 0) currentGroupLabel else null,
-                    // 高亮只用来标「筛选正在生效」——「全部」是不筛，落地条件，不高亮
-                    filterActive = tabPager.index == 0 && filter != GroupFilter.All,
-                    onFilterClick = { groupSheetOpen = true },
+                    // 左边那枚取值 chip：收藏列是分组，浏览记录列是时间分档。
+                    // **两列各自只有一个可筛的维度**，所以同一个位置、同一个控件，
+                    // 点开也都是「一列行 + 行尾对勾」的同一种弹层。
+                    filterLabel = when (tabPager.index) {
+                        0 -> currentGroupLabel
+                        1 -> historyTime.label
+                        else -> null
+                    },
+                    // 高亮只用来标「筛选正在生效」—— 「全部」是不筛，落地条件，不高亮
+                    filterActive = when (tabPager.index) {
+                        0 -> filter != GroupFilter.All
+                        1 -> historyTime != HistoryTimeFilter.ALL
+                        else -> false
+                    },
+                    onFilterClick = {
+                        if (tabPager.index == 0) groupSheetOpen = true else timeSheetOpen = true
+                    },
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },
                     showActions = hasItems,
@@ -424,10 +449,19 @@ fun ShelfScreen(
                         // 搜不到时说「没有匹配的作品」，**不能**沿用「还没有浏览记录」——
                         // 那句会让用户以为记录被清空了
                         empty = {
-                            if (query.isNotBlank()) {
-                                NoMatchBox()
-                            } else {
-                                EmptyBox(
+                            when {
+                                query.isNotBlank() -> NoMatchBox()
+
+                                // ⚠️ 判据是**未经筛选的那份**：真的什么都没有的时候
+                                // 说「这段时间没有记录」是在暗示「换个范围」，
+                                // 而用户根本没筛过任何东西。
+                                history.isNotEmpty() -> EmptyBox(
+                                    icon = Icons.Outlined.HourglassEmpty,
+                                    title = "这段时间没有记录",
+                                    description = "换一个时间范围看看。",
+                                )
+
+                                else -> EmptyBox(
                                     icon = Icons.Outlined.History,
                                     title = "还没有浏览记录",
                                     description = "看过的作品会自动出现在这里。",
@@ -449,7 +483,10 @@ fun ShelfScreen(
                         // ⚠️ 取的是 `lastSeenAt` 而不是 `viewedAt` —— 后者只是「进详情页那一刻」，
                         // 和这一列的排序表达式（`COALESCE(updatedAt, viewedAt)`）对不上，
                         // 会出现「排第 1 的写着三天前、排第 2 的写着刚刚」。
+                        // 时间分档筛的也是同一个字段，和 [timeMetaOf] 同源。
                         timeMetaOf = { row -> row.lastSeenAt?.let { "浏览：${formatDate(it)}" } },
+                        // 换时间档 = 换条件，和收藏列换分组同理：两个滚动 state 必须重建
+                        scrollKey = historyTime,
                     )
 
                     else -> CachedTab(
@@ -621,6 +658,17 @@ fun ShelfScreen(
             onCreate = viewModel::createGroup,
             onRename = viewModel::renameGroup,
             onDelete = viewModel::deleteGroup,
+        )
+    }
+
+    if (timeSheetOpen) {
+        HistoryTimeSheet(
+            // 喂**未筛过**的那份：弹层里每一档后面的数字是「按这个档能筛出多少条」，
+            // 拿当前已筛的结果去算，除了当前那一档以外全是 0。
+            rows = history,
+            selected = historyTime,
+            onSelect = viewModel::selectHistoryTime,
+            onDismiss = { timeSheetOpen = false },
         )
     }
 

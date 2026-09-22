@@ -758,6 +758,11 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 - **进阅读器也算一笔浏览记录**（详情页那条路径不变），元数据走
   `localAlbum() ?: downloadAlbum()`，阅读器加载路径**仍然零网络请求**。
 
+**再再再后续**（见 [`changes/shelf-history-time-filter.md`](./changes/shelf-history-time-filter.md)）：
+「浏览记录」列多一枚取值 chip = **时间分档**（全部时间 / 今天 / 近 7 天 / 近 30 天 / 更早），
+筛的是 `ShelfRow.lastSeenAt`（与这一列的排序表达式同源），取值**不持久化**。
+「已缓存」列**刻意不加**（受存储限制、两屏以内，滚动本身就是时间定位）。
+
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 
 - 线路列表、手动测速、手动选择、显示当前线路
