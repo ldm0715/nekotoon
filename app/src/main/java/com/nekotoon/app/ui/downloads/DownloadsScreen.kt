@@ -55,6 +55,7 @@ import com.nekotoon.app.ui.common.lightButtonBorder
 import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SelectionAction
 import com.nekotoon.app.ui.common.SelectionActionBar
@@ -102,6 +103,7 @@ fun DownloadsScreen(
     // 空队列那一屏唯一的去处。二级页（「设置 → 存储 → 去下载页管理」压上来的那个）
     // 拿到的是 AppNav 覆写过的那一份，会先 pop 掉二级页再切 tab —— 见 `LocalGoHome`。
     val goHome = LocalGoHome.current
+    val notify = LocalNotifier.current
 
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
     var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
@@ -257,6 +259,7 @@ fun DownloadsScreen(
             onConfirm = {
                 viewModel.removeMany(aids)
                 pendingDelete = null
+                notify("已删除 ${aids.size} 本的下载")
             },
             onDismiss = { pendingDelete = null },
         )

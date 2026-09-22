@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.work.WorkInfo
 import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PageActionButton
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SettingsActionRow
@@ -60,14 +62,42 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     var pickerFailed by remember { mutableStateOf(false) }
     var confirmTo by remember { mutableStateOf<PendingChoice?>(null) }
     var confirmingAbandon by remember { mutableStateOf(false) }
+    val notify = LocalNotifier.current
+
+    /**
+     * 本次由**本页**发起的迁移，完成时要报的那句话。
+     *
+     * 判据只能用「`migration` 从非空落回 `null`」：迁移在 Worker 里跑，成功与否本页看不到
+     * 返回值。失败时 `migration` **保持非空**（失败横幅就画在 `migrat != null` 那一支里，
+     * 还挂着「重试」），所以那种情况落不到这里。放弃迁移要**先清掉它**，否则会被报成成功。
+     *
+     * 文案不带目标名：目标名要等 DataStore 回流，与 `migrat` 落回 `null` 不保证同帧，
+     * 读到的可能还是旧位置。位置那一行的副标题本来就写着新路径。
+     */
+    var pendingDone by remember { mutableStateOf<String?>(null) }
 
     // ⚠️ 参数传 `null`：`EXTRA_INITIAL_URI` 在多数 ROM 上不生效，为其增设分支不会被触发。
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { viewModel.chooseDownloadTree(it) { pickerFailed = true } }
+        uri?.let {
+            pendingDone = "已迁移到新位置"
+            viewModel.chooseDownloadTree(it) {
+                // 取不到写权限时迁移根本没开始，把上面那句一起撤掉
+                pendingDone = null
+                pickerFailed = true
+            }
+        }
     }
 
     val migrat = location.migration
     val isPrivate = location.treeUri == null
+
+    LaunchedEffect(migrat) {
+        val done = pendingDone ?: return@LaunchedEffect
+        if (migrat == null) {
+            pendingDone = null
+            notify(done)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.DOWNLOAD_LOCATION.title)
@@ -180,7 +210,10 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         confirmTo = null
                         when (choice) {
                             PendingChoice.ToFolder -> picker.launch(null)
-                            PendingChoice.ToPrivate -> viewModel.resetDownloadTree()
+                            PendingChoice.ToPrivate -> {
+                                pendingDone = "已迁回应用私有目录"
+                                viewModel.resetDownloadTree()
+                            }
                         }
                     },
                 ) { Text("开始") }
@@ -198,7 +231,11 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 TextButton(
                     onClick = {
                         confirmingAbandon = false
+                        // 先清掉「完成时要报的那句话」，否则 migration 落回 null 时
+                        // 上面那个 `LaunchedEffect` 会把放弃报成迁移成功
+                        pendingDone = null
                         viewModel.abandonMigration()
+                        notify("已放弃迁移")
                     },
                 ) { Text("放弃") }
             },

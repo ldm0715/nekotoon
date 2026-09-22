@@ -46,10 +46,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -82,11 +84,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
@@ -400,6 +404,21 @@ fun AppNavHost(
         viewModel(factory = SettingsViewModel.factory(container))
 
     /**
+     * 全 App 唯一一条提示条（`AppSnackbarHost`）。发送入口经 [LocalNotifier] 下发。
+     *
+     * ⚠️ 宿主与发送都建在**这一层**、不建在页面里：像「就用这个文件夹」这种点完立刻
+     * `onBack()` 的动作，页面级作用域会在提示条入场之前就被取消。挂 `AppNavHost` 的
+     * `rememberCoroutineScope`（上面那个 `scope`）则不受页面进出影响。
+     *
+     * ⚠️ `notifier` 必须 `remember` —— 每次重组换一个新 lambda，会让所有读
+     * `LocalNotifier` 的页面无谓重组。
+     */
+    val snackbarHostState = remember { SnackbarHostState() }
+    val notifier: (String) -> Unit = remember {
+        { message -> scope.launch { snackbarHostState.showSnackbar(message) } }
+    }
+
+    /**
      * 四个 tab。**这一层不接手势**（`userScrollEnabled = false`）—— 横滑归
      * 页面内的 tab，见 [com.nekotoon.app.ui.common.TabPager]。
      *
@@ -517,6 +536,7 @@ fun AppNavHost(
             navController.popBackStack(Routes.SHELL, inclusive = false)
             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
         },
+        LocalNotifier provides notifier,
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层）在下
@@ -773,8 +793,52 @@ fun AppNavHost(
                     )
                 }
             }
+
+            // 提示条。挂在根 `Box` 的**最后一个子节点**上：声明顺序即叠放顺序，它要压过
+            // 底栏胶囊与二级页。自己没有任何 `pointerInput`，点击会穿透到下面，
+            // 所以既不挡二级页，也不会被 `NavHost` 的 `blockTouches()` 吃掉。
+            //
+            // ⚠️ `.navigationBarsPadding()` 要自己加：这一层不吃 `Scaffold` 的 `inner`（同 `TabBar`）。
+            // ⚠️ 再让开 `LocalBottomBarOverlap`（tab 层 76dp、二级页 0）—— 二级页的位置
+            //    因此与改造前搜索页 / 详情页那两处局部挂载完全一致。
+            NoticeLayer(
+                hostState = snackbarHostState,
+                viewModel = settingsViewModel,
+                notify = notifier,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(Spacing.lg)
+                    .padding(bottom = LocalBottomBarOverlap.current),
+            )
         }
     }
+}
+
+/**
+ * 提示条浮层：提示条本体 + `SettingsViewModel` 投递的一次性提示。
+ *
+ * ⚠️ 拆成独立 composable 是为了**把状态读隔离出去**：`notice` 与 `LaunchedEffect` 直接
+ * 写在 `AppNavHost` 里的话，每发一条提示都要把整个 `AppNavHost` 重组一遍。
+ */
+@Composable
+private fun NoticeLayer(
+    hostState: SnackbarHostState,
+    viewModel: SettingsViewModel,
+    notify: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // `setAppLock` 这类写入拿不到完成时刻，只能由 VM 投递（见 `SettingsViewModel.notice`）。
+    // 收完立刻 consume，免得下次进来又弹一遍旧消息。
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
+    LaunchedEffect(notice?.id) {
+        notice?.let {
+            notify(it.message)
+            viewModel.consumeNotice()
+        }
+    }
+
+    AppSnackbarHost(hostState = hostState, modifier = modifier)
 }
 
 /**

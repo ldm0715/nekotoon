@@ -337,6 +337,9 @@ wnacgReader/
         │           │                      AppSnackbar ★（提示条唯一入口：**不走 M3 默认的
         │           │                        `inverseSurface`** —— 那是全 App 唯一不听色板的浮面，
         │           │                        浅色主题下弹深色块、深色主题下弹亮色块）
+        │           │                      AppNotifier ★（LocalNotifier：提示条的**发送入口**，
+        │           │                        形态同 LocalGoHome；宿主全 App 只有 AppNavHost 上
+        │           │                        一处，见 action-notice-feedback.md）
         │           │                      AppTopBar · Buttons · SettingsCard
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
         │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；

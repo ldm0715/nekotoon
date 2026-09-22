@@ -35,6 +35,7 @@ import com.nekotoon.app.data.prefs.createCredential
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.common.Notice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -405,10 +406,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val credential = withContext(Dispatchers.Default) { createCredential(method, secret) }
             container.lockStore.setCredential(credential)
+            postNotice("已设置启动密码")
         }
     }
 
-    /** 关闭启动密码。指纹开关一并清除（见 `LockStore.setCredential`）。 */
+    /**
+     * 关闭启动密码。指纹开关一并清除（见 `LockStore.setCredential`）。
+     *
+     * 不发提示：关掉之后本页的开关会翻回关闭态，那本身就是可见反馈。
+     */
     fun clearAppLock() {
         viewModelScope.launch { container.lockStore.setCredential(null) }
     }
@@ -454,6 +460,28 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun consumeWebdavNotice() {
         _webdavNotice.value = null
+    }
+
+    /**
+     * 一次性提示（提示条），由 `AppNavHost` 顶层转发给 `LocalNotifier`。
+     *
+     * 只服务于**拿不到完成时刻**的写入 —— 页面能自己判断成功的（清理缓存、批量删除…
+     * 判据就在调用点）直接调 `LocalNotifier`，不必绕到这里。
+     *
+     * ⚠️ 全 App 只在 `SettingsViewModel` 上开一份：它是全 App 唯一实例、`AppNavHost`
+     * 直接持有。别的 ViewModel 需要发提示时，优先看能不能在调用点判断。
+     */
+    private var noticeSeq = 0L
+    private val _notice = MutableStateFlow<Notice?>(null)
+    val notice: StateFlow<Notice?> = _notice
+
+    fun consumeNotice() {
+        _notice.value = null
+    }
+
+    /** `id` 递增：同一条文案连着发两次也要能触发第二次（`StateFlow` 靠相等性去重）。 */
+    private fun postNotice(message: String) {
+        _notice.value = Notice(++noticeSeq, message)
     }
 
     /** 恢复确认框所需的预览数据。`null` = 无待确认的恢复。 */
@@ -514,7 +542,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             password = settings.password,
         )
         _webdavNotice.value = result.fold(
-            onSuccess = { "连接正常" },
+            // 成功不弹窗（弹窗关掉本身就是「配置被接受」的信号），改发一条提示条。
+            onSuccess = {
+                postNotice("连接正常")
+                null
+            },
             // ⚠️ **不得添加「连不上」之类的统一前缀。** 失败文案本身即完整语句且各不相同
             // （401 / 403 / 404 / 405 / 301 / 超时等），添加前缀会把真实原因移至第二行。
             onFailure = { it.message ?: it.javaClass.simpleName },

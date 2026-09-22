@@ -3,7 +3,6 @@ package com.nekotoon.app.ui.search
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,16 +37,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.common.AlbumListPane
-import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import kotlinx.coroutines.launch
 
 /**
  * 搜索页。从首页顶部的搜索栏进入。
@@ -121,11 +117,12 @@ fun SearchScreen(
         }
     }
 
-    // ⚠️ 这两个声明在**顶层、Column 之外**：历史分支一旦被清空就不再组合，
-    // 状态留在分支里会跟着一起没（弹窗会自己关掉、Snackbar 会断在半路）。
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    // ⚠️ `showClearDialog` 声明在**顶层、Column 之外**：历史分支一旦被清空就不再组合，
+    // 状态留在分支里会跟着一起没（弹窗会自己关掉）。
     var showClearDialog by remember { mutableStateOf(false) }
+
+    // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
+    val notify = LocalNotifier.current
 
     val idMode = isIdQuery(keyword)
     val idHit = parseIdQuery(keyword)
@@ -142,132 +139,121 @@ fun SearchScreen(
         }
     }
 
-    // ⚠️ 必须 fillMaxSize：否则 Box 是 wrap-content（高度 = Column 的高度），
-    // 底部对齐的 Snackbar 会飘在**内容**底部而不是屏幕底部 —— 历史只有一两条时最明显。
+    // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
+    // `weight(1f)` 限高（见下面那条注释），weight 只在 Column 自身有界时才有
+    // 剩余高度可分 —— wrap 的 Column 会让列表拿满全屏高、底部溢出到屏幕外。
     //
     // ⚠️ 刻意**不吃 ime insets**。以前这里挂了
     // `windowInsetsPadding(ime.exclude(navigationBars))`，键盘收起的动画里每一帧
     // 都在重排整页 —— 恰好和「搜索结果落地」的首帧组合叠在同一瞬间，就是
     // 「结果出来第一时间滑不动」的一部分。去掉后键盘只是盖在列表上面：
     // 打字时键盘以下的历史 / 联想够不着，等收起键盘即可（同输入法聊天类 App 的惯例）。
-    Box(modifier.fillMaxSize()) {
-        // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
-        // `weight(1f)` 限高（见下面那条注释），weight 只在 Column 自身有界时才有
-        // 剩余高度可分 —— wrap 的 Column 会让列表拿满全屏高、底部溢出到屏幕外。
-        Column(Modifier.fillMaxSize()) {
-            OutlinedTextField(
-                value = keyword,
-                onValueChange = viewModel::onKeywordChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = Spacing.lg,
-                        end = Spacing.lg,
-                        top = Spacing.sm,
-                        bottom = Spacing.sm,
-                    ),
-                singleLine = true,
-                placeholder = { Text("搜索作品或 #编号") },
-                trailingIcon = {
-                    IconButton(onClick = { submit() }) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-            )
+    Column(modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = keyword,
+            onValueChange = viewModel::onKeywordChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = Spacing.lg,
+                    end = Spacing.lg,
+                    top = Spacing.sm,
+                    bottom = Spacing.sm,
+                ),
+            singleLine = true,
+            placeholder = { Text("搜索作品或 #编号") },
+            trailingIcon = {
+                IconButton(onClick = { submit() }) {
+                    Icon(Icons.Filled.Search, contentDescription = "搜索")
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+        )
 
-            if (idMode) {
-                val id = idHit
-                if (id != null) {
-                    IdDirectCard(id = id, onClick = { onOpenAlbumId(id) })
-                } else {
-                    EmptyBox(
-                        icon = Icons.Outlined.Numbers,
-                        title = "输入作品编号",
-                        description = "格式：#385414 或 #wnacg385414。",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            } else if (suggestions.isNotEmpty()) {
-                // weight(1f)：限到输入框以下的剩余空间。Column 给非 weight 子项的是
-                // 完整入站高度，不加 weight 的话这条列表会拿满全屏高、底部溢出屏幕外。
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                    items(suggestions) { word ->
-                        Text(
-                            text = word,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.applySuggestion(word) }
-                                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                        )
-                    }
-                }
-            } else if (keyword.isBlank() && history.isNotEmpty()) {
-                // 只看 keyword 不看 submitted —— 一打字就立刻让位，
-                // 哪怕联想词还没回来（那个请求有 300ms 防抖）。
-                SearchHistoryBlock(
-                    history = history,
-                    onPick = viewModel::search,
-                    onRemove = { term ->
-                        viewModel.removeHistory(term)
-                        scope.launch { snackbarHostState.showSnackbar("已删除") }
-                    },
-                    onClearAll = { showClearDialog = true },
-                )
-            } else if (submitted.isBlank()) {
-                // weight(1f)：空态文案居中在输入框以下的剩余空间里，而不是被
-                // fillMaxSize 撑到全屏高、中心点往下偏一个输入框。
-                EmptyBox(
-                    icon = Icons.Filled.Search,
-                    title = "输入关键词开始搜索",
-                    description = "也可以直接输入 #编号。",
-                    modifier = Modifier.weight(1f),
-                )
+        if (idMode) {
+            val id = idHit
+            if (id != null) {
+                IdDirectCard(id = id, onClick = { onOpenAlbumId(id) })
             } else {
-                // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
-                // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
-                //
-                // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：weight 是
-                // ColumnScope 的作用域扩展，套一层就够不着了。
-                //
-                // ⚠️ AlbumListPane 必须给 `weight(1f)`：Column 给非 weight 子项的是
-                // 完整入站高度约束，里面的 `AlbumGrid`/`AlbumList`（`fillMaxSize`）会
-                // 拿满全屏高 —— 加上输入框和工具条的高度，列表底部 ~120dp 被顶出屏幕，
-                // 滑到底也看不到最后的行和加载更多指示（同 `ShelfScreen` 里那条注释）。
-                ListToolbar(
-                    viewMode = viewMode,
-                    onViewModeChange = viewModel::setViewMode,
-                )
-                AlbumListPane(
-                    page = page,
-                    imgDomains = imgDomains,
-                    onAlbumClick = onAlbumClick,
-                    onRetry = viewModel.pager::retry,
-                    onLoadMore = viewModel.pager::loadMore,
-                    onRefresh = viewModel.pager::pullRefresh,
-                    viewMode = viewMode,
-                    emptyContent = {
-                        EmptyBox(
-                            icon = Icons.Outlined.SearchOff,
-                            title = "没有搜到「$submitted」",
-                            description = "换个关键词，或用 #编号 精确查找。",
-                        )
-                    },
-                    onAddDownload = viewModel::addToQueue,
-                    onAddFavorite = viewModel::addFavorite,
-                    onRemoveFavorite = viewModel::removeFavorite,
+                EmptyBox(
+                    icon = Icons.Outlined.Numbers,
+                    title = "输入作品编号",
+                    description = "格式：#385414 或 #wnacg385414。",
                     modifier = Modifier.weight(1f),
                 )
             }
+        } else if (suggestions.isNotEmpty()) {
+            // weight(1f)：限到输入框以下的剩余空间。Column 给非 weight 子项的是
+            // 完整入站高度，不加 weight 的话这条列表会拿满全屏高、底部溢出屏幕外。
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(suggestions) { word ->
+                    Text(
+                        text = word,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.applySuggestion(word) }
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    )
+                }
+            }
+        } else if (keyword.isBlank() && history.isNotEmpty()) {
+            // 只看 keyword 不看 submitted —— 一打字就立刻让位，
+            // 哪怕联想词还没回来（那个请求有 300ms 防抖）。
+            SearchHistoryBlock(
+                history = history,
+                onPick = viewModel::search,
+                onRemove = { term ->
+                    viewModel.removeHistory(term)
+                    notify("已删除")
+                },
+                onClearAll = { showClearDialog = true },
+            )
+        } else if (submitted.isBlank()) {
+            // weight(1f)：空态文案居中在输入框以下的剩余空间里，而不是被
+            // fillMaxSize 撑到全屏高、中心点往下偏一个输入框。
+            EmptyBox(
+                icon = Icons.Filled.Search,
+                title = "输入关键词开始搜索",
+                description = "也可以直接输入 #编号。",
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
+            // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
+            //
+            // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：weight 是
+            // ColumnScope 的作用域扩展，套一层就够不着了。
+            //
+            // ⚠️ AlbumListPane 必须给 `weight(1f)`：Column 给非 weight 子项的是
+            // 完整入站高度约束，里面的 `AlbumGrid`/`AlbumList`（`fillMaxSize`）会
+            // 拿满全屏高 —— 加上输入框和工具条的高度，列表底部 ~120dp 被顶出屏幕，
+            // 滑到底也看不到最后的行和加载更多指示（同 `ShelfScreen` 里那条注释）。
+            ListToolbar(
+                viewMode = viewMode,
+                onViewModeChange = viewModel::setViewMode,
+            )
+            AlbumListPane(
+                page = page,
+                imgDomains = imgDomains,
+                onAlbumClick = onAlbumClick,
+                onRetry = viewModel.pager::retry,
+                onLoadMore = viewModel.pager::loadMore,
+                onRefresh = viewModel.pager::pullRefresh,
+                viewMode = viewMode,
+                emptyContent = {
+                    EmptyBox(
+                        icon = Icons.Outlined.SearchOff,
+                        title = "没有搜到「$submitted」",
+                        description = "换个关键词，或用 #编号 精确查找。",
+                    )
+                },
+                onAddDownload = viewModel::addToQueue,
+                onAddFavorite = viewModel::addFavorite,
+                onRemoveFavorite = viewModel::removeFavorite,
+                modifier = Modifier.weight(1f),
+            )
         }
-
-        AppSnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(Spacing.lg),
-        )
     }
 
     // 单条删除不确认、清空要确认 —— 这个不对称是有意的：

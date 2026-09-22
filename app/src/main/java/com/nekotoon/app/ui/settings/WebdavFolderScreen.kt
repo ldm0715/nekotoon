@@ -34,6 +34,7 @@ import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PageActionButton
 import com.nekotoon.app.ui.common.SettingsActionRow
 import com.nekotoon.app.ui.common.SettingsCard
@@ -56,6 +57,7 @@ import kotlinx.coroutines.launch
 fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val settings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val notify = LocalNotifier.current
 
     // 入口 = 未选择文件夹时的基址；上一页修改地址后该值改变，需重新开始。
     val rootUrl = remember(settings.url) { webdavBase(settings.copy(folder = "")) ?: "" }
@@ -181,6 +183,9 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             text = "就用这个文件夹",
                             onClick = {
                                 viewModel.setWebdavFolder(relativeFolderPath(path.map { it.name }))
+                                // 提示在 `onBack()` 之前发：提示条的宿主挂在 `AppNavHost`
+                                // 上，不受本页退出影响（见 `LocalNotifier`）。
+                                notify("已设为备份文件夹")
                                 onBack()
                             },
                         )
@@ -200,6 +205,7 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         // ⚠️ 新建后直接进入，不得重新列举目录来查找：部分服务端存在
                         // 最终一致性延迟，新建目录可能尚未出现在列表中。
                         path = path + Breadcrumb(name, url)
+                        notify("已新建「$name」")
                         null
                     },
                     onFailure = { it.message ?: it.javaClass.simpleName },

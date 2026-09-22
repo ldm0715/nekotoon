@@ -47,6 +47,7 @@ import com.nekotoon.app.data.storage.percentText
 import com.nekotoon.app.data.storage.shareOf
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SettingsActionRow
 import com.nekotoon.app.ui.common.SettingsCard
@@ -128,6 +129,7 @@ fun StorageScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val notify = LocalNotifier.current
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
     val migrating by viewModel.migrationSpansTwoLocations.collectAsStateWithLifecycle()
 
@@ -292,6 +294,7 @@ fun StorageScreen(
                             viewModel.clearImageCache()
                             remeasure()
                             clearing = false
+                            notify("已清理图片缓存")
                         }
                     },
                 ) { Text("清除") }

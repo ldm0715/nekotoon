@@ -45,6 +45,7 @@ import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalGoHome
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SearchBar
 import com.nekotoon.app.ui.common.SelectionAction
@@ -131,6 +132,7 @@ fun ShelfScreen(
 
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
     val goHome = LocalGoHome.current
+    val notify = LocalNotifier.current
 
     // 收藏分组名，卡片左下角那个胶囊用它。
     //
@@ -550,13 +552,26 @@ fun ShelfScreen(
                     // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
                     exitSelection()
                     when (kind) {
-                        DeleteKind.CACHED -> viewModel.deleteDownloads(aids)
-                        DeleteKind.HISTORY -> viewModel.forgetHistory(aids)
-                        // 「移出分组」只有在筛着具体分组时才会被发起，这里再兜一次
-                        DeleteKind.REMOVE_FROM_GROUP ->
-                            filteredGroupId?.let { viewModel.removeFromGroup(it, aids) }
+                        DeleteKind.CACHED -> {
+                            viewModel.deleteDownloads(aids)
+                            notify("已删除 ${aids.size} 本的本地文件")
+                        }
 
-                        DeleteKind.UNFAVORITE -> viewModel.unfavorite(aids)
+                        DeleteKind.HISTORY -> {
+                            viewModel.forgetHistory(aids)
+                            notify("已从浏览记录删除 ${aids.size} 本")
+                        }
+
+                        // 「移出分组」只有在筛着具体分组时才会被发起，这里再兜一次
+                        DeleteKind.REMOVE_FROM_GROUP -> filteredGroupId?.let {
+                            viewModel.removeFromGroup(it, aids)
+                            notify("已从「$groupName」移出 ${aids.size} 本")
+                        }
+
+                        DeleteKind.UNFAVORITE -> {
+                            viewModel.unfavorite(aids)
+                            notify("已取消 ${aids.size} 本的收藏")
+                        }
                     }
                 }) { Text(pending.kind.confirmLabel()) }
             },
@@ -566,6 +581,10 @@ fun ShelfScreen(
         )
     }
 
+    // ⚠️ 这个弹层里的新建 / 重命名 / 解散分组**刻意不发提示**，两个理由缺一不可：
+    //   ① 弹层里的分组列表当场就变了，本身就是可见反馈；
+    //   ② `ModalBottomSheet` 是**独立 window**（material3 那边走 `ComponentDialog`），
+    //      压在主 window 之上 —— 挂在 `AppNavHost` 的提示条会被它整块盖住，发了也看不见。
     if (groupSheetOpen) {
         FavoriteGroupSheet(
             groups = groups,
@@ -591,6 +610,7 @@ fun ShelfScreen(
             onConfirm = { ids, newNames ->
                 viewModel.setGroups(album.id, ids, newNames)
                 groupTarget = null
+                notify(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组")
             },
         )
     }
