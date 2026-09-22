@@ -397,21 +397,100 @@ data class ReaderPage(
 
 ---
 
-## 十、本项目里的位置
+## 十、动图（GIF / 动态 WebP）
+
+**Coil 3 默认不带动图解码能力**，要单独引 `io.coil-kt.coil3:coil-gif`（版本跟 `coil` 一致）。
+引了之后 ImageLoader 会按**文件头**自动识别，不需要看扩展名 —— 这也是本项目敢把下载的页文件
+统一叫 `page_%05d.img` 的同一件事。
+
+### 两个解码器，能力不同
+
+```kotlin
+if (Build.VERSION.SDK_INT >= 28) add(AnimatedImageDecoder.Factory())
+else add(GifDecoder.Factory())
+```
+
+| Android | GIF | 动态 WebP |
+|---|---|---|
+| 28+ | 动 | 动 |
+| 26 / 27 | 动 | **只有第一帧** |
+
+`AnimatedImageDecoder` 走系统的 `ImageDecoder`（28+），也支持动态 HEIF（30+）；
+`GifDecoder` 是纯 Kotlin 实现，全 API 可用但慢。
+
+⚠️ **两者都不会抢走静态图。** 这是加依赖前最该确认的一条，文档里查不到，要读源码：
+
+```kotlin
+// AnimatedImageDecoder.Factory
+private fun isApplicable(source: BufferedSource) =
+    DecodeUtils.isGif(source) || DecodeUtils.isAnimatedWebP(source) ||
+        (SDK_INT >= 30 && DecodeUtils.isAnimatedHeif(source))
+
+// GifDecoder.Factory.create
+if (!DecodeUtils.isGif(result.source.source())) return null
+```
+
+静态 WebP 两条都不命中，继续走 Coil 自带的 `StaticImageDecoder` / `BitmapFactoryDecoder`。
+
+### ★ 播放由谁驱动 —— 「离屏停」是白拿的
+
+`DrawableImage` 经 Accompanist 的 `DrawablePainter`（`coil-compose-core` 的 `Image.asPainter()`）
+变成 Compose 的 `Painter`，而它是个 `RememberObserver`：
+
+```kotlin
+override fun onRemembered() { drawable.setVisible(true, true); if (drawable is Animatable) drawable.start() }
+override fun onForgotten() { if (drawable is Animatable) drawable.stop(); drawable.setVisible(false, false) }
+```
+
+所以**离开组合就自动停**。`LazyColumn` 里滚出视口的 item 会被回收 —— 纵向列表什么都不用写。
+只有 `HorizontalPager` 的 `beyondViewportPageCount` 会留下「已组合但不可见」的页，那些要显式按住。
+本项目用 `LocalPlayingPages: Set<Int>?`（`null` = 不限）表达这件事，见
+`ReaderPageImage.kt` / `ReaderScreen.kt`。
+
+⚠️ **停播只能切 `start()` / `stop()`，不要重建图片节点** —— 重建等于重新解一遍。
+
+⚠️ **两端拿到的 `Animatable` 不是同一个类**，恢复语义也不同：
+
+| 档 | 实际 drawable | 恢复位置 |
+|---|---|---|
+| 28+ | `ScaleDrawable`（实现 `Animatable`，转发给 `AnimatedImageDrawable`） | 从当前帧继续 |
+| 26/27 | `MovieDrawable`（实现 `Animatable2Compat`，而它 `extends android.graphics.drawable.Animatable`） | `start()` 重置 `startTimeMillis` = **从头播** |
+
+`Animatable` 是 `android.graphics.drawable.Animatable`（不是 Compose 的 `Animatable`）。
+
+### 默认无限循环
+
+```kotlin
+if (options.repeatCount != ENCODED_LOOP_COUNT) drawable.repeatCount = options.repeatCount
+```
+
+`repeatCount` 的默认值是 `REPEAT_INFINITE`(-1)，`ENCODED_LOOP_COUNT` 是 -2 —— 那个 `if` **恒真**，
+于是文件里编码的循环次数会被覆盖。想播一次要显式 `ImageRequest.Builder.repeatCount(n)`。
+
+### 单条请求上换解码器
+
+`ImageRequest.Builder.decoderFactory(factory)` 的语义是把它 **`addFirst`** 进这条请求的解码器链，
+只改优先级、不动后备。本项目用它给马赛克档锁死静态首帧
+（`builder.decoderFactory(BitmapFactoryDecoder.Factory())`）。
+
+---
+
+## 十一、本项目里的位置
 
 | 文件 | 看什么 |
 |---|---|
-| `di/AppContainer.kt` | ImageLoader 配置：缓存大小、复用 OkHttpClient |
+| `di/AppContainer.kt` | ImageLoader 配置：缓存大小、复用 OkHttpClient、**动图解码器的 SDK 分档** |
 | `App.kt` | 注册成全局单例 |
-| `ui/common/WorkSafe.kt` | 马赛克 / 不出图的实现；`diskCacheKey` |
+| `ui/common/WorkSafe.kt` | 马赛克 / 不出图的实现；`diskCacheKey`；**马赛克档换静态解码器** |
 | `ui/common/AlbumGrid.kt` | `AsyncImage` 的典型用法 |
 | `ui/reader/PageImage.kt` | 重试到顶后的重试入口、等待提示开关 |
-| `ui/common/ReaderPageImage.kt` | 失败退避重试 + 等待提示；**不换图片域名** |
+| `ui/common/ReaderPageImage.kt` | 失败退避重试 + 等待提示；**不换图片域名**；`LocalPlayingPages` 的播放控制 |
 | `data/net/RetryBackoff.kt` | 退避公式 `min(30000, 2000×2^min(attempt-1,4))`，阅读器与下载共用 |
-| `ui/reader/ReaderScreen.kt` | LazyColumn / Pager 里的图片、`beyondViewportPageCount` |
+| `ui/reader/ReaderScreen.kt` | LazyColumn / Pager 里的图片、`beyondViewportPageCount`、两个 pager 模式的 `LocalPlayingPages` |
 | `ui/reader/ZoomablePage.kt` | 按 `w`/`h` 预分配占位 |
 | `data/net/ImageHostMapper.kt` | 图片域名替换（用全局域名换一次） |
 | `data/net/HttpClients.kt` | 图片 client 的并发限制与日志拦截器 |
+
 
 ## 延伸
 

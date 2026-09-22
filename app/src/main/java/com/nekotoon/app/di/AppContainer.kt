@@ -1,9 +1,12 @@
 package com.nekotoon.app.di
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import coil3.ImageLoader
 import coil3.disk.DiskCache
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
@@ -145,7 +148,30 @@ class AppContainer(context: Context) {
      * （在线读过的页不该再下一遍）—— 顺序调过来就不用靠 lambda 做前向引用了。
      */
     val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { imageClient })) }
+        .components {
+            add(OkHttpNetworkFetcherFactory(callFactory = { imageClient }))
+
+            // 动图（GIF / 动态 WebP）解码器。Coil 3 默认不带，加了 `coil-gif` 依赖才有。
+            //
+            // ⚠️ **两个解码器能力不同，必须按 SDK 分档**：
+            //
+            // | Android | GIF | 动态 WebP |
+            // |---------|-----|-----------|
+            // | 28+     | 动  | 动        |
+            // | 26 / 27 | 动  | 只有第一帧 |
+            //
+            // `AnimatedImageDecoder` 走系统的 `ImageDecoder`，只有 28+ 有；`GifDecoder`
+            // 是纯 Kotlin 实现，全 API 可用但慢。**minSdk 是 26**，所以 26/27 上动态 WebP
+            // 只能出静态首帧 —— 这是已知边界，不是 bug（与加这个依赖之前的行为一致）。
+            //
+            // 静态图仍由 Coil 自带的 `StaticImageDecoder` / `BitmapFactoryDecoder` 处理：
+            // 这两个动图解码器对非动图返回 null，会继续往下走。
+            if (Build.VERSION.SDK_INT >= 28) {
+                add(AnimatedImageDecoder.Factory())
+            } else {
+                add(GifDecoder.Factory())
+            }
+        }
         .memoryCache {
             MemoryCache.Builder()
                 .maxSizePercent(appContext, MEMORY_CACHE_FRACTION)

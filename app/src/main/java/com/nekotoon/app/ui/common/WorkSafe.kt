@@ -5,6 +5,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
+import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import coil3.size.Size
@@ -105,6 +106,16 @@ fun buildWorkSafeRequest(
     if (mode == WorkMode.MOSAIC) {
         // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块
         builder.size(MOSAIC_PIXELS, MOSAIC_PIXELS).scale(Scale.FIT)
+
+        // ⚠️ **马赛克档禁用动图解码器**，让 GIF / 动态 WebP 只出静态首帧。
+        //
+        // `decoderFactory` 是把它 `addFirst` 进这条请求的解码器链，只改优先级、
+        // 不影响别的解码器，所以只作用在马赛克这一档。
+        //
+        // 两个理由：24px 的马赛克本来就读不出内容，动起来只会额外暴露「这是一张动图」；
+        // 而且动图每出一帧都要重新解一次、再 invalidate 一次，是纯开销。
+        // `BitmapFactoryDecoder` 对多帧格式取第一帧，正好是这里要的。
+        builder.decoderFactory(BitmapFactoryDecoder.Factory())
     } else if (size != null) {
         // OFF 档且调用方给了尺寸（预热路径）：按显示尺寸解码。
         // 显示路径不传，让 Coil 按组件约束自己解析（两者解析出的尺寸必须一致，见上）。

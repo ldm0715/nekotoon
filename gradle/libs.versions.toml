@@ -91,6 +91,8 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+# 动图（GIF / 动态 WebP）。Coil 3 默认不带动图解码能力，必须显式引。
+coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
 
 # ⚠️ 不要加 room-ktx —— Room 2.7 起它已并入 room-runtime，2.8.5 的这个 artifact 是空壳
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }

@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.common
 
+import android.graphics.drawable.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,7 +25,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import coil3.asDrawable
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import com.nekotoon.app.data.net.RetryBackoff
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.theme.Spacing
@@ -31,10 +35,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * 允许播放的页号集合；`null` = 不限，交给组合生命周期。
+ *
+ * 动图的播放由 Coil 内部那层 Accompanist `DrawablePainter` 驱动 —— 它是
+ * `RememberObserver`，进组合 `start()`、离开组合 `stop()`。所以**「离屏停」大部分是白拿的**：
+ * 纵向阅读器是 `LazyColumn`，滚出视口的 item 会被回收，那条路径**不需要**提供这个 local。
+ *
+ * 要补的只有 `HorizontalPager` 的模式：它的 `beyondViewportPageCount = 1` 会在左右各留
+ * 一页「已组合但不可见」。动图专辑里每页都是动图，那两页会一直动，等于常驻两个动图在烧
+ * CPU（原生动画 + 每帧 draw invalidation）。这两个模式用它显式把播放限制在当前页 / spread。
+ * `beyondViewportPageCount` 不跟着调小 —— 它同时承担「划过去就有图」的手感。
+ */
+val LocalPlayingPages = compositionLocalOf<Set<Int>?> { null }
+
+/**
  * 页图本体 + **同一条 URL 的失败重试** + **等待提示**。只管画图，失败到什么程度由调用方决定。
  *
  * 抽出来是因为页图现在有两个展示位：阅读器的整页图（大、要报错和重试入口）
  * 和详情页的内容预览九宫格（小、失败就画个页码）。
+ *
+ * ## 动图
+ *
+ * 页图有可能是 GIF / 动态 WebP。解码器在 `AppContainer` 的 `components {}` 里注册，
+ * 不在这里判断格式 —— Coil 靠文件头嗅探，静态图走不带动图的那条路，这里拿不到
+ * `Animatable`，也就什么都不做。
+ *
+ * 播放范围由 [LocalPlayingPages] 决定：进屏播、离屏停。
  *
  * ## ⚠️ 这里**不换图片域名**
  *
@@ -112,6 +138,25 @@ fun ReaderPageImage(
      */
     var waitedSeconds by remember(page.index, highSpeed) { mutableIntStateOf(0) }
 
+    // 动图才拿得到的 `Animatable`（静态图是 null）。非 null 时由下面那段接管播放/暂停。
+    val context = LocalPlatformContext.current
+    var animated by remember(page.index, highSpeed, LocalWorkMode.current) {
+        mutableStateOf<Animatable?>(null)
+    }
+
+    // 当前这一页该不该动。见 [LocalPlayingPages] 的说明。
+    val playing = LocalPlayingPages.current?.let { page.index in it } ?: true
+
+    // ⚠️ 只切 `start()` / `stop()`，**绝不重建 drawable** —— 重建等于重新解一遍。
+    // 静态图 `animated` 是 null，直接返回，不付任何代价。
+    //
+    // 恢复位置两边不一样，别写成一句「接着播」：28+ 的 `AnimatedImageDrawable` 从当前帧继续；
+    // 26/27 的 `MovieDrawable.start()` 会把 `startTimeMillis` 重置，是从头播。
+    LaunchedEffect(animated, playing) {
+        val animatable = animated ?: return@LaunchedEffect
+        if (playing) animatable.start() else animatable.stop()
+    }
+
     // ⚠️ **`started` 必须在 key 里，且 `!started` 时必须直接返回。**
     //
     // 这个 `while (true)` 每秒写一次 `waitedSeconds`，而 `waitedSeconds` 是在本
@@ -145,7 +190,13 @@ fun ReaderPageImage(
                 contentScale = contentScale,
                 colorFilter = colorFilter,
                 onLoading = { started = true },
-                onSuccess = { loaded = true },
+                onSuccess = {
+                    loaded = true
+                    // 动图（GIF / 动态 WebP）能转成 `Animatable`，静态图转不出来。
+                    // 同一个 drawable 实例就是 Coil 那个 painter 正在画的那一个，所以从这
+                    // 里 start/stop 是有效的。
+                    animated = it.result.image.asDrawable(context.resources) as? Animatable
+                },
             onError = {
                 if (!backingOff) {
                     val next = attempt + 1

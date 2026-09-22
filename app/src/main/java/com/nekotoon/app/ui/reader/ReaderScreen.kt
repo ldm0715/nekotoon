@@ -21,8 +21,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalPlayingPages
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.glassActive
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -631,32 +634,41 @@ private fun PagedReader(
             .collect(prefetch)
     }
 
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-        userScrollEnabled = scrollEnabled,
-        // 提前组合相邻页 —— 那一页的 AsyncImage 会提前发起请求，
-        // 且尺寸与真正显示时一致（走的是同一条请求路径），等于预加载且不浪费
-        beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
-    ) { index ->
-        if (index == pages.size) {
-            ReaderEndPage(Modifier.fillMaxSize())
-        } else {
-            val page = pages[index]
-            val zoom = remember { ZoomState() }
-            ZoomablePage(
-                page = page,
-                highSpeed = highSpeed,
-                zoom = zoom,
-                fillHeight = true,
-                colorFilter = colorFilter,
-                onClickLeft = { pagerState.step(scope, -1, pages.size) },
-                onClickRight = { pagerState.step(scope, +1, pages.size) },
-                onClickCenter = onToggleChrome,
-                onZoomChanged = onZoomChanged,
-                zoomEnabled = zoomEnabled,
-                onReload = onReload,
-            )
+    // 只有当前页的动图在播。相邻页仍然被 `beyondViewportPageCount` 组合着（划过去就有图），
+    // 但它们已经组合、不在组合生命周期里被回收，所以得显式按住。
+    // `derivedStateOf` 让集合只在**跨页**时换新实例，滚动途中不触发重组。
+    val playingPages by remember(pagerState) {
+        derivedStateOf { setOf(pagerState.currentPage) }
+    }
+
+    CompositionLocalProvider(LocalPlayingPages provides playingPages) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = scrollEnabled,
+            // 提前组合相邻页 —— 那一页的 AsyncImage 会提前发起请求，
+            // 且尺寸与真正显示时一致（走的是同一条请求路径），等于预加载且不浪费
+            beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
+        ) { index ->
+            if (index == pages.size) {
+                ReaderEndPage(Modifier.fillMaxSize())
+            } else {
+                val page = pages[index]
+                val zoom = remember { ZoomState() }
+                ZoomablePage(
+                    page = page,
+                    highSpeed = highSpeed,
+                    zoom = zoom,
+                    fillHeight = true,
+                    colorFilter = colorFilter,
+                    onClickLeft = { pagerState.step(scope, -1, pages.size) },
+                    onClickRight = { pagerState.step(scope, +1, pages.size) },
+                    onClickCenter = onToggleChrome,
+                    onZoomChanged = onZoomChanged,
+                    zoomEnabled = zoomEnabled,
+                    onReload = onReload,
+                )
+            }
         }
     }
 }
@@ -715,33 +727,47 @@ private fun DoubleReader(
             .collect { spread -> prefetch(firstPageOfSpread(spread)) }
     }
 
-    HorizontalPager(
-        state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-        userScrollEnabled = scrollEnabled,
-        beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
-    ) { spread ->
-        if (spread >= realSpreads) {
-            // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
-            ReaderEndPage(Modifier.fillMaxSize())
-        } else {
-            val left = pages[firstPageOfSpread(spread)]
-            val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
-            // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
-            val zoom = remember { ZoomState() }
-            ZoomableSpread(
-                left = left,
-                right = right,
-                highSpeed = highSpeed,
-                zoom = zoom,
-                colorFilter = colorFilter,
-                onClickLeft = { pagerState.step(scope, -1, totalSpreads - 1) },
-                onClickRight = { pagerState.step(scope, +1, totalSpreads - 1) },
-                onClickCenter = onToggleChrome,
-                onZoomChanged = onZoomChanged,
-                zoomEnabled = zoomEnabled,
-                onReload = onReload,
-            )
+    // 同一屏里的两页都在可视范围内，一起播；相邻屏被组合着但不动（理由同 `PagedReader`）。
+    val playingPages by remember(pagerState, realSpreads, pages.size) {
+        derivedStateOf {
+            val spread = pagerState.currentPage
+            if (spread >= realSpreads) {
+                emptySet()
+            } else {
+                setOfNotNull(firstPageOfSpread(spread), secondPageOfSpread(spread, pages.size))
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalPlayingPages provides playingPages) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = scrollEnabled,
+            beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
+        ) { spread ->
+            if (spread >= realSpreads) {
+                // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
+                ReaderEndPage(Modifier.fillMaxSize())
+            } else {
+                val left = pages[firstPageOfSpread(spread)]
+                val right = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+                // 整个跨页共用一个 ZoomState —— 两页各自缩放的话，放大后夹取范围按半屏算，会错位
+                val zoom = remember { ZoomState() }
+                ZoomableSpread(
+                    left = left,
+                    right = right,
+                    highSpeed = highSpeed,
+                    zoom = zoom,
+                    colorFilter = colorFilter,
+                    onClickLeft = { pagerState.step(scope, -1, totalSpreads - 1) },
+                    onClickRight = { pagerState.step(scope, +1, totalSpreads - 1) },
+                    onClickCenter = onToggleChrome,
+                    onZoomChanged = onZoomChanged,
+                    zoomEnabled = zoomEnabled,
+                    onReload = onReload,
+                )
+            }
         }
     }
 }

@@ -170,6 +170,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.gif)
 
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)

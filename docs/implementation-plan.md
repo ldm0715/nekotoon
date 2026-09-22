@@ -114,6 +114,7 @@
 | buildToolsVersion | `"36.0.0"` | AGP 9.x 的默认值也是 `36.0.0`，保留是防御性的 |
 | minSdk | 26 | |
 | Coil | **3.5.0** | compileSdk 37 只**解锁**它的上限，不是要求升（见下） |
+| `coil-gif` | 跟 `coil`（3.5.0） | 动图（GIF / 动态 WebP）。**Coil 3 默认不带动图解码器，必须显式引**；28+ 与 26/27 用不同解码器，见 `changes/reader-animated-images.md` |
 | OkHttp | **5.4.0** | 同上 |
 
 ⚠️ **两个 AGP 9 的 opt-out 开关是技术债**（`gradle.properties`）：
@@ -668,6 +669,10 @@ GET {base}/?ctl=api&act={action}
   `max(页高, 视口高)`，否则进度条到不了最后一页（见变更文档的推导）
 - 页图预热三种模式共用（`ui/reader/ReaderPrefetch.kt`）：前后各 2 页、与显示请求等价
 - 原图 / `lq` 低画质切换（高速模式）
+- **动图（GIF / 动态 WebP）**：解码器按 SDK 分档（28+ `AnimatedImageDecoder` / 26/27 `GifDecoder`，
+  后者在 26/27 上动态 WebP 只有第一帧）；**进屏播、离屏停**（`LocalPlayingPages`，
+  纵向模式靠 `LazyColumn` 回收天然生效），马赛克档冻结成静态首帧。
+  见 `changes/reader-animated-images.md`
 - 画面调节：灰度 / 饱和度 / 亮度 / 对比度，全局生效，经 `ColorMatrix` 作用于页图
 - 顶栏收藏 / 下载，与详情页共用同一对开关（`ui/common/AlbumActions.kt`）
 - 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
