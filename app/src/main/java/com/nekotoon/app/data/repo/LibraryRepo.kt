@@ -4,6 +4,7 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
+import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.FavoriteGroupEntity
 import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
 import com.nekotoon.app.data.db.LibraryDao
@@ -31,6 +32,21 @@ fun AlbumEntity.toBrief() = AlbumBrief(
     cover = cover,
     category = category,
     pages = pages,
+)
+
+/**
+ * 下载记录 → 元数据行。给**从没进过详情页**的书兜底：从列表页的 ⬇ 直接入队下载的书
+ * （`addAlbumToQueue`）没人写过 `albums` 那一行。
+ *
+ * `category` / `author` 走默认空串 —— 下载表里没有这两列，界面按「空白整块不显示」处理。
+ * `cover` 是原始 `*.wnacg.download` URL，同 [DownloadEntity.cover] 的契约。
+ */
+fun DownloadEntity.toAlbumEntity(now: Long = System.currentTimeMillis()) = AlbumEntity(
+    aid = aid,
+    title = title,
+    cover = cover,
+    pages = pageCount,
+    updatedAt = now,
 )
 
 /**
@@ -190,21 +206,29 @@ class LibraryRepo(
     suspend fun recordViewed(detail: AlbumDetail) = dao.recordViewed(detail.toEntity(now()), now())
 
     /**
-     * 进入阅读器、页列表就位后调一次。
+     * 进入阅读器、页列表就位后调一次：**记一笔浏览 + 补一条进度行**。
+     *
+     * 浏览记录不能只靠详情页那条路径写 —— 书架（收藏 / 浏览记录 / 已缓存）点一下是
+     * **直接进阅读器**的，压根不经过详情页，那些书就永远进不了浏览记录。
+     *
+     * [meta] 为 `null` 时**不写浏览记录**：`observeHistory()` 是
+     * `browse_history JOIN albums` 的**内连接**，没有元数据的行会连同这一笔一起被丢掉。
      *
      * ⚠️ **只补 `pageIndex = 0` 的空进度行，不覆盖已有进度值** —— 这个方法在 `load()`
      * 成功之后被调用，而 `load()` 已经把恢复值写进 `_pageIndex` 了；这里若无条件写 0，
      * 会把刚从库里读出来的进度原样重置回去。
      */
     suspend fun recordRead(aid: Long, meta: AlbumEntity?, pageCount: Int) {
-        if (meta != null) dao.upsertAlbum(meta)
+        val at = now()
+        // 元数据 + 浏览记录同事务，理由见 `LibraryDao.recordViewed`
+        if (meta != null) dao.recordViewed(meta, at)
         val existing = dao.progressOf(aid)
         dao.upsertProgress(
             ProgressEntity(
                 aid = aid,
                 pageIndex = existing?.pageIndex ?: 0,
                 pageCount = pageCount,
-                updatedAt = now(),
+                updatedAt = at,
             ),
         )
     }

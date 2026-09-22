@@ -21,6 +21,7 @@ import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
+import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
@@ -330,11 +331,14 @@ class ReaderViewModel(
                     "${pages.size} 页、来源 $source、落在第 ${clamped + 1} 页",
             )
 
-            // 补一条进度行（「继续阅读」要 JOIN 它），不覆盖刚恢复出来的值
-            runCatching { library.recordRead(aid, meta = null, pageCount = pages.size) }
-
             // 顶栏标题要用元数据。这里**只读本地库**，绝不在加载路径上发请求。
-            localAlbum()?.let { meta -> _state.update { it.copy(album = meta) } }
+            val meta = localAlbum() ?: downloadAlbum()
+
+            // 记一笔浏览 + 补一条进度行（「继续阅读」要 JOIN 它），不覆盖刚恢复出来的值。
+            // 书架点一下是**直接进阅读器**的（不过详情页），浏览记录全靠这里补上。
+            runCatching { library.recordRead(aid, meta = meta, pageCount = pages.size) }
+
+            meta?.let { m -> _state.update { it.copy(album = m) } }
         }
     }
 
@@ -483,12 +487,22 @@ class ReaderViewModel(
      *
      * 常规路径（详情页 → 阅读器、书架「继续阅读」→ 阅读器）两份来源都已经写过库，
      * 所以这里几乎不会返回 null，也就意味着**一个网络请求都不会多发**。
+     * 真为 null 时走 [downloadAlbum] 兜底。
      * 阅读器**刻意不在加载路径上联网** —— 见 `docs/rate-limit.md`。
      */
     private suspend fun localAlbum(): AlbumEntity? {
         albumCache?.let { return it }
         return runCatching { library.albumOf(aid) }.getOrNull()?.also { albumCache = it }
     }
+
+    /**
+     * 元数据的**次选来源**：下载表里的标题 / 封面 / 页数。
+     *
+     * 给从列表页的 ⬇ 直接入队下载、**从没进过详情页**的书兜底 —— `albums` 里没有那一行，
+     * 而 `observeHistory()` 是内连接，缺元数据就进不了浏览记录。同样**不联网**。
+     */
+    private suspend fun downloadAlbum(): AlbumEntity? =
+        runCatching { downloads.get(aid) }.getOrNull()?.toAlbumEntity()
 
     /**
      * 元数据：先本地，缺了才**按需**联网拉一次详情。

@@ -97,7 +97,7 @@ data class ProgressEntity(
     val updatedAt: Long,
 )
 
-/** 浏览记录。写入者**只有** `DetailViewModel`（进过详情页就记一笔）。 */
+/** 浏览记录。写入者有**两处**：详情页加载成功、阅读器页列表就位（进过详情页或读过都算一笔）。 */
 @Entity(tableName = "browse_history")
 data class HistoryEntity(
     @PrimaryKey val aid: Long,

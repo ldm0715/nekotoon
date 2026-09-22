@@ -51,7 +51,7 @@ abstract class DownloadDao {
      * `reading_progress` 是 LEFT JOIN —— 下完但从来没打开过的书 `pageIndex` 是 `NULL`，
      * 那一行不画进度条（见 [DoneRow.progress]）。
      *
-     * `albums` 也是 LEFT JOIN —— 详情页加载成功时 `recordViewed` 会把元数据写进去，
+     * `albums` 也是 LEFT JOIN —— 详情页加载成功、或阅读器页列表就位时会把元数据写进去，
      * 所以下过的书基本都有行；但**理论上仍可能为 `NULL`**（老数据、或只入队没进过详情页），
      * 那时 [DoneRow.category] 是 `null`，调用方要**整块不显示**而不是写「未分类」。
      *

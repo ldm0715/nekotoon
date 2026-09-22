@@ -379,7 +379,7 @@ private fun CachedCard(
             selected = selected,
             progress = progress,
             // 类别：库里取得到就显示，取不到**整块不显示**（不是「未分类」）——
-            // 那张表由详情页的 `recordViewed` 写，理论上仍可能没有。
+            // 那张表由详情页 / 阅读器写，理论上仍可能没有。
             category = category?.takeIf { it.isNotBlank() },
             showDownloadBadge = false,
         )
