@@ -26,6 +26,7 @@ import com.nekotoon.app.data.prefs.DEFAULT_THEME_STYLE
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
@@ -244,6 +245,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setStartTab(tab: StartTab) {
         viewModelScope.launch { container.settings.setStartTab(tab) }
+    }
+
+    // ---------- 搜索历史 ----------
+
+    /**
+     * 搜索历史保留档位。
+     *
+     * ⚠️ 与上面那五个「默认值」不同：它**改完立刻生效**，改小的那次就把超出的记录裁掉了
+     * （`SettingsStore.setSearchHistoryLimit`），所以没有「下次启动生效」一说。
+     * 放在阅读设置那一组下面只是入口位置，跟阅读器无关。
+     */
+    val searchHistoryLimit: StateFlow<SearchHistoryLimit> = container.settings.searchHistoryLimit
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchHistoryLimit.DEFAULT)
+
+    fun setSearchHistoryLimit(limit: SearchHistoryLimit) {
+        viewModelScope.launch { container.settings.setSearchHistoryLimit(limit) }
     }
 
     /**

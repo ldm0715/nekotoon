@@ -265,6 +265,7 @@ class SettingsStore(
         val SEARCH_VIEW_MODE = stringPreferencesKey("search_view_mode")
         val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        val SEARCH_HISTORY_LIMIT = stringPreferencesKey("search_history_limit")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
         val BUNDLED_FONT = booleanPreferencesKey("bundled_font")
@@ -916,7 +917,14 @@ class SettingsStore(
     // 界面上不显示时间。`LineRecord` 之所以是 record 是因为 `rttMs` 是真实数据，
     // 历史没有对应的东西。
 
-    /** 搜索历史，index 0 最新，最多 [SEARCH_HISTORY_CAP] 条。解码失败退回空列表。 */
+    /**
+     * 搜索历史保留档位。**默认档 = 删 key**，同 [setImageAdjust] ——
+     * 以后改默认档时，没动过这一项的设备才会跟着走。
+     */
+    val searchHistoryLimit: Flow<SearchHistoryLimit> =
+        context.dataStore.data.map { prefs -> parseSearchHistoryLimit(prefs[Keys.SEARCH_HISTORY_LIMIT]) }
+
+    /** 搜索历史，index 0 最新，最多 [searchHistoryLimit] 那一档的条数。解码失败退回空列表。 */
     val searchHistory: Flow<List<String>> =
         context.dataStore.data.map { decodeSearchHistory(json, it[Keys.SEARCH_HISTORY]) }
 
@@ -934,9 +942,11 @@ class SettingsStore(
      * `mergeSearchHistory` 都是纯函数，安全。
      */
     suspend fun addSearchHistory(term: String) = edit { prefs ->
+        // 档位在**同一个** `edit` 块里读，理由同上：另起一次读会与这次写入不同步。
+        val cap = parseSearchHistoryLimit(prefs[Keys.SEARCH_HISTORY_LIMIT]).count
         prefs[Keys.SEARCH_HISTORY] = encodeSearchHistory(
             json,
-            mergeSearchHistory(decodeSearchHistory(json, prefs[Keys.SEARCH_HISTORY]), term),
+            mergeSearchHistory(decodeSearchHistory(json, prefs[Keys.SEARCH_HISTORY]), term, cap),
         )
     }
 
@@ -949,6 +959,25 @@ class SettingsStore(
 
     /** 清空 = **删 key**，不是写 `"[]"` ——「没存过」和「存了个空列表」不该是两种状态。 */
     suspend fun clearSearchHistory() = edit { it.remove(Keys.SEARCH_HISTORY) }
+
+    /**
+     * 改保留档位。
+     *
+     * ⚠️ **改小就地把超出的裁掉**：只记档位不裁的话，选完「20 条」搜索页上还挂着 50 条，
+     * 这一项看起来没生效。裁掉的是最早搜过的那些（[trimSearchHistory]）。
+     * 没裁到东西时不动那个 key，免得把「没存过」写成「存了个空列表」。
+     */
+    suspend fun setSearchHistoryLimit(limit: SearchHistoryLimit) = edit { prefs ->
+        if (limit == SearchHistoryLimit.DEFAULT) {
+            prefs.remove(Keys.SEARCH_HISTORY_LIMIT)
+        } else {
+            prefs[Keys.SEARCH_HISTORY_LIMIT] = limit.name
+        }
+
+        val old = decodeSearchHistory(json, prefs[Keys.SEARCH_HISTORY])
+        val kept = trimSearchHistory(old, limit.count)
+        if (kept.size < old.size) prefs[Keys.SEARCH_HISTORY] = encodeSearchHistory(json, kept)
+    }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit(block)

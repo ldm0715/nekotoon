@@ -2,8 +2,31 @@ package com.nekotoon.app.data.prefs
 
 import kotlinx.serialization.json.Json
 
-/** 搜索历史最多保留条数。 */
-internal const val SEARCH_HISTORY_CAP = 20
+/**
+ * 搜索历史保留条数。只有三档固定值，**不给自由输入** —— 改小这一档会立刻删掉超出的记录，
+ * 不该让用户随手敲一个数就把历史裁没了。
+ */
+enum class SearchHistoryLimit(val count: Int, val label: String) {
+    N20(20, "20 条"),
+    N30(30, "30 条"),
+    N50(50, "50 条"),
+    ;
+
+    companion object {
+        /** 默认档。改它等于改所有没动过这一项的设备的行为。 */
+        val DEFAULT = N20
+    }
+}
+
+/** [SearchHistoryLimit] 的字符串还原。读不回来一律落 [SearchHistoryLimit.DEFAULT]。 */
+internal fun parseSearchHistoryLimit(raw: String?): SearchHistoryLimit =
+    SearchHistoryLimit.entries.firstOrNull { it.name == raw } ?: SearchHistoryLimit.DEFAULT
+
+/**
+ * 调小保留档位时裁掉超出的部分。裁的是列表**尾部** —— index 0 最新，
+ * 要丢掉的是最早搜过的那些。写成 `takeLast` 就是把刚搜过的词全删了。
+ */
+internal fun trimSearchHistory(old: List<String>, cap: Int): List<String> = old.take(cap)
 
 /**
  * 把 [term] 前插进历史，去重，截到 [cap] 条。
@@ -21,7 +44,7 @@ internal const val SEARCH_HISTORY_CAP = 20
 internal fun mergeSearchHistory(
     old: List<String>,
     term: String,
-    cap: Int = SEARCH_HISTORY_CAP,
+    cap: Int = SearchHistoryLimit.DEFAULT.count,
 ): List<String> {
     val trimmed = term.trim()
     if (trimmed.isEmpty()) return old

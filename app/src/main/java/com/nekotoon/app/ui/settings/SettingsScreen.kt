@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -68,6 +69,7 @@ import com.nekotoon.app.data.download.openNotificationSettings
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
@@ -112,6 +114,7 @@ fun SettingsScreen(
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
     val bundledFont by viewModel.bundledFont.collectAsStateWithLifecycle()
     val readerMode by viewModel.readerMode.collectAsStateWithLifecycle()
+    val searchHistoryLimit by viewModel.searchHistoryLimit.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
@@ -148,6 +151,7 @@ fun SettingsScreen(
     // 「显示级别」抽屉的显示状态
     var workModeSheet by remember { mutableStateOf(false) }
     var dohSheet by remember { mutableStateOf(false) }
+    var historyLimitSheet by remember { mutableStateOf(false) }
 
     val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -216,7 +220,7 @@ fun SettingsScreen(
 
             item("reader") {
                 SettingsGroup {
-                    SettingsCard(SettingsCardPosition.SINGLE) {
+                    SettingsCard(SettingsCardPosition.FIRST) {
                         // 只报**阅读方式**这一档：三个默认值里它是最常改的一个，
                         // 三样一起报会把标题挤没（`valueText` 上限 120dp）。
                         SettingsRow(
@@ -225,6 +229,16 @@ fun SettingsScreen(
                             subtitle = "阅读方式、画质与启动页",
                             valueText = readerModeLabel(readerMode),
                             onClick = { onOpenSection(SettingsSection.READER) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        // 只有三档固定值，用抽屉而不开二级页（同下面「DoH」）。
+                        SettingsRow(
+                            title = "搜索历史",
+                            icon = Icons.Outlined.History,
+                            subtitle = "搜索页最多保留的条数",
+                            valueText = searchHistoryLimit.label,
+                            onClick = { historyLimitSheet = true },
                         )
                     }
                 }
@@ -427,6 +441,17 @@ fun SettingsScreen(
             footnote = DOH_HELP,
         )
     }
+
+    if (historyLimitSheet) {
+        SettingsOptionSheet(
+            title = "搜索历史",
+            options = SearchHistoryLimit.entries.map { SettingsOption(label = it.label) },
+            selectedIndex = SearchHistoryLimit.entries.indexOf(searchHistoryLimit),
+            onSelect = { viewModel.setSearchHistoryLimit(SearchHistoryLimit.entries[it]) },
+            onDismiss = { historyLimitSheet = false },
+            footnote = HISTORY_LIMIT_HELP,
+        )
+    }
 }
 
 /**
@@ -438,6 +463,15 @@ fun SettingsScreen(
 private const val DOH_HELP =
     "仅当系统 DNS 解析失败时用它兜底。\n" +
         "图片域名本来就不存在于 DNS，走的是「切换线路」里的域名替换，与这里无关。"
+
+/**
+ * 搜索历史抽屉的脚注。
+ *
+ * ⚠️ 不能删：调小档位是**立刻删数据**的动作，不先说明的话，用户点完才发现一部分
+ * 搜索历史没了 —— 同 `DownloadLocationScreen` 那几条数据后果的写法。
+ */
+private const val HISTORY_LIMIT_HELP =
+    "调小档位会立刻删掉超出的记录，删的是最早搜过的那些。"
 
 /**
  * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸，右侧一张插画。**取自 AVBox**。

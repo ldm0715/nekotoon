@@ -475,11 +475,15 @@ wnacgReader/
         │           │                          ⚠️ **自动检查不改变界面**（`Checking.manual`）：
         │           │                             药丸变「检查中…」只在手动查那次 ——
         │           │                             用户没要求的动作不该在界面上留痕迹
-        │           └── settings/          SettingsScreen（入口行列表，6 组：
-        │                                  外观 / 隐私 / 网络 / 存储 / 备份 / 关于）
+        │           └── settings/          SettingsScreen（入口行列表，7 组：
+        │                                  外观 / 阅读 / 隐私 / 网络 / 存储 / 备份 / 关于）
         │                                  ⚠️「关于」组两行：**自动检查更新**（开关，默认开）
         │                                     + GitHub 仓库（跳浏览器）。仓库地址唯一的来源是
         │                                     `UpdateRepo.REPO_URL`，检查更新那条链路也从它拼
+        │                                  ⚠️「阅读」组两行：**阅读设置**（阅读方式 / 画质 / 启动页 / 翻页
+        │                                     方向 / 自动速度的**默认值**，见 Phase 3 那条）
+        │                                     + **搜索历史**（保留条数 20 / 30 / 50，抽屉；改小档位会
+        │                                     立刻裁掉超出的记录，见 `changes/search-history-limit.md`）
         │                                  SettingsDetailScreen（二级页分发）
         │                                  NetworkSettings（★ 切换线路：接口 + 图片两组合成一页，
         │                                  各自标题右侧一个 ↻；DoH 走设置主页的抽屉，五项固定单选）
@@ -771,6 +775,12 @@ GET {base}/?ctl=api&act={action}
 > **详情页简介正文可长按选中复制** —— `SelectionContainer` **只包那一段 `Text`**，
 > 门禁沿用 `freeTextSuppressed`（那一整块只在 `WorkMode.OFF` 下渲染），不另加；
 > 见 [`changes/detail-desc-section.md`](./changes/detail-desc-section.md)。
+
+> 2026-09-23（见 [`changes/search-history-limit.md`](./changes/search-history-limit.md)）：
+> 搜索历史**保留条数可配 20 / 30 / 50**（默认档仍是 20）—— 入口在设置首页「阅读设置」
+> 那一组的下面，点开是抽屉；搜索页历史**超过 30 条时最后一个位子让给「+N」**，点它展开。
+> ⚠️ 这一项**不是**阅读器的默认值，没有「下次启动生效」那一档 —— 改小档位会**立刻裁掉**
+> 超出的记录（裁的是最早搜过的那些）。
 
 ### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（已真机验）
 

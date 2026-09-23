@@ -16,6 +16,9 @@ class SearchHistoryTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** 默认档的条数。上限那两条用例钉的是「默认档 = 20 条」这条行为。 */
+    private val defaultCap = SearchHistoryLimit.DEFAULT.count
+
     // ---------- 顺序即新旧 ----------
 
     @Test
@@ -43,10 +46,10 @@ class SearchHistoryTest {
     @Test
     fun `超过上限时丢掉最旧的`() {
         // index 0 最新，所以「词1」是这批里最新的、「词20」是最旧的
-        val full = (1..SEARCH_HISTORY_CAP).map { "词$it" }
+        val full = (1..defaultCap).map { "词$it" }
         val merged = mergeSearchHistory(full, "最新的")
 
-        assertEquals(SEARCH_HISTORY_CAP, merged.size)
+        assertEquals(defaultCap, merged.size)
         assertEquals("最新的", merged.first())
         assertEquals("词19", merged.last()) // 最旧的「词20」被挤掉了
         assertEquals(false, merged.contains("词20"))
@@ -54,8 +57,31 @@ class SearchHistoryTest {
 
     @Test
     fun `重复搜索不会把上限撑破`() {
-        val full = (1..SEARCH_HISTORY_CAP).map { "词$it" }
-        assertEquals(SEARCH_HISTORY_CAP, mergeSearchHistory(full, "词10").size)
+        val full = (1..defaultCap).map { "词$it" }
+        assertEquals(defaultCap, mergeSearchHistory(full, "词10").size)
+    }
+
+    // ---------- 保留档位 ----------
+
+    @Test
+    fun `档位字符串读不回来时落默认档`() {
+        // 旧版本没有这个 key（null），或是以后删掉了某一档 —— 两种都不该把历史裁没。
+        assertEquals(SearchHistoryLimit.DEFAULT, parseSearchHistoryLimit(null))
+        assertEquals(SearchHistoryLimit.DEFAULT, parseSearchHistoryLimit("N99"))
+        assertEquals(SearchHistoryLimit.N50, parseSearchHistoryLimit("N50"))
+    }
+
+    @Test
+    fun `调小档位裁掉的是最早搜过的那些`() {
+        // 写成 takeLast 就是把刚搜过的词全删了，这里钉住方向
+        val full = (1..50).map { "词$it" } // index 0 最新
+        assertEquals((1..20).map { "词$it" }, trimSearchHistory(full, 20))
+    }
+
+    @Test
+    fun `调大档位不裁`() {
+        val full = (1..20).map { "词$it" }
+        assertEquals(full, trimSearchHistory(full, 50))
     }
 
     // ---------- 脏输入 ----------

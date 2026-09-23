@@ -18,6 +18,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,14 +34,20 @@ import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.glassSolidColor
 
+/** 折叠前最多摆几枚胶囊：超过它就把最后一个位子让给「+N」。与保留档位无关。 */
+private const val HISTORY_VISIBLE = 30
+
 /**
  * 搜索历史区块：左「搜索历史」+ 右「清空」，下面是可换行的胶囊堆。
  *
  * ```
  * 搜索历史                          清空
  * [ 護士 ] [ 制服, 白 ] [ NTR ]
- * [ 短篇 ] [ 巨乳 ]
+ * [ 短篇 ] [ 巨乳 ] [ +18 ]
  * ```
+ *
+ * 超过 [HISTORY_VISIBLE] 条时**最后一个位置让给「+N」胶囊**（形态取自详情页的
+ * `TagBlock.TagChip`），点它展开全部。保留档位可以选到 50 条，全平铺会占掉大半屏。
  *
  * ## 显示时机由调用方决定
  *
@@ -57,6 +67,15 @@ fun SearchHistoryBlock(
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 展开是**一次性**的：+N 点掉之后不再有「收起」的入口 —— 列表自己可滚，
+    // 收不收只是个观感问题，为一枚看得见的折叠按钮不值。
+    var expanded by remember { mutableStateOf(false) }
+
+    val collapsed = !expanded && history.size > HISTORY_VISIBLE
+    // ⚠️ 折叠时**最后一个位子让给 +N**，所以取 HISTORY_VISIBLE - 1 条：
+    // 折叠态下摆出来的永远是 30 枚，不随历史多少跳。
+    val visible = if (collapsed) history.take(HISTORY_VISIBLE - 1) else history
+
     Column(modifier.fillMaxWidth()) {
         // `SectionHeader` 自带 Spacing.lg 水平边距，所以外层不能再加一次。
         // 它没有纵向留白，这里补上。
@@ -71,8 +90,9 @@ fun SearchHistoryBlock(
         // ⚠️ 这层 verticalScroll **不是可选的**。
         //
         // 祖先链上没有任何可滚动节点（外层 Column 自己不滚，见 `SearchScreen`
-        // 里那条注释）。20 条长词在横屏 / 窄屏下能堆到 560dp 以上，
-        // 超出视口的部分会被直接裁掉 —— 而且因为无处可滚，**永远够不着**。
+        // 里那条注释）。长词在横屏 / 窄屏下能堆到 560dp 以上 —— 折叠态 30 枚就够越界，
+        // 展开后（保留档位最高 50 条）只会更长，超出视口的部分会被直接裁掉，
+        // 而且因为无处可滚，**永远够不着**。
         //
         // 挂上之后滚动节点拿到「视口高 − 标题行」的有界约束，自己封顶自己滚。
         // 历史分支里没有 LazyColumn（联想词和结果在另外两个分支，永不与它同时组合），
@@ -91,11 +111,18 @@ fun SearchHistoryBlock(
                 // FlowRow 里的观感一致。
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                history.forEach { term ->
+                visible.forEach { term ->
                     HistoryChip(
                         term = term,
                         onClick = { onPick(term) },
                         onLongClick = { onRemove(term) },
+                    )
+                }
+                if (collapsed) {
+                    HistoryChip(
+                        term = "+${history.size - visible.size}",
+                        muted = true,
+                        onClick = { expanded = true },
                     )
                 }
             }
@@ -111,12 +138,17 @@ fun SearchHistoryBlock(
  * M3 `Surface` 的 `onClick` 重载没有长按槽位，这是拿到长按的唯一途径。
  * `combinedClickable` 默认取 `LocalIndication`，所以水波纹照旧；
  * `hapticFeedbackEnabled` 默认 true，长按会自动震一下，不用自己调 HapticFeedback。
+ *
+ * @param onLongClick `null` = 这个胶囊没有「长按删除」—— 折叠态的「+N」用它。
+ * @param muted 行尾那个「+N」用。几何与其他胶囊完全一样（同详情页 `TagChip` 的处理），
+ *   只把文字调淡一档 —— 它是「还有更多」的提示，不是一条历史。
  */
 @Composable
 private fun HistoryChip(
     term: String,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    muted: Boolean = false,
 ) {
     Surface(
         modifier = Modifier
@@ -126,7 +158,7 @@ private fun HistoryChip(
             .minimumInteractiveComponentSize()
             // 宽度上限放在 `Surface` 上（而不是 `Text` 上），这样胶囊自己的左右 padding
             // 也算在额度里。不给上限的话，一个 60 字的搜索词会独占一整行，
-            // 把后面几个短词全挤到下一行 —— 20 条历史能铺满好几屏。
+            // 把后面几个短词全挤到下一行。
             .widthIn(max = Sizes.ChipMaxWidth)
             // 液态玻璃壳（浮在内容之上，没有独立源层）。
             .appGlass(
@@ -146,6 +178,11 @@ private fun HistoryChip(
             ),
         shape = AppShapes.Chip,
         color = glassSolidColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentColor = if (muted) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
