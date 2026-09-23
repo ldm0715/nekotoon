@@ -144,6 +144,12 @@
   不得塞进 `secondary` / `tertiary` 槽位。
 - **压在封面图上的叠加物用固定黑白，不用主题色**（它压的是图片，明暗主题下应一致）：
   角标底与文字胶囊底 = 黑 55%，前景白。**封面不再铺底部渐变**。
+- **压在页图上的文字与图标用「白填充 + 深描边」**，走 `ui/reader/ReaderOverlayText.kt` 的
+  `OutlinedText` / `OutlinedIcon`（全 App 唯一入口），同样固定黑白、不跟主题。
+  与上一条的差别在于**没有底**：封面叠加物自带一枚黑 55% 胶囊，页图上没有，
+  而页图底色不可控（漫画多是白页，也有整页黑或大片网点）—— 单色的字总会在某类页上糊掉，
+  描边把字形边界钉住。描边宽取 `Sizes.Stroke`(1dp)。
+  ⚠️ **「要淡」只能压填充的 alpha，不能去掉描边**（阅读器的亮度 HUD 就是这么做的）。
 - 封面占位底 = `outlineVariant`（不可用 `surfaceVariant`，浅色下即白，会看不见）。
 - 窗口底色由 `MainActivity` 在 `setContent` **之前**按当前色板设置；
   `res/values*/colors.xml` 的 `window_background` 只是进程起来那几帧的兜底。
@@ -419,3 +425,45 @@
 
 `AlbumCover` 的封面占位与失败态、`ReaderPageImage` 的页图失败态、锁屏页的错误行
 —— 它们是**图内 / 行内**状态，不是整屏状态，各有本地的呈现，不要「统一」过来。
+
+---
+
+## 八、阅读器覆盖层
+
+阅读器是唯一不挂 `pageChrome()` 的页面（自铺纯黑、自己吃系统栏），覆盖层只有三块：
+**顶栏 · 底栏 · 底栏上方那条信息行**。三块**同一套进出动画**（一层 `AnimatedVisibility`
+包住信息行 + 底栏），拆开写会让两条东西各滑各的。
+
+### 顶栏 / 底栏
+
+普通 `Row` + `Modifier.appGlass`，高 `Sizes.ToolbarHeight`(48dp)、圆角 `AppShapes.Sheet`、
+左右 `Spacing.lg`、离屏幕边 `Spacing.md`。insets 写在胶囊**外面**（黑底才能铺到屏幕边缘）。
+⚠️ **不能换 `Surface`** —— M3 的非点击 `Surface` 挂一个空 `pointerInput`，会把栏盖住的范围
+变成拖动死区。
+
+- 顶栏放低频动作：**返回 / 自动滚动 / 收藏 / 下载**（标题不在这里，见下）。
+- 底栏只放**每次翻页都要碰**的：进度条 + 页码 + 阅读设置。
+
+### 信息行（底栏上方：标题 · HH:mm · 电量）
+
+- **不画底**：只有 `OutlinedText` / `OutlinedIcon` 的白字 + 描边，无胶囊、无浮起面。
+  它是次要信息，再起一条浮起面就会与进度条那一层摊平，一屏出现三块同质的浅色面。
+- 字号比底栏**小一档**：标题 `bodySmall` + SemiBold，时间与电量 `labelSmall`。
+- 一行三段、间距 `Spacing.sm`；标题 `weight(1f)` 单行省略（右边两样必须始终看得见），
+  且**必须过 `maskedTitle()`**（同顶栏那条）。
+- 时间恒为**24 小时制** `HH:mm`（`ui/common/DateFormat.kt` 的 `formatClock`，不碰 `SimpleDateFormat`）。
+- **电量图标是横排的**：Material 图标库里的电池**全是竖排**（`BatteryFull` / `BatteryAlert` /
+  `BatteryChargingFull` / `Battery0Bar`..`6Bar`，实测正极朝上），没有横排素材 ——
+  用 `rotate(90f)` 把正极转到右边（`BATTERY_ROTATION`）。
+
+### 亮度 HUD
+
+左侧竖向拖动系统背光时出现：太阳图标 + 百分比。**无底**、填充压到 60% 保持「淡」，
+**描边照常**。位置贴左侧、垂直居中（拇指正在那条上拖，别让手指盖住读数），
+**不受控制栏显隐影响** —— 沉浸读图时同样要能调。
+
+### 自动滚动开关
+
+顶栏上的一枚键，图标画的是**点下去会变成什么**（关 = ▶、开 = ⏸），生效时 `primary` 着色。
+⚠️ 它**不用 `IconButtonSurface`** —— 顶栏这一条本身就是浮起面，再放一枚带底的键
+就是一层底套一层底。

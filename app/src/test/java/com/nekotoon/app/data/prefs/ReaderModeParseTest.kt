@@ -72,4 +72,32 @@ class ReaderModeParseTest {
         assertEquals(StartTab.HOME, parseStartTab(""))
         assertEquals(StartTab.HOME, parseStartTab("settings"))
     }
+
+    @Test
+    fun `三档自动滚动速度都能解析`() {
+        assertEquals(AutoSpeed.SLOW, parseAutoSpeed("SLOW"))
+        assertEquals(AutoSpeed.NORMAL, parseAutoSpeed("NORMAL"))
+        assertEquals(AutoSpeed.FAST, parseAutoSpeed("FAST"))
+    }
+
+    /** 与方向同理：新键在存量设备上读不到，回落必须是「中」那一档。 */
+    @Test
+    fun `自动速度没存过或认不出时回落中速`() {
+        assertEquals(AutoSpeed.NORMAL, parseAutoSpeed(null))
+        assertEquals(AutoSpeed.NORMAL, parseAutoSpeed(""))
+        assertEquals(AutoSpeed.NORMAL, parseAutoSpeed("slow"))
+    }
+
+    /**
+     * 三档必须**按秒数严格递减**。
+     *
+     * 滚动的位移是 `视口高 / secondsPerScreen`，所以「秒/屏」越大越慢 ——
+     * 有人把它当成「速度值」直接乘上去的话，档位就整个反了，而且不会有任何报错。
+     */
+    @Test
+    fun `档位按秒数严格递减`() {
+        val seconds = AutoSpeed.entries.map { it.secondsPerScreen }
+        assertEquals(seconds.sortedDescending(), seconds)
+        assertEquals(seconds.distinct(), seconds)
+    }
 }

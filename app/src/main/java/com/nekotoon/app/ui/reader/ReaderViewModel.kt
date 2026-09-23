@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.download.DownloadScheduler
+import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -93,6 +94,17 @@ data class ReaderUiState(
     val zoomEnabled: Boolean = true,
     /** 画面调节：灰度 / 饱和度 / 亮度 / 对比度。全局共用一套。 */
     val imageAdjust: ImageAdjust = ImageAdjust(),
+    /**
+     * 记住的**系统屏幕亮度**（0..1，`window.attributes.screenBrightness` 那一档）。
+     *
+     * `null` = 跟随系统。⚠️ 与 [imageAdjust] 里的 `brightness` **不是一回事**：
+     * 那个是图片滤镜的加性偏移，这个是真的把背光调暗。两者并存，互不影响。
+     */
+    val brightness: Float? = null,
+    /** 自动滚动开着没有。**会话态**，不落盘 —— 它是「这次要自动看」的动作，同 [mode]。 */
+    val autoScroll: Boolean = false,
+    /** 自动滚动速度。初值来自设置页的默认值，弹层里改的只活本次会话。 */
+    val autoSpeed: AutoSpeed = AutoSpeed.NORMAL,
     /**
      * 本作的元数据，**只从本地库读**（见 [albumMeta]）。
      *
@@ -180,6 +192,8 @@ class ReaderViewModel(
                 direction = settings.readerDirection.first(),
                 zoomEnabled = settings.readerZoom.first(),
                 imageAdjust = settings.imageAdjust.first(),
+                brightness = settings.readerBrightness.first(),
+                autoSpeed = settings.readerAutoSpeed.first(),
             ) }
         }
         // 收藏与下载都是纯本地的订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
@@ -362,6 +376,26 @@ class ReaderViewModel(
 
     fun setDirection(direction: ReaderDirection) {
         _state.update { it.copy(direction = direction) }
+    }
+
+    /** 自动滚动的开关与速度：同上面三个，**只改本次阅读**。 */
+    fun setAutoScroll(enabled: Boolean) {
+        _state.update { it.copy(autoScroll = enabled) }
+    }
+
+    fun setAutoSpeed(speed: AutoSpeed) {
+        _state.update { it.copy(autoSpeed = speed) }
+    }
+
+    /**
+     * 记住系统屏幕亮度。**落盘**（与 [setZoomEnabled] 同类）：不然每次进阅读器都要重调一次。
+     *
+     * ⚠️ 只在手势松手时调一次，拖动途中由 `BrightnessController` 直接写窗口 ——
+     * 每帧走一遍 DataStore 会积压写入。
+     */
+    fun setBrightness(value: Float) {
+        _state.update { it.copy(brightness = value) }
+        viewModelScope.launch { settings.setReaderBrightness(value) }
     }
 
     fun setZoomEnabled(enabled: Boolean) {

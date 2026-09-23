@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -50,14 +51,18 @@ private val DIRECTION_LABELS = listOf(
     SegmentOption("从右往左", ReaderDirection.RTL),
 )
 
+/** 自动滚动速度的三档。措辞就是 [AutoSpeed.label] —— 设置页那一行用的是同一份。 */
+private val AUTO_SPEED_LABELS: List<SegmentOption<AutoSpeed>> =
+    AutoSpeed.entries.map { SegmentOption(it.label, it) }
+
 /**
- * 阅读设置面板：阅读方式 / 阅读质量 / 翻页方向 / 双指缩放 / 画面调节。
+ * 阅读设置面板：阅读方式 / 阅读质量 / 翻页方向 / 双指缩放 / 自动滚动速度 / 画面调节。
  *
- * ## 前三项是「本次阅读」的临时选择，后两项落盘
+ * ## 四项是「本次阅读」的临时选择，后两项落盘
  *
- * 阅读方式 / 阅读质量 / 翻页方向的**默认值**住在设置页的「阅读设置」里；这个弹层改的是
- * **这一次**，退出阅读器即还原。所以 [ReaderViewModel.setMode] 那几个不写 DataStore ——
- * 用户在阅读器里随手切一下不该把他的默认也改掉。
+ * 阅读方式 / 阅读质量 / 翻页方向 / 自动滚动速度的**默认值**住在设置页的「阅读设置」里；
+ * 这个弹层改的是**这一次**，退出阅读器即还原。所以 [ReaderViewModel.setMode] 那几个不写
+ * DataStore —— 用户在阅读器里随手切一下不该把他的默认也改掉。
  *
  * 双指缩放与画面调节不同，仍然落盘：它们是「调一次管很久」的观感设置，不是这次读什么。
  *
@@ -95,11 +100,13 @@ fun ReaderSettingsSheet(
     highSpeed: Boolean,
     direction: ReaderDirection,
     zoomEnabled: Boolean,
+    autoSpeed: AutoSpeed,
     adjust: ImageAdjust,
     onModeChange: (ReaderMode) -> Unit,
     onHighSpeedChange: (Boolean) -> Unit,
     onDirectionChange: (ReaderDirection) -> Unit,
     onToggleZoom: () -> Unit,
+    onAutoSpeedChange: (AutoSpeed) -> Unit,
     onPreview: (ImageAdjust) -> Unit,
     onCommit: () -> Unit,
     onDismiss: () -> Unit,
@@ -152,6 +159,15 @@ fun ReaderSettingsSheet(
             // 关掉之后这一页只剩滚动 / 翻页 —— 给「总是双指误触放大」的人一个出口。
             // ⚠️ 与上面三项相反：这一项**要落盘**，不然每次进阅读器又自己开回来。
             ToggleRow(label = "双指缩放", checked = zoomEnabled, onToggle = onToggleZoom)
+
+            // 自动模式的刻度。开关不在这里（顶栏那一枚），这里只定速度 ——
+            // 开关是「这次要自动看」的动作，速度是改一次管很久的口径。
+            SegmentedRow(
+                label = "自动滚动速度",
+                options = AUTO_SPEED_LABELS,
+                selected = autoSpeed,
+                onSelect = onAutoSpeedChange,
+            )
 
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = Spacing.sm),

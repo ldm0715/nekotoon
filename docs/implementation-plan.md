@@ -391,7 +391,11 @@ wnacgReader/
         │           ├── detail/            DetailScreen · DetailViewModel
         │           │                      PreviewGrid ★（内容预览九宫格，**默认收起、点标题行展开**）
         │           ├── reader/            ReaderScreen · ReaderChrome（顶栏 + 底部面板）
-        │           │                      ImageAdjustSheet（画面调节）· PageImage（薄包装）
+        │           │                      ReaderInfoBar ★（底栏上方：标题 · 时间 · 电量）
+        │           │                      ReaderBrightness ★（系统背光手势 + HUD）
+        │           │                      ReaderOverlayText ★（页图上的文字 / 图标唯一入口）
+        │           │                      AutoScroll ★（自动模式：纵向匀速 / 分页定时）
+        │           │                      ReaderSettingsSheet（阅读设置弹层）· PageImage（薄包装）
         │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
@@ -739,6 +743,13 @@ GET {base}/?ctl=api&act={action}
 > 和掉帧、网络都无关（`atrace` 里那份主线程搁浅是真的，但那是另一个病）。
 > `blockTouches()` 已改成**只消费 DOWN** —— 挡点击穿透只需要它；
 > `PageProgressBar` 保持自绘不动（触达区更大，换回 M3 `Slider` 没有收益）。
+>
+> 2026-09-23（见 [`changes/reader-brightness-info-and-auto.md`](./changes/reader-brightness-info-and-auto.md)）：
+> 补三件「阅读时想马上做、当时做不到」的事 —— **左侧竖滑调系统背光**（拖动时一枚淡淡的
+> 太阳图标 + 百分比）、**底栏上方加一行「标题 · 时间 · 电量」**（标题从顶栏搬下来，
+> 那一格让给新的自动模式开关）、**自动模式**（纵向匀速滚动 / 单页·双页定时翻页）。
+> ⚠️ 背光与设置页那个「亮度」（图片滤镜 `ImageAdjust.brightness`）是**两回事**，两个并存。
+> ⚠️ 手势的夺轴是 `frontend.md` §五 那条「只消费 DOWN」的**唯一窄例外**，别把它当范例扩大。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
   在阅读设置弹层里切换（`ReaderSettingsSheet`，底栏那一行只留进度条）；
@@ -749,6 +760,11 @@ GET {base}/?ctl=api&act={action}
 - 上下滚动模式放大时当前页**浮起成全屏单页**（`ui/reader/ReaderScreen.kt` 的 `floating`；
   与列表项**共享同一个 `ZoomState`**，捏合不断档），缩回 1x 自动收回
 - 点击区域控制（左 / 中 / 右）—— 翻页模式下有效；中心点击切换控制层显隐
+- **系统背光手势**：屏幕左侧 1/4 内竖拖调 `window.attributes.screenBrightness`
+  （上滑变亮，一屏高 = 100% 行程），拖动时显示太阳图标 + 百分比；记忆值落盘、
+  退出阅读器时还原进门前读到的原值。⚠️ 与「画面调节」里的**亮度**（图片滤镜）是两回事，
+  两个并存。⚠️ 它的夺轴是 `frontend.md` §五「只消费 DOWN」的**唯一窄例外**。
+  见 [`changes/reader-brightness-info-and-auto.md`](./changes/reader-brightness-info-and-auto.md)
 - 进度滑块：拖动时页码跟手**且列表实时跟着瞬移**（前沿 100ms / 尾沿 120ms 两层节流），
   松手做最终精确跳（`ReaderViewModel.seekTo` → `seek` StateFlow）
 - **跳页一律瞬移**（`scrollToItem` / `scrollToPage`）—— 用 `animateScrollToPage` 会让
@@ -760,16 +776,24 @@ GET {base}/?ctl=api&act={action}
 - **翻页方向**（从左往右 / 从右往左）：`HorizontalPager(reverseLayout = ...)`，双页下
   同屏**页号大的在左**、首屏独占那一页落右边；点击分区跟着对调。
   见 [`changes/reader-defaults-and-start-tab.md`](./changes/reader-defaults-and-start-tab.md)
-- ⚠️ **阅读方式 / 阅读质量 / 翻页方向这三项是「默认值」，住在「设置 → 阅读设置」里**。
-  阅读器弹层里改的**只对本次阅读生效**，退出即还原 —— `ReaderViewModel` 那三个 setter
+- ⚠️ **阅读方式 / 阅读质量 / 翻页方向 / 自动滚动速度这四项是「默认值」，住在「设置 → 阅读设置」里**。
+  阅读器弹层里改的**只对本次阅读生效**，退出即还原 —— `ReaderViewModel` 那四个 setter
   不写 DataStore。**「双指缩放」与「画面调节」相反，仍然落盘**（调一次管很久的观感设置），
-  弹层里那五行是「三行会话态 + 两行落盘」的混合体，是有意的不对称，别统一
+  弹层里那六项是「四行会话态 + 两行落盘」的混合体，是有意的不对称，别统一
 - **动图（GIF / 动态 WebP）**：解码器按 SDK 分档（28+ `AnimatedImageDecoder` / 26/27 `GifDecoder`，
   后者在 26/27 上动态 WebP 只有第一帧）；**进屏播、离屏停**（`LocalPlayingPages`，
   纵向模式靠 `LazyColumn` 回收天然生效），马赛克档冻结成静态首帧。
   见 `changes/reader-animated-images.md`
 - 画面调节：灰度 / 饱和度 / 亮度 / 对比度，全局生效，经 `ColorMatrix` 作用于页图
-- 顶栏收藏 / 下载，与详情页共用同一对开关（`ui/common/AlbumActions.kt`）
+- 底栏上方一行**无底**信息条：标题 · 24 小时制时间 · 电量（**横排**图标 + 百分比）——
+  与底栏**同一套进出动画**；标题仍过 `maskedTitle`（工作场合模式下是「作品 #id」）。
+  去掉胶囊底是因为三块同质的浅色面会摊薄进度条那一层，可读性交给
+  `ui/reader/ReaderOverlayText.kt` 的**白填充 + 深描边**
+- **自动模式**（顶栏开关）：纵向按**时间**匀速滚动（速度口径是**秒 / 屏**，不受帧率影响），
+  单页 / 双页定时翻一屏（首屏 1.5 秒后就有第一下动作）；**手动一拖即停**，到底自动停。
+  ⚠️ 方向不自己算 —— `reverseLayout` 已经把页序和屏幕左右对齐了
+- 顶栏：返回 / **自动滚动** / 收藏 / 下载（后两个与详情页共用同一对开关，
+  `ui/common/AlbumActions.kt`）；**标题不在这里**，搬到了底栏上方的信息条
 - 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
 - **不在加载路径上联网**：元数据只读本地库，只有用户点收藏 / 下载且本地缺失时才拉一次详情
 

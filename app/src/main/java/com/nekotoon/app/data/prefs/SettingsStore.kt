@@ -80,6 +80,22 @@ fun parseReaderDirection(raw: String?): ReaderDirection =
     if (raw == ReaderDirection.RTL.name) ReaderDirection.RTL else ReaderDirection.LTR
 
 /**
+ * 自动模式的速度。单位是**秒 / 屏** —— 纵向模式一屏 = 一个视口，单页 / 双页一屏 = 一页。
+ *
+ * 用「秒」而不是「像素 / 秒」：前者与屏幕尺寸、密度、图幅都无关，换台设备手感一致，
+ * 也才可能在 JVM 单测里钉住。
+ */
+enum class AutoSpeed(val label: String, val secondsPerScreen: Int) {
+    SLOW("慢", 20),
+    NORMAL("中", 12),
+    FAST("快", 8),
+}
+
+/** [AutoSpeed] 的字符串还原。读不回来一律落 [AutoSpeed.NORMAL]。 */
+fun parseAutoSpeed(raw: String?): AutoSpeed =
+    AutoSpeed.entries.firstOrNull { it.name == raw } ?: AutoSpeed.NORMAL
+
+/**
  * 冷启动时默认打开的那一页。
  *
  * ⚠️ [key] 必须与 `ui/nav/AppNav.kt` 里 `TABS` 元素的 `key` 一致 —— 那边是靠它把
@@ -228,6 +244,8 @@ class SettingsStore(
         val DOH_PROVIDER = stringPreferencesKey("doh_provider")
         val READER_MODE = stringPreferencesKey("reader_mode")
         val READER_DIRECTION = stringPreferencesKey("reader_direction")
+        val READER_AUTO_SPEED = stringPreferencesKey("reader_auto_speed")
+        val READER_BRIGHTNESS = floatPreferencesKey("reader_brightness")
         val START_TAB = stringPreferencesKey("start_tab")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -329,6 +347,19 @@ class SettingsStore(
     /** 左右翻页方向的**默认值**。同 [readerMode]，阅读器内的改动不写回。 */
     val readerDirection: Flow<ReaderDirection> =
         context.dataStore.data.map { prefs -> parseReaderDirection(prefs[Keys.READER_DIRECTION]) }
+
+    /** 自动滚动速度的**默认值**。同 [readerMode]，阅读器内的改动不写回。 */
+    val readerAutoSpeed: Flow<AutoSpeed> =
+        context.dataStore.data.map { prefs -> parseAutoSpeed(prefs[Keys.READER_AUTO_SPEED]) }
+
+    /**
+     * 阅读器记住的系统屏幕亮度（`window.attributes.screenBrightness` 那一档，0..1）。
+     *
+     * `null` = **跟随系统** —— 与 `-1f` 同义。这里刻意不落一个 `-1f` 的哨兵值：
+     * 「没存过」与「存了个跟随系统」不该是两种状态。
+     */
+    val readerBrightness: Flow<Float?> =
+        context.dataStore.data.map { it[Keys.READER_BRIGHTNESS] }
 
     /** 冷启动默认打开的 tab。同 [readerMode]，改它只影响下一次冷启动。 */
     val startTab: Flow<StartTab> =
@@ -805,6 +836,20 @@ class SettingsStore(
 
     suspend fun setReaderDirection(direction: ReaderDirection) =
         edit { it[Keys.READER_DIRECTION] = direction.name }
+
+    /** ⚠️ [AutoSpeed.NORMAL] 时**删 key**，理由同 [setStartTab]。 */
+    suspend fun setReaderAutoSpeed(speed: AutoSpeed) = edit { prefs ->
+        if (speed == AutoSpeed.NORMAL) {
+            prefs.remove(Keys.READER_AUTO_SPEED)
+        } else {
+            prefs[Keys.READER_AUTO_SPEED] = speed.name
+        }
+    }
+
+    /** `null` = 跟随系统，**删 key**，理由同 [setStartTab]。 */
+    suspend fun setReaderBrightness(value: Float?) = edit { prefs ->
+        if (value == null) prefs.remove(Keys.READER_BRIGHTNESS) else prefs[Keys.READER_BRIGHTNESS] = value
+    }
 
     /**
      * ⚠️ [StartTab.HOME] 时**删 key** 而不是写 `"home"` —— 同 [setImageAdjust] 那条原则：

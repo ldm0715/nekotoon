@@ -62,4 +62,26 @@ class DateFormatTest {
     fun `输出的是公历年份而不是当地纪年`() {
         assertEquals("2024-01-05", formatDate(earlyJanuary, shanghai))
     }
+
+    @Test
+    fun `时刻是 24 小时制并补零`() {
+        // 2024-09-17T21:34:00+08:00
+        val evening = 1726580040000L
+        assertEquals("21:34", formatClock(evening, shanghai))
+        // 21:34+08:00 = 13:34Z
+        assertEquals("13:34", formatClock(evening, utc))
+    }
+
+    /**
+     * 零点与个位数分钟。
+     *
+     * `HH:mm` 的 24 小时制意味着**凌晨 0 点写「00:34」而不是「12:34 AM」** ——
+     * 用 `SimpleDateFormat("hh:mm")` 会得到后者，那是 12 小时制的读法。
+     */
+    @Test
+    fun `凌晨是 00 点而不是 12 点`() {
+        // 2024-09-18T00:04:00+08:00
+        val justAfterMidnight = 1726589040000L
+        assertEquals("00:04", formatClock(justAfterMidnight, shanghai))
+    }
 }

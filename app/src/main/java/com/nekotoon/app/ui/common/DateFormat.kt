@@ -26,3 +26,18 @@ import java.time.ZoneId
  */
 fun formatDate(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate().toString()
+
+/**
+ * 时间戳 → `21:34`（**24 小时制**）。
+ *
+ * 直接取 `ZonedDateTime.hour`（它本身就是 0..23），用 `"%02d"` 补零 ——
+ * 与 `WebdavFormat.webdavStamp` 里那条「时:分」同一写法。
+ *
+ * ⚠️ **不用 `SimpleDateFormat("HH:mm")`**：24 小时制这一半它是对的，但它在某些地区
+ * 会把数字输出成当地数字字形（阿拉伯-印度数字等），而阅读器底栏那行是要和标题并排的。
+ * 取字段自己拼就没有这层不确定性，也才能在单测里钉住。
+ */
+fun formatClock(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochMilli(epochMillis).atZone(zone)
+    return "%02d:%02d".format(at.hour, at.minute)
+}

@@ -11,9 +11,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -56,6 +61,7 @@ import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalPlayingPages
 import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -130,8 +136,8 @@ fun ReaderScreen(
     // 这里临时接管成浅色，退出时**还原进门前读到的旧值** —— 这样不需要知道主题是深是浅，
     // `enableEdgeToEdge` 已经把正确值设好了。
     val view = LocalView.current
+    val window = remember(view) { view.context.findActivity()?.window }
     DisposableEffect(view) {
-        val window = view.context.findActivity()?.window
         val controller = window?.let { WindowInsetsControllerCompat(it, view) }
         val prevStatus = controller?.isAppearanceLightStatusBars
         val prevNav = controller?.isAppearanceLightNavigationBars
@@ -145,6 +151,23 @@ fun ReaderScreen(
                 controller.isAppearanceLightNavigationBars = prevNav
             }
         }
+    }
+
+    // 记住的系统背光：进门时套上记忆值，离开时还原。
+    //
+    // 与上面那段同一套手法 —— **不去猜系统是怎么配的，只负责把进门前读到的原值放回去**。
+    // `remember` 在首帧求值，早于下面那个 effect 的任何写入。
+    //
+    // ⚠️ 用 `LaunchedEffect` 而不是在组合里直接写：`state.brightness` 是异步从 DataStore
+    // 读回来的，第一帧还是默认的 `null`（= 跟随系统），直接写会把窗口先按 `-1f` 设一遍。
+    val originalBrightness = remember(window) {
+        window?.attributes?.screenBrightness?.takeIf { it != FOLLOW_SYSTEM }
+    }
+    LaunchedEffect(window, state.brightness) {
+        window?.applyScreenBrightness(state.brightness)
+    }
+    DisposableEffect(window) {
+        onDispose { window?.applyScreenBrightness(originalBrightness) }
     }
 
     // ⚠️ **黑底必须在门禁之外，这是「闪一下上一屏」的根治点。**
@@ -180,6 +203,10 @@ fun ReaderScreen(
                 onToggleZoom = viewModel::setZoomEnabled,
                 onPreviewAdjust = viewModel::previewImageAdjust,
                 onCommitAdjust = viewModel::commitImageAdjust,
+                onBrightnessChange = viewModel::setBrightness,
+                onToggleAutoScroll = { viewModel.setAutoScroll(!state.autoScroll) },
+                onAutoScrollStop = { viewModel.setAutoScroll(false) },
+                onAutoSpeedChange = viewModel::setAutoSpeed,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onLongClickFavorite = { groupPickerOpen = true },
                 onAddDownload = viewModel::addToQueue,
@@ -218,6 +245,10 @@ private fun ReaderContent(
     onToggleZoom: (Boolean) -> Unit,
     onPreviewAdjust: (ImageAdjust) -> Unit,
     onCommitAdjust: () -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onToggleAutoScroll: () -> Unit,
+    onAutoScrollStop: () -> Unit,
+    onAutoSpeedChange: (AutoSpeed) -> Unit,
     onToggleFavorite: () -> Unit,
     onLongClickFavorite: () -> Unit,
     onAddDownload: () -> Unit,
@@ -275,6 +306,21 @@ private fun ReaderContent(
     // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
     val colorFilter = remember(state.imageAdjust) { state.imageAdjust.toColorFilter() }
+
+    // 系统背光的手势状态。**不进 `state`** —— 拖动时它每帧都变，进 UiState 会让这一整个
+    // 函数（连同底下三个 reader 的 inline lambda）每帧重组。见 `BrightnessController`。
+    val view = LocalView.current
+    val brightness = remember(view) {
+        BrightnessController(
+            window = view.context.findActivity()?.window,
+            systemBrightness = { systemScreenBrightness(view.context.contentResolver) },
+        )
+    }
+    // 用 `SideEffect` 而不是在组合里直接赋值：被丢弃的那一次组合不该把这两样写进去。
+    SideEffect {
+        brightness.remembered = state.brightness
+        brightness.onCommit = onBrightnessChange
+    }
 
     val pages = state.pages
 
@@ -367,6 +413,10 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
+                    brightness = brightness,
+                    autoScroll = state.autoScroll && !zoomed,
+                    autoSpeed = state.autoSpeed,
+                    onAutoScrollStop = onAutoScrollStop,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
@@ -382,6 +432,10 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
+                    brightness = brightness,
+                    autoScroll = state.autoScroll && !zoomed,
+                    autoSpeed = state.autoSpeed,
+                    onAutoScrollStop = onAutoScrollStop,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -397,6 +451,10 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
+                    brightness = brightness,
+                    autoScroll = state.autoScroll && !zoomed,
+                    autoSpeed = state.autoSpeed,
+                    onAutoScrollStop = onAutoScrollStop,
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -433,6 +491,16 @@ private fun ReaderContent(
             }
         }
 
+        // 亮度提示。**不受 `chromeVisible` 影响** —— 沉浸读图时同样要能调亮度。
+        // 贴左侧、垂直居中：拇指正在那条窄条上拖，别让手指盖住读数。
+        // 位置在两条栏**之前**，所以它是这三层里最靠下的一层（不会被栏压住）。
+        BrightnessHud(
+            controller = brightness,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = Spacing.lg),
+        )
+
         // 顶栏 / 底栏的进出。
         //
         // 以前是 `if (chromeVisible) { ... }` 硬切 —— 点一下中间，"啪"地整条消失，
@@ -451,12 +519,12 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
-                title = state.album?.title.orEmpty(),
-                albumId = state.album?.aid ?: 0L,
                 favorite = state.favorite,
                 download = state.download,
                 pageCount = pages.size,
+                autoScroll = state.autoScroll,
                 onBack = onBack,
+                onToggleAutoScroll = onToggleAutoScroll,
                 onToggleFavorite = onToggleFavorite,
                 onLongClickFavorite = onLongClickFavorite,
                 onAddDownload = onAddDownload,
@@ -471,14 +539,23 @@ private fun ReaderContent(
             exit = slideOutVertically(Motion.pageOffset) { it } + fadeOut(Motion.fade()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ReaderBottomPanel(
-                pageIndex = pageIndex,
-                total = pages.size,
-                offline = state.source == PageSource.LOCAL,
-                onSeek = onSeek,
-                onOpenSettings = { showSettings = true },
-                backdrop = readerBackdrop.takeIf { glassOn },
-            )
+            // 信息行与底栏**同一套进出动画**（一层 `AnimatedVisibility` 包住两行），
+            // 不另起一层 —— 分开写的话两条胶囊会各滑各的，读起来像两块东西在动。
+            Column {
+                ReaderInfoBar(
+                    title = state.album?.title.orEmpty(),
+                    albumId = state.album?.aid ?: 0L,
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                ReaderBottomPanel(
+                    pageIndex = pageIndex,
+                    total = pages.size,
+                    offline = state.source == PageSource.LOCAL,
+                    onSeek = onSeek,
+                    onOpenSettings = { showSettings = true },
+                    backdrop = readerBackdrop.takeIf { glassOn },
+                )
+            }
         }
     }
 
@@ -488,11 +565,13 @@ private fun ReaderContent(
             highSpeed = state.highSpeed,
             direction = state.direction,
             zoomEnabled = state.zoomEnabled,
+            autoSpeed = state.autoSpeed,
             adjust = state.imageAdjust,
             onModeChange = onModeChange,
             onHighSpeedChange = onHighSpeedChange,
             onDirectionChange = onDirectionChange,
             onToggleZoom = { onToggleZoom(!state.zoomEnabled) },
+            onAutoSpeedChange = onAutoSpeedChange,
             onPreview = onPreviewAdjust,
             onCommit = onCommitAdjust,
             onDismiss = { showSettings = false },
@@ -519,6 +598,11 @@ private fun VerticalReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
+    brightness: BrightnessController,
+    /** 自动滚动。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
+    autoScroll: Boolean,
+    autoSpeed: AutoSpeed,
+    onAutoScrollStop: () -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     /** 带上**列表下标**：[ReaderContent] 靠它知道该把哪一页浮起来。 */
@@ -528,6 +612,13 @@ private fun VerticalReader(
     // initialIndex 只在首次组合时生效 —— 正好是切模式重建列表时需要的语义。
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
+    )
+
+    AutoScrollEffect(
+        listState = listState,
+        enabled = autoScroll,
+        speed = autoSpeed,
+        onStop = onAutoScrollStop,
     )
 
     LaunchedEffect(listState) {
@@ -587,6 +678,7 @@ private fun VerticalReader(
                 onClickCenter = onToggleChrome,
                 onZoomChanged = { onZoomChanged(position, it) },
                 zoomEnabled = zoomEnabled,
+                brightness = brightness,
                 onReload = onReload,
             )
         }
@@ -613,6 +705,11 @@ private fun PagedReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
+    brightness: BrightnessController,
+    /** 自动翻页。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
+    autoScroll: Boolean,
+    autoSpeed: AutoSpeed,
+    onAutoScrollStop: () -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (ZoomState) -> Unit,
@@ -625,6 +722,15 @@ private fun PagedReader(
         pageCount = { pages.size + 1 },
     )
     val scope = rememberCoroutineScope()
+
+    // 停在最后一个**真实**页上，不把用户推到「到头了」那一屏。
+    AutoPageEffect(
+        pagerState = pagerState,
+        lastIndex = pages.size - 1,
+        enabled = autoScroll,
+        speed = autoSpeed,
+        onStop = onAutoScrollStop,
+    )
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }
@@ -685,6 +791,7 @@ private fun PagedReader(
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
+                    brightness = brightness,
                     onReload = onReload,
                 )
             }
@@ -712,6 +819,11 @@ private fun DoubleReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
+    brightness: BrightnessController,
+    /** 自动翻页。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
+    autoScroll: Boolean,
+    autoSpeed: AutoSpeed,
+    onAutoScrollStop: () -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (ZoomState) -> Unit,
@@ -727,6 +839,15 @@ private fun DoubleReader(
         pageCount = { totalSpreads },
     )
     val scope = rememberCoroutineScope()
+
+    // 停在最后一跨页上，不把用户推到「到头了」那一屏。
+    AutoPageEffect(
+        pagerState = pagerState,
+        lastIndex = realSpreads - 1,
+        enabled = autoScroll,
+        speed = autoSpeed,
+        onStop = onAutoScrollStop,
+    )
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }
@@ -794,6 +915,7 @@ private fun DoubleReader(
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
+                    brightness = brightness,
                     onReload = onReload,
                 )
             }
@@ -811,8 +933,8 @@ private fun PagerState.step(
     if (target in 0..lastIndex) scope.launch { animateScrollToPage(target) }
 }
 
-/** 沿 `ContextWrapper` 链向上找宿主 Activity。找不到就返回 null（系统栏那件事跳过即可）。 */
-private fun Context.findActivity(): Activity? {
+/** 沿 `ContextWrapper` 链向上找宿主 Activity。找不到就返回 null（系统栏 / 背光那两件事跳过即可）。 */
+internal fun Context.findActivity(): Activity? {
     var ctx: Context = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx

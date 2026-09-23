@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,13 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
-import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -62,8 +61,10 @@ import kotlin.math.roundToInt
  *
  * ## 哪一样放在哪儿
  *
- * 顶栏放低频动作：返回 / 标题 / 收藏 / 下载。
+ * 顶栏放低频动作：返回 / 自动滚动 / 收藏 / 下载。
  * 底栏只放**每次翻页都要碰**的那一样：进度条 + 页码。
+ * 底栏上方另有一条次要信息行（标题 · 时间 · 电量），见 `ReaderInfoBar.kt` ——
+ * 它**不画底**（只有描边的白字），所以不算第三条浮起面。
  * 阅读方式 / 高速 / 缩放 / 画面调节这些是**落盘的设置**（改一次管很久），
  * 全部收进 [ReaderSettingsSheet]，由底栏右端那枚键打开 ——
  * 把四行控件码在底栏上正是「阅读界面不透气」的来源，别搬回来。
@@ -78,6 +79,7 @@ import kotlin.math.roundToInt
  * M3 的非点击 `Surface` 会挂一个空 `pointerInput`，把栏盖住的范围变成拖动死区。
  * 详见 `docs/changes/reader-chrome-and-zoom.md`。
  */
+/** 两条浮起面（顶栏 / 底栏）共用的体色透明度。 */
 private const val CHROME_ALPHA = 0.95f
 
 /**
@@ -90,25 +92,22 @@ private const val SEEK_THROTTLE_MS = 100L
 private const val SEEK_SETTLE_MS = 120L
 
 /**
- * 顶栏：返回 · 作品标题 · 收藏 · 下载。
+ * 顶栏：返回 · 自动滚动 · 收藏 · 下载。
  *
- * 标题是这一层唯一的「这是什么」的信息，所以给它 `weight(1f)` 吃掉剩余宽度，
- * 单行省略 —— 作品标题普遍很长，折行会把胶囊撑成两行。
- *
- * ⚠️ 标题**必须过 [maskedTitle]**。工作场合模式下只糊图不糊标题等于没做：
- * 一行大字卡在顶上，比图还显眼。
+ * 作品标题**不在这里**了 —— 它搬去了底栏上方那条 [ReaderInfoBar]（和时钟、电量并排）。
+ * 标题原来吃 `weight(1f)`，那个位置现在让给一个 `Spacer`，四个动作键仍然靠右。
  *
  * [onLongClickFavorite] = 组织到分组。三个页面（详情 / 阅读器 / 书架）共用同一个弹层，
  * 也就是同一个 `FavoriteGroupPickerSheet`。
  */
 @Composable
 fun ReaderTopBar(
-    title: String,
-    albumId: Long,
     favorite: Boolean,
     download: DownloadEntity?,
     pageCount: Int,
+    autoScroll: Boolean,
     onBack: () -> Unit,
+    onToggleAutoScroll: () -> Unit,
     onToggleFavorite: () -> Unit,
     onLongClickFavorite: () -> Unit,
     onAddDownload: () -> Unit,
@@ -146,13 +145,9 @@ fun ReaderTopBar(
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
         }
-        Text(
-            text = maskedTitle(title, albumId, LocalWorkMode.current),
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
-        )
+        // 标题腾出来的那一段。四个动作键靠右，返回键钉在左边。
+        Spacer(Modifier.weight(1f))
+        AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
         FavoriteToggle(
             favorite = favorite,
             onToggle = onToggleFavorite,
@@ -163,6 +158,27 @@ fun ReaderTopBar(
             pageCount = pageCount,
             onAdd = onAddDownload,
             onRemove = onRemoveDownload,
+        )
+    }
+}
+
+/**
+ * 自动模式开关。
+ *
+ * 图标画的是**点下去会变成什么**，不是当前状态（同 `ListToolbar` 的视图切换键那一条）：
+ * 关着时是 ▶（点下去开始滚），开着时是 ⏸（点下去停）。
+ *
+ * ⚠️ 不用 `IconButtonSurface` —— 那种是「一枚图标坐在自己的底上」（工具栏 / 浮起舱）。
+ * 顶栏这一条**本身就是**浮起面，再放一枚带底的键就是一层底套一层底。
+ */
+@Composable
+private fun AutoScrollToggle(active: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            imageVector = if (active) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+            contentDescription = if (active) "停止自动滚动" else "自动滚动",
+            tint = if (active) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

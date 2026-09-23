@@ -85,6 +85,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `MarkdownBody` | **全部 Markdown 渲染**（`ui/common/Markdown.kt`）。⚠️ 别引成套的 Compose 渲染库 —— 它们自带一套字号与块级排版，与「`AppTypography` 是全 App 唯一的字号来源」直接冲突 |
 | `AppTopBar` | 全部二级页顶栏 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
+| `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
 | `PagerSwitch.switchTo` | 切换 pager 的统一入口 |
 
@@ -112,9 +113,9 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   语义 = 弹掉所有二级页 + 切到首页，provider 在 `AppNavHost` 顶层一处）。
 - **离开页面就该停的协程**用 `rememberCoroutineScope()`（探测、测速）；
   **离开页面也必须跑完的**用 `container.appScope`（备份 / 恢复、阅读器最后一次进度落盘）。
-- **「默认值」与「本次会话」分层**：阅读方式 / 阅读质量 / 翻页方向三项的**默认值**住在
-  「设置 → 阅读设置」里，阅读器弹层（`ReaderSettingsSheet`）里改的**只活在 `ReaderUiState`
-  里、退出阅读器即还原** —— `ReaderViewModel` 那三个 setter **不写 DataStore**。
+- **「默认值」与「本次会话」分层**：阅读方式 / 阅读质量 / 翻页方向 / 自动滚动速度四项的
+  **默认值**住在「设置 → 阅读设置」里，阅读器弹层（`ReaderSettingsSheet`）里改的**只活在
+  `ReaderUiState` 里、退出阅读器即还原** —— `ReaderViewModel` 那四个 setter **不写 DataStore**。
   ⚠️ 但「双指缩放」与「画面调节」**仍然落盘**（那两处 KDoc 明写要落盘：一个是「不落盘就每次
   自己开回来」，一个是「调一次管很久」），弹层里那五行是**三行会话态 + 两行落盘**的混合体，
   这个不对称是有意的，别顺手「统一」掉。
@@ -136,6 +137,14 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
    用**没有 `onClick` 的 `Surface`** 自己挂手势。
 5. `background` 写在 `windowInsetsPadding` **之前**，背景才出血到状态栏底下。
 6. 某块区域要独吞横向手势时用 `GestureIsolation.isolateHorizontalScroll`。
+7. **「只消费 DOWN」有一条很窄的例外：亮度手势的夺轴。**
+   `ui/reader/ZoomablePage.kt` 的 `pinchAndPan` 里那一段 —— 起手点落在**屏幕左侧 1/4**、
+   **单指未放大**、**纵向位移先过 `touchSlop`** 时才接管，此后每帧 consume MOVE，
+   把垂直轴从祖先 `LazyColumn` / `HorizontalPager` 手里夺过来；抬手即结束。
+   它**只长在叶子节点上**（Main 通道按子 → 父派发，祖先的 `DragGestureNode` 会看到消费而放弃），
+   而且**绝不消费 DOWN** —— 那一格里的单击要照常翻页。
+   ⚠️ 这不是推翻第 1 条：第 1 条针对的是「永远挂着、无差别吃掉整块区域」的浮层屏障
+   （`blockTouches()` 那种）。**别把这条例外扩大到别处** —— 浮层、页面外壳、列表本身仍然只消费 DOWN。
 
 ---
 
@@ -149,6 +158,11 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   `AsyncImage` 直接进 `Success` 不经过 `Loading`。挪走 = 每页滚进视口都闪一次 Loading。
 - `workSafeImageModel()` 必须 `remember` —— 它在组合期求值，内含两次正则。
 - 列表项动画用 `Modifier.animateItem()` + 稳定 `key`。
+- **拖动中每帧都在变的值，不要放进「整棵子树都会读」的状态里**（`ReaderUiState` 这类）。
+  亮度手势是第一例：进 UiState 会让 `ReaderContent` 里 `when (state.mode)` 分派出去的三个
+  reader **每帧重组**（它们收到的 inline lambda 参数不稳定，跳过不了）。
+  改用 `remember` 出来的 holder（内部 `mutableStateOf`）：只让需要显示它的那一个小组件读，
+  命令式副作用（写窗口）**不经状态**，而且**松手才落盘一次**。
 - 跳页一律**瞬移**（`scrollToItem` / `scrollToPage`），不用 `animateScrollToPage` ——
   后者会真的扫过路径上每一页，每页各发一次图片请求。
 - 封面角标数据源用**只读单表的轻量查询**（`observeFavoriteIds` / `observeDoneIds` /

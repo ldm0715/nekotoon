@@ -16,6 +16,7 @@ import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.net.RemoteFolder
 import com.nekotoon.app.data.net.LinesUiState
 import com.nekotoon.app.data.prefs.AppLockState
+import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.BackupStamp
 import com.nekotoon.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_BLUR_DP
@@ -206,8 +207,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---------- 阅读设置的默认值 ----------
     //
-    // ⚠️ 这四个是**默认值**，只由本页写。阅读器弹层里改的方式 / 画质 / 方向只对
-    // 本次阅读生效，不写回这里（见 `ReaderViewModel.setMode`）。
+    // ⚠️ 这五个是**默认值**，只由本页写。阅读器弹层里改的方式 / 画质 / 方向 / 自动速度
+    // 只对本次阅读生效，不写回这里（见 `ReaderViewModel.setMode`）。
 
     val readerMode: StateFlow<ReaderMode> = container.settings.readerMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderMode.VERTICAL)
@@ -217,6 +218,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     val readerDirection: StateFlow<ReaderDirection> = container.settings.readerDirection
         .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderDirection.LTR)
+
+    val readerAutoSpeed: StateFlow<AutoSpeed> = container.settings.readerAutoSpeed
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AutoSpeed.NORMAL)
 
     /** 默认打开的 tab。⚠️ 写入后**当次进程不生效**，新值于下次冷启动生效。 */
     val startTab: StateFlow<StartTab> = container.settings.startTab
@@ -232,6 +236,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setReaderDirection(direction: ReaderDirection) {
         viewModelScope.launch { container.settings.setReaderDirection(direction) }
+    }
+
+    fun setReaderAutoSpeed(speed: AutoSpeed) {
+        viewModelScope.launch { container.settings.setReaderAutoSpeed(speed) }
     }
 
     fun setStartTab(tab: StartTab) {

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
 import com.nekotoon.app.data.prefs.AppLockState
+import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
 import com.nekotoon.app.data.prefs.GLASS_DISTORTION_RANGE
 import com.nekotoon.app.data.prefs.LockMethod
@@ -228,18 +229,19 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
 /**
  * 阅读设置。两组：
- * 1. 三件「怎么读」的默认值 —— 阅读质量 / 阅读方式 / 翻页方向。不加分区头卡，
- *    页标题已经说明（同主题页）。
+ * 1. 四件「怎么读」的默认值 —— 阅读质量 / 阅读方式 / 翻页方向 / 自动滚动速度。
+ *    不加分区头卡，页标题已经说明（同主题页）。
  * 2. 启动 —— 冷启动默认打开的那一页。
  *
- * ⚠️ 这里是**默认值**。阅读器弹层（Tune 图标）里改同样三项只对**本次阅读**生效，
- * 退出即还原 —— 阅读器那三个 setter 不写 DataStore，见 `ReaderViewModel.setMode`。
+ * ⚠️ 这里是**默认值**。阅读器弹层（Tune 图标）里改同样四项只对**本次阅读**生效，
+ * 退出即还原 —— 阅读器那四个 setter 不写 DataStore，见 `ReaderViewModel.setMode`。
  */
 @Composable
 private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val mode by viewModel.readerMode.collectAsStateWithLifecycle()
     val highSpeed by viewModel.readerHighSpeed.collectAsStateWithLifecycle()
     val direction by viewModel.readerDirection.collectAsStateWithLifecycle()
+    val autoSpeed by viewModel.readerAutoSpeed.collectAsStateWithLifecycle()
     val startTab by viewModel.startTab.collectAsStateWithLifecycle()
 
     var startSheet by remember { mutableStateOf(false) }
@@ -286,7 +288,7 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         onSelect = viewModel::setReaderMode,
                     )
                 }
-                SettingsContentCard(SettingsCardPosition.LAST, enabled = directionApplies) {
+                SettingsContentCard(SettingsCardPosition.MIDDLE, enabled = directionApplies) {
                     ChoiceBlock(
                         title = "翻页方向",
                         options = listOf(
@@ -297,6 +299,14 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         enabled = directionApplies,
                         subtitle = if (directionApplies) null else "仅单页 / 双页生效",
                         onSelect = viewModel::setReaderDirection,
+                    )
+                }
+                SettingsContentCard(SettingsCardPosition.LAST) {
+                    ChoiceBlock(
+                        title = "自动滚动速度",
+                        options = AutoSpeed.entries.map { SegmentOption(it.label, it) },
+                        selected = autoSpeed,
+                        onSelect = viewModel::setReaderAutoSpeed,
                     )
                 }
             }

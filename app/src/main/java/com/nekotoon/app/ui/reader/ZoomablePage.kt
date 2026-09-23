@@ -29,10 +29,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.imagesSuppressed
+import kotlin.math.abs
 import kotlin.math.max
 
 private const val MAX_SCALE = 4f
@@ -89,6 +91,12 @@ fun ZoomableBox(
     modifier: Modifier = Modifier,
     /** `false` = 这一页不允许手势缩放，只剩滚动 / 翻页。见 `ReaderBottomPanel` 的开关。 */
     zoomEnabled: Boolean = true,
+    /**
+     * 系统背光的拖动控制器（见 `ReaderBrightness.kt`）。`null` = 不信这一页的手势。
+     *
+     * 亮度手势**寄生在这一层**、不另挂浮层，理由见 [pinchAndPan]。
+     */
+    brightness: BrightnessController? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
@@ -119,9 +127,10 @@ fun ZoomableBox(
                 }
                 // ⚠️ 条件性地**增删修饰符**，不是让它条件性生效 —— 永远挂着的 pointerInput
                 // 节点仍然是命中测试的候选（同 `blockTouches` 的教训）。
+                // 关掉缩放但还接了亮度时这一层仍然要挂：那一支在 `pinchAndPan` 里。
                 .then(
-                    if (zoomEnabled) {
-                        Modifier.pointerInput(Unit) { pinchAndPan(zoom, onZoomChanged) }
+                    if (zoomEnabled || brightness != null) {
+                        Modifier.pointerInput(Unit) { pinchAndPan(zoom, onZoomChanged, brightness) }
                     } else {
                         Modifier
                     },
@@ -184,6 +193,8 @@ fun ZoomablePage(
     colorFilter: ColorFilter? = null,
     /** `false` = 不允许手势缩放，见 `ReaderBottomPanel` 的开关。 */
     zoomEnabled: Boolean = true,
+    /** 系统背光的拖动控制器，见 [ZoomableBox]。 */
+    brightness: BrightnessController? = null,
 ) {
     val aspect = if (page.width > 0 && page.height > 0) {
         page.width.toFloat() / page.height.toFloat()
@@ -198,6 +209,7 @@ fun ZoomablePage(
         onClickCenter = onClickCenter,
         onZoomChanged = onZoomChanged,
         zoomEnabled = zoomEnabled,
+        brightness = brightness,
         modifier = modifier
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect)),
@@ -234,6 +246,8 @@ fun ZoomableSpread(
     zoomEnabled: Boolean = true,
     /** 从右往左：同一屏里**页号大的在左边**。见 `ReaderDirection`。 */
     rtl: Boolean = false,
+    /** 系统背光的拖动控制器，见 [ZoomableBox]。 */
+    brightness: BrightnessController? = null,
 ) {
     ZoomableBox(
         zoom = zoom,
@@ -242,6 +256,7 @@ fun ZoomableSpread(
         onClickCenter = onClickCenter,
         onZoomChanged = onZoomChanged,
         zoomEnabled = zoomEnabled,
+        brightness = brightness,
         modifier = modifier.fillMaxSize(),
     ) {
         Row(Modifier.fillMaxSize()) {
@@ -331,16 +346,32 @@ fun ReaderEndPage(modifier: Modifier = Modifier) {
 }
 
 /**
- * 缩放 / 拖动，**只在必要时消费事件**。
+ * 缩放 / 拖动 / 亮度，**只在必要时消费事件**。
  *
  * ⚠️ 这里不能直接用 `detectTransformGestures` —— 它把单指拖动也当成 pan，
  * 一过触摸阈值就 `consume()` 掉事件，外层的 `LazyColumn` / `HorizontalPager`
  * 拿到的是已消费的事件，**整本漫画就滚不动也翻不了页**。
  *
  * 所以规则是：
- * - 单指 + 未放大 → **完全不消费**，交给外层滚动 / 翻页
+ * - 单指 + 未放大 + **不在左侧窄条** → 完全不消费，交给外层滚动 / 翻页
+ * - 左侧窄条内的竖直拖动 → 调系统背光，消费（见下）
  * - 双指 → 缩放 + 平移，消费
  * - 已放大后的单指 → 拖动图片，消费（此时外层也被 `userScrollEnabled=false` 锁住）
+ *
+ * ## 亮度手势为什么长在这一层、不另挂一层浮层
+ *
+ * 两个都不能选的做法：
+ * 1. 与内容层**平级**的浮层 —— Compose 的命中测试遇到顶层兄弟节点命中就停、不再往下走
+ *    （`ReaderChrome.kt` 记过这个坑），左侧那 1/4 的**单击翻页**会一起消失，得自己重做一遍点击分区。
+ * 2. 挂在根节点用 `PointerEventPass.Initial` 抢先消费 —— 依赖「Initial 通道的消费对 Main 通道
+ *    可见」这层跨通道假设，没必要赌。
+ *
+ * 长在这里则是**已被本项目验证过**的机制：Main 通道按**子 → 父**派发，这一层（叶子）消费 MOVE
+ * 必定先于祖先 `LazyColumn` / `HorizontalPager` 的 `DragGestureNode`（就是文档里
+ * 「每帧消费 MOVE 会让它转入 `AwaitGesturePickup`」那一条）。顺带把同一层的
+ * `detectTapGestures` 也取消了 —— 拖着调亮度不会顺手翻一页。
+ *
+ * ⚠️ 只消费 MOVE，**绝不消费 DOWN** —— 从窄条里起手的单击必须照常翻页。
  *
  * 夹取范围直接用 [PointerInputScope.size]（这个节点自己的测量尺寸，不受
  * `graphicsLayer` 的变换影响，正是 [ZoomState.clampOffset] 要的那个坐标系）。
@@ -350,19 +381,53 @@ fun ReaderEndPage(modifier: Modifier = Modifier) {
  * `pointerInput` 的块在节点 attach 时就启动，那时可能还没测量过，`size` 会是 0。
  * 读在这里则一定是量过的 —— 没有布局就不会有指针事件落到这个节点上。
  */
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAndPan(
+private suspend fun PointerInputScope.pinchAndPan(
     zoom: ZoomState,
     onZoomChanged: (ZoomState) -> Unit,
+    brightness: BrightnessController?,
 ) {
     awaitEachGesture {
         // requireUnconsumed = false：点击手势会先 consume 掉 down，这里仍要能收到
-        awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false)
+
+        // 亮度只由**起手点**决定要不要参与，与后面几帧无关，所以这里先定死。
+        val onBrightnessStrip = brightness != null &&
+            down.position.x <= size.width * BRIGHTNESS_STRIP_FRACTION
+        val slop = viewConfiguration.touchSlop
+        // 0 = 还没定，1 = 接管了，2 = 让给别人（横向拖动 / 双指）。
+        var brightnessDrag = 0
+
         var event: PointerEvent
         do {
             event = awaitPointerEvent()
 
             val pressedCount = event.changes.count { it.pressed }
             val twoFingers = pressedCount >= 2
+
+            if (onBrightnessStrip && brightnessDrag != 2) {
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change != null && change.pressed) {
+                    val dy = change.position.y - down.position.y
+                    val dx = change.position.x - down.position.x
+                    if (brightnessDrag == 0) {
+                        // 纵向先过阈值 = 调亮度；横向先过 = 翻页 / 切屏的手势，
+                        // 那这一整个手势都不再碰亮度（双指同理）。
+                        brightnessDrag = when {
+                            twoFingers -> 2
+                            abs(dy) > slop && abs(dy) > abs(dx) -> 1
+                            abs(dx) > slop -> 2
+                            else -> 0
+                        }
+                        if (brightnessDrag == 1) brightness?.begin()
+                    }
+                    if (brightnessDrag == 1) {
+                        brightness?.drag(dy, size.height.toFloat())
+                        change.consume()
+                        continue
+                    }
+                }
+            }
+
             // ⚠️ 「要不要吃单指拖动」和「往上汇报的 isZoomed」**必须是同一个判据**。
             // 一度写成 `scale > 1f` 配 `isZoomed = scale > 1.01f`，两者差一点点 ——
             // 捏合收尾时 scale 落在 (1, 1.01] 是完全正常的，那会变成
@@ -391,5 +456,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pinchAnd
             // 只消费真正动过的指针，别把静止的也吃掉
             event.changes.forEach { if (it.position != it.previousPosition) it.consume() }
         } while (event.changes.any { it.pressed })
+
+        if (brightnessDrag == 1) brightness?.end()
     }
 }
