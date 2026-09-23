@@ -90,6 +90,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  *
  * 用 `requestScrollToItem` 而不是 `scrollToItem` —— 后者是挂起的，
  * 要等一次测量才能生效，而列表此刻正处在加载态、根本没进组合。
+ *
+ * 换条件**不把列表清空**的那种（搜索页换筛选条件，投的是同一摞结果的另一个投影）
+ * 由 [resetKey] 兜 —— 见那边的说明。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,6 +111,14 @@ fun AlbumListPane(
      * 收在这里就得分三个参数各传一遍。
      */
     emptyContent: @Composable () -> Unit,
+    /**
+     * 列表内容被整批换掉、但**不会变空**时，它的变化就是「该回顶了」的信号。
+     *
+     * 唯一的使用者是搜索页：换筛选条件时 `albums` 仍然非空（投的是同一摞结果的
+     * 另一个投影），上面那条 `cleared` 兜不住。别的页面的条件变化都会清空列表，
+     * 不用传。
+     */
+    resetKey: Any? = null,
     /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
     metaOf: (AlbumBrief) -> List<String>? = { null },
     /**
@@ -172,6 +183,23 @@ fun AlbumListPane(
             gridState.requestScrollToItem(0)
             listState.requestScrollToItem(0)
         }
+    }
+
+    // [resetKey] 处理的是**换完之后列表非空**的那一半：搜索页换筛选条件时
+    // 列表不会被清空，可内容全换了 —— 停在原来的下标上会被 clamp 到末尾，
+    // 高屏上读起来像是「筛完只剩这几条」。所以同样归零。
+    //
+    // ⚠️ 同样**必须跳过首次组合**：从本页点进详情再返回时，两个 state 会先把旧下标
+    // 恢复回来（`rememberSaveable`），这时跑一次归零就是文件头记的那个「列表回到顶部」。
+    // 用 [resetKeySettled] 而不是判空 —— 别的调用点根本不传这个参数。
+    val resetKeySettled = remember { mutableStateOf(false) }
+    LaunchedEffect(resetKey) {
+        if (!resetKeySettled.value) {
+            resetKeySettled.value = true
+            return@LaunchedEffect
+        }
+        gridState.requestScrollToItem(0)
+        listState.requestScrollToItem(0)
     }
 
     PullToRefreshBox(

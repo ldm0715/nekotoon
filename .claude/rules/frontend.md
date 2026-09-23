@@ -84,6 +84,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `Errors.kt` | 异常 → 文案的唯一转换点（`toUiError()`，两层表述见 `ui-design.md` 第七节） |
 | `MarkdownBody` | **全部 Markdown 渲染**（`ui/common/Markdown.kt`）。⚠️ 别引成套的 Compose 渲染库 —— 它们自带一套字号与块级排版，与「`AppTypography` 是全 App 唯一的字号来源」直接冲突 |
 | `AppTopBar` | 全部二级页顶栏 |
+| `ListToolbar` | 全部列表工具条（分类 / 排行 / 搜索 / 书架四处共用），**也是全部筛选控件的唯一入口** —— `FilterChipButton` 是私有的，要加筛选维度只能往这个组件里加，不许在页面里另画一排 chip。左侧那排取值 chip 是**一串** `filters: List<ToolbarFilter>`：搜索页传两枚（类型 / 语言，条件相乘），其余各一枚 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
 | `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |

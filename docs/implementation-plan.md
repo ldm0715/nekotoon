@@ -387,7 +387,9 @@ wnacgReader/
         │           │                      AppTopBar · Buttons · SettingsCard
         │           │                      SectionHeader · SectionTitle ★ · SettingSection
         │           │                      ListToolbar ★（筛选 + 视图切换，四处共用；
-        │           │                        筛选**只有 M3 FilterChip 一条路径**）
+        │           │                        筛选**只有 M3 FilterChip 一条路径**；
+        │           │                        左边取值 chip 是**一串** `filters：
+        │           │                        List<ToolbarFilter>`，搜索页传两枚）
         │           │                      CountPill ★（工具条上的读数胶囊，中性不可点；
         │           │                        可点的同一颗 CountPillButton —— 两者共用外壳，
         │           │                        免得几何各漂 1dp）
@@ -405,6 +407,15 @@ wnacgReader/
         │           │                      ⚠️ 联想是 300ms 防抖；「提交」四个入口（回车 / 放大镜 /
         │           │                         点联想词 / 点历史胶囊）都汇进 `search()`，
         │           │                         **取消在途 job 写在那里**
+        │           │                      ★ 两枚取值 chip（类型 / 语言）——**纯客户端筛选**，
+        │           │                         只作用于**已加载的结果**（`act=search` 没有筛选参数）：
+        │           │                         维度从 `category`（`"同人誌／漢化"`）拆段，
+        │           │                         选项按「已加载 + 另一维约束」统计（见
+        │           │                         [`changes/search-facet-filter.md`](./changes/search-facet-filter.md)）
+        │           │                      SearchFacet ★（拆段 / 匹配 / 选项计数，纯函数）·
+        │           │                         SearchFacetSheet ★（一维一副弹层）·
+        │           │                         ⚠️ 筛出的条数不足一页时 **VM 有续拉循环**
+        │           │                         （自动加载更多是边沿触发，填不满一屏就是死路）
         │           │                      SearchHistoryBlock（胶囊区块）
         │           ├── detail/            DetailScreen · DetailViewModel
         │           │                      ⚠️ 简介正文可长按选中复制
@@ -561,6 +572,7 @@ wnacgReader/
             ├── ui/detail/TagBlockTest.kt
             ├── ui/reader/ImageAdjustMatrixTest.kt
             ├── ui/reader/PageSpreadTest.kt
+            ├── ui/search/SearchFacetTest.kt       类型/语言拆段、facet 计数、「全部」≠ 选项之和
             ├── ui/shelf/HistoryTimeFilterTest.kt   时间分档（时区与「现在」都从参数进）
             ├── ui/shelf/ShelfFilterTest.kt         `#编号` 按 aid 精确命中、纯数字仍走标题
             ├── ui/update/ReleaseNotesTest.kt       掐头：只认「标题 + 含版本号」那一块

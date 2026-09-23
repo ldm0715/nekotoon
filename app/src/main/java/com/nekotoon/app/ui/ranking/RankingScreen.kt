@@ -16,6 +16,7 @@ import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.ToolbarFilter
 
 internal val TYPE_LABELS = mapOf(
     RankingType.DAY to "日榜",
@@ -55,10 +56,14 @@ fun RankingScreen(
         ListToolbar(
             viewMode = viewMode,
             onViewModeChange = viewModel::setViewMode,
-            filterLabel = TYPE_LABELS[type] ?: type.value,
-            filterActive = type != RankingType.WEEK,
             // 不带前置图标：「周榜」两个字已经说清楚了，再加个图形是噪声
-            onFilterClick = { sheetOpen = true },
+            filters = listOf(
+                ToolbarFilter(
+                    label = TYPE_LABELS[type] ?: type.value,
+                    active = type != RankingType.WEEK,
+                    onClick = { sheetOpen = true },
+                ),
+            ),
         )
         AlbumListPane(
             page = page,

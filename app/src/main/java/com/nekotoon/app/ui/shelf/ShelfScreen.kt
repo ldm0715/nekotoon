@@ -44,6 +44,7 @@ import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -357,21 +358,27 @@ fun ShelfScreen(
                     viewMode = viewMode,
                     onViewModeChange = viewModel::setViewMode,
                     // 左边那枚取值 chip：收藏列是分组，浏览记录列是时间分档。
-                    // **两列各自只有一个可筛的维度**，所以同一个位置、同一个控件，
-                    // 点开也都是「一列行 + 行尾对勾」的同一种弹层。
-                    filterLabel = when (tabPager.index) {
-                        0 -> currentGroupLabel
-                        1 -> historyTime.label
-                        else -> null
-                    },
-                    // 高亮只用来标「筛选正在生效」—— 「全部」是不筛，落地条件，不高亮
-                    filterActive = when (tabPager.index) {
-                        0 -> filter != GroupFilter.All
-                        1 -> historyTime != HistoryTimeFilter.ALL
-                        else -> false
-                    },
-                    onFilterClick = {
-                        if (tabPager.index == 0) groupSheetOpen = true else timeSheetOpen = true
+                    // **每列各只有一个可筛的维度**（第三列没有），所以同一个位置、
+                    // 同一个控件，点开也都是「一列行 + 行尾对勾」的同一种弹层。
+                    filters = when (tabPager.index) {
+                        // 高亮只用来标「筛选正在生效」——「全部」是不筛，落地条件，不高亮
+                        0 -> listOf(
+                            ToolbarFilter(
+                                label = currentGroupLabel,
+                                active = filter != GroupFilter.All,
+                                onClick = { groupSheetOpen = true },
+                            ),
+                        )
+
+                        1 -> listOf(
+                            ToolbarFilter(
+                                label = historyTime.label,
+                                active = historyTime != HistoryTimeFilter.ALL,
+                                onClick = { timeSheetOpen = true },
+                            ),
+                        )
+
+                        else -> emptyList()
                     },
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },

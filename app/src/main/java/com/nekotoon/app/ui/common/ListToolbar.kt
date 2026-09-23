@@ -50,6 +50,20 @@ import com.nekotoon.app.ui.theme.glassSolidBorder
 internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
 
 /**
+ * 工具条左侧的一枚取值 chip。
+ *
+ * **左边那一排整条都是取值控件**：chip 上永远显示一个当前取值
+ * （「全部分類」「周榜」「漢化」…），点开弹层才换。所以它不存在「没选」那一态 ——
+ * 「全部」本身就是被选中的取值，见类注释的「选中态与底色是两件事」。
+ */
+data class ToolbarFilter(
+    val label: String,
+    /** 是否**偏离默认值**。默认值上不高亮。 */
+    val active: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
  * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
  *
  * ```
@@ -82,10 +96,15 @@ internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
  * 把权重给 `Box` 之后，`IconButton` 作为非权重子项**先**按整行宽测完，永远挤不掉；
  * 筛选按钮则在剩下的宽度里自己省略号。
  *
+ * ⚠️ **多枚 chip 时（搜索页的类型 + 语言）由这层 `Box` 里那个 `Row` 平分宽度**：
+ * 每枚外面再包一层 `weight(1f, fill = false)` —— `fill = false` 才能让短的自己收着、
+ * 长的截自己，而不是两枚都撑成半个通栏。`fill` 一开就成了两根通栏柱子。
+ *
  * ## 筛选按钮的触达热区
  *
- * **不需要**自己加 `Modifier.minimumInteractiveComponentSize()` ——
- * M3 的 [FilterChip] 内部已经加了，它自带 `FilterChipDefaults.Height`(32dp)。
+ * **不需要**调用方再补 `Modifier.minimumInteractiveComponentSize()` ——
+ * [FilterChipButton] 自己给外层 `Box` 挂了 48dp 的槽位、并把 chip 内部那个 MIS 关掉
+ * （那两步的先后顺序不能反，理由见 [FilterChipButton] 的实现注释）。
  * 真正要保证的是「外层 `Row` 恰好 [TOOLBAR_HEIGHT] 高」：热区扩展到 48dp 时
  * 上下各有 8dp 余量，不会和邻居的触达区叠在一起。
  *
@@ -95,7 +114,7 @@ internal val TOOLBAR_HEIGHT = Sizes.ToolbarHeight
  * 本身就是被选中的那一个，不是「没选」。所以未选中态也是实底
  * （`cardContainer` + `outlineVariant` 描边），和同排那三个 [IconButtonSurface] 同一种。
  *
- * **高亮**只标「偏离了默认值」：[filterActive] 走 [FilterChip] 的默认选中容器色，
+ * **高亮**只标「偏离了默认值」：[ToolbarFilter.active] 走 [FilterChip] 的默认选中容器色，
  * 也就是 `secondaryContainer` —— 正是 `Colors.kt` 里标注「FilterChip 选中态与
  * NavigationBar indicator 取的就是这个」的那个 token。用同一个 token 才能让
  * 「筛选条件生效中」在全 App 是同一副长相。
@@ -122,11 +141,12 @@ fun ListToolbar(
     viewMode: AlbumViewMode,
     onViewModeChange: (AlbumViewMode) -> Unit,
     modifier: Modifier = Modifier,
-    /** `null` = 这一页没有可筛的维度，只显示右边的视图切换。 */
-    filterLabel: String? = null,
-    /** 当前条件是否**偏离默认值**。默认值上不高亮。 */
-    filterActive: Boolean = false,
-    onFilterClick: () -> Unit = {},
+    /**
+     * 左边的取值 chip。**空 = 这一页没有可筛的维度**，只显示右边的视图切换。
+     *
+     * 搜索页传两枚（类型 / 语言），条件相乘；分类页 / 排行页各传一枚。
+     */
+    filters: List<ToolbarFilter> = emptyList(),
     /**
      * 搜索按钮。`null` = 这一列不提供搜索。
      *
@@ -151,12 +171,23 @@ fun ListToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (filterLabel != null) {
-                FilterChipButton(
-                    label = filterLabel,
-                    selected = filterActive,
-                    onClick = onFilterClick,
-                )
+            if (filters.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    filters.forEach { filter ->
+                        // `fill = false`：短的按内容收着，长的在分到的宽度里省略号。
+                        // 写成 `fill = true` 就成了两根通栏柱子（见类注释）。
+                        Box(Modifier.weight(1f, fill = false)) {
+                            FilterChipButton(
+                                label = filter.label,
+                                selected = filter.active,
+                                onClick = filter.onClick,
+                            )
+                        }
+                    }
+                }
             }
         }
 

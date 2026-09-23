@@ -17,6 +17,7 @@ import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.ToolbarFilter
 
 /**
  * 首页「分类」tab。
@@ -48,9 +49,13 @@ fun BrowseScreen(
             // `selectedCateId == 0` 就是「全部分類」（见 BrowseViewModel），
             // 那是默认条件，按钮不高亮 —— 高亮只用来标「筛选正在生效」。
             // 胶囊上**不挂前导图标**：见 `ListToolbar` 里那条说明。
-            filterLabel = categoryLabel(tree.tree, selectedCateId),
-            filterActive = selectedCateId != 0,
-            onFilterClick = { sheetOpen = true },
+            filters = listOf(
+                ToolbarFilter(
+                    label = categoryLabel(tree.tree, selectedCateId),
+                    active = selectedCateId != 0,
+                    onClick = { sheetOpen = true },
+                ),
+            ),
         )
 
         when {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
@@ -40,8 +42,10 @@ import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.RowChevron
+import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.parseIdQuery
 import com.nekotoon.app.ui.theme.AppShapes
@@ -96,7 +100,11 @@ fun SearchScreen(
     val keyword by viewModel.keyword.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
-    val page by viewModel.pager.state.collectAsStateWithLifecycle()
+    // ⚠️ 取 VM 上**过滤后**的那一份，不是 `pager.state` —— 工具条上那两枚 chip
+    // 是从它投影出来的，见 `SearchViewModel.page`。
+    val page by viewModel.page.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val facets by viewModel.facets.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
 
@@ -123,8 +131,26 @@ fun SearchScreen(
     // 状态留在分支里会跟着一起没（弹窗会自己关掉）。
     var showClearDialog by remember { mutableStateOf(false) }
 
+    // 当前开着哪一维的取值弹层。两维各开各的。
+    var openFacet by remember { mutableStateOf<FacetKind?>(null) }
+
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
+
+    val focusManager = LocalFocusManager.current
+
+    // 搜完就收键盘 —— 结果区被键盘盖住等于没搜到（这一页刻意不让出 ime insets，
+    // 键盘只是盖在列表上面，见文件头）。
+    //
+    // ⚠️ 挂在 `submitted` 上，而不是写进 `submit()`：提交搜索的出口不止一个 ——
+    // 回车 / 放大镜 / 联想词 / 历史胶囊 / 从详情页点标签带词进来，**它们最后都写这个字段**。
+    // 写进 `submit()` 的话联想词和历史胶囊那两条路就漏了。
+    //
+    // `#编号` 那一支不写 `submitted`（它直接跳详情页），但那时输入框整棵离开组合、
+    // 焦点自然释放，键盘自己就收了 —— 不用在这儿再管。
+    LaunchedEffect(submitted) {
+        if (submitted.isNotBlank()) focusManager.clearFocus()
+    }
 
     val idMode = isIdQuery(keyword)
     val idHit = parseIdQuery(keyword)
@@ -139,6 +165,21 @@ fun SearchScreen(
         } else {
             parseIdQuery(query)?.let(onOpenAlbumId)
         }
+    }
+
+    /**
+     * 打开某一维的筛选弹层。
+     *
+     * ⚠️ **先把键盘收掉，再开弹层。** 这一页刻意不吃 ime insets（见文件头），键盘在的时候
+     * 它只是**盖在列表上面**；而弹层是独立窗口、它**要吃** ime insets。键盘还立着就开弹层，
+     * 两个窗口会为同一段时间抢 insets，表现就是「点筛选那一下卡一下」——
+     * 实测（`FilterPerf` + `JankMonitor`）点完紧跟着一帧 77ms。
+     *
+     * 顺带也是对的交互：都在挑取值了，输入框没必要还占着键盘。
+     */
+    fun openFacetSheet(kind: FacetKind) {
+        focusManager.clearFocus()
+        openFacet = kind
     }
 
     // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
@@ -221,8 +262,10 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // 搜索没有可筛的维度 —— `albums` / `search` 都不支持排序（见 `docs/api.md`），
-            // 所以这里只有右边的视图切换键，不摆一个点了没用的筛选按钮。
+            // ⚠️ 服务端**没有**筛选参数（`act=search` 只接 `kw` + `page`，多塞的会被
+            // 静默忽略），所以这两枚 chip 筛的是**已加载的那批结果** —— 维度从列表项
+            // 自带的 `category` 里拆，见 `SearchFacet.kt`。翻页与筛选的配合见
+            // `SearchViewModel` 里那个「续拉循环」。
             //
             // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：weight 是
             // ColumnScope 的作用域扩展，套一层就够不着了。
@@ -234,6 +277,20 @@ fun SearchScreen(
             ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
+                // 没选时显示的是维度名而不是「全部」：两枚 chip 并排，写「全部」要写两遍
+                // 才说得清是哪个维度的全部，而「类型 / 语言」两个字自己就说明白了。
+                filters = listOf(
+                    ToolbarFilter(
+                        label = filter.type ?: FacetKind.TYPE.title,
+                        active = filter.type != null,
+                        onClick = { openFacetSheet(FacetKind.TYPE) },
+                    ),
+                    ToolbarFilter(
+                        label = filter.variant ?: FacetKind.VARIANT.title,
+                        active = filter.variant != null,
+                        onClick = { openFacetSheet(FacetKind.VARIANT) },
+                    ),
+                ),
             )
             AlbumListPane(
                 page = page,
@@ -244,15 +301,34 @@ fun SearchScreen(
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
                 emptyContent = {
-                    EmptyBox(
-                        icon = Icons.Outlined.SearchOff,
-                        title = "没有搜到「$submitted」",
-                        description = "换个关键词，或用 #编号 精确查找。",
-                    )
+                    // 筛完什么都不剩，和「这个词根本没搜到」是两件事：前者是拿已加载的
+                    // 那批去卡条件卡没了，出路在取值上，不在关键词上。
+                    if (filter.active) {
+                        if (page.loading) {
+                            // 续拉正在跑（`SearchViewModel` 的 init）：这一格马上就会
+                            // 有东西，别闪一下空态。
+                            LoadingBox(Modifier.fillMaxWidth())
+                        } else {
+                            EmptyBox(
+                                icon = Icons.Outlined.FilterAltOff,
+                                title = "已加载的结果里没有符合的",
+                                description = "换个取值试试。",
+                            )
+                        }
+                    } else {
+                        EmptyBox(
+                            icon = Icons.Outlined.SearchOff,
+                            title = "没有搜到「$submitted」",
+                            description = "换个关键词，或用 #编号 精确查找。",
+                        )
+                    }
                 },
                 onAddDownload = viewModel::addToQueue,
                 onAddFavorite = viewModel::addFavorite,
                 onRemoveFavorite = viewModel::removeFavorite,
+                // 换筛选条件不会把列表清空（投的是同一摞结果的另一个投影），
+                // `cleared` 那条兜不住 —— 交给 resetKey 回顶。
+                resetKey = filter,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -274,6 +350,30 @@ fun SearchScreen(
             dismissButton = {
                 AppTextButton(onClick = { showClearDialog = false }) { Text("取消") }
             },
+        )
+    }
+
+    // 两维共用一副弹层，靠 `openFacet` 分派；选项与条数由 VM 按**另一维**的当前取值算好。
+    openFacet?.let { kind ->
+        SearchFacetSheet(
+            kind = kind,
+            group = when (kind) {
+                FacetKind.TYPE -> facets.types
+                FacetKind.VARIANT -> facets.variants
+            },
+            selected = when (kind) {
+                FacetKind.TYPE -> filter.type
+                FacetKind.VARIANT -> filter.variant
+            },
+            loaded = facets.loaded,
+            onSelect = { value ->
+                when (kind) {
+                    FacetKind.TYPE -> viewModel.selectType(value)
+                    FacetKind.VARIANT -> viewModel.selectVariant(value)
+                }
+                openFacet = null
+            },
+            onDismiss = { openFacet = null },
         )
     }
 }
