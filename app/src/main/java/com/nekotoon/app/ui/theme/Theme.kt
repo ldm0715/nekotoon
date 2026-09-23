@@ -40,6 +40,8 @@ fun NekoToonTheme(
     seedArgb: Int = DefaultSeedArgb,
     style: PaletteStyle = DefaultPaletteStyle,
     glass: GlassConfig = GlassConfig.Disabled,
+    /** 用打包进来的字体。关掉即跟随系统字体 —— 两套的差别只在字体族，见 [Type.kt]。 */
+    bundledFont: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -50,7 +52,7 @@ fun NekoToonTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         shapes = M3Shapes,
-        typography = AppTypography,
+        typography = if (bundledFont) AppTypography else SystemTypography,
     ) {
         // 语义状态色（测速快慢）。M3 的 ColorScheme 没有这类槽位，只能自己挂一个
         // CompositionLocal —— 见 SpeedColors 的说明。

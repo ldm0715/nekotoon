@@ -60,6 +60,15 @@ enum class SettingsSection(val id: String, val title: String) {
      * 单层目录名（或空串 = 直接用入口地址）。
      */
     WEBDAV_FOLDER("webdav-folder", "选择文件夹"),
+
+    /**
+     * 内置字体的开源许可（OFL 全文）。
+     *
+     * 打包进来的字体是 OFL 1.1 授权下的**修改版**（子集 + 改名），OFL 要求随分发
+     * 保留版权声明与协议全文 —— 这一页就是那一份。字体从哪来、为什么改名，见
+     * `artwork/build_font.py`。
+     */
+    LICENSE("license", "开源许可"),
     ;
 
     companion object {

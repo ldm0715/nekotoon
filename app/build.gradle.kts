@@ -105,6 +105,16 @@ android {
         )
     }
 
+    // 内置字体（`res/font`）不进 zip 压缩，代价 +5MiB。
+    //
+    // AGP 的免压缩后缀名单里**没有 `.ttf`**（只有图片与音视频那批），aapt2 的
+    // `--no-compress-fonts` 是 opt-in、AGP 不会替你传 —— 所以默认是把字体 deflate 掉。
+    // 压缩存的话 Android 拿不到未压缩资源，取字体时要把整个 17.77MB 解压进内存，
+    // 而那就在**首帧路径**上（第一个 `Text` 解析 Typeface 时）。存成 Stored 即走 mmap。
+    androidResources {
+        noCompress += "ttf"
+    }
+
     testOptions {
         unitTests {
             // 让 android.util.Log 这类桩方法返回默认值而不是抛 "not mocked"。

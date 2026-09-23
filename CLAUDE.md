@@ -56,3 +56,4 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方 Android 客户端。
 - 修改 `CLAUDE.md` 或 `.claude/rules/*.md` 时**覆盖修改**，严禁在末尾追加历史记录。
 - 历史变更以 `git log` 为准，禁止写入 `CLAUDE.md` 或 `.claude/rules/`， `CHANGELOG.md`是版本变更记录
 - 不自动 `git commit` / `git push`。commit message 用 Conventional Commits：`type(scope): subject`。
+- 只有明说发布新版本才写changes

@@ -249,6 +249,7 @@ class SettingsStore(
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
+        val BUNDLED_FONT = booleanPreferencesKey("bundled_font")
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val DOWNLOAD_MIGRATION = stringPreferencesKey("download_migration")
@@ -451,10 +452,31 @@ class SettingsStore(
         }
     }
 
+    // ---------- 内置字体 ----------
+
+    /**
+     * 界面是否用**打包进来的字体**，默认 `true`。
+     *
+     * 默认开是有意的：内置字体让版面不受用户装的第三方字体（拼音体那类）影响，
+     * 而这正是把它打进来的全部理由。但它**不是**安全侧的强制项 ——
+     * 关掉即跟随系统字体，选择权仍在用户手里。
+     *
+     * ⚠️ 与 [liquidGlass] 同样进同步镜像（见 [mirroredBundledFont]）：它决定冷启动
+     * 第一帧用哪套字形，异步读会让关掉它的用户先看到一帧内置字体再跳走。
+     */
+    val bundledFont: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.BUNDLED_FONT] ?: true }
+
+    suspend fun setBundledFont(enabled: Boolean) {
+        mirror(bundledFont = enabled)
+        edit { it[Keys.BUNDLED_FONT] = enabled }
+    }
+
     // ---------- 主题的同步镜像 ----------
 
     /**
-     * 主题选择的**同步**镜像，只为冷启动的窗口底色服务。
+     * 主题相关选择的**同步**镜像，只为冷启动的**第一帧**服务 ——
+     * 目前有三个消费者：窗口底色、液态玻璃、内置字体。
      *
      * ## 为什么需要它
      *
@@ -486,6 +508,7 @@ class SettingsStore(
         glass: Boolean? = null,
         glassBlur: Float? = null,
         glassDistortion: Float? = null,
+        bundledFont: Boolean? = null,
     ) {
         themeMirror.edit().apply {
             mode?.let { putString(MIRROR_MODE, it) }
@@ -495,6 +518,7 @@ class SettingsStore(
             glass?.let { putBoolean(MIRROR_GLASS, it) }
             glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
             glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
+            bundledFont?.let { putBoolean(MIRROR_BUNDLED_FONT, it) }
         }.apply()
     }
 
@@ -551,6 +575,12 @@ class SettingsStore(
             .coerceIn(GLASS_DISTORTION_RANGE),
     )
 
+    /**
+     * 同步读回「应用内置字体」。与 [mirroredGlass] 同一角色：它决定冷启动第一帧的字形，
+     * 关掉它的用户异步读的话会先看到一帧内置字体再跳走。镜像为空时就是默认值（开）。
+     */
+    fun mirroredBundledFont(): Boolean = themeMirror.getBoolean(MIRROR_BUNDLED_FONT, true)
+
     private companion object {
         const val MIRROR_MODE = "mode"
         const val MIRROR_SOURCE = "source"
@@ -559,6 +589,7 @@ class SettingsStore(
         const val MIRROR_GLASS = "glass"
         const val MIRROR_GLASS_BLUR = "glass_blur"
         const val MIRROR_GLASS_DISTORTION = "glass_distortion"
+        const val MIRROR_BUNDLED_FONT = "bundled_font"
 
         /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */
         const val MIRROR_LEGACY_PALETTE = "palette"

@@ -260,8 +260,8 @@ private fun inlineOf(
  *
  * ⚠️ 字号只从 `AppTypography` 取、间距只从 `Spacing` 取、颜色只从 `colorScheme` 取 ——
  * 同 `.claude/rules/ui-design.md` 第一节。唯一的例外是**代码块用等宽族**：
- * 那是语义要求（等宽才能读代码），不是排版偏好，而 ui-design.md 那条「不指定
- * `fontFamily`」针对的是正文族（钉不住、也不该钉）。
+ * 那是语义要求（等宽才能读代码），不是排版偏好 —— 正文族一律由 `AppTypography`
+ * 指定，页面内不得再写 `fontFamily`。
  */
 @Composable
 fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier) {

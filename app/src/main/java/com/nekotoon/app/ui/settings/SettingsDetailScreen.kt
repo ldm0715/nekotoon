@@ -121,6 +121,7 @@ fun SettingsDetailScreen(
                 WebdavBackupScreen(viewModel, onBack, onOpenRestore, onOpenFolderPicker)
             SettingsSection.WEBDAV_RESTORE -> WebdavRestoreScreen(viewModel, onBack)
             SettingsSection.WEBDAV_FOLDER -> WebdavFolderScreen(viewModel, onBack)
+            SettingsSection.LICENSE -> LicenseSection(onBack)
         }
     }
 }

@@ -2,8 +2,12 @@ package com.nekotoon.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.nekotoon.app.R
 
 /**
  * 排版阶梯。**这是全 App 唯一的字号来源**，页面里不要再现写 `fontSize = 17.sp`。
@@ -52,45 +56,114 @@ import androidx.compose.ui.unit.sp
  * （AVBox 那边 `titleMedium` 是 Medium；这里刻意保留更重的字重，
  * 理由见 `docs/changes/settings-ia-and-screen-polish.md` 里关于设置行的记录。）
  *
- * ## ⚠️ 刻意**不**指定 `fontFamily`（保留）
+ * ## ⚠️ `fontFamily` 统一取内置字体
  *
- * 曾经这里钉过 `FontFamily.SansSerif`，想保证「任何机器上都是无衬线」。
- * 那是错的，已经去掉：
+ * 曾经这里**刻意不指定** `fontFamily`，理由是「`FontFamily.SansSerif` 钉不住 ——
+ * OEM 的字体配置优先级更高，实测某台 ColorOS 机器上系统字体被设成衬线后，
+ * 请求 `sans-serif` 拿到的仍然是衬线」。那条只对**请求系统字体族**成立。
  *
- * 1. **钉不住。** OEM 的字体配置优先级更高 —— 实测某台 ColorOS 机器上，
- *    系统字体被设成衬线中文字体后，请求 `sans-serif` 拿到的仍然是衬线
- *    （连系统设置 App 自己都是衬线）。写这一行给的是虚假的安全感。
- * 2. **不该钉。** 系统字体是用户在系统设置里主动选的，App 没有理由覆盖它。
- *    想换字体的人去系统里换，那是他对自己整台机器的一致选择。
+ * 现实是手机上换一款自定义字体（拼音体那类），App 的字体就全跟着变、版面被搞乱。
+ * 而**把字体文件打包进来是唯一的硬隔离手段**：字体族一旦解析到自带资源，
+ * 系统的字体替换就完全够不着它（只有子集缺字回落那一种例外）。
  *
- * 真要在任何设备上都强制无衬线，唯一的办法是**把字体文件打包进 APK**
- * （Noto Sans SC 完整版约 10MB，按常用字做子集约 3MB）。那是体积换一致性，
- * 不是一行 `FontFamily` 能解决的事。现在的决定是不付这个体积。
+ * 代价是 17.77MB 的字体文件，由 `artwork/build_font.py` 从上游 Noto Serif SC 可变字体
+ * 子集化产出 —— 子集范围为什么是这个宽度、为什么要改名、为什么要把垂直度量对齐到
+ * 参照字体，都在那个脚本的头部。
+ *
+ * ⚠️ **用的是宋体，不是黑体。** 参照是 ColorOS 的 OPPO Serif SC（没有公开发布，
+ * 不能内嵌）—— 宋体的横细竖粗是这套界面的观感基准，换黑体等于换一套设计语言。
+ * 试过 Noto Sans SC，观感差太远。
+ *
+ * ⚠️ **但不去没收用户的选择权**：设置里的「应用内置字体」默认开，关掉即跟随系统。
+ * 两套并列在这里，由 `Theme.kt` 按开关选。
+ *
+ * ⚠️ 页面里不得再指定任何其它 `fontFamily`。同字号一样，这里是唯一来源。
+ * 另外：内置的只是**字形**，系统的字体缩放（sp）照常生效，无障碍不受影响。
  */
-private fun TextStyle.cjk() = copy(letterSpacing = 0.sp)
+private fun TextStyle.cjk(family: FontFamily?) = copy(letterSpacing = 0.sp, fontFamily = family)
 
 private val Base = Typography()
 
-val AppTypography = Typography(
-    displayLarge = Base.displayLarge.cjk(),
-    displayMedium = Base.displayMedium.cjk(),
-    displaySmall = Base.displaySmall.cjk(),
+/**
+ * 内置字体。四档字重取自**同一条 `wght` 轴**，不是四个文件。
+ *
+ * ⚠️ 轴值必须**显式**写出来，不能靠 `Font(weight = …)` 的默认映射 ——
+ * 那条默认映射是 weight→wght 原值（400/500/600/700），而这条轴的下限是 **550**：
+ * 上游的 400 渲染出来明显偏细（墨迹密度 0.229，参照字体 OPPO Serif 是 0.282）。
+ * 四档 550/650/750/850 的间距与改造前一致，都是 100。
+ * 轴区间、密度实测与理由见 `artwork/build_font.py` 头部。
+ */
+private fun wght(value: Int) = FontVariation.Settings(FontVariation.weight(value))
 
-    headlineLarge = Base.headlineLarge.cjk(),
-    headlineMedium = Base.headlineMedium.cjk(),
+private val NekoToonSerif = FontFamily(
+    Font(R.font.nekotoon_serif, FontWeight.Normal, variationSettings = wght(550)),
+    Font(R.font.nekotoon_serif, FontWeight.Medium, variationSettings = wght(650)),
+    Font(R.font.nekotoon_serif, FontWeight.SemiBold, variationSettings = wght(750)),
+    Font(R.font.nekotoon_serif, FontWeight.Bold, variationSettings = wght(850)),
+)
+
+/** `family` 传 `null` 即跟随系统字体。两套除字体族外完全一致，所以只有这一条产线。 */
+private fun appTypography(family: FontFamily?) = Typography(
+    displayLarge = Base.displayLarge.cjk(family),
+    displayMedium = Base.displayMedium.cjk(family),
+    displaySmall = Base.displaySmall.cjk(family),
+
+    headlineLarge = Base.headlineLarge.cjk(family),
+    headlineMedium = Base.headlineMedium.cjk(family),
     // 页面大标题：全局唯一一档
-    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
+    headlineSmall = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.Bold,
+        fontFamily = family,
+    ),
 
     // 顶栏标题 / 卡片大标题（原为 M3 默认的 22sp，与上面的 24sp 撞车）
-    titleLarge = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    titleLarge = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 26.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = family,
+    ),
+    titleMedium = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = family,
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = family,
+    ),
 
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontFamily = family),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = family),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = family),
 
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+    labelLarge = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = family,
+    ),
+    labelMedium = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = family,
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = family,
+    ),
 )
+
+/** 内置字体那一套。默认用它，见文件头。 */
+val AppTypography = appTypography(NekoToonSerif)
+
+/** 跟随系统字体那一套。设置里关掉「应用内置字体」时用。 */
+val SystemTypography = appTypography(null)

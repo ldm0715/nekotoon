@@ -38,12 +38,13 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as App).container
 
-        // ⚠️ **同步**读一次主题镜像，而且必须在 `setContent` 之前 ——
-        // 窗口底色要在「窗口创建 → Compose 画第一帧」这段就位，而 DataStore 那时候
-        // 还没发出值。少了这一步，改过配色的用户每次冷启动都会先闪一帧默认色。
-        // 镜像只在主题 setter 里写，见 `SettingsStore.mirroredTheme`。
+        // ⚠️ **同步**读一次镜像，而且必须在 `setContent` 之前 ——
+        // 窗口底色、玻璃、字体都要在「窗口创建 → Compose 画第一帧」这段就位，
+        // 而 DataStore 那时候还没发出值。少了这一步，改过的用户每次冷启动都会先闪一帧默认形态。
+        // 镜像只在各自的 setter 里写，见 `SettingsStore.mirroredTheme` 那一段。
         val mirrored = container.settings.mirroredTheme()
         val mirroredGlass = container.settings.mirroredGlass()
+        val mirroredFont = container.settings.mirroredBundledFont()
         val initialDark = resolveDark(mirrored.mode, isSystemDark(resources.configuration))
         window.setBackgroundDrawable(
             ColorDrawable(
@@ -89,6 +90,11 @@ class MainActivity : FragmentActivity() {
             val glass = remember(glassOn, glassBlur, glassDistortion) {
                 GlassConfig(glassOn, glassBlur, glassDistortion)
             }
+
+            // 界面用打包进来的字体。初值同样取自镜像 —— 关掉它的用户冷启动时
+            // 会先按内置字体画几帧再跳成系统字体，那是整屏文字一起换一次字形。
+            val bundledFont by container.settings.bundledFont
+                .collectAsStateWithLifecycle(initialValue = mirroredFont)
 
             // 在「最近任务」里不显示本应用的画面。
             //
@@ -137,6 +143,7 @@ class MainActivity : FragmentActivity() {
                 seedArgb = seedArgb,
                 style = paletteStyle,
                 glass = glass,
+                bundledFont = bundledFont,
             ) {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。

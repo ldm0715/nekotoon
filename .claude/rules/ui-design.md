@@ -297,7 +297,10 @@
 | `labelSmall` | 11 / 16 / Medium | 角标、封面胶囊 |
 
 - **`letterSpacing` 全部归零**（界面是纯中文，M3 默认字距是为拉丁文调的）。
-- **不指定 `fontFamily`** —— 钉不住（OEM 字体配置优先级更高），也不该钉。
+- **`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定。字体文件打包在 APK 里
+  （子集 + 改名，产出脚本 `artwork/build_font.py`），这样系统的字体替换够不着它 ——
+  `FontFamily.SansSerif` 那种「请求系统字体族」的做法钉不住（OEM 优先级更高）。
+  设置里的「应用内置字体」可以关掉改跟随系统，两套都在 `ui/theme/Type.kt` 里。
 - 设置行标题 `RowTitle` 把 `titleMedium` 的字重覆盖回 Medium。
 - **标题单行省略，副标题不设 `maxLines`**：说明写长就换行撑高该行，不用省略号。
 - 设置行右侧当前值限宽 120dp（它是行内唯一自由变长且不带权重的元素）。

@@ -181,6 +181,19 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setGlassDistortion(dp) }
     }
 
+    /**
+     * 界面用打包进来的字体，默认 `true`。
+     *
+     * `MainActivity` 订阅同一个 Flow 并把值传进 `NekoToonTheme` ——
+     * 所以写入后下一帧整屏文字自行换字形，不需要重启。
+     */
+    val bundledFont: StateFlow<Boolean> = container.settings.bundledFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setBundledFont(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setBundledFont(enabled) }
+    }
+
     /** 两个强度一次回到默认值。不动总开关。 */
     fun resetGlassStrength() {
         viewModelScope.launch { container.settings.resetGlassStrength() }

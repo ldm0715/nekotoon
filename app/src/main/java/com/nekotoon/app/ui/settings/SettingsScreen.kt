@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +99,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val themeSource by viewModel.themeSource.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
+    val bundledFont by viewModel.bundledFont.collectAsStateWithLifecycle()
     val readerMode by viewModel.readerMode.collectAsStateWithLifecycle()
     val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
@@ -167,7 +170,7 @@ fun SettingsScreen(
                             onClick = { onOpenSection(SettingsSection.THEME) },
                         )
                     }
-                    SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
                         // 三个互斥选项使用抽屉；解释性文字见 `workModeOptions`
                         SettingsRow(
                             title = "显示级别",
@@ -175,6 +178,18 @@ fun SettingsScreen(
                             subtitle = "公共场合遮住封面",
                             valueText = workMode.label,
                             onClick = { workModeSheet = true },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsSwitchRow(
+                            title = "应用内置字体",
+                            icon = Icons.Outlined.TextFields,
+                            // 开关本身已表达状态，副标题只说「开」是什么意思 ——
+                            // 同下面「最近任务隐藏内容」。字体名写出来是因为
+                            // 「内置的是什么字体」是这一行唯一能被质疑的点。
+                            subtitle = "使用 NekoToon Serif",
+                            checked = bundledFont,
+                            onCheckedChange = viewModel::setBundledFont,
                         )
                     }
                 }
@@ -314,7 +329,7 @@ fun SettingsScreen(
 
             item("about") {
                 SettingsGroup {
-                    // ⚠️ 这一组现在有两张卡，position 必须一张 FIRST 一张 LAST ——
+                    // ⚠️ 这一组现在有三张卡，position 必须 FIRST / MIDDLE / LAST 连贯 ——
                     // 都写 SINGLE 的话组内 2dp 缝隙和 28dp/4dp 的内外圆角会同时崩
                     // （`SettingsCard` 的 KDoc 记了这条）。
                     SettingsCard(SettingsCardPosition.FIRST) {
@@ -326,7 +341,7 @@ fun SettingsScreen(
                             onCheckedChange = updateViewModel::setAutoCheck,
                         )
                     }
-                    SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
                         // 跳转外部浏览器。**不给 `valueText`** —— 行尾写完整 URL 会被截成
                         // `https://github.com/ldm0715/nekot…`，截掉的正是仓库名，
                         // 留着等于写了个看不全的地址。
@@ -338,6 +353,14 @@ fun SettingsScreen(
                             // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
                             // `ActivityNotFoundException`。
                             onClick = { runCatching { uriHandler.openUri(REPO_URL) } },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = SettingsSection.LICENSE.title,
+                            icon = Icons.Outlined.Description,
+                            subtitle = "内置字体的授权协议",
+                            onClick = { onOpenSection(SettingsSection.LICENSE) },
                         )
                     }
                 }

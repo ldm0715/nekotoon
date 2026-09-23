@@ -176,12 +176,22 @@ wnacgReader/
 ├── gradle.properties
 ├── gradle/libs.versions.toml    ★ 版本矩阵，含三个「不能升到最新」的上限
 ├── gradlew(.bat) / gradle/wrapper/   distributionUrl 指向腾讯镜像
+├── artwork/                      从大图 / 上游字体派生 Android 资源的脚本（产物入库，脚本可重跑）
+│   ├── build_icons.py            两张大图 → 应用内 logo + 启动器图标
+│   └── build_font.py             ★ 上游 Noto Serif SC → `res/font` 的内置字体
+│                                 子集 + 改名 + 对齐垂直度量 + 校准字重 + 缩西文，
+│                                 见 changes/embedded-font.md
+│                                 ⚠️ 上游字体不入库，按固定 SHA-256 取到 `artwork/build/`（被 .gitignore 挡着）
 └── app/
     ├── build.gradle.kts
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml        刻意没写 android:icon（用系统默认）
         │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
+        │   ├── res/font/                  内置字体（`nekotoon_serif.ttf`，约 17.7MB）
+        │   │                              ⚠️ build.gradle.kts 里 `noCompress += "ttf"` ——
+        │   │                                 不排除压缩就要在首帧把它解压进内存
+        │   ├── res/raw/                   `ofl.txt`（内置字体的 OFL 全文，协议要求随分发附带）
         │   └── java/com/nekotoon/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——

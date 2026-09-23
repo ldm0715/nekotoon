@@ -91,6 +91,12 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 **标题渲染必须先过 `maskedTitle()`**，自由文本按 `freeTextSuppressed()` 整块收起。
 `WorkSafeGuardTest` 会扫源码：渲染 `xxx.title` 的文件必须调 `maskedTitle`。
 
+**`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定 —— 字体文件打包在 APK 里
+（`app/src/main/res/font/`，由 `artwork/build_font.py` 派生），系统的字体替换够不着它。
+⚠️ 「请求系统字体族」那种做法（`FontFamily.SansSerif` 之类）**钉不住** —— OEM 的字体配置
+优先级更高。另外四档字重是**显式** `variationSettings`（550/650/750/850），别删。
+理由见 `ui-design.md` 第五节与 `docs/changes/embedded-font.md`。
+
 ---
 
 ## 四、状态与数据流
