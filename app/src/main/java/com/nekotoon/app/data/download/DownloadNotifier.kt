@@ -36,9 +36,33 @@ private const val IDLE_GRACE_MS = 1_500L
 private const val RETRY_MS = 5_000L
 
 private const val TAG = "DownloadNotifier"
-private const val CHANNEL_ID = "download"
+
+/**
+ * 下载类通知共用的渠道 id。作品下载（[DownloadNotifier]）与更新下载
+ * （`data/update/UpdateNotifier`）**走同一条** —— 设置页那行「下载进度通知」
+ * 和 [notificationsAllowed] 都以它为准，两条渠道的话那行会开始撒谎。
+ */
+internal const val DOWNLOAD_CHANNEL_ID = "download"
+
 private const val NOTIFICATION_ID = 1
 private const val REQUEST_CODE = 0
+
+/**
+ * 建渠道。**id 与 importance 一次定死** —— `createNotificationChannel` 之后再改
+ * importance 是静默无效的（系统会忽略），要改只能换 id，那会把用户在系统设置里
+ * 对这条渠道调过的东西全丢掉。`IMPORTANCE_LOW` = 无声音、不弹横幅，但常驻通知栏。
+ *
+ * 名字与描述是**可以**重写的（同一个 id 再调一次即可更新），所以加新通知类型时
+ * 直接改这里的描述就行。
+ */
+internal fun ensureDownloadChannel(context: Context) {
+    NotificationManagerCompat.from(context).createNotificationChannel(
+        NotificationChannel(DOWNLOAD_CHANNEL_ID, "下载", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "显示正在下载的作品与更新进度"
+            setShowBadge(false)
+        },
+    )
+}
 
 /**
  * 下载进度通知。
@@ -146,7 +170,7 @@ class DownloadNotifier(
             else -> "排队中 ${notice.done}/${notice.total} 页"
         }
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(notice.title)
             .setContentText(text)
@@ -178,18 +202,12 @@ class DownloadNotifier(
     }
 
     /**
-     * 渠道。**id 与 importance 一次定死** —— `createNotificationChannel` 之后再改
-     * importance 是静默无效的（系统会忽略），要改只能换 id，那会把用户在系统设置里
-     * 对这条渠道调过的东西全丢掉。`IMPORTANCE_LOW` = 无声音、不弹横幅，但常驻通知栏。
+     * 渠道**建一次就够**（[ensureDownloadChannel] 是幂等的），这里只缓存「建过了」
+     * 这个事实，省掉下载过程中每下一页一次 binder 调用。
      */
     private fun ensureChannel() {
         if (channelReady) return
-        NotificationManagerCompat.from(context).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "下载", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "显示正在下载的作品与进度"
-                setShowBadge(false)
-            },
-        )
+        ensureDownloadChannel(context)
         channelReady = true
     }
 
@@ -248,7 +266,7 @@ internal fun notificationsAllowed(context: Context): Boolean {
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return false
     // 渠道还没建时是 `null` —— 那时它不可能是「被关掉」，放行。
-    return manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+    return manager.getNotificationChannel(DOWNLOAD_CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
 }
 
 /**

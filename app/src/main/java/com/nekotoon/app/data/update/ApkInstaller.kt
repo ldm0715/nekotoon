@@ -102,18 +102,23 @@ object ApkInstaller {
     }
 
     /**
-     * 拉起系统安装器。
+     * 拉起系统安装器的 Intent。抽出来是给通知栏那枚 `PendingIntent` 共用的 ——
+     * 由系统代发，不走「后台启动 Activity」的限制（见 `UpdateDownloader` 的说明）。
      *
      * 走 `FileProvider` 的 `content://` 而不是 `file://` —— 后者从 Android 7 起会
      * 直接抛 `FileUriExposedException`。读权限要在 Intent 上显式授予，
      * 安装器是另一个进程。
      */
-    fun install(context: Context, file: File) {
+    fun installIntent(context: Context, file: File): Intent {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW)
+        return Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+    }
+
+    /** ⚠️ 只能在前台调 —— 后台 `startActivity` 会被系统静默挡掉。 */
+    fun install(context: Context, file: File) {
+        context.startActivity(installIntent(context, file))
     }
 
     /** [file] 下载完到安装之间那块临时文件。装完 / 出错都该删。 */

@@ -109,6 +109,25 @@
             </intent-filter>
         </activity>
 
+        <!--
+          通知栏那枚「取消」更新下载。
+
+          ⚠️ action 字符串在 `UpdateNotifier.ACTION_CANCEL` 里还有一份，改要一起改
+          （那边刻意用字符串而不是类引用，好让 `data/` 不认识根包里的这个类）。
+
+          `exported="false"`：PendingIntent 由系统代发时用的是创建者身份（同 uid），
+          不导出也收得到；导出反而多一个外部触发面。必须靠 manifest 声明而不是
+          运行时注册 —— 进程已经被回收时用户仍可能点那条过期的通知，那时得能把
+          进程拉起来把状态收干净。
+        -->
+        <receiver
+            android:name=".UpdateCancelReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.nekotoon.app.action.CANCEL_UPDATE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

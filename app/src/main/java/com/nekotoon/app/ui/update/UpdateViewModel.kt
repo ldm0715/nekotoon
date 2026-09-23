@@ -6,12 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.repo.ReleaseInfo
-import com.nekotoon.app.data.update.ApkCheck
 import com.nekotoon.app.data.update.ApkInstaller
+import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.data.update.endOfLocalDay
 import com.nekotoon.app.data.update.isNewerVersion
 import com.nekotoon.app.di.AppContainer
-import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -19,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,12 +45,15 @@ sealed interface UpdateUiState {
     data class Prompt(val info: ReleaseInfo, val skipped: Boolean = false) : UpdateUiState
 
     /**
-     * 下载中。[progress] 为负表示服务器没给长度（不确定态），否则是 `0f..1f`。
+     * 下载这条链（进行中，或已下好等安装）。
      *
-     * ⚠️ 这里**必须带着 [info]** —— 弹层的标题和动作都从它来，不带的话一开始下载
-     * 整个弹层就会塌掉。
+     * ⚠️ **进度不在这里** —— 它在 `container.updateDownloader.state`，弹层直接从那儿读。
+     * 这里只回答两个问题：弹层该不该画（[hidden]）、标题从哪来（[info]）。
+     *
+     * 进度留在这里的话就有了第二个写者（进度回调），而 `dismiss()` 只是把弹层关掉 ——
+     * 下一次回调会把 [Busy] 写回来，表现就是「弹层关不掉」。
      */
-    data class Downloading(val info: ReleaseInfo, val progress: Float) : UpdateUiState
+    data class Busy(val info: ReleaseInfo, val hidden: Boolean = false) : UpdateUiState
 }
 
 /**
@@ -70,6 +73,11 @@ data class UpdateMessage(val id: Long, val text: String)
  * 两处都用 `factory(container)`，靠 `LocalViewModelStoreOwner`（Activity，按类名做 key）
  * 拿到同一个 —— 这条断了，症状是「点药丸弹层不出来」。
  *
+ * ## 下载本身不在这里
+ *
+ * 它跑在 `container.updateDownloader`（appScope）上，本类只做两件事：把下载状态映射成
+ * 弹层状态，以及把用户动作转成对它的调用。见 [UpdateUiState.Busy]。
+ *
  * ## 自动检查只在**进程**内查一次
  *
  * [AtomicBoolean] 护栏（同 `AppContainer.bootstrapDownloads`），不是「24 小时一次」——
@@ -83,6 +91,13 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    /**
+     * 下载链本身。弹层据此画进度条 / 进度百分比 / 「安装」。
+     *
+     * ⚠️ 直接透出去而不是抄一份进 [_state] —— 抄一份就是把那个坑再挖一遍。
+     */
+    val download: StateFlow<UpdateDownload?> = container.updateDownloader.state
 
     private var messageId = 0L
     private val _message = MutableStateFlow<UpdateMessage?>(null)
@@ -101,15 +116,54 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setAutoCheckUpdate(enabled) }
     }
 
-    /**
-     * 下载完并验签通过、等着装的那份。
-     *
-     * ⚠️ **必须留着**，不能装完就扔：没授「安装未知应用」时用户会被支去系统设置，
-     * 回来再点「更新」时不该让他重下一遍 20MB。
-     */
-    private var pendingApk: File? = null
-
     private val checkedThisProcess = AtomicBoolean(false)
+
+    /** 已经交给过安装器的那次 [UpdateDownload.Ready]（防自动安装被重放）。 */
+    private var autoInstalledId = 0L
+    private var seenErrorId = 0L
+    private var seenSheetRequest = 0L
+
+    init {
+        // 下载链 → 弹层状态。⚠️ **按相位去重**：进度每写一次都会通知，不去重的话
+        // 每 64KB 都要重算一遍，而结果只有进度那个字段变了（那个字段这里根本不读）。
+        viewModelScope.launch {
+            container.updateDownloader.state
+                .distinctUntilChanged { a, b ->
+                    a?.id == b?.id && (a is UpdateDownload.Ready) == (b is UpdateDownload.Ready)
+                }
+                .collect { download ->
+                    val prev = _state.value
+                    _state.value = if (download == null) {
+                        // 下载结束（下完/失败/取消）→ 弹层收起。`prev` 不是 Busy 就别动
+                        // —— 这条链与「查更新」是两条独立的路径，别互相顶掉。
+                        if (prev is UpdateUiState.Busy) UpdateUiState.Idle else prev
+                    } else {
+                        // `hidden` 从上一态继承：用户关过就一直关着，直到他手动调回来
+                        UpdateUiState.Busy(download.info, (prev as? UpdateUiState.Busy)?.hidden == true)
+                    }
+                }
+        }
+
+        // 下载失败 → 一条提示。⚠️ **先把弹层关掉再发**：弹层是独立 window，会盖住提示条。
+        viewModelScope.launch {
+            container.updateDownloader.error.collect { error ->
+                if (error == null || error.id == seenErrorId) return@collect
+                seenErrorId = error.id
+                _state.value = UpdateUiState.Idle
+                emit(error.message)
+            }
+        }
+
+        // 点通知栏那条进度 → 把弹层调回来
+        viewModelScope.launch {
+            container.updateSheetRequest.collect { id ->
+                if (id > seenSheetRequest) {
+                    seenSheetRequest = id
+                    reopenSheet()
+                }
+            }
+        }
+    }
 
     /**
      * 查一次。
@@ -120,6 +174,12 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
      * 而且**不改变界面**（见 [UpdateUiState.Checking]）。
      */
     fun check(manual: Boolean) {
+        // 正在下载：`runCheck` 会无条件写 `Checking` / `Prompt`，把弹层内容顶掉。
+        // 用户这时点药丸想要的是「看进度」，不是「再查一次」。
+        if (downloading()) {
+            if (manual) reopenSheet()
+            return
+        }
         if (manual) {
             viewModelScope.launch { runCheck(manual = true) }
             return
@@ -133,6 +193,17 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
             if (container.settings.updateSnoozeUntil.first() > System.currentTimeMillis()) return@launch
             runCheck(manual = false)
         }
+    }
+
+    /** 设置页那枚版本药丸。正在下载 / 待安装时它是「把弹层调回来」的入口，不再查一次。 */
+    fun onVersionPillClick() {
+        if (downloading()) reopenSheet() else check(manual = true)
+    }
+
+    /** 把已经收起来的弹层重新露出来（弹层状态由下载链推出来，这里只翻 `hidden`）。 */
+    fun reopenSheet() {
+        val current = container.updateDownloader.state.value ?: return
+        _state.value = UpdateUiState.Busy(current.info, hidden = false)
     }
 
     private suspend fun runCheck(manual: Boolean) {
@@ -181,78 +252,79 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 点掉了遮罩 / 返回键关掉弹层 —— 什么都不记，下次自动检查还会提示。 */
+    /**
+     * 点掉了遮罩 / 返回键关掉弹层。
+     *
+     * ⚠️ **下载中关掉 = 收进后台，不是取消**：标成 `hidden` 而不是 `Idle`，下载照跑，
+     * 进度交给通知栏。写成 `Idle` 的话它会被下一次进度回调重新弹回来
+     * （`Prompt` / `Checking` 那两个态才真的该归零）。
+     */
     fun dismiss() {
-        _state.value = UpdateUiState.Idle
+        val current = _state.value
+        _state.value =
+            if (current is UpdateUiState.Busy) current.copy(hidden = true) else UpdateUiState.Idle
+    }
+
+    /** 「更新」：已经下好就直接装，否则交给 [AppContainer.updateDownloader] 去下。 */
+    fun downloadAndInstall() {
+        val ready = container.updateDownloader.state.value as? UpdateDownload.Ready
+        if (ready != null) {
+            installReady(auto = false)
+            return
+        }
+        val info = when (val current = _state.value) {
+            is UpdateUiState.Prompt -> current.info
+            is UpdateUiState.Busy -> current.info
+            else -> return
+        }
+        // 状态本来由下载链推出来，这里只是补上「点下按钮 → 下载真的开始」之间那一小段空档，
+        // 不补的话弹层会闪一下动作区。⚠️ 只有真的起下载了才摆 —— `start` 可能因为没有
+        // APK 地址直接返回，那时摆成 Busy 就是一条永远停在「正在下载…」的假象。
+        if (container.updateDownloader.start(info)) {
+            _state.value = UpdateUiState.Busy(info)
+        }
     }
 
     /**
-     * 下载并装。
+     * 拉起系统安装器。
      *
-     * 已经有一份验过签的 [pendingApk] 时**直接装**，不再下一遍 —— 那是
-     * 「刚被支去开安装权限、现在回来了」这条路径。
+     * ⚠️ **只有前台能调** —— 后台 `startActivity` 会被系统静默挡掉，所以下载完成时
+     * 不在这里自动拉（见 `UpdateDownloader`），而是落 `Ready` + 发一条「点此安装」的通知。
+     *
+     * @param auto 由「下载完 + 弹层可见且在前台」自动触发的那条路。它会被重组重放
+     *   （旋转屏幕、弹层收起再打开），所以用 `Ready.id` 挡重复；用户手点的不受这道挡。
      */
-    fun downloadAndInstall() {
-        val info = (_state.value as? UpdateUiState.Prompt)?.info ?: return
-        val context = container.appContext
+    fun installReady(auto: Boolean) {
+        val ready = container.updateDownloader.state.value as? UpdateDownload.Ready ?: return
+        if (auto) {
+            if (autoInstalledId == ready.id) return
+            autoInstalledId = ready.id
+        }
 
-        val ready = pendingApk
-        if (ready != null && ready.isFile) {
-            launchInstall(ready)
+        val context = container.appContext
+        if (!ApkInstaller.canInstall(context)) {
+            // 文件留着 —— 用户开完权限回来，弹层里那枚「安装」就是直接装，不用重下
+            emit("请先允许本应用安装未知来源的应用")
+            ApkInstaller.openInstallPermissionSettings(context)
             return
         }
 
-        val url = info.apkUrl ?: return
-        viewModelScope.launch {
-            _state.value = UpdateUiState.Downloading(info, -1f)
-            val target = ApkInstaller.stagingFile(context, info.apkName ?: "nekotoon.apk")
-            try {
-                container.updateRepo.download(url, target) { progress ->
-                    _state.value = UpdateUiState.Downloading(info, progress)
-                }
-            } catch (e: CancellationException) {
-                target.delete()
-                throw e
-            } catch (e: Exception) {
-                target.delete()
-                _state.value = UpdateUiState.Idle
-                emit(e.message ?: "下载失败")
-                return@launch
-            }
-
-            // ⚠️ 验签必须在 install 之前，且失败就删文件 —— 这是这条 OTA 路径唯一的安全边界。
-            // 失败文案按**原因**分档（见 `ApkInstaller.failureMessage`），
-            // 尤其「本机是调试包」那一档要直说，否则用户只会反复重试。
-            val check = ApkInstaller.verify(context, target)
-            if (check != ApkCheck.OK) {
-                target.delete()
-                _state.value = UpdateUiState.Idle
-                emit(ApkInstaller.failureMessage(context, check) ?: "安装包校验不通过，已丢弃")
-                return@launch
-            }
-
-            pendingApk = target
-            launchInstall(target)
-        }
+        // 先收状态（弹层跟着收起来、通知撤掉），再拉安装器
+        container.updateDownloader.clearReady()
+        runCatching { ApkInstaller.install(context, ready.file) }
+            .onFailure { emit("打不开系统安装器") }
     }
 
-    private fun launchInstall(file: File) {
-        val context = container.appContext
-        _state.value = UpdateUiState.Idle
-        if (ApkInstaller.canInstall(context)) {
-            pendingApk = null
-            runCatching { ApkInstaller.install(context, file) }
-                .onFailure { emit("打不开系统安装器") }
-        } else {
-            // 文件留着，用户开完权限回来再点「更新」就是直接装
-            emit("请先允许本应用安装未知来源的应用")
-            ApkInstaller.openInstallPermissionSettings(context)
-        }
+    /** 「取消下载」。**不产生任何提示** —— 取消是用户要的结果，不是失败。 */
+    fun cancelDownload() {
+        container.updateDownloader.cancel()
     }
 
     fun consumeMessage() {
         _message.value = null
     }
+
+    private fun downloading(): Boolean = container.updateDownloader.state.value != null
 
     private fun emit(text: String) {
         _message.value = UpdateMessage(++messageId, text)

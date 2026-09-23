@@ -31,6 +31,7 @@ import com.nekotoon.app.ui.common.MarkdownBody
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.SHEET_PADDING
+import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -64,10 +65,15 @@ import com.nekotoon.app.ui.theme.cardContainer
 fun UpdateSheet(
     info: ReleaseInfo,
     localVersion: String,
+    /** 非空 = 正在下载。负值 = 服务器没给长度（不确定态）。 */
     progress: Float?,
+    /** 已下好、等安装。 */
+    ready: Boolean,
     onDismiss: () -> Unit,
     onOpenBrowser: () -> Unit,
     onUpdate: () -> Unit,
+    onInstall: () -> Unit,
+    onCancelDownload: () -> Unit,
     onSkipVersion: () -> Unit,
     onSnoozeToday: () -> Unit,
 ) {
@@ -97,15 +103,18 @@ fun UpdateSheet(
                 }
             }
 
-            if (progress != null) {
-                DownloadProgress(progress)
-            } else {
-                UpdateActions(
-                    hasApk = info.apkUrl != null,
-                    onOpenBrowser = onOpenBrowser,
-                    onUpdate = onUpdate,
-                )
-                TextActions(onSkipVersion = onSkipVersion, onSnoozeToday = onSnoozeToday)
+            // 下载 / 待安装时那两组「更新说明之下」的动作整块换掉 —— 三态互斥
+            when {
+                progress != null -> DownloadProgress(progress, onCancel = onCancelDownload)
+                ready -> ReadyAction(onInstall = onInstall)
+                else -> {
+                    UpdateActions(
+                        hasApk = info.apkUrl != null,
+                        onOpenBrowser = onOpenBrowser,
+                        onUpdate = onUpdate,
+                    )
+                    TextActions(onSkipVersion = onSkipVersion, onSnoozeToday = onSnoozeToday)
+                }
             }
         }
     }
@@ -231,13 +240,16 @@ private fun TextActions(onSkipVersion: () -> Unit, onSnoozeToday: () -> Unit) {
 }
 
 /**
- * 下载中那一行。
+ * 下载中那一行 + 一枚「取消下载」。
  *
  * ⚠️ 轨道色必须显式给 `outlineVariant` —— M3 默认是 `surfaceVariant`，而本主题把它
  * 映射成了卡片色（浅色下与面板底几乎同色，进度条会「隐形」）。同 `DownloadsScreen`。
+ *
+ * 取消键用 `TonalButton`（不是描边）：那是本项目对「破坏性 / 中途取消」的定义，
+ * 见 `ui/common/Buttons.kt`。
  */
 @Composable
-private fun DownloadProgress(progress: Float) {
+private fun DownloadProgress(progress: Float, onCancel: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -252,6 +264,7 @@ private fun DownloadProgress(progress: Float) {
             .fillMaxWidth()
             .padding(top = Spacing.sm)
             .height(Sizes.ProgressSlot)
+        // 服务器没给长度时走不确定态，别挂一条停住的实心条
         if (progress < 0f) {
             LinearProgressIndicator(
                 modifier = barModifier,
@@ -265,6 +278,38 @@ private fun DownloadProgress(progress: Float) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
+        }
+        TonalButton(
+            onClick = onCancel,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.md),
+        ) {
+            Text("取消下载")
+        }
+    }
+}
+
+/** 已下好那一格：装，或者（没授「安装未知应用」时）被支去系统设置。 */
+@Composable
+private fun ReadyAction(onInstall: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SHEET_PADDING, vertical = Spacing.md),
+    ) {
+        Text(
+            text = "已下载完成",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PrimaryButton(
+            onClick = onInstall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.sm),
+        ) {
+            Text("安装")
         }
     }
 }

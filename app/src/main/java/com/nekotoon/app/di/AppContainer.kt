@@ -37,6 +37,8 @@ import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.UpdateRepo
 import com.nekotoon.app.data.storage.IMAGE_CACHE_DIR_NAME
+import com.nekotoon.app.data.update.UpdateDownloader
+import com.nekotoon.app.data.update.UpdateNotifier
 import androidx.room.Room
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -425,6 +427,23 @@ class AppContainer(
         maskedTitle = maskedTitle,
     )
 
+    /** 应用更新下载的通知。与 [downloadNotifier] 共用同一条渠道。 */
+    val updateNotifier = UpdateNotifier(appContext)
+
+    /**
+     * 应用更新包的下载。**跑在 [appScope] 上** —— 它不能随 Activity 一起死，
+     * 弹层只是它的观察者（`UpdateViewModel`）。
+     *
+     * ⚠️ 它**不保活**：返回键退出 App 也照跑，但从最近任务划掉 / 被系统回收 = 下载中断，
+     * 那时靠 [init] 里那句撤通知把残留的「正在下载」收干净。
+     */
+    val updateDownloader = UpdateDownloader(
+        context = appContext,
+        repo = updateRepo,
+        notifier = updateNotifier,
+        scope = appScope,
+    )
+
     /**
      * 「切到某个 tab」的请求。来源是通知被点（`MainActivity` 从 Intent extra 读出来）。
      *
@@ -445,6 +464,20 @@ class AppContainer(
 
     fun consumeTabRequest() {
         _tabRequest.update { it.copy(tabKey = null) }
+    }
+
+    /**
+     * 「把更新弹层调出来」的请求。来源是点通知栏那条下载进度（`MainActivity` 从
+     * Intent extra 读出来）。与 [tabRequest] 分开是刻意的 —— 那条的语义是「切到某个
+     * tab」，只有 pager 消费它。
+     *
+     * 只带一个单调递增的 id：消费判据是「id 变大了」，所以连着点两次也触发两次。
+     */
+    private val _updateSheetRequest = MutableStateFlow(0L)
+    val updateSheetRequest: StateFlow<Long> = _updateSheetRequest.asStateFlow()
+
+    fun requestUpdateSheet() {
+        _updateSheetRequest.update { it + 1 }
     }
 
     init {
@@ -479,6 +512,11 @@ class AppContainer(
         // 下载进度通知。用 appScope（IO + SupervisorJob）—— notify 是 binder 调用，
         // 而且这条观察的语义正是「不随任何页面/VM 一起死」。
         downloadNotifier.start(appScope)
+
+        // 冷启动护栏：`updateDownloader` 跑在 appScope 上，进程一死这条下载就没了，
+        // 但那条 `setOngoing(true)` 的通知**用户划不掉**，会一直挂在通知栏报「正在下载」。
+        // 无条件撤一次（不需要 `bootstrapDownloads` 那种一次性护栏，它是幂等的）。
+        updateNotifier.clearProgress()
     }
 
     /**

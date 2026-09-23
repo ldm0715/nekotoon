@@ -5,7 +5,12 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.OffsetDateTime
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -94,32 +99,60 @@ class UpdateRepo(
      *
      * [onProgress] 在 IO 线程上被调，值域 `0f..1f`。服务器不给 `Content-Length`
      * 时（分块编码）**不报进度**，弹层那边就一直停在「下载中」的不确定态。
+     *
+     * 可取消：协程被取消时掐掉 socket（连接卡死也停得住）。取消**不抛** [UpdateException]，
+     * 直接原样抛出 `CancellationException`。
      */
     suspend fun download(apkUrl: String, target: File, onProgress: (Float) -> Unit) {
         withContext(Dispatchers.IO) {
-            val request = Request.Builder().url(apkUrl).build()
-            val response = try {
-                client.newCall(request).execute()
-            } catch (e: IOException) {
-                throw UpdateException("下载中断：${e.message ?: e.javaClass.simpleName}", e)
+            val call = client.newCall(Request.Builder().url(apkUrl).build())
+
+            // 取消看门狗：本协程一被取消就掐掉 socket。
+            //
+            // ⚠️ 只能用这个写法。`Job.invokeOnCompletion(onCancelling = true)` 是
+            // `@InternalCoroutinesApi`（Kotlin 源码里明写「Shouldn't be used by anyone」），
+            // 而阻塞中的 `read()` 对协程取消一无所知 —— 只有 `call.cancel()` 能让它立刻抛。
+            // `awaitCancellation()` 是可取消的挂起点，父协程一取消它就立刻抛，
+            // `finally` 于是当场跑；`UNDISPATCHED` 保证协程体同步跑到挂起点，没有启动竞态。
+            val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
+                }
             }
 
-            response.use {
-                if (!it.isSuccessful) throw UpdateException(httpMessage(it.code))
-                val total = it.body.contentLength()
-                it.body.byteStream().use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var written = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            written += read
-                            if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+            try {
+                val response = call.execute()
+                response.use {
+                    if (!it.isSuccessful) throw UpdateException(httpMessage(it.code))
+                    val total = it.body.contentLength()
+                    it.body.byteStream().use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var written = 0L
+                            while (true) {
+                                // 每 64KB 一个协作式取消点，覆盖数据正常流动的那一段
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                written += read
+                                if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                            }
                         }
                     }
                 }
+            } catch (e: IOException) {
+                // `call.cancel()` 掐掉 socket 抛出来的 `IOException` 是「取消」不是「失败」。
+                //
+                // ⚠️ 这个 catch 必须罩住**整个** body：真正常见的阻塞点在读 body 的时候，
+                // 只罩 `execute()` 的话取消会以一条裸 `SocketException: Socket closed`
+                // 冒出去，调用方那边就成了「下载失败」。
+                currentCoroutineContext().ensureActive()
+                throw UpdateException("下载中断：${e.message ?: e.javaClass.simpleName}", e)
+            } finally {
+                watchdog.cancel()
             }
         }
     }

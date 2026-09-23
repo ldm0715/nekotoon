@@ -74,6 +74,7 @@ import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.REPO_URL
+import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -135,6 +136,7 @@ fun SettingsScreen(
 
     // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读它的形态。
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+    val updateDownload by updateViewModel.download.collectAsStateWithLifecycle()
     val autoCheckUpdate by updateViewModel.autoCheck.collectAsStateWithLifecycle()
     val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
 
@@ -177,8 +179,12 @@ fun SettingsScreen(
                     // ⚠️ 只有**手动**那次才显示「检查中…」—— 冷启动的自动检查不许改变药丸，
                     // 理由见 `UpdateUiState.Checking`
                     checking = (updateState as? UpdateUiState.Checking)?.manual == true,
+                    // 下载中 / 待安装时药丸是状态 + 「把弹层调回来」的入口（见 `onVersionPillClick`）。
+                    // 它也是**通知被拒绝时的唯一兜底**：弹层关了就只剩这里能回去。
+                    downloadProgress = (updateDownload as? UpdateDownload.Running)?.progress,
+                    awaitInstall = updateDownload is UpdateDownload.Ready,
                     // 点版本号 = 手动查一次。**绕过**自动开关和两道抑制（见 `UpdateViewModel.check`）
-                    onCheckUpdate = { updateViewModel.check(manual = true) },
+                    onCheckUpdate = updateViewModel::onVersionPillClick,
                 )
             }
 
@@ -474,6 +480,23 @@ private const val HISTORY_LIMIT_HELP =
     "调小档位会立刻删掉超出的记录，删的是最早搜过的那些。"
 
 /**
+ * 药丸上那行字。四态互斥，优先级：待安装 > 下载中 > 检查中 > 版本号。
+ *
+ * 文案要短：药丸是 `labelMedium` + 左右 12dp，长了会把信息卡顶宽。
+ */
+private fun pillText(
+    version: String,
+    checking: Boolean,
+    downloadProgress: Float?,
+    awaitInstall: Boolean,
+): String = when {
+    awaitInstall -> "待安装"
+    downloadProgress == null -> if (checking) "检查中…" else "v$version"
+    downloadProgress < 0f -> "下载中"
+    else -> "下载中 ${(downloadProgress * 100).toInt()}%"
+}
+
+/**
  * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸，右侧一张插画。**取自 AVBox**。
  *
  * ⚠️ 圆角必须与相邻分组卡同值（[AppShapes.GroupCard]），圆角不一致会在同屏产生冲突；
@@ -483,9 +506,17 @@ private const val HISTORY_LIMIT_HELP =
  * 可以钉死成和系统相反，读系统那一套会取反。
  *
  * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
+ * @param downloadProgress 非空 = 正在下载（负值 = 服务器没给长度）。这时药丸报进度而不是
+ *   版本号，点它会把更新弹层调回来 —— **这是通知被拒 / 被静音时唯一的兜底入口**。
  */
 @Composable
-private fun AppInfoCard(version: String, checking: Boolean, onCheckUpdate: () -> Unit) {
+private fun AppInfoCard(
+    version: String,
+    checking: Boolean,
+    downloadProgress: Float?,
+    awaitInstall: Boolean,
+    onCheckUpdate: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val artwork = painterResource(
         if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
@@ -535,13 +566,15 @@ private fun AppInfoCard(version: String, checking: Boolean, onCheckUpdate: () ->
                         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                             Surface(
                                 onClick = onCheckUpdate,
+                                // 下载中 / 待安装时**照常可点** —— 那是「把弹层调回来」的入口。
+                                // 只有「检查中…」该禁用（正在等 GitHub 回话）。
                                 enabled = !checking,
                                 shape = CircleShape,
                                 color = scheme.onPrimaryContainer,
                                 contentColor = scheme.primaryContainer,
                             ) {
                                 Text(
-                                    text = if (checking) "检查中…" else "v$version",
+                                    text = pillText(version, checking, downloadProgress, awaitInstall),
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(
                                         horizontal = Spacing.md,

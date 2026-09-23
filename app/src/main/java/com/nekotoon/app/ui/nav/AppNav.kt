@@ -1,10 +1,13 @@
 package com.nekotoon.app.ui.nav
 
+import android.Manifest
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -54,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -85,6 +89,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.download.needsNotificationAsk
+import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
@@ -925,23 +931,72 @@ fun AppNavHost(
 @Composable
 private fun UpdateLayer(viewModel: UpdateViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val download by viewModel.download.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+    val notify = LocalNotifier.current
+
+    // ---- 「开始更新」的统一入口 ----
+    //
+    // ⚠️ 顺序同下载页：**下载先跑、权限后问**。反过来的话，「拒绝一次通知权限」会被读成
+    // 「点更新没反应」—— 而通知只是附加物，拒绝它不该影响更新本身。
+    //
+    // ⚠️ 这两句必须在下面那个早退**之前**：`rememberLauncherForActivityResult` 是组合期的
+    // 注册，挂在早退之后会随弹层的显隐反复注册/注销。
+    var notifyAsked by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // 同意的话什么都不用说 —— 下一次进度更新通知就出来了
+        if (!granted) notify("没有通知权限，下载进度不会显示在通知栏")
+    }
+    val startUpdate: (() -> Unit) -> Unit = { action ->
+        action()
+        if (!notifyAsked && needsNotificationAsk(context)) {
+            notifyAsked = true
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // ⚠️ 下载中也要继续拿到 info —— 否则一点「更新」整个弹层就塌了
-    val info = when (val current = state) {
+    val current = state
+    val info = when (current) {
         is UpdateUiState.Prompt -> current.info
-        is UpdateUiState.Downloading -> current.info
+        is UpdateUiState.Busy -> current.info
         else -> null
     } ?: return
+
+    // 用户主动关掉过（下载仍在后台跑）→ 整层不画。**这就是「弹层收不起来」的解**：
+    // 让这里不再被进度回调推回来，而不是加一个「关过了」的标记去兜。
+    if (current is UpdateUiState.Busy && current.hidden) return
+
+    val ready = download as? UpdateDownload.Ready
+
+    // 下完 + 弹层正开着 + Activity 在前台 → 直接拉安装器。
+    // ⚠️ `collectAsStateWithLifecycle` 在 STOPPED 时不投递，所以后台下完这条不会跑 ——
+    // 那时该走通知栏那枚「点此安装」（后台 `startActivity` 会被 BAL 静默挡掉）。
+    // `Ready.id` 的去重在 VM 里，这里会被重组重放。
+    LaunchedEffect(ready?.id) {
+        if (ready != null) viewModel.installReady(auto = true)
+    }
 
     UpdateSheet(
         info = info,
         localVersion = viewModel.localVersion,
-        progress = (state as? UpdateUiState.Downloading)?.progress,
+        // `Busy` 但下载还没真正开始的那一帧走不确定态，别闪一下动作区
+        progress = when {
+            ready != null -> null
+            current is UpdateUiState.Busy ->
+                (download as? UpdateDownload.Running)?.progress ?: -1f
+            else -> null
+        },
+        ready = ready != null,
         onDismiss = viewModel::dismiss,
         // 同「GitHub 仓库」那行：`openUri` 会直接 `startActivity`，无浏览器时抛异常
         onOpenBrowser = { runCatching { uriHandler.openUri(info.htmlUrl) } },
-        onUpdate = viewModel::downloadAndInstall,
+        onUpdate = { startUpdate(viewModel::downloadAndInstall) },
+        onInstall = { viewModel.installReady(auto = false) },
+        onCancelDownload = viewModel::cancelDownload,
         onSkipVersion = viewModel::skipVersion,
         onSnoozeToday = viewModel::snoozeToday,
     )

@@ -16,6 +16,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.download.DownloadNotifier
 import com.nekotoon.app.data.prefs.ThemeMode
+import com.nekotoon.app.data.update.UpdateNotifier
 import com.nekotoon.app.ui.lock.AppLockGate
 import com.nekotoon.app.ui.nav.AppNavHost
 import com.nekotoon.app.ui.proxy.ProxyGate
@@ -44,6 +45,7 @@ class MainActivity : FragmentActivity() {
         // `initialPage` 只在首次组合求值 —— 晚一步就变成「先落默认那一页再滑过去」，
         // 而这段多余滑动**只在冷启动那一次**出现，热机测试看不到。
         acceptTabRequest(intent)
+        acceptUpdateRequest(intent)
 
         // ⚠️ **同步**读一次镜像，而且必须在 `setContent` 之前 ——
         // 窗口底色、玻璃、字体都要在「窗口创建 → Compose 画第一帧」这段就位，
@@ -177,6 +179,7 @@ class MainActivity : FragmentActivity() {
         // 不调 `setIntent` 的话，之后 `getIntent()` 拿到的还是上一次那个。
         setIntent(intent)
         acceptTabRequest(intent)
+        acceptUpdateRequest(intent)
     }
 
     /**
@@ -190,6 +193,20 @@ class MainActivity : FragmentActivity() {
         val key = intent?.getStringExtra(DownloadNotifier.EXTRA_TAB) ?: return
         intent.removeExtra(DownloadNotifier.EXTRA_TAB)
         (application as App).container.requestTab(key)
+    }
+
+    /**
+     * 点通知栏那条下载进度要求把更新弹层调出来（见 `UpdateNotifier.openSheetIntent`）。
+     *
+     * ⚠️ 同 [acceptTabRequest]：**读完必须删 extra**，否则进程重建时会再调一次弹层。
+     *
+     * ⚠️ 这个请求**不能**在 `onCreate` 里同步消费掉 —— 消费它的 `UpdateViewModel` 建在
+     * `AppNavHost` 里，晚于这里。所以只往容器投一个带 id 的请求，由 VM 那边读。
+     */
+    private fun acceptUpdateRequest(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_UPDATE_SHEET, false) != true) return
+        intent.removeExtra(UpdateNotifier.EXTRA_UPDATE_SHEET)
+        (application as App).container.requestUpdateSheet()
     }
 
 }
