@@ -98,6 +98,13 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 `freeTextSuppressed` / `diskCacheKey` 四条，而导出走的是页面数据本身（`ReaderPage.url` 之类）。
 **别指望新开一条导出路径时测试会变红**，门禁得自己写在产出点上，且只写一处。
 
+**可长按选中的正文也算导出路径。** 详情页的简介正文走 `SelectionContainer`
+（`ui/detail/DetailScreen.kt`），门禁**不另加** —— 简介整块本来就只在 `WorkMode.OFF`
+下渲染（`freeTextSuppressed`），隐蔽 / 不出图两档里根本没有可复制的东西，
+「那一处 `if`」就是这条路径的唯一门禁。
+⚠️ **只包那一段 `Text`**，不要包整页：封面卡 / 按钮 / 标签胶囊 / 九宫格 / 推荐行都不进选区
+（长按缩略图不该选中旁边那行字）。
+
 **`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定 —— 字体文件打包在 APK 里
 （`app/src/main/res/font/`，由 `artwork/build_font.py` 派生），系统的字体替换够不着它。
 ⚠️ 「请求系统字体族」那种做法（`FontFamily.SansSerif` 之类）**钉不住** —— OEM 的字体配置

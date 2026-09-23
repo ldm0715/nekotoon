@@ -389,8 +389,13 @@ wnacgReader/
         │           ├── ranking/           RankingScreen · RankingBoardSheet ★
         │           │                      RankingViewModel
         │           ├── search/            SearchScreen（历史胶囊 + 清空确认）· SearchViewModel
+        │           │                      ⚠️ 联想是 300ms 防抖；「提交」四个入口（回车 / 放大镜 /
+        │           │                         点联想词 / 点历史胶囊）都汇进 `search()`，
+        │           │                         **取消在途 job 写在那里**
         │           │                      SearchHistoryBlock（胶囊区块）
         │           ├── detail/            DetailScreen · DetailViewModel
+        │           │                      ⚠️ 简介正文可长按选中复制
+        │           │                         （`SelectionContainer` **只包那一段 `Text`**）
         │           │                      PreviewGrid ★（内容预览九宫格，**默认收起、点标题行展开**）
         │           ├── reader/            ReaderScreen · ReaderChrome（顶栏 + 底部面板）
         │           │                      ReaderInfoBar ★（底栏上方：标题 · 时间 · 电量）
@@ -720,6 +725,15 @@ GET {base}/?ctl=api&act={action}
 - 首页 / 分类 / 列表 / 搜索 / 排行榜 / 详情
 - 分页加载、加载态与错误态
 - Coil 接入（走 DoH + 图片域名替换）
+
+> 2026-09-23 两处小修，**没有另开变更文档**，都补在各自既有的那篇里：
+> **搜索页回车后联想词会回弹**（输入法按「搜索」是**两步提交**，而 `search()` 没取消
+> 在途的防抖 job，结果出来 300ms 后又盖上一层联想词）——`search()` 补 `suggestJob?.cancel()`，
+> 外加 `onKeywordChange` 对「输入框内容 == 已提交的词」直接跳过；
+> 见 [`changes/search-history.md`](./changes/search-history.md) 的坑 7。
+> **详情页简介正文可长按选中复制** —— `SelectionContainer` **只包那一段 `Text`**，
+> 门禁沿用 `freeTextSuppressed`（那一整块只在 `WorkMode.OFF` 下渲染），不另加；
+> 见 [`changes/detail-desc-section.md`](./changes/detail-desc-section.md)。
 
 ### Phase 3 — 阅读器 ★ 核心 ✅ 已完成（已真机验）
 

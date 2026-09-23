@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -373,7 +374,15 @@ private fun DetailContent(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 SectionTitle(icon = Icons.AutoMirrored.Outlined.Article, text = "简介")
-                Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
+                // 只有正文可长按选中复制 —— `SelectionContainer` 只包这一段，
+                // 封面卡 / 按钮 / 标签胶囊 / 九宫格 / 推荐行都不在选区里
+                // （长按缩略图不该选中旁边那行字）。
+                //
+                // ⚠️ 门禁**不用另加**：这一整块本身就只在 `WorkMode.OFF` 下渲染
+                // （见上面那个 if），隐蔽 / 不出图两档里根本不存在可复制的简介。
+                SelectionContainer {
+                    Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
 
