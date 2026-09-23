@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,88 @@ import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+
+/**
+ * 多选态的批量操作**浮起簇**：右下角一竖排的图标圆钮。
+ *
+ * ## 为什么是竖排、为什么只有图标
+ *
+ * 书架「收藏」列在某个分组里最多同时有三件事（加入分组 / 移出分组 / 取消收藏）。
+ * 横着一排文字胶囊会拉出大半屏宽的一条，读法从「认图标」退化成「读句子」——
+ * 而这三个动作的差别本来就靠图标分。改用竖排圆钮之后，位置和长相与下载页那个
+ * 浮起舱（`QueueActionsMenu` 的三枚 `RoundAction`）**完全一致**，全 App 只有这一种
+ * 浮起簇，用户不用学第二遍。
+ *
+ * ## 位置与留白
+ *
+ * 贴列表右下角：右 [Spacing.lg]（与底栏胶囊右缘齐）、下
+ * [Spacing.md] + [LocalBottomBarOverlap]（停在胶囊**上方**那 12dp），同 `QueueActionsMenu`。
+ * 列表底部自己留着 `Spacing.lg + LocalBottomBarOverlap` 的 `contentPadding`，
+ * 所以最下面那枚整个落在留白里；**第二、第三枚会压住最后一行的右下角** ——
+ * 浮层的正常行为（同下载页浮起舱的展开态），而且这一簇只在多选态出现，
+ * 那时用户在勾选、不在读最后一行，滚动一下那一段也能看全。
+ *
+ * ⚠️ 这**不是**原来那条文字操作条（[SelectionActionBar]）的做法：那条占布局、
+ * 一点不遮，代价是每加一个动作就长高一截。两种手法的取舍见各自的 KDoc。
+ *
+ * ## 顺序由调用方给
+ *
+ * 从上到下即参数顺序。约定：**破坏性的放最上**（离拇指最远），
+ * **主动作放最下**（贴着拇指，最省力）。本组件不重排。
+ */
+@Composable
+fun SelectionActionCluster(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.padding(
+            end = Spacing.lg,
+            bottom = Spacing.md + LocalBottomBarOverlap.current,
+        ),
+        // 右对齐：几枚圆钮共用一条竖轴
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        content = content,
+    )
+}
+
+/**
+ * [SelectionActionCluster] 里的一枚：**48dp 圆形图标键**，没有文字。
+ *
+ * 底、描边、触达槽全在 [IconButtonSurface]（工具条那几枚、下载页浮起舱用的是同一个），
+ * 这里只补「禁用 / 强调」两档着色 —— 和原先那条文字版操作条同一个读法。
+ *
+ * ⚠️ **没有文字，`contentDescription` 就是它的名字**，不是可省的装饰（同 `QueueActionsMenu`）。
+ *
+ * @param emphasized 每屏**唯一**那个主动作用 `primary` 上色。**破坏性的动作不要传**：
+ *   上主色会把「删除」画成推荐操作。
+ */
+@Composable
+fun SelectionIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
+) {
+    IconButtonSurface(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        modifier = modifier,
+        size = Sizes.TouchTarget,
+        iconSize = Sizes.IconBar,
+        // 0.38 与设置行禁用态的文字同值（见 `ui-design.md` §三）
+        iconTint = when {
+            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            emphasized -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        enabled = enabled,
+    )
+}
 
 /**
  * 多选态的工具条：**已选 N 项 · 全选 / 取消全选 · 退出**。
@@ -108,8 +192,10 @@ fun SelectionToolbar(
 /**
  * 底部批量操作条：多选态下从屏幕底部**浮出来**的一条小胶囊，靠右下。
  *
- * 只提供容器（浮起面 + 项间距），**项由调用方给** —— 下载页是「开始下载 + 删除」，
- * 书架是「删除 / 取消收藏 / 移出分组」，内容不一样。
+ * 只提供容器（浮起面 + 项间距），**项由调用方给** —— 现在只有下载页在用
+ * （「开始下载 + 删除」，两个动作、每个四个字以内，横着放刚好）。
+ * **书架不用这一条**：它最多同时有三个动作、标签还长（「移出分组」「取消全部收藏」），
+ * 横排会拉出大半屏宽，改成 [SelectionActionCluster] 了。
  *
  * ## 为什么里面放的是**无底色项**
  *

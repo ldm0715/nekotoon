@@ -231,6 +231,23 @@ class LibraryRepo(
     }
 
     /**
+     * 批量加入收藏。书架的「浏览记录」/「已缓存」两列多选后走这里。
+     *
+     * [albums] 是兜底元数据，**只在该 aid 还没进过 `albums` 表时才写**（见
+     * `LibraryDao.addFavorites`）；[ids] / [newNames] 是顺带勾的与新建的分组，
+     * 只增不减 —— 理由同在那边。
+     */
+    suspend fun addFavorites(
+        aids: List<Long>,
+        albums: List<AlbumEntity> = emptyList(),
+        ids: Set<Long> = emptySet(),
+        newNames: List<String> = emptyList(),
+    ) {
+        if (aids.isEmpty()) return
+        dao.addFavorites(aids, albums, ids, newNames.map { it.trim() }, now())
+    }
+
+    /**
      * 保存某本作品的分组归属。
      *
      * [album] 传 `null` 是合法的：书架那条路径上，作品能出现在收藏列表里就说明

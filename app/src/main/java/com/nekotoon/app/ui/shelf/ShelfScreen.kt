@@ -9,7 +9,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FolderOff
@@ -30,28 +33,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.data.repo.ALL_GROUP_NAME
 import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.groupLabelOf
+import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toBrief
 import com.nekotoon.app.ui.common.AlbumGrid
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
+import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalGoHome
+import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SearchBar
-import com.nekotoon.app.ui.common.SelectionAction
-import com.nekotoon.app.ui.common.SelectionActionBar
+import com.nekotoon.app.ui.common.SelectionActionCluster
+import com.nekotoon.app.ui.common.SelectionIconAction
 import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.isIdQuery
@@ -77,20 +85,38 @@ internal val SHELF_CACHED_TAB: Int = SHELF_TABS.indexOf("已缓存")
  */
 private enum class DeleteKind { HISTORY, CACHED, REMOVE_FROM_GROUP, UNFAVORITE }
 
+/**
+ * 对话框标题。⚠️ 批量操作簇现在**只有图标、没有文字**，所以「这个动作管多宽的范围」
+ * 全靠标题 + 正文 + 确认键三处一起交代 —— 「取消收藏」那句必须点名**全部**。
+ */
 private fun DeleteKind.title(count: Int): String = when (this) {
     DeleteKind.REMOVE_FROM_GROUP -> if (count == 1) "移出这一条？" else "移出这 $count 条？"
-    DeleteKind.UNFAVORITE -> if (count == 1) "取消收藏这一条？" else "取消这 $count 条的收藏？"
+    DeleteKind.UNFAVORITE -> if (count == 1) "取消这 1 本的全部收藏？" else "取消这 $count 本的全部收藏？"
     else -> if (count == 1) "删除这一条？" else "删除这 $count 条？"
 }
 
-/** 确认键上写的是**动作**，不是笼统的「确定」—— 四个动作差别很大，写清楚才防误触。 */
+/**
+ * 确认键上写的是**动作**，不是笼统的「确定」—— 四个动作差别很大，写清楚才防误触。
+ *
+ * ⚠️ 上一版这里按「筛没筛到某个分组」分岔（分组里叫「取消全部收藏」）。改成图标簇
+ * 之后条上已经没有文字了，对话框是**唯一**说清范围的地方，索性一律写全 ——
+ * 两种叫法在这里只多一个分支，不多一分信息。
+ */
 private fun DeleteKind.confirmLabel(): String = when (this) {
     DeleteKind.CACHED, DeleteKind.HISTORY -> "删除"
     DeleteKind.REMOVE_FROM_GROUP -> "移出"
-    DeleteKind.UNFAVORITE -> "取消收藏"
+    DeleteKind.UNFAVORITE -> "取消全部收藏"
 }
 
 private data class PendingDelete(val kind: DeleteKind, val aids: List<Long>)
+
+/**
+ * 待归组的 aid，非空即弹分组弹层。
+ *
+ * [addFavorites] = 这几本还没收藏，保存时顺手一起收（「浏览记录」/「已缓存」两列）；
+ * `false` = 只归组，收藏本身不动（「收藏」列）。
+ */
+private data class PendingGroups(val aids: List<Long>, val addFavorites: Boolean)
 
 /**
  * 书架。
@@ -200,6 +226,14 @@ fun ShelfScreen(
     /** 待确认的批量删除。带上「哪一列」—— 两列的确认文案不一样。 */
     var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
 
+    /**
+     * 待归组的 aid（多选后点「加入收藏」/「加入分组」）。非空即弹分组弹层。
+     *
+     * 和 [pendingDelete] 一样归屏幕本地状态 —— 同「弹层的可见性归屏幕本地状态」那条惯例。
+     * 它**不挂在 `tabPager.index` 上**：弹层是模态的，换不了 tab。
+     */
+    var pendingGroups by remember { mutableStateOf<PendingGroups?>(null) }
+
     // 过滤逻辑在 `ShelfFilter.kt` —— 那里解释了为什么不写在这个文件里。
     //
     // `#编号` 模式：编号是精确标识，跨分组、跨时间档找 —— 搜索态下工具条换成了
@@ -278,6 +312,45 @@ fun ShelfScreen(
         0 -> favorites.isNotEmpty()
         1 -> history.isNotEmpty()
         else -> cached.isNotEmpty()
+    }
+
+    // 是否正筛着某个具体分组（「全部」「未分组」都不算）。它决定「取消收藏」那枚
+    // 在操作条上和确认键上叫什么 —— 见 `DeleteKind.confirmLabel`。
+    val inGroup = filter is GroupFilter.In
+
+    // 收藏集，只用来给提示语算「这次真的新增了几本」。
+    val libraryIds = LocalLibraryIds.current
+
+    /**
+     * 「已缓存」列的兜底元数据。那一列的书可能**从没进过详情页**（从列表页的 ⬇ 直接
+     * 入队下载），`albums` 表里就没有它那一行，收藏时要顺手把下载表里的元数据补上，
+     * 否则 `observeFavorites()` 的内连接会把它整个丢掉。
+     *
+     * 历史列一行都不用补：那一列本来就是 `browse_history JOIN albums` 的内连接，
+     * 能出现在列表里就说明行在。
+     */
+    fun placeholdersOf(aids: List<Long>): List<AlbumEntity> {
+        if (tabPager.index != SHELF_CACHED_TAB) return emptyList()
+        val byAid = cachedShown.associateBy { it.download.aid }
+        return aids.mapNotNull { aid ->
+            // 分类只有 `DoneRow` 有（`downloads` 表里没有这一列），而且可能为空；
+            // 作者彻底没有 —— 靠 `insertAlbums` 的「只增不改」保住库里已有的那份。
+            byAid[aid]?.let { row -> row.download.toAlbumEntity().copy(category = row.category.orEmpty()) }
+        }
+    }
+
+    /**
+     * 收藏完的提示语。**按这次真的改了什么分岔** —— 选的全都已经在收藏里时，
+     * 报一句「已收藏 N 本」是假话（一本都没新收进来）。
+     */
+    fun favoriteNotice(aids: List<Long>, groupCount: Int): String {
+        val added = aids.count { it !in libraryIds.favorites }
+        return when {
+            added == 0 && groupCount == 0 -> "这 ${aids.size} 本已经在收藏里了"
+            added == 0 -> "已加入 $groupCount 个分组（这 ${aids.size} 本原本就在收藏里）"
+            groupCount == 0 -> "已收藏 $added 本"
+            else -> "已收藏 $added 本，并加入 $groupCount 个分组"
+        }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -535,53 +608,94 @@ fun ShelfScreen(
                     )
                 }
             }
-        }
 
-        // 批量操作条：只在多选态出现，放在列表**之外**
-        // （`Column` 里 `Box(weight(1f))` 的兄弟位置），否则会跟着列表一起滚
-        if (selecting) {
-            SelectionActionBar {
-                // 「移出分组」只在**选中了具体分组**时才有意义 —— 「全部」是不筛，
-                // 「未分组」里本来就没有可移出的分组，摆一个点了没用的项是假的。
-                if (tabPager.index == 0 && filter is GroupFilter.In) {
-                    SelectionAction(
-                        icon = Icons.Outlined.RemoveCircleOutline,
-                        label = "移出分组",
-                        onClick = {
-                            pendingDelete = PendingDelete(
-                                kind = DeleteKind.REMOVE_FROM_GROUP,
-                                aids = effectiveSelected.toList(),
-                            )
-                        },
-                        enabled = effectiveSelected.isNotEmpty(),
-                    )
-                }
+            // 批量操作簇：浮在**列表右下角**（同下载页那个浮起舱），只在多选态出现。
+            //
+            // ⚠️ **从上到下 = 参数顺序**：破坏性的放最上（离拇指最远），
+            // 主动作放最下（贴着拇指）。见 `SelectionActionCluster`。
+            //
+            // ⚠️ 一簇全是图标、没有文字，所以**每个动作的范围只由确认框交代** ——
+            // 「移出分组」与「取消全部收藏」的差别现在全在对话框里，那几句正文别删。
+            if (selecting) {
+                val anySelected = effectiveSelected.isNotEmpty()
+                SelectionActionCluster(modifier = Modifier.align(Alignment.BottomEnd)) {
+                    val kind = when {
+                        tabPager.index == 0 -> DeleteKind.UNFAVORITE
+                        tabPager.index == 2 -> DeleteKind.CACHED
+                        else -> DeleteKind.HISTORY
+                    }
 
-                val (label, icon) = if (tabPager.index == 0) {
-                    // 收藏列剩下那个是「取消收藏」——比「删除」重，
-                    // 因为它连别的分组里的归属一起拿掉
-                    "取消收藏" to Icons.Filled.FavoriteBorder
-                } else {
-                    "删除" to Icons.Outlined.DeleteOutline
-                }
-                val kind = when {
-                    tabPager.index == 0 -> DeleteKind.UNFAVORITE
-                    tabPager.index == 2 -> DeleteKind.CACHED
-                    else -> DeleteKind.HISTORY
-                }
-
-                SelectionAction(
-                    icon = icon,
-                    label = label,
-                    onClick = {
-                        pendingDelete = PendingDelete(
-                            kind = kind,
-                            aids = effectiveSelected.toList(),
+                    // 最上一枚是「减」那个：收藏列是取消收藏，另两列是删除本机文件 /
+                    // 删浏览记录。
+                    //
+                    // ⚠️ 取消收藏**不能用 ♡（空心心）**：浏览记录 / 已缓存那两列的
+                    // 「加入收藏」是 ♥，同一族字形在两个列里一加一减，没有文字兜底
+                    // 就是自相矛盾。空心/实心那对约定属于 `FavoriteToggle` 那种
+                    // **同一个开关的两种状态**，而这里和 ♥ 是**两个不同的动作**。
+                    // 断心一眼就是「去掉收藏」，和 ♥ 不会认错。
+                    if (kind == DeleteKind.UNFAVORITE) {
+                        SelectionIconAction(
+                            icon = Icons.Filled.HeartBroken,
+                            // 无障碍读到的就是这句，范围要写全（条上没有文字了）
+                            contentDescription = "取消全部收藏",
+                            onClick = {
+                                pendingDelete = PendingDelete(kind, effectiveSelected.toList())
+                            },
+                            enabled = anySelected,
                         )
-                    },
-                    // 一个都没选时禁用，比点了没反应诚实
-                    enabled = effectiveSelected.isNotEmpty(),
-                )
+                    } else {
+                        SelectionIconAction(
+                            icon = Icons.Outlined.DeleteOutline,
+                            contentDescription = "删除",
+                            onClick = {
+                                pendingDelete = PendingDelete(kind, effectiveSelected.toList())
+                            },
+                            enabled = anySelected,
+                        )
+                    }
+
+                    // 「移出分组」只在**选中了具体分组**时才有意义 —— 「全部」是不筛，
+                    // 「未分组」里本来就没有可移出的分组，摆一个点了没用的项是假的。
+                    if (tabPager.index == 0 && inGroup) {
+                        SelectionIconAction(
+                            icon = Icons.Outlined.RemoveCircleOutline,
+                            contentDescription = "移出分组",
+                            onClick = {
+                                pendingDelete = PendingDelete(
+                                    kind = DeleteKind.REMOVE_FROM_GROUP,
+                                    aids = effectiveSelected.toList(),
+                                )
+                            },
+                            enabled = anySelected,
+                        )
+                    }
+
+                    // 归组在最下：它是这一簇里**唯一那个「增」的动作**，也是最省力的位置。
+                    // 收藏列是「加入分组」（收藏本身不动），另外两列是「加入收藏」——
+                    // 那两列的网格视图连行内按钮都没有，这是那里唯一的收藏入口。
+                    if (tabPager.index == 0) {
+                        SelectionIconAction(
+                            icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            contentDescription = "加入分组",
+                            onClick = {
+                                pendingGroups = PendingGroups(effectiveSelected.toList(), false)
+                            },
+                            enabled = anySelected,
+                            emphasized = true,
+                        )
+                    } else {
+                        SelectionIconAction(
+                            // 实心画的是点下去之后的样子
+                            icon = Icons.Filled.Favorite,
+                            contentDescription = "加入收藏",
+                            onClick = {
+                                pendingGroups = PendingGroups(effectiveSelected.toList(), true)
+                            },
+                            enabled = anySelected,
+                            emphasized = true,
+                        )
+                    }
+                }
             }
         }
     }
@@ -648,13 +762,53 @@ fun ShelfScreen(
 
                         DeleteKind.UNFAVORITE -> {
                             viewModel.unfavorite(aids)
-                            notify("已取消 ${aids.size} 本的收藏")
+                            // 和「已从「X」移出 N 本」会在同一屏先后出现，
+                            // 用户就是靠这两句区分自己点的是哪一个
+                            notify("已取消 ${aids.size} 本的全部收藏")
                         }
                     }
                 }) { Text(pending.kind.confirmLabel()) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // 批量归组 / 批量收藏。「加入收藏」是**非破坏性动作，不弹二次确认**
+    // （同 `AlbumUserActions` 那三个动作的约定），直接开分组弹层，保存即落库 + 发提示。
+    pendingGroups?.let { pending ->
+        val aids = pending.aids
+        FavoriteGroupPickerSheet(
+            groups = groups,
+            // ⚠️ **永远从空白开始**。N 本的现有归属各不相同，勾选框表达不了它；
+            // 而这一条路径的保存是**只增不减**（见 `LibraryDao.addFavorites`），
+            // 预勾上任何一项都会把「取消勾 = 移出」那个单本弹层的读法带进来。
+            checked = emptySet(),
+            intent = if (pending.addFavorites) {
+                GroupPickerIntent.BatchFavorite(aids.size)
+            } else {
+                GroupPickerIntent.BatchGroup(aids.size)
+            },
+            onDismiss = { pendingGroups = null },
+            onConfirm = { ids, newNames ->
+                // ⚠️ **先关窗再落库**：`ModalBottomSheet` 是独立 window，它还在的时候
+                // 发出去的提示条会被整块盖住，要等它退出动画走完才看得见。
+                pendingGroups = null
+                viewModel.addFavorites(
+                    aids = aids,
+                    albums = placeholdersOf(aids),
+                    ids = ids,
+                    newNames = newNames,
+                )
+                // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
+                exitSelection()
+                val groupCount = ids.size + newNames.size
+                // 「加入分组」那一列本来就全是收藏过的，提示别再说一遍收藏的事
+                notify(
+                    if (pending.addFavorites) favoriteNotice(aids, groupCount)
+                    else if (groupCount == 0) "没有选择分组" else "已加入 $groupCount 个分组",
+                )
             },
         )
     }
@@ -694,11 +848,12 @@ fun ShelfScreen(
             groups = groups,
             checked = memberships[album.id].orEmpty(),
             // 「收藏」tab 里的每一行都是收藏过的 —— 这里不能为了好看撒谎
-            favorited = true,
+            intent = GroupPickerIntent.Single(favorited = true),
             onDismiss = { groupTarget = null },
             onConfirm = { ids, newNames ->
-                viewModel.setGroups(album.id, ids, newNames)
+                // 先关窗再落库 —— 同上面批量那条路径（提示条压在 sheet 下面看不见）
                 groupTarget = null
+                viewModel.setGroups(album.id, ids, newNames)
                 notify(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组")
             },
         )

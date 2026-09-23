@@ -64,6 +64,7 @@ import com.nekotoon.app.data.repo.needsLegacyWritePermission
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
+import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
@@ -275,7 +276,7 @@ fun ReaderScreen(
         FavoriteGroupPickerSheet(
             groups = state.groups,
             checked = state.memberGroupIds,
-            favorited = state.favorite,
+            intent = GroupPickerIntent.Single(favorited = state.favorite),
             onDismiss = { groupPickerOpen = false },
             onConfirm = { ids, newNames ->
                 viewModel.setGroups(ids, newNames)

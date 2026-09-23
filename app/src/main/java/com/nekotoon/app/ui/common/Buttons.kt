@@ -218,6 +218,8 @@ fun PageActionButton(
  *   ⚠️ 有它时走**非点击 `Surface` + 自己的 `combinedClickable`** 那条路 ——
  *   `Surface(onClick)` 没有长按槽位，而在它外面再套一层 `combinedClickable` 会被内层先吃掉事件
  *   （`MediaActions` 与 `TagChip` 都记过）。两个分支**都挂手势**，不是「条件性地生效」。
+ * @param enabled 置灰那份由调用方管：这里只把点击吃掉。⚠️ 只改 `iconTint` 而留着点击
+ *   就是在骗人 —— 一枚看着变灰的钮点下去什么都不发生，用户会以为界面卡了。
  * @param iconModifier 加在图标上的额外修饰符（下载页那个触发钮用它做 ＋→× 的旋转）。
  */
 @Composable
@@ -230,6 +232,7 @@ fun IconButtonSurface(
     size: Dp = Sizes.ChipHeight,
     iconSize: Dp = Sizes.IconRow,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     iconModifier: Modifier = Modifier,
 ) {
@@ -286,9 +289,13 @@ fun IconButtonSurface(
             .then(
                 // `clip` 必须在手势之前，否则方形水波纹会盖在圆底外面。
                 if (onLongClick == null) {
-                    Modifier.clickable(onClick = onClick)
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
                 } else {
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    Modifier.combinedClickable(
+                        enabled = enabled,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
                 },
             ),
         shape = shape,

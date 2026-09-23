@@ -47,6 +47,7 @@ import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
+import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LoadingBox
@@ -217,7 +218,7 @@ fun DetailScreen(
             checked = state.memberGroupIds,
             // 还没收藏时提示语要说清「勾了才会收藏」—— 这里不能为了好看撒谎。
             // 勾上任意分组再保存，`setGroups` 会顺手把这本一起收藏。
-            favorited = state.favorite,
+            intent = GroupPickerIntent.Single(favorited = state.favorite),
             onDismiss = { groupPickerOpen = false },
             onConfirm = { ids, newNames ->
                 viewModel.setGroups(ids, newNames)

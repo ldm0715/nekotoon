@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.ShelfRow
@@ -226,6 +227,25 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     fun unfavorite(aids: List<Long>) {
         if (aids.isEmpty()) return
         viewModelScope.launch { runCatching { library.unfavorite(aids) } }
+    }
+
+    /**
+     * 批量加入收藏。「浏览记录」/「已缓存」两列多选后用，[ids] / [newNames] 是弹层里
+     * 顺手勾的与新建的分组（只增不减，不动已有的归属）。
+     *
+     * [albums] 是兜底元数据：浏览记录列传空（那一列是内连接，行本来就在 `albums` 表里），
+     * 已缓存列要传 `DoneRow` 兜出来的那份 —— 从没进过详情页的书只有下载表有元数据。
+     */
+    fun addFavorites(
+        aids: List<Long>,
+        albums: List<AlbumEntity> = emptyList(),
+        ids: Set<Long> = emptySet(),
+        newNames: List<String> = emptyList(),
+    ) {
+        if (aids.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { library.addFavorites(aids, albums, ids, newNames) }
+        }
     }
 
     /** 批量删除已缓存。逐条走 [deleteDownload] 那条路径（删目录 + 删行）。 */

@@ -247,6 +247,40 @@ abstract class LibraryDao {
         insertMemberships(all.map { FavoriteGroupMemberEntity(groupId = it, aid = aid) })
     }
 
+    /**
+     * 批量加入收藏，可选顺带归入分组。书架「浏览记录」/「已缓存」两列多选后走这里。
+     *
+     * ⚠️ **只增不减** —— 与 [setGroups] 的覆盖式保存是两件事，别混：批量弹层的预勾选
+     * 只能空白（N 本的现有归属各不相同，勾选框表达不了现状），覆盖式保存会静默清掉
+     * 用户此刻看不见的归属。所以这里只插成员行（IGNORE），已经在分组里的原样不动。
+     * `ids` 与 `newNames` 都空 = 只收藏、不进任何分组。
+     *
+     * [albums] 是兜底元数据，走 [insertAlbums]（IGNORE）—— 只增不改，不会用缺
+     * author / category 的那份冲掉已有行（已缓存列的书大多没进过详情页）。
+     * 顺序同 [setGroups]：元数据 → 收藏 → 归属（`observeFavorites()` 是内连接）。
+     *
+     * `insertFavorite` 是 IGNORE：本来就在收藏里的不会刷新 `addedAt`，不会被顶到最前面。
+     */
+    @Transaction
+    open suspend fun addFavorites(
+        aids: List<Long>,
+        albums: List<AlbumEntity>,
+        ids: Set<Long>,
+        newNames: List<String>,
+        at: Long,
+    ) {
+        if (aids.isEmpty()) return
+        insertAlbums(albums)
+        aids.forEach { insertFavorite(FavoriteEntity(it, at)) }
+        val all = ids.toMutableSet()
+        newNames.forEach { all += insertGroup(FavoriteGroupEntity(name = it, createdAt = at)) }
+        if (all.isNotEmpty()) {
+            insertMemberships(
+                aids.flatMap { aid -> all.map { gid -> FavoriteGroupMemberEntity(gid, aid) } },
+            )
+        }
+    }
+
     // ---- 备份 / 恢复 ----
     //
     // 链路是「读一份一致快照 → 在内存里算合并计划 → 一次事务写回」。
@@ -361,6 +395,11 @@ abstract class LibraryDao {
      *
      * ⚠️ 加这一列会让「收藏」这条 Flow 多依赖 `favorites` 表，但那条查询本来就
      * JOIN 着它，没有新增依赖。
+     *
+     * ⚠️ 排序必须带 `f.aid` 这个**第二键**：批量加入收藏（书架两列多选）会给 N 行写
+     * 同一个 `addedAt`，只按 `addedAt` 排时它们的先后对 SQLite 是未定义的 ——
+     * 症状是「这几本每次进出书架顺序都不一样」。同 `DownloadDao` 那条 `updatedAt`
+     * 的注释记过的坑。
      */
     @Query(
         """
@@ -371,7 +410,7 @@ abstract class LibraryDao {
         JOIN albums a ON a.aid = f.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
         LEFT JOIN browse_history h ON h.aid = a.aid
-        ORDER BY f.addedAt DESC
+        ORDER BY f.addedAt DESC, f.aid DESC
         """,
     )
     abstract fun observeFavorites(): Flow<List<ShelfRow>>

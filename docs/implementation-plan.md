@@ -301,6 +301,11 @@ wnacgReader/
         │       │   │                         「本机是调试包」那一档要直说，否则用户只会反复重试）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
+        │       │                          ⚠️ LibraryRepo 有**两条写入路径，语义不同**：
+        │       │                             单本长按弹层走 `setGroups` —— **覆盖式**（先清后插，
+        │       │                             弹层里画着的勾选就是这本的全部归属）；
+        │       │                             书架多选批量走 `addFavorites` —— **只增不减**，
+        │       │                             已经在分组里的退出不了（N 本的现状画不进勾选框）
         │       │                          GalleryRepo ★（长按页图 → 写进系统相册：
         │       │                             三条字节源 + MediaStore/公共目录两分支 + 门禁）
         │       │                          UpdateRepo ★（打 GitHub Releases。**别和站点 OTA 混** ——
@@ -432,13 +437,19 @@ wnacgReader/
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
         │           │                      ReaderViewModel（支持指定起始页、跳页、收藏/下载/分组）
         │           ├── shelf/             ShelfScreen（收藏 / 浏览记录 / 已缓存 三 tab，**三列共用视图模式**）
-        │           │                      ⚠️ 三列都有搜索 + 多选批量删除。**搜索的作用范围不对称，
+        │           │                      ⚠️ 三列都有搜索 + 多选批量操作。**搜索的作用范围不对称，
         │           │                        是有意的**：标题仍限当前分组 / 当前时间档，
         │           │                        `#编号`（复用站内搜索页那套语法）**跨两者** ——
         │           │                        搜索态下工具条换成了 SearchBar，那两枚 chip 不可见，
         │           │                        限范围会让人把「不在这个分组」误判成「书架里没有」。
         │           │                        （见 shelf-search-by-id.md / shelf-search-and-multiselect.md /
         │           │                          favorites-pin-and-multiselect.md）
+        │           │                      ⚠️ 多选态的批量动作 = **右下角竖排图标圆钮簇**
+        │           │                         （`SelectionActionCluster` + `SelectionIconAction`，
+        │           │                         照下载页浮起舱；破坏性的在最上、主动作在最下）。
+        │           │                         收藏列最多三枚：取消收藏 / 移出分组（仅筛在某分组时）/
+        │           │                         加入分组；浏览记录 / 已缓存两枚：删除 / 加入收藏。
+        │           │                         ⚠️ **只有图标**，每个动作的范围全靠确认框交代
         │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
         │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
         │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
@@ -889,8 +900,24 @@ GET {base}/?ctl=api&act={action}
 
 **再后续**（见 [`changes/favorites-pin-and-multiselect.md`](./changes/favorites-pin-and-multiselect.md)）：
 DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）。
-收藏列补上搜索与多选（**作用范围仅限当前分组**），
-底部批量动作为「移出分组」+「取消收藏」两个。
+收藏列补上搜索与多选（**作用范围仅限当前分组**）。
+
+**再再再再后续**（2026-09-23，未另开 `changes/` 文档）：
+
+- 批量操作条从「底部横向文字胶囊」改成 **右下角竖排图标圆钮簇**（`SelectionActionCluster` +
+  `SelectionIconAction`，位置与长相照下载页那个浮起舱；破坏性的放最上、主动作放最下）。
+  ⚠️ 一簇全是图标，**动作范围只由确认框交代** —— 「移出分组」与「取消收藏」的差别全在那几句正文里。
+- 动作按列分：**收藏列** = 取消收藏（**断心 `HeartBroken`**，不能用空心心 —— 它和另两列的实心 ♥
+  同族，一加一减会读反）+ 移出分组（仅筛在某个分组时）+ 加入分组；
+  **浏览记录 / 已缓存** = 删除 + 加入收藏（这两列的网格视图没有行内按钮，批量是那里唯一的收藏入口）。
+- 「加入收藏 / 加入分组」都走新增的 `LibraryDao.addFavorites`（元数据 + 收藏 + 归属一个事务）：
+  **只增不减**，与单本长按弹层的 `setGroups`（覆盖式）是两件事 —— 批量弹层的勾选框画不出
+  N 本的现状，预勾任何一项都会把「取消勾 = 移出」那个读法带进来。
+  已缓存列收藏时补 `downloads` 表那份兜底元数据（从没进过详情页的书 `albums` 里没有行）。
+- ⚠️ `observeFavorites()` 的 `ORDER BY` 补了第二键 `f.aid DESC`：批量写入给 N 行同一个
+  `addedAt`，只按时间排时顺序对 SQLite 是未定义的（同 `DownloadDao` 那条 `updatedAt` 的坑）。
+- 弹层文案由 `GroupPickerIntent` 三态（`Single` / `BatchFavorite` / `BatchGroup`）一处决定，
+  调用方只声明意图 —— 不许改成「调用方各传一份文案」。
 
 **再再后续**（见 [`changes/group-label-and-ungrouped-filter.md`](./changes/group-label-and-ungrouped-filter.md)
 与 [`changes/reader-entry-records-history.md`](./changes/reader-entry-records-history.md)）：
