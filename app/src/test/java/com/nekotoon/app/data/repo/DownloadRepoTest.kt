@@ -1,6 +1,7 @@
 package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.db.DownloadDao
+import com.nekotoon.app.data.db.ActiveRow
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.QueueRow
@@ -45,6 +46,8 @@ class DownloadRepoTest {
         override fun observeDone(): Flow<List<DoneRow>> = error("不该被调用")
         override fun observeDoneIds(): Flow<List<Long>> = error("不该被调用")
         override fun observeQueuedIds(): Flow<List<Long>> = error("不该被调用")
+        override fun observeActive(): Flow<ActiveRow?> = error("不该被调用")
+        override fun observeQueueCount(): Flow<Int> = error("不该被调用")
         override suspend fun get(aid: Long): DownloadEntity? = null
         override suspend fun delete(aid: Long) = error("不该被调用")
         override suspend fun updateProgress(aid: Long, doneCount: Int, pageCount: Int, bytes: Long, at: Long) =

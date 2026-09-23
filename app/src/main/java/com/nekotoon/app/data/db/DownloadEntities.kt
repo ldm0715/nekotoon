@@ -103,6 +103,20 @@ data class QueueRow(
 )
 
 /**
+ * 通知栏那一行要的字段。
+ *
+ * **不是 `@Entity`** —— 只读投影，同 [QueueRow] / [DoneRow]：只取通知要的几个字段，
+ * 不用为此把整行读出来。这条查询在下载过程中**每下一页都被叫醒一次**。
+ */
+data class ActiveRow(
+    val aid: Long,
+    val title: String,
+    val doneCount: Int,
+    val pageCount: Int,
+    val status: DownloadStatus,
+)
+
+/**
  * 书架「已缓存」的一行 = 下载记录 + 可选的阅读进度。
  *
  * 只取 `reading_progress.pageIndex` 一项，**不取它那张表的 `pageCount`** ——

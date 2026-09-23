@@ -1,6 +1,9 @@
 package com.nekotoon.app.ui.settings
 
+import android.Manifest
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
@@ -37,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +56,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.R
 import com.nekotoon.app.data.net.DohProvider
+import com.nekotoon.app.data.download.needsNotificationAsk
+import com.nekotoon.app.data.download.notificationsAllowed
+import com.nekotoon.app.data.download.openNotificationSettings
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -110,6 +121,14 @@ fun SettingsScreen(
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
     val uriHandler = LocalUriHandler.current
+
+    // 「下载进度通知」那一行。状态的真源在系统里（权限 + 应用级开关 + 渠道开关），
+    // 所以**从系统设置回来必须重算** —— 见 `rememberNotificationsAllowed`。
+    val context = LocalContext.current
+    val notifAllowed = rememberNotificationsAllowed()
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* 状态由 `rememberNotificationsAllowed` 在 ON_RESUME 重算，这里不用管 */ }
 
     // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读它的形态。
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
@@ -297,7 +316,7 @@ fun SettingsScreen(
                             onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
                         )
                     }
-                    SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
                         SettingsRow(
                             title = "存储管理",
                             icon = Icons.Outlined.Storage,
@@ -305,6 +324,26 @@ fun SettingsScreen(
                             // ⚠️ 仅报告**上限**，不报告实际占用：统计需递归扫描目录，在二级页内执行。
                             valueText = "上限 ${cacheLimitMb} MB",
                             onClick = { onOpenSection(SettingsSection.STORAGE) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        // 用 `SettingsRow` 而不是开关：通知开关的真正归属在系统设置里，
+                        // App 侧关不掉它 —— 做成开关就是个假控件。这里只报状态 + 给入口。
+                        SettingsRow(
+                            title = "下载进度通知",
+                            icon = Icons.Outlined.Notifications,
+                            subtitle = "在通知栏显示正在下载的作品与进度",
+                            valueText = if (notifAllowed) "已开启" else "未开启",
+                            onClick = {
+                                // ⚠️ 顺序：还能问就先问（系统会弹框），问不出来才跳系统设置 ——
+                                // 被永久拒绝之后 `shouldShowRequestPermissionRationale` 是 false
+                                // 而权限仍未授予，`launch` 只会静默回调，那时再去设置页才有意义。
+                                if (needsNotificationAsk(context)) {
+                                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openNotificationSettings(context)
+                                }
+                            },
                         )
                     }
                 }
@@ -563,4 +602,26 @@ private fun rememberAppVersion(): String {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
         }.getOrDefault("")
     }
+}
+
+/**
+ * 「下载进度通知」当前开没开。
+ *
+ * ⚠️ **不能只 `remember` 一次**：这个值住在系统设置里（权限 / 应用级开关 / `download`
+ * 渠道开关三样），用户去设置页拨一下再回来，`remember` 是看不到的。所以挂 `ON_RESUME`
+ * 重算 —— 手法同 `AppLockGate` 的 `DisposableEffect` + `LifecycleEventObserver`。
+ */
+@Composable
+private fun rememberNotificationsAllowed(): Boolean {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var allowed by remember { mutableStateOf(notificationsAllowed(context)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) allowed = notificationsAllowed(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return allowed
 }

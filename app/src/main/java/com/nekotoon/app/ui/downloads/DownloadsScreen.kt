@@ -1,6 +1,9 @@
 package com.nekotoon.app.ui.downloads
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,12 +43,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.LocalActiveTab
@@ -115,6 +120,34 @@ fun DownloadsScreen(
 
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
     var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
+
+    // ---- 「开始下载」的统一入口 ----
+    //
+    // 全 App **只有这一页真正启动下载**（详情页 / 阅读器 / 列表页的入口只 addToQueue，
+    // 写的是 PAUSED，不启动），所以通知权限就挂在这里，三处动作（单条 / 全部 / 多选）共用一个包装。
+    //
+    // ⚠️ **下载先跑、权限后问，顺序不能反。** 反过来的话，「拒绝一次通知权限」会被读成
+    // 「点开始没反应」—— 而通知本来就是附加物，拒绝它不该影响下载本身。
+    //
+    // 一次停留只问一次。用 `remember` 而**不是** `rememberSaveable`：后者会把「问过了」
+    // 带过进程重建，等于记了一个持久化标记，与 `reader-page-export.md` 那条
+    // 「拒绝后不记标记，下次照系统默认再弹」相反。
+    // （四个 tab 全部常驻组合，所以 `remember` 也能扛住切 tab 来回。）
+    var notifyAsked by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // 同意的话什么都不用说 —— 下一次进度更新通知就出来了。
+        if (!granted) notify("没有通知权限，下载进度不会显示在通知栏")
+    }
+    val startDownload: (() -> Unit) -> Unit = { action ->
+        action()
+        if (!notifyAsked && needsNotificationAsk(context)) {
+            notifyAsked = true
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // 浮起舱的展开态。临时态归屏幕本地状态，不进 ViewModel —— 同全 App 惯例
     var menuOpen by remember { mutableStateOf(false) }
@@ -230,7 +263,7 @@ fun DownloadsScreen(
                                     onOpenDetail(item.download.aid)
                                 }
                             },
-                            onStart = { viewModel.start(item.download.aid) },
+                            onStart = { startDownload { viewModel.start(item.download.aid) } },
                             onPause = { viewModel.pause(item.download.aid) },
                             onDelete = { pendingDelete = listOf(item.download.aid) },
                         )
@@ -246,7 +279,8 @@ fun DownloadsScreen(
                     onToggleQueue = {
                         // ⚠️ 这里**不收起**：图标要当场从 ▶ 翻成 ⏸。收起来的话用户就看不见
                         // 这枚按钮现在处于哪个状态了 —— 那正是「一个按钮两种状态」的全部意义。
-                        if (allRunning) viewModel.pauseAll() else viewModel.startAll()
+                        // 暂停那条不包 `startDownload`：它不会产生通知。
+                        if (allRunning) viewModel.pauseAll() else startDownload(viewModel::startAll)
                     },
                     onSelectMode = {
                         // 模式开关不是动作：点完整舱收起来，交给下面的多选态
@@ -269,7 +303,7 @@ fun DownloadsScreen(
             SelectionActions(
                 selectedCount = state.selectedCount,
                 startableCount = state.startableCount,
-                onStart = viewModel::startSelected,
+                onStart = { startDownload(viewModel::startSelected) },
                 onDelete = { pendingDelete = state.selected.toList() },
             )
         }

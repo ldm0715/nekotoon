@@ -22,6 +22,18 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
+      下载进度通知。
+
+      ⚠️ **不写 `maxSdkVersion`** —— 它是 API 33 才出现的运行时权限，33 以下系统自己会忽略
+      这条声明，封顶没有意义（与 `WRITE_EXTERNAL_STORAGE` 那条「29+ 不再需要所以封顶」正相反）。
+
+      拒绝的后果是**功能降级不是故障**：下载照跑，只是通知栏里看不到进度。申请时机在
+      用户第一次点「开始下载」时（`ui/downloads/DownloadsScreen.kt`），不是冷启动。
+      另外没有前台服务 —— 这条通知不延长下载的后台额度，见 `DownloadNotifier` 的说明。
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
       「长按页图 → 保存这一张原图到系统相册」。
 
       ⚠️ **`maxSdkVersion="28"` 是必须的**：Android 10（API 29）起走 `MediaStore` +
@@ -29,7 +41,8 @@
       出现在新机的权限列表里，白让用户看见一条用不上的权限。
 
       26–28 上确实要它（写公共 `Pictures/` 目录），所以阅读器里第一次保存时会弹一次
-      运行时申请；29+ 一次都不申请。这是本项目唯一需要运行时弹框的权限。
+      运行时申请；29+ 一次都不申请。（另一条运行时权限是上面的 `POST_NOTIFICATIONS`，
+      它只在 API 33+ 且用户第一次点「开始下载」时申请。）
     -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

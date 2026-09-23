@@ -10,6 +10,7 @@ import coil3.SingletonImageLoader
 import com.nekotoon.app.data.download.AppWorkerFactory
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.JankMonitor
+import com.nekotoon.app.ui.common.maskedTitle
 
 class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
@@ -18,7 +19,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, ::maskedTitle)
         Log.i("NekoToon", "App 启动，线路种子 ${com.nekotoon.app.data.net.LineManager.SEED_LINES.size} 条")
         // 逐帧掉帧日志（tag = JankMonitor）。Choreographer 自带的那条只报 500ms 以上，
         // 这台机型的 gfxinfo 又拿不到 —— 100~500ms 的偶发卡顿只能靠它数出来。

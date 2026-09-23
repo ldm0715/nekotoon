@@ -178,6 +178,8 @@ wnacgReader/
 ├── gradlew(.bat) / gradle/wrapper/   distributionUrl 指向腾讯镜像
 ├── artwork/                      从大图 / 上游字体派生 Android 资源的脚本（产物入库，脚本可重跑）
 │   ├── build_icons.py            两张大图 → 应用内 logo + 启动器图标
+│   │                             + `drawable-xxxhdpi/ic_stat_download.png`（通知小图标，
+│   │                             24 画布/主体 22，见 changes/download-progress-notification.md）
 │   └── build_font.py             ★ 上游 Noto Serif SC → `res/font` 的内置字体
 │                                 子集 + 改名 + 对齐垂直度量 + 校准字重 + 缩西文，
 │                                 见 changes/embedded-font.md
@@ -267,6 +269,11 @@ wnacgReader/
         │       │   │                         不能写 `IN (:aids)` —— 5000 本收藏会超过
         │       │   │                         SQLite 的 999 个绑定参数上限，直接崩
         │       │   ├── download/          DownloadWorker ★ · DownloadScheduler · AppWorkerFactory
+        │       │   │                      DownloadNotifier（下载进度通知。⚠️ 观察器挂在
+        │       │   │                         `AppContainer`，**不在 Compose 层** ——
+        │       │   │                         WorkManager 会在没有 Activity 时拉进程续传。
+        │       │   │                         ⚠️ 只发通知，**不是前台服务、不保活**，
+        │       │   │                         见 changes/download-progress-notification.md）
         │       │   │                      DownloadStore ★（**内容存哪儿**的接口，两个原语：
         │       │   │                         `scan` 一次列举 / `openSink` 一次写。
         │       │   │                         ⚠️ 全部 `suspend`，SAF 那套全是 IPC）
@@ -335,6 +342,12 @@ wnacgReader/
         │           │                         （`AppContainer.startTabAtLaunch`，**同步读**的，
         │           │                         因为 `rememberPagerState` 的 `initialPage` 只在
         │           │                         首次组合生效）—— 见 reader-defaults-and-start-tab.md
+        │           │                      ⚠️ 点下载通知进来走**同一个 `initialPage` 槽位**
+        │           │                         （通知请求优先于用户设置）：`MainActivity` 在
+        │           │                         `setContent` 前把它写进 `AppContainer.tabRequest`，
+        │           │                         热启动那条（`onNewIntent`）只能靠
+        │           │                         `switchTo` + `popBackStack` 补 —— 见
+        │           │                         changes/download-progress-notification.md
         │           ├── nav/PageChrome.kt pageChrome()（二级页外壳）· blockTouches()（触摸屏障）
         │           │                      ⚠️ pageChrome() 只管二级页的**底色**，contentColor
         │           │                         归 Theme.kt 那层 Surface 管（二级页不坐在
@@ -778,6 +791,12 @@ GET {base}/?ctl=api&act={action}
 > ⚠️ 工作场合门禁只有导出函数那一个入口能拦，`WorkSafeGuardTest` 覆盖不到；
 > ⚠️ 提示条在阅读器里要让位 `Sizes.ReaderChromeOverlap`（104dp），
 > 否则「已保存到相册」会压在进度条上。
+>
+> 2026-09-23（见 [`changes/download-progress-notification.md`](./changes/download-progress-notification.md)）：
+> 加**下载进度通知**，连带 `POST_NOTIFICATIONS`（第二条运行时权限，**没有** `maxSdkVersion` ——
+> 它是 API 33+ 才出现的，33 以下系统自己会忽略该声明）。申请时机是用户第一次点「开始下载」，
+> 被拒只降级（下载照跑，只是通知栏里没有）。⛔ **没有前台服务**：这条通知不保活，
+> 长下载被 JobScheduler 掐断的现有行为不变。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
   在阅读设置弹层里切换（`ReaderSettingsSheet`，底栏那一行只留进度条）；

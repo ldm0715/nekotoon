@@ -17,7 +17,7 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方客户端。
 | 图片 | Coil 3（复用带 DoH 的 `OkHttpClient`） |
 | 本地存储 | Room（书架 / 进度 / 历史 / 下载 / 分组）· DataStore（设置） |
 | 导航 | Navigation Compose |
-| 后台任务 | WorkManager |
+| 后台任务 | WorkManager（**没有前台服务**，见 §5 / §9） |
 | 配色生成 | MaterialKolor（种子色派生整套 M3 配色） |
 | 依赖注入 | **手写 `AppContainer`**（不用 Hilt：避免 KSP 注解处理增加构建失败面） |
 | 测试 | JUnit 4 + MockWebServer（仅网络层） |
@@ -46,13 +46,21 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方客户端。
 - Room schema 导出到 `app/schemas/`（**进 git**，当前 v4）。
 - `AndroidManifest.xml` 刻意没有 `android:icon`；也移除了 `androidx.startup` 的
   `WorkManagerInitializer`（见 §4）。
+- **运行时权限只有两条**：`WRITE_EXTERNAL_STORAGE`（带 `maxSdkVersion="28"` —— 29+ 写相册零权限）
+  与 `POST_NOTIFICATIONS`（33+；申请挂在下载页的「开始」动作上，**被拒只降级** ——
+  下载照跑，只是通知栏里没有）。其余全是普通权限。
+- **不启动前台服务**（见 §5 / §9）。⚠️ 合并后的 manifest 里会出现 `FOREGROUND_SERVICE` /
+  `WAKE_LOCK` / `RECEIVE_BOOT_COMPLETED` —— 那是 work-runtime 自己的声明合并进来的，
+  不是我们的，我们一次都不 `startForeground`。别照着合并产物去改。
 
 ## 3. 目录结构
 
 ```
 app/src/main/java/com/nekotoon/app/
-├── App.kt                 Application：建容器、初始化 WorkManager、Coil 工厂、JankMonitor
-├── MainActivity.kt        FragmentActivity：主题解析、窗口底色、edge-to-edge、两层启动门
+├── App.kt                 Application：建容器（注入脱敏函数）、初始化 WorkManager、
+│                          Coil 工厂、JankMonitor
+├── MainActivity.kt        FragmentActivity：主题解析、窗口底色、edge-to-edge、两层启动门、
+│                          通知带进来的 tab 请求
 ├── di/AppContainer.kt     手写依赖容器
 ├── data/
 │   ├── api/               WnacgService · ApiUrls · ApiException · dto/
@@ -60,9 +68,9 @@ app/src/main/java/com/nekotoon/app/
 │   │                      ImageDomainProbe · HttpClients · ProxyDetector · RetryBackoff
 │   │                      WebdavUrl · WebdavClient
 │   ├── db/                LibraryDatabase(v4) · LibraryDao · DownloadDao · 实体
-│   ├── download/          DownloadScheduler · DownloadWorker · DownloadRepo 的存储层
-│   │                      DownloadStore（PrivateStore / TreeStore）· DownloadLocation
-│   │                      DownloadMigrationWorker
+│   ├── download/          DownloadScheduler · DownloadWorker · DownloadNotifier
+│   │                      DownloadRepo 的存储层 · DownloadStore（PrivateStore / TreeStore）
+│   │                      DownloadLocation · DownloadMigrationWorker
 │   ├── prefs/             SettingsStore · LockStore · WebdavStore · AppLock · SearchHistory
 │   ├── repo/              BrowseRepo · DetailRepo · ReaderRepo · LibraryRepo
 │   │                      DownloadRepo · BackupRepo · BackupPlan
@@ -81,14 +89,18 @@ app/src/main/java/com/nekotoon/app/
 
 ```
 App.onCreate
-  ├── AppContainer(this)          建全部单例；同步读两项设置（见 §5）
+  ├── AppContainer(this, ::maskedTitle)   建全部单例；同步读两项设置（见 §5）
+  │                                       ⚠️ 第二个参数是标题脱敏函数，见 §5
   ├── JankMonitor.start
-  └── WorkManager.initialize      ⚠️ 必须手动：manifest 移除了 androidx.startup 的
-                                     初始化器（它无条件用默认配置，不看 Configuration.Provider，
-                                     导致 Worker 因找不到构造函数全部 FAILED）
+  └── WorkManager.initialize              ⚠️ 必须手动：manifest 移除了 androidx.startup 的
+                                            初始化器（它无条件用默认配置，不看
+                                            Configuration.Provider，导致 Worker 因找不到
+                                            构造函数全部 FAILED）
 
 MainActivity.onCreate
   ├── enableEdgeToEdge()
+  ├── acceptTabRequest(intent)    ⚠️ 读通知带进来的 tab 请求，**必须在 setContent 之前**，
+  │                                  否则退化成「先落默认那一页再滑过去」；读完即删 extra
   ├── settings.mirroredTheme()    ⚠️ 同步读，必须在 setContent 之前 —— 窗口底色要在
   │                                  首帧就位，否则改过配色的用户每次冷启动闪一帧默认色
   ├── window.setBackgroundDrawable(当前色板的页面底色)
@@ -108,7 +120,11 @@ MainActivity.onCreate
 
 ## 5. 依赖容器 `AppContainer`
 
-持有全部单例，按依赖顺序构造。
+持有全部单例，按依赖顺序构造。**构造函数有两个参数**：`context` 与 `maskedTitle`
+（唯一调用点 `App.kt` 传 `::maskedTitle`）—— 通知栏与锁屏会原样亮出标题，而标题本身
+就是最露骨的部分，工作场合模式那条约定必须跟到这儿。做成**注入的函数**是为了不破
+「`ui → data` 是唯一允许的方向」：`data/` 与 `di/` 至今零 `ui/` import，
+同 `DownloadRepo(copyFromImageCache = …)` 的接法。
 
 **五个 `OkHttpClient`，职责不可合并**：
 
@@ -131,6 +147,30 @@ MainActivity.onCreate
 
 `bootstrapDownloads()` 带一次性 `AtomicBoolean` 护栏 —— 它的调用点在组合层（`ProxyGate`），
 而组合层会因配置变更重跑。
+
+### 常驻观察者：下载进度通知
+
+`downloadNotifier` 由容器构造、在 `init{}` 里挂 `appScope`。它**必须在容器里、不能在 Compose 层**：
+WorkManager 会在**没有 Activity** 的情况下把进程拉起来续传
+（用户从没打开过 App、或进程被杀后系统重调度），那时 `AppNavHost` 根本不存在 ——
+挂在组合层的话，后台续传那一段永远不会有通知，而那恰恰是通知最该出现的时候。
+进度从 Room 现读，不依赖 Worker 上报，所以它与 Worker 生命周期解耦。
+
+⚠️ **它只发通知、不保活。** 没有前台服务，也不打算加：发通知不需要 FGS（33+ 只要运行时权限），
+而「进程被杀之后接着下」本来就归 WorkManager 管。代价照实说 —— 长下载被系统掐断时
+状态回 `PAUSED`、通知跟着撤掉，现有行为一点没变。
+
+通知的小图标是 `artwork/build_icons.py` **单独派生的一份**（`ic_stat_download.png`）——
+启动器那份 monochrome 是 108 画布、主体只占 56，按 24dp 画出来只有约 12dp。
+
+### `tabRequest`：通知点进来要切到哪个 tab
+
+`MainActivity` 从 Intent extra 读出后写进容器，`AppNavHost` 消费：
+冷启动走 `rememberPagerState` 的 `initialPage`（与「默认打开的页面」同一个槽位，
+通知请求优先），热启动（`onNewIntent`，此时 `initialPage` 早已定死）走 `switchTo`。
+
+⚠️ `TabRequest` 带一个单调递增的 `id` —— `StateFlow` 靠相等性去重，
+连点两次通知必须能触发两次。
 
 ## 6. 数据层要点
 
@@ -176,6 +216,9 @@ MainActivity.onCreate
   `reader/{aid}?page={page}` · `downloads_page`（影子路由，供详情页 / 存储页 push）。
 - **设置二级页是同一个 destination**，跳转禁止 `launchSingleTop`。
 - 阅读器不挂 `pageChrome()`，自铺纯黑、自处理系统栏。
+- **点下载通知进来**：`initialPage` 只在首次组合求值，所以冷启动那条路能直接落在下载页；
+  热启动（`onNewIntent`）时它早已定死，只能 `switchTo` + `popBackStack` 弹掉二级页。
+  两条都由 `AppContainer.tabRequest` 驱动，见 §5。
 
 ### 主题
 
@@ -187,7 +230,7 @@ MainActivity.onCreate
 
 ## 8. 测试策略
 
-163 个 JVM 单测（`app/src/test/`），覆盖**纯函数与协议层**：URL 拼装与规范化、图片域名替换、
+517 个 JVM 单测（`app/src/test/`），覆盖**纯函数与协议层**：URL 拼装与规范化、图片域名替换、
 缓存 key 稳定性、退避时刻表、信封 `code` 语义、收藏分组、备份编解码与合并计划、
 WebDAV 的 PROPFIND 解析与错误文案，以及用 **MockWebServer 起真 HTTP 服务**跑 `WebdavClient`。
 
@@ -199,7 +242,8 @@ WebDAV 的 PROPFIND 解析与错误文案，以及用 **MockWebServer 起真 HTT
 ## 9. 明确不做
 
 不安装构建环境 · 不实现账号系统 · 不抓网页 · 不调广告接口 · 不做 iOS / 跨平台 ·
-不做自动备份与双向同步 · 备份不含进度 / 历史 / 设置 · 不支持 WebDAV Digest 认证 ·
+不做自动备份与双向同步 · **不做前台服务**（下载通知由 Room 观察者发，不保活，见 §5）·
+备份不含进度 / 历史 / 设置 · 不支持 WebDAV Digest 认证 ·
 不做「按图片数排序」（API 不支持）。
 
 ## 10. 命名边界

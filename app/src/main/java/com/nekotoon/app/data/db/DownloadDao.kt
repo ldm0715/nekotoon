@@ -102,6 +102,43 @@ abstract class DownloadDao {
     @Query("SELECT aid FROM downloads WHERE status != 'DONE'")
     abstract fun observeQueuedIds(): Flow<List<Long>>
 
+    /**
+     * 通知栏用：当前这一本（正在跑，或紧接着要跑的那一本）。队列空 → `null`。
+     *
+     * ⚠️ **`QUEUED` 也在谓词里，不是顺手写的。** 一本下完到下一本被 `pump` 拉起来之间，
+     * `RUNNING` 会短暂为空 —— 只认 `RUNNING` 的话，通知栏每次交接都会「撤掉再发一条」，
+     * 系统的收起/展开动画跟着重放。带上 `QUEUED` 之后，交接表现为「换了个标题」。
+     *
+     * ⚠️ **不要拿 [observeQueue] 代替它**：那条拖着 `albums` 的 LEFT JOIN 和整行实体，
+     * 而这条会在下载过程中每下一页被叫醒一次（同一类坑见 [observeDoneIds] 的注释）。
+     *
+     * `LIMIT 1` 成立的前提是 `DownloadScheduler.MAX_CONCURRENT = 1`。真要多本并发，
+     * 这条要改成「合计进度」，**不是把 `LIMIT` 去掉**。
+     *
+     * 排序里的 `updatedAt DESC, aid DESC` 是 tiebreak，理由同 [observeQueue] ——
+     * 批量 UPDATE 会把多行的 `updatedAt` 写成同一个值。
+     */
+    @Query(
+        """
+        SELECT aid, title, doneCount, pageCount, status FROM downloads
+        WHERE status IN ('RUNNING', 'QUEUED')
+        ORDER BY CASE status WHEN 'RUNNING' THEN 0 ELSE 1 END, updatedAt DESC, aid DESC
+        LIMIT 1
+        """,
+    )
+    abstract fun observeActive(): Flow<ActiveRow?>
+
+    /**
+     * 通知栏副标题用：队列里一共还有几本（**含正在跑的那本**）。
+     *
+     * 谓词与 [observeQueuedIds] 一致，也就是下载页 `waitingCount` 那个口径 ——
+     * 刚加入队列还没开始的 `PAUSED` 也算「待下载」。
+     * ⚠️ **别缩成 `IN ('QUEUED','RUNNING')`**：那会让通知栏报「还有 0 本」，
+     * 而下载页列表里明明还躺着几条等待的、失败的。
+     */
+    @Query("SELECT COUNT(*) FROM downloads WHERE status != 'DONE'")
+    abstract fun observeQueueCount(): Flow<Int>
+
     @Query("SELECT * FROM downloads WHERE aid = :aid")
     abstract suspend fun get(aid: Long): DownloadEntity?
 

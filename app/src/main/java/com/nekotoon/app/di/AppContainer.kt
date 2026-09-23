@@ -14,6 +14,7 @@ import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.db.LibraryDatabase
 import com.nekotoon.app.data.download.DownloadLocation
 import com.nekotoon.app.data.download.DownloadMigrationWorker
+import com.nekotoon.app.data.download.DownloadNotifier
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.download.PrivateStore
 import com.nekotoon.app.data.net.DohDns
@@ -26,6 +27,7 @@ import com.nekotoon.app.data.prefs.LockStore
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.WebdavStore
+import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -61,7 +64,16 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
  * 理由见实现计划：Hilt 需要 KSP 注解处理，会显著增加首次 CLI 构建的失败面；
  * 本项目界面数量有限，一个容器足够。后续需要时再迁移，成本低。
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    /**
+     * 标题脱敏（`ui/common/WorkSafe.kt` 的 `maskedTitle`）。
+     *
+     * 从外面传进来是刻意的：`data/` 与 `di/` 至今**零** `ui/` import，而通知栏会把标题
+     * 原样亮出来，[DownloadNotifier] 必须拿到它。唯一调用点 `App.kt` 本来就在 `ui/` 这一侧。
+     */
+    maskedTitle: (String, Long, WorkMode) -> String,
+) {
 
     /** 应用级 Context。下载要拿它去 `WorkManager.getInstance(...)`，暴露出来避免到处强转。 */
     val appContext: Context = context.applicationContext
@@ -399,6 +411,42 @@ class AppContainer(context: Context) {
         client = downloadClient,
     )
 
+    /**
+     * 下载进度通知。
+     *
+     * ⚠️ **建在这里而不是 Compose 层**：WorkManager 会在**没有 Activity** 的情况下把进程
+     * 拉起来续传（用户从没打开过 App、或进程被杀后系统重调度），那时 `AppNavHost`
+     * 根本不存在 —— 挂组合层的话，「后台续传」这一段永远不会有通知。
+     */
+    val downloadNotifier = DownloadNotifier(
+        context = appContext,
+        repo = downloadRepo,
+        settings = settings,
+        maskedTitle = maskedTitle,
+    )
+
+    /**
+     * 「切到某个 tab」的请求。来源是通知被点（`MainActivity` 从 Intent extra 读出来）。
+     *
+     * `id` 单调递增：`StateFlow` 靠相等性去重，同一条请求连着来两次（连点两次通知）
+     * 必须能触发两次。形态同 `SettingsViewModel` 的 `Notice`。
+     */
+    private val _tabRequest = MutableStateFlow(TabRequest())
+    val tabRequest: StateFlow<TabRequest> = _tabRequest.asStateFlow()
+
+    /**
+     * ⚠️ **冷启动那条路必须在 `setContent` 之前调** —— `AppNavHost` 里
+     * `rememberPagerState` 的 `initialPage` 只在首次组合求值，晚一步就退化成
+     * 「先落配置的那一页、再滑过去」。
+     */
+    fun requestTab(key: String) {
+        _tabRequest.update { TabRequest(it.id + 1, key) }
+    }
+
+    fun consumeTabRequest() {
+        _tabRequest.update { it.copy(tabKey = null) }
+    }
+
     init {
         // 「启动时检查代理」只取冷启动那一刻的值，见 [proxyGuardAtLaunch]
         scope.launch {
@@ -427,6 +475,10 @@ class AppContainer(context: Context) {
         scope.launch {
             settings.downloadLocation.collect { state -> runCatching { downloadLocation.accept(state) } }
         }
+
+        // 下载进度通知。用 appScope（IO + SupervisorJob）—— notify 是 binder 调用，
+        // 而且这条观察的语义正是「不随任何页面/VM 一起死」。
+        downloadNotifier.start(appScope)
     }
 
     /**
@@ -479,3 +531,10 @@ class AppContainer(context: Context) {
         const val TAG = "AppContainer"
     }
 }
+
+/**
+ * 一次「切到某个 tab」的请求。见 [AppContainer.requestTab]。
+ *
+ * `tabKey` = `null` 表示当前没有待处理的请求（已被 `AppNavHost` 消费）。
+ */
+data class TabRequest(val id: Long = 0L, val tabKey: String? = null)

@@ -77,6 +77,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -474,12 +475,58 @@ fun AppNavHost(
      *
      * ⚠️ 进程被系统杀掉后重建时，`rememberPagerState` 自带的 saveable 恢复会**盖过**
      * `initialPage`，落在用户离开时那一页 —— 那正是想要的，不要去干预。
+     *
+     * ## 点下载通知进来时落在哪一页
+     *
+     * 同一个 `initialPage` 槽位，通知的请求**优先于**用户设置（`?:` 的关系，不是覆盖）。
+     * ⚠️ 必须**同步读** `container.tabRequest.value` —— 理由同上，`initialPage` 只在首次
+     * 组合求值。`MainActivity.onCreate` 在 `setContent` 之前就把它写好了，这里读得到。
+     * 没有通知请求时这个表达式与改动前逐字等价。
      */
+    val requestedTabKey = container.tabRequest.value.tabKey
     val pagerState = rememberPagerState(
-        initialPage = TABS.indexOfFirst { it.key == container.startTabAtLaunch.key }
-            .coerceAtLeast(0),
+        initialPage = (
+            requestedTabKey?.let { key -> TABS.indexOfFirst { it.key == key }.takeIf { it >= 0 } }
+                ?: TABS.indexOfFirst { it.key == container.startTabAtLaunch.key }
+            ).coerceAtLeast(0),
         pageCount = { TABS.size },
     )
+
+    /**
+     * 通知请求的收尾（冷启动那条路）。
+     *
+     * 冷启动那一次已经体现在上面的 `initialPage` 里了，这里只把标记清掉。
+     * 但有一条要补：**进程被回收后重建**时 pager 自带的 saveable 恢复会盖过 `initialPage`，
+     * 而这次用户是点通知进来的，得再补一次 —— 判据 `index != currentPage` 让正常冷启动
+     * 走成空操作，不会多出一段滑动。
+     */
+    LaunchedEffect(Unit) {
+        val key = container.tabRequest.value.tabKey ?: return@LaunchedEffect
+        container.consumeTabRequest()
+        val index = TABS.indexOfFirst { it.key == key }
+        if (index >= 0 && index != pagerState.currentPage) pagerState.switchTo(index)
+    }
+
+    /**
+     * 热启动那条路（`MainActivity.onNewIntent`）：`AppNavHost` 已经在组合里，
+     * `initialPage` 早就定死了，只能 `switchTo`。
+     *
+     * ⚠️ `drop(1)` 丢掉 `StateFlow` 重放的那个当前值 —— 它归上面那条管，
+     * 两边都处理会重复切一次。
+     *
+     * 三件事与 `LocalGoCached` 逐字同形：弹掉二级页（用户可能正停在详情 / 阅读器上）、
+     * 再切 tab。冷启动那条不需要弹 —— 那时根本没有二级页。
+     */
+    LaunchedEffect(Unit) {
+        container.tabRequest.drop(1).collect { request ->
+            val key = request.tabKey ?: return@collect
+            container.consumeTabRequest()
+            val index = TABS.indexOfFirst { it.key == key }
+            if (index < 0) return@collect
+            navController.popBackStack(Routes.SHELL, inclusive = false)
+            pagerState.switchTo(index)
+        }
+    }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route

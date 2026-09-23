@@ -1,5 +1,6 @@
 package com.nekotoon.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.download.DownloadNotifier
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.ui.lock.AppLockGate
 import com.nekotoon.app.ui.nav.AppNavHost
@@ -37,6 +39,11 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as App).container
+
+        // ⚠️ **必须在 `setContent` 之前。** `AppNavHost` 里 `rememberPagerState` 的
+        // `initialPage` 只在首次组合求值 —— 晚一步就变成「先落默认那一页再滑过去」，
+        // 而这段多余滑动**只在冷启动那一次**出现，热机测试看不到。
+        acceptTabRequest(intent)
 
         // ⚠️ **同步**读一次镜像，而且必须在 `setContent` 之前 ——
         // 窗口底色、玻璃、字体都要在「窗口创建 → Compose 画第一帧」这段就位，
@@ -163,6 +170,26 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 不调 `setIntent` 的话，之后 `getIntent()` 拿到的还是上一次那个。
+        setIntent(intent)
+        acceptTabRequest(intent)
+    }
+
+    /**
+     * 通知点进来要求切到的 tab（见 `DownloadNotifier` 的 `contentIntent`）。
+     *
+     * ⚠️ **读完就把那个 extra 删掉。** 进程被系统回收后重建时 `onCreate` 拿到的是
+     * **同一个 Intent 对象**，extra 还在 —— 不删的话每次重建都会再跳一次 tab，
+     * 把 pager 自己 saver 恢复出来的位置盖掉。症状是「从后台回来总是跳回下载页」。
+     */
+    private fun acceptTabRequest(intent: Intent?) {
+        val key = intent?.getStringExtra(DownloadNotifier.EXTRA_TAB) ?: return
+        intent.removeExtra(DownloadNotifier.EXTRA_TAB)
+        (application as App).container.requestTab(key)
     }
 
 }

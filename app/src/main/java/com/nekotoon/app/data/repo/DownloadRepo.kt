@@ -2,6 +2,7 @@ package com.nekotoon.app.data.repo
 
 import android.util.Log
 import com.nekotoon.app.data.db.DownloadDao
+import com.nekotoon.app.data.db.ActiveRow
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.QueueRow
@@ -370,6 +371,18 @@ class DownloadRepo(
      */
     fun observeQueuedIds(): Flow<Set<Long>> =
         dao.observeQueuedIds().map { it.toSet() }.distinctUntilChanged()
+
+    /**
+     * 通知栏用：当前这一本（正在跑，或紧接着要跑的那一本）。队列空 → `null`。
+     *
+     * ⚠️ `distinctUntilChanged()` 与 [observeDoneIds] 同一条理由、同样的强度：
+     * `downloads` 表的**任何**一次写入都会让这条查询重跑，而绝大多数时候投影出来的值
+     * 一个字都没变。不挡掉的话，别人写一行也会让通知栏重发一次。
+     */
+    fun observeActive(): Flow<ActiveRow?> = dao.observeActive().distinctUntilChanged()
+
+    /** 通知栏副标题用：队列条数。`distinctUntilChanged()` 的理由同 [observeActive]。 */
+    fun observeQueueCount(): Flow<Int> = dao.observeQueueCount().distinctUntilChanged()
 
     suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
 

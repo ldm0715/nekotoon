@@ -19,6 +19,7 @@
     app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png     432（= 108dp @4x）
     app/src/main/res/mipmap-night-xxxhdpi/ic_launcher_foreground.png
     app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png     432
+    app/src/main/res/drawable-xxxhdpi/ic_stat_download.png          96（= 24dp @4x，通知栏小图标）
     docs/images/logo_{light,dark}_256.png                          README 头图
 
 ## 为什么前景层出两份
@@ -36,6 +37,13 @@
 
 底板内部（猫、书、阴影）离 白<->底板 这条连线很远，用「残差」筛掉，不参与反解，
 原样保留 —— 这一步不能省：猫本身就是奶白色，按颜色键控会把猫一起抠掉。
+
+## 通知栏小图标为什么要单独出一份
+
+启动器那两份是 **108 单位的画布、主体只占 56 单位**（自适应图标的标准留白）。
+系统把 `Notification.smallIcon` 按 **24dp** 画，直接复用那一份的话，猫只有约 12dp 高，
+挖空的五官各约 1.5dp —— 在状态栏里就是一团糊。所以同一份剪影再铺进 24 单位画布、
+主体取 22，内容占比从 49% 提到 92%。素材是同一份，没有第二个真源。
 """
 
 from __future__ import annotations
@@ -84,6 +92,12 @@ LAUNCHER_PX = 432  # 108dp @ xxxhdpi
 # README 头图。主图 1254² 直接嵌进 README 是 1MB 一张，压到 256 只剩几十 KB，
 # 缩到 180px 显示根本看不出差别。
 README_PX = 256
+
+# 通知栏小图标。系统按 24dp 画，所以 24dp @ xxxhdpi = 96px。
+NOTIF_PX = 96
+NOTIF_CANVAS = 24.0
+# 主体取 22/24 —— 与状态栏图标的惯例一致，四周留一圈，贴满会顶到状态栏的边。
+NOTIF_SUBJECT_H = 22.0
 
 # 前景层落到哪个密度桶：浅色版是默认档，深色版走 -night（由系统深浅色选）。
 FOREGROUND_DIRS = {"light": "mipmap-xxxhdpi", "dark": "mipmap-night-xxxhdpi"}
@@ -188,8 +202,16 @@ def subject_alpha(im: np.ndarray, plate: np.ndarray, inside: np.ndarray) -> np.n
     return np.where(inside & far, 1.0, 0.0)
 
 
-def place_on_canvas(art: Image.Image, subject_h: float) -> Image.Image:
-    """把前景放进 108 单位的正方形画布，主体占 subject_h 单位。
+def place_on_canvas(
+    art: Image.Image,
+    subject_h: float,
+    canvas_units: float = LAUNCHER_CANVAS,
+    canvas_px: int = LAUNCHER_PX,
+) -> Image.Image:
+    """把前景放进正方形画布，主体占 subject_h 单位。
+
+    画布默认是启动器那套 108 单位 / 432px；通知栏小图标传 24 / 96 覆盖，
+    见模块头部那段说明。
 
     ## 水平按重心对齐，不按外接框
 
@@ -198,14 +220,14 @@ def place_on_canvas(art: Image.Image, subject_h: float) -> Image.Image:
     把尾巴让到右边那块空白里。垂直仍按外接框居中：下方的阴影与尾巴本来就重，
     再按重心压上去会把猫顶得太高。
     """
-    scale = subject_h / LAUNCHER_CANVAS * LAUNCHER_PX / art.height
+    scale = subject_h / canvas_units * canvas_px / art.height
     size = (max(1, round(art.width * scale)), max(1, round(art.height * scale)))
     art = art.resize(size, Image.LANCZOS)
 
     ys, xs = np.nonzero(np.asarray(art)[..., 3] > 127)
-    left = round(LAUNCHER_PX / 2 - xs.mean())
-    top = (LAUNCHER_PX - size[1]) // 2
-    out = Image.new("RGBA", (LAUNCHER_PX, LAUNCHER_PX), (0, 0, 0, 0))
+    left = round(canvas_px / 2 - xs.mean())
+    top = (canvas_px - size[1]) // 2
+    out = Image.new("RGBA", (canvas_px, canvas_px), (0, 0, 0, 0))
     out.paste(art, (left, top), art)
     return out
 
@@ -250,13 +272,20 @@ def main() -> None:
     rgb, alpha, box = subjects["dark"]
     ink = alpha.copy()
     ink[rgb.max(axis=2) < 110] = 0.0  # 眼睛与鼻子是近黑色，书和猫都远亮于此
-    mono = Image.fromarray(
+    glyph = Image.fromarray(
         np.dstack([np.full_like(rgb, 255.0), ink * 255.0]).astype(np.uint8), "RGBA"
     ).crop(box)
-    place_on_canvas(mono, LAUNCHER_SUBJECT_H).save(
+
+    place_on_canvas(glyph, LAUNCHER_SUBJECT_H).save(
         RES / "mipmap-xxxhdpi/ic_launcher_monochrome.png"
     )
     print("mipmap-xxxhdpi/ic_launcher_monochrome.png")
+
+    # 通知栏小图标。与上面那份**同源不同画布**，理由见模块头部。
+    place_on_canvas(glyph, NOTIF_SUBJECT_H, NOTIF_CANVAS, NOTIF_PX).save(
+        RES / "drawable-xxxhdpi/ic_stat_download.png"
+    )
+    print(f"drawable-xxxhdpi/ic_stat_download.png  {NOTIF_PX}x{NOTIF_PX}")
 
 
 if __name__ == "__main__":
