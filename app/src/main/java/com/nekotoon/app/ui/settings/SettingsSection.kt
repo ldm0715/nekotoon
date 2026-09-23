@@ -62,11 +62,12 @@ enum class SettingsSection(val id: String, val title: String) {
     WEBDAV_FOLDER("webdav-folder", "选择文件夹"),
 
     /**
-     * 内置字体的开源许可（OFL 全文）。
+     * 开源许可：本应用自己的协议，加上内置字体与全部第三方组件的授权说明。
      *
-     * 打包进来的字体是 OFL 1.1 授权下的**修改版**（子集 + 改名），OFL 要求随分发
-     * 保留版权声明与协议全文 —— 这一页就是那一份。字体从哪来、为什么改名，见
-     * `artwork/build_font.py`。
+     * 字体是 OFL 1.1 授权下的**修改版**（子集 + 改名），OFL 要求随分发保留版权声明
+     * 与协议全文；依赖那批是 Apache-2.0 / MIT，同样要求随二进制附上许可副本 ——
+     * 而 `app/build.gradle.kts` 把 `META-INF/LICENSE*` 排除在 APK 之外，所以这一页
+     * 是唯一的出口。字体从哪来、为什么改名，见 `artwork/build_font.py`。
      */
     LICENSE("license", "开源许可"),
     ;

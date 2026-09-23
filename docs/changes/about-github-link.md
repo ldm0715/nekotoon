@@ -12,6 +12,12 @@
 >   组内 position 改错一处，该组的 2dp 缝隙与 28/4dp 内外圆角会一起崩。
 > - 组件名以**现在的代码为准**：`SettingsNavRow` 不存在（是 `SettingsRow`），
 >   `SettingsRow` 也没有 `showDivider` 参数（分割线早已全项目删除）。
+>
+> **后续修订（2026-09-23，未另开文档）：**
+>
+> - 「自动检查更新」的副标题从「启动时查一次，有新版本才提示」改成
+>   **「启动时检查是否有新版本」**（同批把「下载进度通知」的副标题一起压短，
+>   见 [download-progress-notification](download-progress-notification.md)）。
 
 ## 背景
 
@@ -76,8 +82,8 @@ onClick = { runCatching { uriHandler.openUri(REPO_URL) } }
 
 **通过的样子：**
 
-1. 设置页拉到底，「关于」组里两行：**自动检查更新**（开关，默认开）+
-   **GitHub 仓库**。两张卡各自圆角正常、中间那道 2dp 缝隙在。
+1. 设置页拉到底，「关于」组里两行：**自动检查更新**（开关，默认开，副标题
+   「启动时检查是否有新版本」）+ **GitHub 仓库**。两张卡各自圆角正常、中间那道 2dp 缝隙在。
 2. 仓库那行是「GitHub 仓库 / 访问 GitHub 代码仓库」，**行尾没有地址**。
 3. 点它 → 跳出应用，浏览器打开 `https://github.com/ldm0715/nekotoon`。
 4. 从浏览器返回 App，还在设置页（不是被重建到首页）。

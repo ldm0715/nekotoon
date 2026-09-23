@@ -193,7 +193,8 @@ wnacgReader/
         │   ├── res/font/                  内置字体（`nekotoon_serif.ttf`，约 17.7MB）
         │   │                              ⚠️ build.gradle.kts 里 `noCompress += "ttf"` ——
         │   │                                 不排除压缩就要在首帧把它解压进内存
-        │   ├── res/raw/                   `ofl.txt`（内置字体的 OFL 全文，协议要求随分发附带）
+        │   ├── res/raw/                   `ofl.txt` / `apache2.txt` / `mit.txt`
+        │   │                              （开源许可页的三份协议全文，协议要求随分发附带）
         │   └── java/com/nekotoon/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——

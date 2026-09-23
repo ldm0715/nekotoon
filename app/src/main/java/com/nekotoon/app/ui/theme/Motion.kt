@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 
 /**
  * 动效尺度。**只在这里取值**，不要在各页面现写 `tween(247)`。
@@ -152,6 +153,19 @@ object Motion {
         dampingRatio = 0.82f,
         stiffness = Spring.StiffnessLow,
         visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
+
+    /**
+     * 同上，[Settle] 的 `IntSize` 版 —— 给 `expandVertically` / `shrinkVertically` 用
+     * （展开收起的那两块高度）。
+     *
+     * ⚠️ 与 [settleOffset] 是**两个类型**，不能互相顶替：`AnimatedVisibility` 的
+     * 纵向展开收的是尺寸（`IntSize`），位移那几条收的才是 `IntOffset`。
+     */
+    val settleSize: SpringSpec<IntSize> = spring(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessLow,
+        visibilityThreshold = IntSize.VisibilityThreshold,
     )
 
     /**

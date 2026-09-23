@@ -332,7 +332,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "下载进度通知",
                             icon = Icons.Outlined.Notifications,
-                            subtitle = "在通知栏显示正在下载的作品与进度",
+                            subtitle = "在通知栏显示下载进度",
                             valueText = if (notifAllowed) "已开启" else "未开启",
                             onClick = {
                                 // ⚠️ 顺序：还能问就先问（系统会弹框），问不出来才跳系统设置 ——
@@ -375,7 +375,7 @@ fun SettingsScreen(
                         SettingsSwitchRow(
                             title = "自动检查更新",
                             icon = Icons.Outlined.SystemUpdate,
-                            subtitle = "启动时查一次，有新版本才提示",
+                            subtitle = "启动时检查是否有新版本",
                             checked = autoCheckUpdate,
                             onCheckedChange = updateViewModel::setAutoCheck,
                         )
@@ -398,7 +398,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = SettingsSection.LICENSE.title,
                             icon = Icons.Outlined.Description,
-                            subtitle = "内置字体的授权协议",
+                            subtitle = "本应用与第三方组件的授权协议",
                             onClick = { onOpenSection(SettingsSection.LICENSE) },
                         )
                     }

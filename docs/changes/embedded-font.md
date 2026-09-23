@@ -94,13 +94,19 @@ Noto Serif SC 的 `wght` 轴 **默认值是 200（ExtraLight）**，`OS/2.usWeig
 
 ## 改名
 
-上游 OFL 的版权行带 `Reserved Font Name`。子集在 OFL 意义上属于**修改版**，
-修改版不得沿用保留字名，所以 family 改成 `NekoToon Serif`、PS 名 `NekoToonSerif`。
+OFL §3 规定「修改版不得沿用保留字名（Reserved Font Name）」。⚠️ **但这套字体并没有声明
+保留字名** —— 落盘的 `res/raw/ofl.txt` 第一行只有 `Copyright 2012 Google Inc. All Rights
+Reserved.`，字体自身的 `nameID 0` 是 `(c) 2017-2024 Adobe (http://www.adobe.com/).`，
+两处都没有 `with Reserved Font Name '…'` 那样的后缀（`artwork/build_font.py` 与本文
+原先都写成「上游 OFL 的版权行带 `Reserved Font Name`」，是错的，已一并改掉）。
+所以改名在 OFL 意义上**不是必须的**；照做是因为简繁子集的轮廓与度量都改过，
+沿用 `Noto Serif SC` 这个名字会让人以为拿到的是原字体。family 改成 `NekoToon Serif`、
+PS 名 `NekoToonSerif`。
 
 - `nameID 3` 是 `版本;厂商;PS名;厂商` 的复合串，里面的子族后缀（上游那时是 `ExtraLight`）
   随版本变 —— **先取出上游 nameID 6 整串替换**，比按后缀猜稳。
 - **Adobe 的版权行（nameID 0）必须原样保留**，OFL 全文落一份到 `res/raw/ofl.txt`，
-  由「设置 → 关于 → 开源许可」的 `LicenseScreen` 读出来渲染。协议要求随分发附带全文。
+  由「设置 → 关于 → 开源许可」的 `LicenseSection` 读出来渲染。协议要求随分发附带全文。
 
 ## 其他几处
 
@@ -132,7 +138,8 @@ Noto Serif SC 的 `wght` 轴 **默认值是 200（ExtraLight）**，`OS/2.usWeig
   这些都不占体积，省不出东西。
 - **`res/raw/ofl.txt` 不要改成 Kotlin 字符串常量**，也不要走 `MarkdownBody`。
   前者是转录（改一个字没人发现），后者会把段内单换行压成空格、把 `----` 画成分割线。
-- **删掉 `LicenseScreen` 里对 `R.raw.ofl` 的引用会让资源收缩静默删掉它**（`isShrinkResources = true`）。
+- **删掉 `LicenseSection` 里对 `R.raw.*` 的引用会让资源收缩静默删掉它**（`isShrinkResources = true`）。
+  三份全文（`ofl.txt` / `apache2.txt` / `mit.txt`）现在都被引用着，别删了引用又忘了删文件。
 
 ## 西文：按比例缩 ×0.87
 
@@ -183,7 +190,8 @@ Noto Serif SC 的 `wght` 轴 **默认值是 200（ExtraLight）**，`OS/2.usWeig
 6. 关掉后**杀掉进程重开，冷启动第一帧就是系统字体**（不闪一下内置字形）。
 7. 日文标题不跳字形；**繁体标签**不跳字形。
 8. 四档字重能看出层次（24sp 页面大标题明显重于 11sp 封面胶囊）。
-9. 设置 → 关于 → 开源许可，OFL 全文可滚到底，**没有分割线、没有人造标题**。
+9. 设置 → 关于 → 开源许可，「内置字体」那一组点开 `OFL 1.1` 胶囊，全文可滚到底，
+   **没有被压成一行、没有多出人造标题**。
 10. 系统「字体大小」缩放仍然生效（只钉字形、不钉字号）。
 11. **切换线路页的 URL 完整显示**，没有被省略号截断。
 
@@ -196,6 +204,6 @@ Noto Serif SC 的 `wght` 轴 **默认值是 200（ExtraLight）**，`OS/2.usWeig
 - `https://api.wnacgapp1.*` 又被省略号截了 → `scale_latin()` 没跑，或只缩了 hmtx（HVAR 没跟）。
 - 繁体标签里个别字跟周围不是一个字体 → 子集被换窄了。
 - 冷启动闪一下内置字形再跳成系统字体 → `mirroredBundledFont()` 那条同步镜像失效。
-- 开源许可页出现一条分割线或一个 18sp 的标题 → 有人把它换成了 `MarkdownBody`。
+- 开源许可页里 OFL 正文被压成一行、或多出一个 18sp 的标题 → 有人把它换成了 `MarkdownBody`。
 - release 包首屏直接退回系统字体、Logcat 里有 `Resources$NotFoundException` →
   资源收缩把 `res/font` 删了（正常情况下不会，它被 `Type.kt` 引用着）。

@@ -59,9 +59,15 @@ Google Fonts 仓库里的 `ofl/notoserifsc/NotoSerifSC[wght].ttf` 与同目录�
 
 ## 为什么要改名
 
-上游 OFL 的版权行里写着 `Reserved Font Name 'Source'`。子集在 OFL 意义上属于
-「修改版」，修改版不得沿用保留字名，所以 family 改成 [NEW_FAMILY]。
-**Adobe 的版权行与 OFL 全文必须随分发保留** —— 后者落一份到 `res/raw/`，
+⚠️ **这套字体并没有声明保留字名。** 上游 OFL.txt 的版权行只有
+`Copyright 2012 Google Inc. All Rights Reserved.`、字体自身的 nameID 0 是
+`(c) 2017-2024 Adobe (http://www.adobe.com/).`，两处都没有
+`with Reserved Font Name '…'` 那样的后缀（这里原先写成「版权行里写着
+`Reserved Font Name 'Source'`」，是错的）。所以 OFL §3 并不禁止沿用原名。
+
+照做的理由是：子集的轮廓与度量都已改过，沿用 `Noto Serif SC` 会让人以为拿到的是原字体。
+family 改成 [NEW_FAMILY]。
+**Adobe 的版权行与 OFL 全文仍然必须随分发保留** —— 后者落一份到 `res/raw/`，
 许可页读它渲染。
 
 ## 关于字重
