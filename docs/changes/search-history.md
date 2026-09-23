@@ -162,6 +162,25 @@ M3 **可点击 `Surface`** 内部的 `minimumInteractiveComponentSize` 撑开热
 因此 `FlowRow` 的纵向 `spacedBy(8.dp)` 量出来的是**视觉**行距 24dp
 （胶囊上下各 8dp 透明触达区 + 8dp 间隙），与 M3 `FilterChip` 摆在 FlowRow 里的观感一致。
 
+### 7. 回车那一刻，输入法会把同一个词**再提交一次**（2026-09-23 补）
+
+现象：打完字**立刻按回车**，结果列表出来之后过一会儿，联想词又盖上来。
+
+根因是**两步提交**：输入法按「搜索 / 回车」时先提交 composing 文本
+（那一下会走 `onKeywordChange`，起一个 300ms 防抖 job），紧接着才是
+`onSearch` → `search()`。而 `search()` 只清了 `_suggestions`、**没有取消那个 job** ——
+300ms 后它照常落地，把刚搜出来的列表盖掉。
+
+改法两条，缺一条就漏一个缺口：
+
+- `search()` 里 `suggestJob?.cancel()` —— 管**在途 job**（提交那一瞬间
+  `_submitted` 还是旧值，下面那条判据拦不住它）
+- `onKeywordChange()` 对「输入框内容 == `_submitted`」直接跳过 —— 管**原值重复提交**
+  （这时根本没有在途 job），顺带省掉一次白费的请求
+
+⚠️ **别再让 `suggestJob` 只有 `onKeywordChange` 那一处 cancel。** 「提交」有四个入口
+（回车 / 放大镜 / 点联想词 / 点历史胶囊），它们全都汇进 `search()`，取消写在那里才盖得住。
+
 ## 已知并接受的残留风险
 
 `search()` 里那次历史写入是 fire-and-forget 的 `viewModelScope.launch`。
@@ -209,6 +228,12 @@ M3 **可点击 `Surface`** 内部的 `minimumInteractiveComponentSize` 撑开热
 - [ ] **B4** 历史为空（刚清空 / 首次安装）且输入框为空
   - ✅ 显示「输入关键词开始搜索」
   - ❌ 空白一片 → 空态分支被历史分支吃掉了
+- [ ] **B5** 用中文输入法打完字，**立刻**按回车 / 搜索键（趁防抖没走完）
+  - ✅ 结果列表出来之后**再停 2~3 秒**，也不会有联想词盖上来
+  - ❌ 联想词过一会儿冒出来 → `search()` 里少了 `suggestJob?.cancel()`
+  - ℹ️ 放大镜、点联想词、点历史胶囊三条入口各试一次（都汇进 `search()`）
+- [ ] **B6** 打字后**不**按回车
+  - ✅ 联想词照常出现 —— 别为了修 B5 把联想功能整个改没了
 
 ## C. 长按删除
 
@@ -297,6 +322,7 @@ M3 **可点击 `Surface`** 内部的 `minimumInteractiveComponentSize` 撑开热
 |---|---|
 | A2 / B4：分支不出现或顺序不对 | `ui/search/SearchScreen.kt` 的 if/else 链顺序 |
 | B1：要等联想词才让位 | 判定条件应只见 `keyword.isBlank()`，不要看 `suggestions` |
+| B5：回车后联想词又冒出来 | `SearchViewModel.search()` 少了 `suggestJob?.cancel()`；<br>若是**原值重复提交**（输入框内容没变），看 `onKeywordChange` 里那条 `value == _submitted.value` |
 | C1：长按弹了确认框 / 没反应 | `ui/search/SearchHistoryBlock.kt` 的 `HistoryChip` 手势 |
 | C2：方角水波纹 | `Modifier.clip` 与 `combinedClickable` 的先后顺序 |
 | D4：清空后又回来 | `SettingsStore.clearSearchHistory` |

@@ -88,6 +88,12 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
             _suggestions.value = emptyList()
             return
         }
+        // 输入框里就是刚搜过的那个词：结果区已经在按它展示了，再补一次联想既白费请求，
+        // 又要把结果盖住。输入法按下回车那一刻常常会把同一个词再提交一次，走的就是这条路。
+        if (value == _submitted.value) {
+            _suggestions.value = emptyList()
+            return
+        }
         // 防抖：打字过程中不要每个字符都打一次接口
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DEBOUNCE_MILLIS)
@@ -100,6 +106,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     fun search(keyword: String = _keyword.value) {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return
+        // ⚠️ **必须取消在途的联想 job。** 输入法按「搜索」是两步：先把 composing 文本
+        // 提交（那一下会走 `onKeywordChange`，起一个 300ms 防抖 job），紧接着才是
+        // `onSearch` → 这里。不取消的话那次联想在结果出来之后才落地，把结果列表盖掉 ——
+        // 而用户要的是「回车之后这一屏就是结果」。
+        suggestJob?.cancel()
         _keyword.value = trimmed
         _submitted.value = trimmed
         _suggestions.value = emptyList()
