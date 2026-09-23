@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +98,21 @@ fun ZoomableBox(
      * 亮度手势**寄生在这一层**、不另挂浮层，理由见 [pinchAndPan]。
      */
     brightness: BrightnessController? = null,
+    /**
+     * 长按这一页。参数是**长按点在本节点内的横向比例**（0..1），`null` = 不接这个手势。
+     *
+     * 为什么传比例而不是 `Offset`：双页模式一屏两张图，必须知道用户按的是**哪半张**，
+     * 而这一层的本地坐标要换算到整页宽度才可用。比例天然免坐标，也免得调用方再去量宽度
+     * （`BoxWithConstraints` 在这个位置是禁用的，见类注释）。
+     */
+    onLongPress: ((Float) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    // ⚠️ **必须走 `rememberUpdatedState`**：下面那个 `pointerInput` 的 key 只有 `zoomEnabled`，
+    // 而列表项是按 `key = page.index` + `contentType` **复用**的 —— 节点不重启，闭包就会
+    // 攥着第一次组合时那个 `page`。表现是「长按第 8 页，存下来的却是第 1 页」。
+    val longPress = rememberUpdatedState(onLongPress)
+
     Box(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center,
@@ -157,6 +171,23 @@ fun ZoomableBox(
                                 else -> onClickCenter()
                             }
                         },
+                        // 长按：见 [onLongPress]。传比例而不是坐标，双页靠它分左右半张。
+                        //
+                        // ⚠️ 加 `onLongPress` **不会**给单击带来任何额外延迟 —— 它与
+                        // `onDoubleTap` 那条路不同：抬手就走 `LongPressResult.Released`
+                        // 立刻回调（`TapGestureDetector.kt` 的 `waitForLongPress` 是事件驱动的，
+                        // `withTimeout(longPressTimeoutMillis)` 只是「手指一直不抬」的兜底上界）。
+                        // 上面那句「单击要等 ~300ms」的成因**只有 `onDoubleTap`**。
+                        // 长按成功后它会 `consumeUntilUp()` 并 return，所以不会顺手翻一页。
+                        onLongPress = if (onLongPress == null) {
+                            null
+                        } else {
+                            { position ->
+                                if (size.width > 0f) {
+                                    longPress.value?.invoke(position.x / size.width)
+                                }
+                            }
+                        },
                     )
                 },
             content = content,
@@ -195,6 +226,8 @@ fun ZoomablePage(
     zoomEnabled: Boolean = true,
     /** 系统背光的拖动控制器，见 [ZoomableBox]。 */
     brightness: BrightnessController? = null,
+    /** 长按这一页，见 [ZoomableBox]。 */
+    onLongPress: ((Float) -> Unit)? = null,
 ) {
     val aspect = if (page.width > 0 && page.height > 0) {
         page.width.toFloat() / page.height.toFloat()
@@ -210,6 +243,7 @@ fun ZoomablePage(
         onZoomChanged = onZoomChanged,
         zoomEnabled = zoomEnabled,
         brightness = brightness,
+        onLongPress = onLongPress,
         modifier = modifier
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect)),
@@ -248,6 +282,11 @@ fun ZoomableSpread(
     rtl: Boolean = false,
     /** 系统背光的拖动控制器，见 [ZoomableBox]。 */
     brightness: BrightnessController? = null,
+    /**
+     * 长按这一屏。参数是横向比例 —— 调用方靠它区分按的是**左边还是右边**那一页
+     * （屏幕左右与 [rtl] 有关，见调用点）。
+     */
+    onLongPress: ((Float) -> Unit)? = null,
 ) {
     ZoomableBox(
         zoom = zoom,
@@ -257,6 +296,7 @@ fun ZoomableSpread(
         onZoomChanged = onZoomChanged,
         zoomEnabled = zoomEnabled,
         brightness = brightness,
+        onLongPress = onLongPress,
         modifier = modifier.fillMaxSize(),
     ) {
         Row(Modifier.fillMaxSize()) {

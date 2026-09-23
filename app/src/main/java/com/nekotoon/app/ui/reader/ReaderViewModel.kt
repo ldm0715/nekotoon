@@ -16,11 +16,14 @@ import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SettingsStore
+import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.FavoriteGroupItem
+import com.nekotoon.app.data.repo.GalleryRepo
 import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.LibraryRepo
+import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.toAlbumEntity
@@ -35,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
@@ -125,6 +129,8 @@ class ReaderViewModel(
     private val detailRepo: DetailRepo,
     private val library: LibraryRepo,
     private val downloads: DownloadRepo,
+    /** 「长按页图 → 保存这一张到相册」，见 [savePageToGallery]。 */
+    private val gallery: GalleryRepo,
     private val settings: SettingsStore,
     /** 只是转发给 `DownloadScheduler`（它要 Context 去拿 WorkManager）。**是 application context**。 */
     private val appContext: Context,
@@ -575,6 +581,38 @@ class ReaderViewModel(
         super.onCleared()
     }
 
+    /**
+     * 长按页图 → 保存这一张原图到相册的结果。
+     *
+     * 用一个**局部**的一次性事件流回到页面去发提示（页面调 `LocalNotifier`）——
+     * ⚠️ 不新增第二个全局 notice 通道：`SettingsViewModel.notice` 的 KDoc 明写
+     * 「全 App 只开一份」。
+     */
+    private val _export = MutableSharedFlow<PageExport>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val export: SharedFlow<PageExport> = _export
+
+    /**
+     * 保存第 [index] 页的原图到系统相册。
+     *
+     * ⚠️ **走 [appScope]**：用户完全可能点完「保存」立刻返回上一页，`viewModelScope`
+     * 会在那一刻被取消。同 [flushProgress] 的理由，也同 `AppNotifier` KDoc 点过的
+     * 「点完立刻 onBack()」那一类动作。
+     *
+     * ⚠️ 工作场合模式的门禁在 [GalleryRepo] 里判 —— 那里是**唯一**的导出入口。
+     */
+    fun savePageToGallery(index: Int) {
+        val page = _state.value.pages.getOrNull(index) ?: return
+        val title = _state.value.album?.title.orEmpty()
+        appScope.launch {
+            // 现读一次模式，而不是用进门时的快照：用户可能在阅读途中切了显示级别
+            val mode = runCatching { settings.workMode.first() }.getOrDefault(WorkMode.OFF)
+            _export.emit(gallery.save(page, title, aid, mode))
+        }
+    }
+
     companion object {
         fun factory(
             container: AppContainer,
@@ -587,6 +625,7 @@ class ReaderViewModel(
                     detailRepo = container.detailRepo,
                     library = container.libraryRepo,
                     downloads = container.downloadRepo,
+                    gallery = container.galleryRepo,
                     settings = container.settings,
                     appContext = container.appContext,
                     appScope = container.appScope,

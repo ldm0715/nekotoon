@@ -559,7 +559,14 @@ fun AppNavHost(
         LocalWorkMode provides workMode,
         LocalLibraryIds provides libraryIds,
         // 底栏可见时页面要让出的高度。二级页没有底栏，那边是 0（见 CompositionLocal 的说明）。
-        LocalBottomBarOverlap provides if (atTabLevel) Sizes.NavBarOverlap else 0.dp,
+        //
+        // ⚠️ 阅读器是第三种：它在阅读器里**没有**底栏胶囊，但底部压着「信息行 + 底栏」两条
+        // 浮起面 —— 让位高度按那一摞算，否则提示条（`NoticeLayer` 也读这个值）会盖住进度条。
+        LocalBottomBarOverlap provides when {
+            atTabLevel -> Sizes.NavBarOverlap
+            currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
+            else -> 0.dp
+        },
         // 空态里那颗「去首页逛逛」。**两件事都要做，缺一不可**，同 `onBackToHome`：
         //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
         //   ② 把 tab 层切回首页。

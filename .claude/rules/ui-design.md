@@ -124,7 +124,9 @@
   半浓度的 `secondaryContainer` 压到 45% 透明后约 tone 95 / 彩度 7，与页面同色。
   颜色只能从「面」挪到「边」上。非玻璃档仍按本节的 `secondaryContainer` 实心走。
 - **底栏是浮层**，页面让出的高度走 `LocalBottomBarOverlap`（`Sizes.NavBarOverlap` = 76dp）；
-  二级页是 0。原因与接法见 `AppNav.kt` 的 `TabBar` / `BottomBarOverlap.kt`。
+  二级页是 0，**阅读器是 `Sizes.ReaderChromeOverlap` = 104dp**（它底部压着「信息行 + 底栏」
+  两条浮起面 —— 提示条也读这个值，只按底栏让位就会盖住进度条）。
+  原因与接法见 `AppNav.kt` 的 `TabBar` / `BottomBarOverlap.kt`。
 - **浮层类的玻璃面底下必须有内容可滚**：底栏是浮层（`LocalBottomBarOverlap` = 76dp）；
   顶栏的图标键、浮动操作条走玻璃壳。
 - 深色页面底**不用纯黑**（tone 6）。

@@ -21,6 +21,20 @@
     -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!--
+      「长按页图 → 保存这一张原图到系统相册」。
+
+      ⚠️ **`maxSdkVersion="28"` 是必须的**：Android 10（API 29）起走 `MediaStore` +
+      `RELATIVE_PATH` 写相册**不需要任何权限**，不设上限的话这条会跟着 Auto Backup
+      出现在新机的权限列表里，白让用户看见一条用不上的权限。
+
+      26–28 上确实要它（写公共 `Pictures/` 目录），所以阅读器里第一次保存时会弹一次
+      运行时申请；29+ 一次都不申请。这是本项目唯一需要运行时弹框的权限。
+    -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <application
         android:name=".App"
         android:allowBackup="true"

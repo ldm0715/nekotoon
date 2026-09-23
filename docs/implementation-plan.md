@@ -294,6 +294,8 @@ wnacgReader/
         │       │   │                         「本机是调试包」那一档要直说，否则用户只会反复重试）
         │       │   └── repo/              BrowseRepo（含 DetailRepo）· ReaderRepo
         │       │                          LibraryRepo · DownloadRepo
+        │       │                          GalleryRepo ★（长按页图 → 写进系统相册：
+        │       │                             三条字节源 + MediaStore/公共目录两分支 + 门禁）
         │       │                          UpdateRepo ★（打 GitHub Releases。**别和站点 OTA 混** ——
         │       │                             `AppConfig.VersionInfo` 是 wnacg 站点侧的，本文这条不是）
         │       │                          BackupPlan ★（导出与合并的**纯函数**：
@@ -395,6 +397,7 @@ wnacgReader/
         │           │                      ReaderBrightness ★（系统背光手势 + HUD）
         │           │                      ReaderOverlayText ★（页图上的文字 / 图标唯一入口）
         │           │                      AutoScroll ★（自动模式：纵向匀速 / 分页定时）
+        │           │                      PageActionSheet ★（长按页图弹出的动作面板）
         │           │                      ReaderSettingsSheet（阅读设置弹层）· PageImage（薄包装）
         │           │                      ZoomablePage ★（ZoomableBox / ZoomablePage / ZoomableSpread）
         │           │                      PageSpread · ImageAdjustMatrix（纯函数，有单测）
@@ -495,6 +498,9 @@ wnacgReader/
             ├── data/repo/FavoriteGroupsTest.kt    收藏分组的几个纯函数（计数 / 筛选 / 卡片角标）
             ├── data/repo/GithubReleaseTest.kt     release JSON → ReleaseInfo：挑 `.apk` asset
             │                                      （`.apk.sha256` 不算）、缺字段的兜底
+            ├── data/repo/GalleryRepoTest.kt       ⚠️ 导出到相册的三个纯函数（文件名 / magic bytes
+            │                                      判格式 / 工作场合门禁）—— 猜错不崩、只会让用户
+            │                                      看到一张打不开的图，正是最该钉住的那类
             ├── data/repo/ReaderPageTest.kt
             ├── data/update/UpdateVersionTest.kt   ⚠️ 版本比较的方向**两个方向都钉住** ——
             │                                      `isNewerVersion` 写反过一次，症状是永远查不出更新
@@ -750,6 +756,14 @@ GET {base}/?ctl=api&act={action}
 > 那一格让给新的自动模式开关）、**自动模式**（纵向匀速滚动 / 单页·双页定时翻页）。
 > ⚠️ 背光与设置页那个「亮度」（图片滤镜 `ImageAdjust.brightness`）是**两回事**，两个并存。
 > ⚠️ 手势的夺轴是 `frontend.md` §五 那条「只消费 DOWN」的**唯一窄例外**，别把它当范例扩大。
+>
+> 2026-09-23（见 [`changes/reader-page-export.md`](./changes/reader-page-export.md)）：
+> 加**长按页图 → 保存这一张原图到系统相册**。为此加了项目**第一个运行时权限**
+> （`WRITE_EXTERNAL_STORAGE`，带 `maxSdkVersion="28"` —— Android 10 起写相册零权限，
+> 所以 29+ 上系统会把这条**主动藏起来**）。
+> ⚠️ 工作场合门禁只有导出函数那一个入口能拦，`WorkSafeGuardTest` 覆盖不到；
+> ⚠️ 提示条在阅读器里要让位 `Sizes.ReaderChromeOverlap`（104dp），
+> 否则「已保存到相册」会压在进度条上。
 
 - 三种模式：**上下滚动**（`LazyColumn`）、**单页**、**双页**（都是 `HorizontalPager`），
   在阅读设置弹层里切换（`ReaderSettingsSheet`，底栏那一行只留进度条）；
@@ -794,6 +808,12 @@ GET {base}/?ctl=api&act={action}
   ⚠️ 方向不自己算 —— `reverseLayout` 已经把页序和屏幕左右对齐了
 - 顶栏：返回 / **自动滚动** / 收藏 / 下载（后两个与详情页共用同一对开关，
   `ui/common/AlbumActions.kt`）；**标题不在这里**，搬到了底栏上方的信息条
+- **长按页图 → 保存这一张原图到系统相册**（`data/repo/GalleryRepo.kt`）：
+  字节取本地副本 / Coil 磁盘缓存 / `downloadClient` 三条源，**一律 `page.url` 原图**；
+  API 29+ 写 `MediaStore`（零权限），26–28 写公共 `Pictures/NekoToon/` + `scanFile`。
+  ⚠️ **工作场合模式下禁掉**（`canExportToGallery(mode)` 是导出函数的必填参数）——
+  糊着马赛克时页面数据里存的仍是原图 URL，而 `WorkSafeGuardTest` 覆盖不到这条路径。
+  见 [`changes/reader-page-export.md`](./changes/reader-page-export.md)
 - 每页按 `w`/`h` 预分配占位，Coil 拿到精确尺寸后下采样
 - **不在加载路径上联网**：元数据只读本地库，只有用户点收藏 / 下载且本地缺失时才拉一次详情
 

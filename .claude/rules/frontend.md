@@ -92,6 +92,12 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 **标题渲染必须先过 `maskedTitle()`**，自由文本按 `freeTextSuppressed()` 整块收起。
 `WorkSafeGuardTest` 会扫源码：渲染 `xxx.title` 的文件必须调 `maskedTitle`。
 
+**要把东西导出到应用之外时**（保存到相册、分享…）同样要过门禁，形态是把 `WorkMode` 做成
+**必填参数**收进唯一的产出点（`canExportToGallery(mode)` / `ShareItems.shareItems(title, aid, mode)`）。
+⚠️ **`WorkSafeGuardTest` 覆盖不到这类路径** —— 它只扫 `AsyncImage` / `maskedTitle` /
+`freeTextSuppressed` / `diskCacheKey` 四条，而导出走的是页面数据本身（`ReaderPage.url` 之类）。
+**别指望新开一条导出路径时测试会变红**，门禁得自己写在产出点上，且只写一处。
+
 **`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定 —— 字体文件打包在 APK 里
 （`app/src/main/res/font/`，由 `artwork/build_font.py` 派生），系统的字体替换够不着它。
 ⚠️ 「请求系统字体族」那种做法（`FontFamily.SansSerif` 之类）**钉不住** —— OEM 的字体配置
@@ -112,7 +118,12 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 - **跨页的「动作」也走 `CompositionLocal`**：`LocalGoHome`（空态里「回首页」的唯一出口，
   语义 = 弹掉所有二级页 + 切到首页，provider 在 `AppNavHost` 顶层一处）。
 - **离开页面就该停的协程**用 `rememberCoroutineScope()`（探测、测速）；
-  **离开页面也必须跑完的**用 `container.appScope`（备份 / 恢复、阅读器最后一次进度落盘）。
+  **离开页面也必须跑完的**用 `container.appScope`（备份 / 恢复、阅读器最后一次进度落盘、
+  长按保存图片 —— 用户完全可能点完就返回）。
+- **一次性提示（提示条）只有一条通道**：页面侧用 `LocalNotifier`。VM 侧那套
+  `Notice` + `consumeNotice` **全 App 只在 `SettingsViewModel` 上开一份**（它的 KDoc 写着理由）——
+  别的 ViewModel 要发提示时优先在调用点判断；实在拿不到完成时刻，就在**自己的** VM 上开一条
+  `SharedFlow` 把结果交回页面，**不要再往 `AppNav` 加第二条全局通道**。
 - **「默认值」与「本次会话」分层**：阅读方式 / 阅读质量 / 翻页方向 / 自动滚动速度四项的
   **默认值**住在「设置 → 阅读设置」里，阅读器弹层（`ReaderSettingsSheet`）里改的**只活在
   `ReaderUiState` 里、退出阅读器即还原** —— `ReaderViewModel` 那四个 setter **不写 DataStore**。
@@ -145,6 +156,10 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
    而且**绝不消费 DOWN** —— 那一格里的单击要照常翻页。
    ⚠️ 这不是推翻第 1 条：第 1 条针对的是「永远挂着、无差别吃掉整块区域」的浮层屏障
    （`blockTouches()` 那种）。**别把这条例外扩大到别处** —— 浮层、页面外壳、列表本身仍然只消费 DOWN。
+8. **给 `detectTapGestures` 加 `onLongPress` 不会让单击变慢**（只有 `onDoubleTap` 会，约 300ms）。
+   但 `pointerInput` 的 key 不变时**闭包不会刷新**：长按 / 点击回调只要捕获了下标、实体这类会变的东西，
+   一律包一层 `rememberUpdatedState` —— 否则列表项复用之后，手势会作用在**上一个**元素上
+   （长按第 8 页、结果操作了第 1 页）。
 
 ---
 

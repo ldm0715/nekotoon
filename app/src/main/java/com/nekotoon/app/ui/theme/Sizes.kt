@@ -87,10 +87,27 @@ object Sizes {
      * 但代价是页面自己要让出这一段：滚动容器的底部 `contentPadding` 要加它，
      * 靠底的浮起件（多选操作条、下载页浮起舱）的底距也要加它，否则会被胶囊压住。
      *
-     * 由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发（二级页没有底栏，那边是 0），
+     * 由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发（别的二级页没有底栏，那边是 0；
+     * 阅读器底部压着的是另一摞浮起面，见 [ReaderChromeOverlap]），
      * 所以 `AlbumGrid` / `AlbumList` 这类两级页面共用的组件不用自己判断身处哪一层。
      */
     val NavBarOverlap = NavBarHeight + Spacing.md
+
+    /**
+     * 104dp：**阅读器**底部那一摞浮起面压在页图之上的高度。
+     *
+     * = 信息行 36（[IconRow] 20 是那一行里最高的子项 + [Spacing.sm] 上下各 8）
+     *   + 信息行与底栏之间 [Spacing.sm] 8
+     *   + 底栏 60（[ToolbarHeight] 48 + [Spacing.md] 12）。
+     *
+     * ⚠️ 它是**为提示条加的**：底栏胶囊那一档已经有 [NavBarOverlap]，而阅读器里压在最上面的
+     * 是「信息行 + 底栏」两条浮起面 —— 只按底栏让位的话，「已保存到相册」正好落在进度条上
+     * （阅读器里实测过）。同样由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发。
+     *
+     * ⚠️ 与 [NavBarOverlap] 一样是**算出来的常量**：改信息行或底栏的高度时这里要跟着改。
+     * 漏改的表现是提示条压住进度条；多让几 dp 只是提示条浮高一点，看不出来。
+     */
+    val ReaderChromeOverlap = IconRow + Spacing.sm * 2 + Spacing.sm + ToolbarHeight + Spacing.md
 
     /** 52dp：分组选择行的最小高度（弹层里的分组列表）。 */
     val ListRowMin = 52.dp

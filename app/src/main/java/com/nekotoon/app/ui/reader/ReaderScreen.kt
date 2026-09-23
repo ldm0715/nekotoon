@@ -1,8 +1,11 @@
 package com.nekotoon.app.ui.reader
 
 import android.app.Activity
+import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -54,11 +58,14 @@ import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.data.repo.needsLegacyWritePermission
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
@@ -118,6 +125,51 @@ fun ReaderScreen(
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
     val seek by viewModel.seek.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
+
+    // ---- 长按页图 → 保存这一张原图到相册 ----
+
+    val notify = LocalNotifier.current
+
+    // 导出结果 → 提示条。真正干活的协程在 ViewModel 的 `appScope` 上（用户可能点完保存
+    // 立刻返回上一页），页面这里只负责把结果念出来。
+    LaunchedEffect(viewModel) {
+        viewModel.export.collect { result ->
+            notify(
+                when (result) {
+                    PageExport.Saved -> "已保存到相册"
+                    PageExport.BlockedByWorkMode -> "工作场合模式下不可保存"
+                    is PageExport.Failed -> result.message
+                }
+            )
+        }
+    }
+
+    // ⚠️ 写公共目录只有 **API 26–28** 需要 `WRITE_EXTERNAL_STORAGE`（29+ 走 MediaStore 不要权限）。
+    // 只在「确实没授权」时才申请 —— 授权之后 `checkSelfPermission` 一直是通过的，
+    // 所以这个对话框正常情况下**一辈子只出现一次**；拒绝过的话下次还会再问一次，
+    // 这正是 Android 的通行行为（用户误点还能补救），不额外记状态。
+    val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<Int?>(null) }
+    val savePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val index = pendingSave
+        pendingSave = null
+        if (granted && index != null) {
+            viewModel.savePageToGallery(index)
+        } else if (!granted) {
+            notify("没有存储权限，无法保存")
+        }
+    }
+
+    val savePage: (Int) -> Unit = { index ->
+        if (needsLegacyWritePermission(context)) {
+            pendingSave = index
+            savePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            viewModel.savePageToGallery(index)
+        }
+    }
 
     // 切后台 / 被系统杀掉之前再落一次盘。防抖窗口是 500ms，光靠 onCleared 不够稳。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -207,6 +259,7 @@ fun ReaderScreen(
                 onToggleAutoScroll = { viewModel.setAutoScroll(!state.autoScroll) },
                 onAutoScrollStop = { viewModel.setAutoScroll(false) },
                 onAutoSpeedChange = viewModel::setAutoSpeed,
+                onSavePage = savePage,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onLongClickFavorite = { groupPickerOpen = true },
                 onAddDownload = viewModel::addToQueue,
@@ -249,6 +302,8 @@ private fun ReaderContent(
     onToggleAutoScroll: () -> Unit,
     onAutoScrollStop: () -> Unit,
     onAutoSpeedChange: (AutoSpeed) -> Unit,
+    /** 把第 N 页的原图存进系统相册。**权限已在这一层之外问过**。 */
+    onSavePage: (Int) -> Unit,
     onToggleFavorite: () -> Unit,
     onLongClickFavorite: () -> Unit,
     onAddDownload: () -> Unit,
@@ -259,6 +314,10 @@ private fun ReaderContent(
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+
+    // 长按页图弹出的是**哪一页**的动作面板（存页下标，`null` = 没开）。
+    // 与 `floating` 同理存下标而不是 `ReaderPage`：`onReload` 会整份换掉 `pages`。
+    var pageMenu by remember { mutableStateOf<Int?>(null) }
 
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
@@ -417,6 +476,7 @@ private fun ReaderContent(
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
+                    onLongPressPage = { pageMenu = it },
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
@@ -436,6 +496,7 @@ private fun ReaderContent(
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
+                    onLongPressPage = { pageMenu = it },
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -455,6 +516,7 @@ private fun ReaderContent(
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
+                    onLongPressPage = { pageMenu = it },
                     onPageChanged = onPageChanged,
                     onToggleChrome = { chromeVisible = !chromeVisible },
                     onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -485,6 +547,8 @@ private fun ReaderContent(
                         onClickCenter = { chromeVisible = !chromeVisible },
                         onZoomChanged = { z -> onZoomChanged(index, z) },
                         zoomEnabled = true,
+                        // 浮层是**同一页**的放大容器，长按弹的还是这一页
+                        onLongPress = { pageMenu = index },
                         onReload = onReload,
                     )
                 }
@@ -577,6 +641,19 @@ private fun ReaderContent(
             onDismiss = { showSettings = false },
         )
     }
+
+    // ⚠️ **先关面板再落库**：`ModalBottomSheet` 是独立 window，会盖住提示条 ——
+    // 不关的话「已保存到相册」根本看不见（`action-notice-feedback.md` 记过这条）。
+    pageMenu?.let { index ->
+        PageActionSheet(
+            pageNumber = pages.getOrNull(index)?.displayNumber ?: (index + 1),
+            onSave = {
+                pageMenu = null
+                onSavePage(index)
+            },
+            onDismiss = { pageMenu = null },
+        )
+    }
 }
 
 /**
@@ -603,6 +680,8 @@ private fun VerticalReader(
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
     onAutoScrollStop: () -> Unit,
+    /** 长按了某一页（参数是**页下标**）。 */
+    onLongPressPage: (Int) -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     /** 带上**列表下标**：[ReaderContent] 靠它知道该把哪一页浮起来。 */
@@ -679,6 +758,8 @@ private fun VerticalReader(
                 onZoomChanged = { onZoomChanged(position, it) },
                 zoomEnabled = zoomEnabled,
                 brightness = brightness,
+                // 纵向模式一屏就是一页，按在哪都算这一页
+                onLongPress = { onLongPressPage(position) },
                 onReload = onReload,
             )
         }
@@ -710,6 +791,8 @@ private fun PagedReader(
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
     onAutoScrollStop: () -> Unit,
+    /** 长按了某一页（参数是**页下标**）。 */
+    onLongPressPage: (Int) -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (ZoomState) -> Unit,
@@ -792,6 +875,8 @@ private fun PagedReader(
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
                     brightness = brightness,
+                    // 单页模式一屏就是一页
+                    onLongPress = { onLongPressPage(index) },
                     onReload = onReload,
                 )
             }
@@ -824,6 +909,8 @@ private fun DoubleReader(
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
     onAutoScrollStop: () -> Unit,
+    /** 长按了某一页（参数是**页下标**）。 */
+    onLongPressPage: (Int) -> Unit,
     onPageChanged: (Int) -> Unit,
     onToggleChrome: () -> Unit,
     onZoomChanged: (ZoomState) -> Unit,
@@ -903,6 +990,10 @@ private fun DoubleReader(
                 val zoom = remember { ZoomState() }
                 val stepForward = { pagerState.step(scope, +1, totalSpreads - 1) }
                 val stepBack = { pagerState.step(scope, -1, totalSpreads - 1) }
+                // 长按哪半张就存哪一页。左右与 `ZoomableSpread` 内部的取法同源：
+                // RTL 下**页号大的在左边**，所以屏幕左 = `second`。
+                val firstIndex = firstPageOfSpread(spread)
+                val secondIndex = secondPageOfSpread(spread, pages.size)
                 ZoomableSpread(
                     left = first,
                     right = second,
@@ -916,6 +1007,14 @@ private fun DoubleReader(
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
                     brightness = brightness,
+                    onLongPress = { fraction ->
+                        val target = if (fraction < 0.5f) {
+                            if (rtl) secondIndex else firstIndex
+                        } else {
+                            if (rtl) firstIndex else secondIndex
+                        }
+                        target?.let(onLongPressPage)
+                    },
                     onReload = onReload,
                 )
             }

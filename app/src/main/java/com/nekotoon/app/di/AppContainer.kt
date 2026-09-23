@@ -30,6 +30,7 @@ import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
+import com.nekotoon.app.data.repo.GalleryRepo
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.UpdateRepo
@@ -383,6 +384,19 @@ class AppContainer(context: Context) {
                 }
             }
         },
+    )
+
+    /**
+     * 「长按页图 → 保存这一张原图到系统相册」。
+     *
+     * 与 [downloadRepo] 共用同一套字节来源（本地副本 / Coil 磁盘缓存 / [downloadClient]），
+     * 但**写出目标**完全不同：下载写进专辑目录，导出写进系统相册，两者不互相污染。
+     */
+    val galleryRepo = GalleryRepo(
+        context = appContext,
+        store = { downloadLocation.store },
+        imageLoader = imageLoader,
+        client = downloadClient,
     )
 
     init {
