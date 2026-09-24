@@ -14,7 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.ui.common.CountPill
-import com.nekotoon.app.ui.common.CountPillButton
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -78,6 +78,10 @@ internal fun DownloadsSummaryBar(
     ) {
         // 权重挂在**包胶囊的 Box** 上，右边的入口作为非权重子项先按整行宽测完，
         // 长读数挤不瘪它（同 `ListToolbar`）。
+        //
+        // ⚠️ 这一组四颗胶囊**必须等高**（都走默认的 32dp）：它们是同一行里并排的一撮，
+        // 差 4dp 就看得出错位。字号那一档由 `PillContent` 统一压到 12sp，
+        // 所以它们虽然和工具条的图标键同为 32dp，块头并不会压过去。
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (empty) {
@@ -93,7 +97,7 @@ internal fun DownloadsSummaryBar(
         // 「这本已下完」的**角标**语义，挪到这里当导航是在一个定义过的字形上叠第二层意思；
         // 而工具条右端在这套件里的既有含义是「页内视图 / 模式动作」，
         // 一枚只有图标的键放在那儿会被读成「切到某个视图」。
-        CountPillButton(
+        PillButton(
             text = "已缓存",
             icon = Icons.AutoMirrored.Filled.ArrowForward,
             onClick = onGoCached,

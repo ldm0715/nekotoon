@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,7 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import com.nekotoon.app.ui.common.AppTextButton
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
@@ -114,7 +116,9 @@ fun TagBlock(
             val gapPx = with(density) { Spacing.sm.toPx() }
             val paddingPx = with(density) { Spacing.md.toPx() }
             val maxChipPx = with(density) { Sizes.ChipMaxWidth.toPx() }
-            val labelStyle = MaterialTheme.typography.labelLarge
+            // ⚠️ 和 `TagChip` 渲染时用的字号**必须同源** —— 这里量出来的宽度决定
+            // 每行放得下几个，对不上就会出现「量得下、排不下」的错位。
+            val labelStyle = MaterialTheme.typography.labelMedium
             val measurer = rememberTextMeasurer()
 
             /**
@@ -171,9 +175,12 @@ fun TagBlock(
                 ) {
                     // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
                     if (hasOverflow) {
-                        AppTextButton(onClick = { expanded = !expanded }) {
-                            Text(if (expanded) "收起" else "展开")
-                        }
+                        PillButton(
+                            text = if (expanded) "收起" else "展开",
+                            icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            onClick = { expanded = !expanded },
+                            height = Sizes.ChipSmall,
+                        )
                     }
                 }
 
@@ -202,7 +209,7 @@ fun TagBlock(
 }
 
 /**
- * 单个胶囊。骨架与 `SearchHistoryBlock.HistoryChip` 同源（`AppShapes.Chip` 圆角 +
+ * 单个胶囊。骨架与 `SearchHistoryBlock.HistoryChip` 同源（`AppShapes.Button` 胶囊 +
  * `labelLarge` 文字 + 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区），
  * 底与描边取**全 App 的「取值胶囊」**那一套 —— 见下方 `color` 处。
  *
@@ -232,13 +239,13 @@ private fun TagChip(
             .widthIn(max = Sizes.ChipMaxWidth)
             // 液态玻璃壳（它浮在详情页内容之上，没有独立源层）。
             .appGlass(
-                shape = AppShapes.Chip,
+                shape = AppShapes.Button,
                 bodyColor = MaterialTheme.colorScheme.cardContainer,
                 minDimension = Sizes.ChipHeight,
             )
-            .clip(AppShapes.Chip)
+            .clip(AppShapes.Button)
             .clickable(onClick = onClick),
-        shape = AppShapes.Chip,
+        shape = AppShapes.Button,
         // 底与描边取全 App「取值胶囊」那一套（同 `ListToolbar` 的筛选胶囊、
         // `SelectionCountPill`、`IconButtonSurface`）：`cardContainer` + `outlineVariant`。
         //
@@ -260,7 +267,7 @@ private fun TagChip(
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

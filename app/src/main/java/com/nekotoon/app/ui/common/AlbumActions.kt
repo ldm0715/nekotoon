@@ -3,10 +3,8 @@ package com.nekotoon.app.ui.common
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -28,12 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
-import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
 
@@ -117,7 +112,7 @@ internal const val BIG_ALBUM_PAGES = 200
  * ⚠️ [label] 要**跟着状态走**（「加入收藏」↔「取消收藏」、「加入下载」↔「已下载」），
  * 所以由调用方算好传进来，[RowActionBar] 自己不判断状态。
  *
- * ⚠️ **没有图标字段**：列表行尾的按钮不放图标，理由见 [RowActionBar]。
+ * ⚠️ **没有图标字段**：浏览列表这一处不放图标，理由见 [RowActionButton]。
  */
 data class RowAction(
     val label: String,
@@ -127,31 +122,13 @@ data class RowAction(
 )
 
 /**
- * 列表行尾的动作按钮行：最多两项，**各占一半列宽**、浅描边、无图标。
+ * 列表行尾的动作按钮行：最多两项、各占一半列宽，都走 [RowActionButton] 的浅描边档。
  *
- * ## 为什么是描边，不是实心
+ * 平分列宽靠 `weight(1f)` —— 不设权重时两颗按钮会缩成一小团挤在左边，右边空掉一大片。
+ * 描边而不是实心：一屏十几行各挂两颗实心药丸，会把强调色摊薄（理由见 `ui-design.md` 第四节）。
  *
- * 一屏十几行，每行两个 `secondaryContainer` 实心药丸 —— 加起来就是一片强调色，
- * 而这一行的主目的是「看」，两个动作都是附带的。描边没有填充，视觉重量低得多。
- *
- * ⚠️ **不要退回实心 tonal**（原来就是这样，一屏一片紫）；也**不要用无边框的文字按钮**
- * —— 那会让按钮的位置和边界都读不出来，用户第一眼找不到它们。
- *
- * ## 三处刻意压低它的存在感
- *
- * 1. **高度 [Sizes.ButtonRow]（32dp）**，不是 M3 默认的 40dp。
- * 2. **描边用 [lightButtonBorder]**（`outlineVariant`），不是默认的 `outline`。
- * 3. **不放图标** —— 「收藏 / 下载 / 分组」这三个词已经把意思说完了，
- *    图标只是又一份视觉重量。下载页那两个按钮**反过来**，必须留图标：
- *    那里图标本身带状态（▶ 还是 ⏸），两个字的标签分不出来。
- *
- * 主色实心（[PrimaryButton]）留给每行**唯一**那个主动作（下载页的「开始」、
- * 缓存页的「阅读」），不在这里。
- *
- * ## ⚠️ 多选态下一律不渲染
- *
- * 多选态下「点行 = 勾选」，整屏只该有一套操作。判断由调用方做
- * （[AlbumRow] 收到 `selected != null` 就不传 actions）。
+ * ⚠️ **多选态下一律不渲染** —— 那时「点行 = 勾选」，整屏只该有一套操作。
+ * 判断由调用方做（[AlbumRow] 收到 `selected != null` 就不传 actions）。
  */
 @Composable
 internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifier) {
@@ -162,32 +139,12 @@ internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         actions.forEach { action ->
-            SecondaryButton(
+            RowActionButton(
+                text = action.label,
                 onClick = action.onClick,
                 enabled = action.enabled,
-                // ⚠️ 必须传小它。列表行文字列约 239dp，两个按钮平分后各约 115.5dp：
-                //
-                //   115.5 − 内边距 − 留给标签的
-                //
-                // 默认的左右各 24dp 时只剩 67.5dp，四个汉字（约 70dp）会被省略号吞掉；
-                // **8dp 时剩 99.5dp**，四个字到 fontScale ≈1.5 都放得下。
-                contentPadding = PaddingValues(horizontal = Spacing.sm),
-                border = lightButtonBorder(),
-                // 平分整列宽。不设权重的话两个按钮会贴着内容缩成一小团挤在左边，
-                // 右边空掉一大片 —— 那一版试过，退了。
-                modifier = Modifier
-                    .weight(1f)
-                    .height(Sizes.ButtonRow),
-            ) {
-                Text(
-                    text = action.label,
-                    maxLines = 1,
-                    // `softWrap = false` 是冗余的（`maxLines = 1` 已经不让换行），
-                    // 但显式写出来，免得以后有人把 maxLines 放开时忘了这里也会跟着变。
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

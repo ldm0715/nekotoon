@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,12 +25,14 @@ import com.nekotoon.app.data.net.ProxyStatus
 import com.nekotoon.app.data.net.detectProxy
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DisabledCardAlpha
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,10 +98,13 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                             else -> "没有检测到代理"
                         },
                         action = {
-                            TextButton(
-                                onClick = { refreshKey++ },
+                            PillButton(
+                                text = "重新检测",
+                                icon = Icons.Filled.Refresh,
                                 enabled = enabled,
-                            ) { Text("重新检测") }
+                                onClick = { refreshKey++ },
+                                height = Sizes.ChipSmall,
+                            )
                         },
                     )
                     SettingsCard(SettingsCardPosition.MIDDLE) {

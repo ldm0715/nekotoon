@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,12 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
-import com.nekotoon.app.ui.common.AppTextButton
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
+import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidColor
 
 /** 折叠前最多摆几枚胶囊：超过它就把最后一个位子让给「+N」。与保留档位无关。 */
@@ -83,7 +86,12 @@ fun SearchHistoryBlock(
             title = "搜索历史",
             modifier = Modifier.padding(top = Spacing.lg),
             action = {
-                AppTextButton(onClick = onClearAll) { Text("清空") }
+                PillButton(
+                    text = "清空",
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = onClearAll,
+                    height = Sizes.ChipSmall,
+                )
             },
         )
 
@@ -131,8 +139,11 @@ fun SearchHistoryBlock(
 }
 
 /**
- * 单条历史胶囊。外壳照抄 `ListToolbar.FilterButton`（未选中态）：
- * `surfaceContainerLow` 底 + `AppShapes.Chip` 圆角 + `labelLarge` 文字。
+ * 单条历史胶囊。骨架与详情页 `TagChip`、工具条那颗 `FilterChip` 同源：
+ * `cardContainer` 底 + [AppShapes.Button] 胶囊 + `labelMedium` 文字。
+ *
+ * ⚠️ **底不能是 `surfaceContainerLow`** —— 那是内容卡那一档，深色主题下比这里暗一整档，
+ * 同一屏里会明显比别的取值胶囊发暗（`TagChip` 那边踩过）。
  *
  * ⚠️ 用**没有 `onClick` 的 `Surface`** 再自己挂 `combinedClickable` ——
  * M3 `Surface` 的 `onClick` 重载没有长按槽位，这是拿到长按的唯一途径。
@@ -162,22 +173,22 @@ private fun HistoryChip(
             .widthIn(max = Sizes.ChipMaxWidth)
             // 液态玻璃壳（浮在内容之上，没有独立源层）。
             .appGlass(
-                shape = AppShapes.Chip,
-                bodyColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = AppShapes.Button,
+                bodyColor = MaterialTheme.colorScheme.cardContainer,
                 minDimension = Sizes.ChipHeight,
             )
             // ⚠️ clip 必须在 combinedClickable **之前**：
             // Surface 的 shape 只画自己的底色，水波纹是 combinedClickable 的
             // indication 节点画在**自己的**节点边界内的 —— 不先裁的话，
             // 一个方角波纹会盖在圆角上。
-            .clip(AppShapes.Chip)
+            .clip(AppShapes.Button)
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = "删除这条搜索历史",
                 onLongClick = onLongClick,
             ),
-        shape = AppShapes.Chip,
-        color = glassSolidColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = AppShapes.Button,
+        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
         contentColor = if (muted) {
             MaterialTheme.colorScheme.onSurfaceVariant
         } else {
@@ -190,7 +201,7 @@ private fun HistoryChip(
         ) {
             Text(
                 text = term,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

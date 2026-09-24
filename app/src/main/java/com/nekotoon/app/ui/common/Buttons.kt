@@ -6,8 +6,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,10 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
@@ -45,17 +50,19 @@ import com.nekotoon.app.ui.theme.glassSolidColor
  * 完全无效，必须逐个调用点传 `shape`。包一层就不用记得这件事了。
  */
 
+/**
+ * 主色实心按钮。
+ *
+ * @param contentPadding 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
+ *   ⚠️ 窄容器里必须传小它 —— 列表行那一对按钮各只分到约 104dp，
+ *   24dp 两侧加 16dp 图标就吃掉 68dp，剩 36dp 放不下两个字，**文字会折成两行**。
+ *   那里传 [Spacing.md]。理由与 `TonalButton` 的同名参数一致。
+ */
 @Composable
 fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /**
-     * 默认是 M3 的 `ButtonDefaults.ContentPadding`（**左右各 24dp**）。
-     * ⚠️ 窄容器里必须传小它 —— 列表行那一对按钮各只分到约 104dp，
-     * 24dp 两侧加 16dp 图标就吃掉 68dp，剩 36dp 放不下两个字，**文字会折成两行**。
-     * 那里传 [Spacing.md]。理由与 `TonalButton` 的同名参数一致。
-     */
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -108,6 +115,64 @@ fun SecondaryButton(
 internal fun lightButtonBorder(): BorderStroke = ButtonDefaults
     .outlinedButtonBorder(enabled = true)
     .copy(brush = SolidColor(MaterialTheme.colorScheme.outlineVariant))
+
+/**
+ * **列表行尾**的动作按钮：胶囊、[Sizes.ButtonRow](32dp) 高、标签 `labelMedium`。
+ * 三处列表行共用（浏览列表 / 缓存页 / 下载页），形状与字号的理由见 `ui-design.md` 第四节。
+ *
+ * @param primary 主色实心。**每行至多一颗**（缓存页「阅读」、下载页「开始」）。
+ * @param icon 行内图标，只有缓存页 / 下载页传 —— 那里图标本身带状态（▶ 还是 ⏸）。
+ *   浏览列表不传：「收藏 / 下载 / 分组」三个词已经把意思说完了。
+ */
+@Composable
+fun RowActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    icon: ImageVector? = null,
+) {
+    val label: @Composable RowScope.() -> Unit = {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+            Spacer(Modifier.width(Spacing.xs))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    // 内边距固定 md：胶囊两端是半圆，8dp 会让标签贴到弧线上
+    val padding = PaddingValues(horizontal = Spacing.md)
+
+    if (primary) {
+        PrimaryButton(
+            onClick = onClick,
+            modifier = modifier.height(Sizes.ButtonRow),
+            enabled = enabled,
+            contentPadding = padding,
+            content = label,
+        )
+    } else {
+        SecondaryButton(
+            onClick = onClick,
+            modifier = modifier.height(Sizes.ButtonRow),
+            enabled = enabled,
+            contentPadding = padding,
+            border = lightButtonBorder(),
+            content = label,
+        )
+    }
+}
 
 /**
  * **实心但不用主色**的按钮：`secondaryContainer` 底 + `onSecondaryContainer` 字。

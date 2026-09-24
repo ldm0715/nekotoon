@@ -14,8 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.LineManager
 import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.RouteListItem
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
@@ -196,13 +195,15 @@ private fun ProbeButton(
             )
         }
 
-        else -> IconButton(onClick = onProbe) {
-            Icon(Icons.Filled.Refresh, contentDescription = description)
-        }
+        else -> IconButtonSurface(
+            icon = Icons.Filled.Refresh,
+            contentDescription = description,
+            onClick = onProbe,
+        )
     }
 }
 
-/** 与 `IconButton` 默认尺寸一致。三种状态共用，切换状态时按钮不发生位移。 */
+/** 与图标键的 48dp 触达槽一致。三种状态共用，切换状态时按钮不发生位移。 */
 private val BUTTON_SLOT = Modifier.size(48.dp)
 
 /**
@@ -232,15 +233,22 @@ private fun rememberCooldownSeconds(untilMs: Long): Int {
  * 「恢复默认」按钮，位于分组标题右侧、[ProbeButton] 左侧。
  * ⚠️ **始终显示**，已是默认值时置灰。不得改回条件显示：「按钮不存在」与「当前已是默认值」
  * 两种状态无法区分，且置灰本身即表达了当前处于默认值。
+ *
+ * 置灰那份由这里自己给（[IconButtonSurface] 只吃掉点击、不改色）。
  */
 @Composable
 private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(
-            imageVector = Icons.Outlined.RestartAlt,
-            contentDescription = description,
-        )
-    }
+    IconButtonSurface(
+        icon = Icons.Outlined.RestartAlt,
+        contentDescription = description,
+        onClick = onClick,
+        enabled = enabled,
+        iconTint = if (enabled) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
+    )
 }
 
 /**

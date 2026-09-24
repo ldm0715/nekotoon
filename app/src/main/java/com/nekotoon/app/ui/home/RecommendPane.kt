@@ -3,7 +3,6 @@ package com.nekotoon.app.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -31,7 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
 import com.nekotoon.app.ui.common.AlbumCard
-import com.nekotoon.app.ui.common.AppTextButton
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.Emphasis
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
@@ -181,22 +179,15 @@ private fun SectionRow(
                 //
                 // 尾部的箭头是**纯提示**：这个按钮不是展开，是跳走 ——
                 // 光一个「更多」，用户不知道点下去是就地展开还是换页。
-                AppTextButton(
+                //
+                // ⚠️ 不再需要 `contentPadding` 去消掉右侧内边距：`SectionHeader` 自带左右
+                // 16dp，胶囊的右缘自然落在页面的 16dp 竖线上。
+                PillButton(
+                    text = "更多",
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     onClick = onMore,
-                    // ⚠️ 右边那 12dp 必须去掉。`SectionHeader` 本身已经左右各 16dp，
-                    // 再叠一层按钮内边距，箭头的右缘会落在距屏幕 28dp 处 ——
-                    // 比下面卡片行的 16dp 多缩进一圈，看着就是不贴边。
-                    // 左边保留：那块是文字，本来就该离图标/文字有呼吸。
-                    contentPadding = PaddingValues(start = Spacing.md, end = 0.dp),
-                ) {
-                    Text("更多")
-                    Spacer(Modifier.width(Spacing.xs))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(Sizes.IconInline),
-                    )
-                }
+                    height = Sizes.ChipSmall,
+                )
             },
         )
 

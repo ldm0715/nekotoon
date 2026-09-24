@@ -6,7 +6,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.ReaderPageImage
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.imagesSuppressed
@@ -108,37 +108,22 @@ fun PreviewGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        // ⚠️ 可点的是**整个标题行**，不是右边那个小箭头 —— 箭头是个 24dp 的图标，
-        // 单戳它太小。`SectionTitle` 内部那个 `Text` 带 `weight(1f)`，所以整行通栏。
+        // ⚠️ 可点的**只有右边那颗胶囊**，标题行本身不再挂 `clickable` ——
+        // 「标签」那一块就是这么做的，同一页两个「展开」入口的点击范围得一致。
+        // 早先整行可点是因为右侧只有一个 24dp 的箭头（单戳它太小），现在胶囊自己
+        // 有文字标签、32dp 高、带 48dp 触达槽，不再需要整行兜底。
         SectionTitle(
             icon = Icons.Outlined.GridView,
             text = "内容预览",
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClickLabel = if (expanded) "收起内容预览" else "展开内容预览") {
-                    expanded = !expanded
-                },
+            modifier = Modifier.fillMaxWidth(),
             action = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 收起时把页数亮出来，否则一行「内容预览」看不出里面有什么
-                    if (!expanded) {
-                        Text(
-                            text = "共 $total 页",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                    }
-                    Icon(
-                        imageVector = if (expanded) {
-                            Icons.Filled.KeyboardArrowUp
-                        } else {
-                            Icons.Filled.KeyboardArrowDown
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                // 页数不在这里再报一遍 —— 上面那行「阅读」已经给了。
+                PillButton(
+                    text = if (expanded) "收起" else "展开",
+                    icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    onClick = { expanded = !expanded },
+                    height = Sizes.ChipSmall,
+                )
             },
         )
 

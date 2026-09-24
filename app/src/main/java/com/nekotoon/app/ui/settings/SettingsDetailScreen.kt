@@ -30,9 +30,7 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,11 +60,13 @@ import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
-import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.FilterChipButton
+import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.RowSubtitle
 import com.nekotoon.app.ui.common.SegmentOption
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
@@ -450,9 +450,11 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
             title = "液态玻璃",
             subtitle = "模糊底下的内容。Android 12 及以上支持模糊，13 起才有折射。",
             action = {
-                AppTextButton(onClick = viewModel::resetGlassStrength) {
-                    Text("恢复默认")
-                }
+                PillButton(
+                    text = "恢复默认",
+                    onClick = viewModel::resetGlassStrength,
+                    height = Sizes.ChipSmall,
+                )
             },
         )
         SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -562,11 +564,14 @@ private fun StyleSelectorBlock(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PaletteStyles.forEach { (style, label) ->
-                FilterChip(
+                // 走工具条那条取值胶囊的唯一路径（玻璃壳、48dp 槽、12sp 全都在里面），
+                // 只是不画下拉箭头 —— 这里是**值直接生效**，不弹层。
+                FilterChipButton(
+                    label = label,
                     selected = current == style,
                     onClick = { onSelect(style) },
                     enabled = enabled,
-                    label = { Text(label) },
+                    arrow = null,
                 )
             }
         }
@@ -772,18 +777,19 @@ private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
 /**
  * 顶栏的 ⓘ 按钮，点击打开对话框，承载**仅对排障有用、日常使用构成噪声**的说明。
+ *
+ * 走 [IconButtonSurface]（同 `AppTopBar` 的约定、同详情页顶栏那三枚）——
+ * 普通 `IconButton` 没有底，孤零零一枚图标浮在顶栏上。
  */
 @Composable
 internal fun HelpDialogButton(text: String) {
     var open by remember { mutableStateOf(false) }
 
-    IconButton(onClick = { open = true }) {
-        Icon(
-            imageVector = Icons.Filled.Info,
-            contentDescription = "说明",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    IconButtonSurface(
+        icon = Icons.Filled.Info,
+        contentDescription = "说明",
+        onClick = { open = true },
+    )
 
     if (open) {
         AlertDialog(

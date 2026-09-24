@@ -107,10 +107,14 @@ fun SelectionIconAction(
         size = Sizes.TouchTarget,
         iconSize = Sizes.IconBar,
         // 0.38 与设置行禁用态的文字同值（见 `ui-design.md` §三）
+        //
+        // 常规档用 `onSurfaceVariant` —— `IconButtonSurface` 的默认色，也是
+        // `QueueActionsMenu` 那一簇用的（两处 KDoc 都写着「位置和长相完全一致」，
+        // 那就得连图标色也一样）。
         iconTint = when {
             !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             emphasized -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         enabled = enabled,
     )
@@ -131,9 +135,12 @@ fun SelectionIconAction(
  * 两个形态接在同一个位置，换进换出时**两端锚点都不许动**：
  *
  * - 左侧「已选 N 项」胶囊与 [ListToolbar] 的筛选胶囊**同位置、同尺寸、同底**
- *   （16dp 起、32dp 高、[AppShapes.Chip] 圆角、`cardContainer` + `outlineVariant`）。
- *   这三个数抄自 `FilterChipDefaults`（`Height` = 32dp；文字左边距 = `FilterChipPadding`
- *   的 8dp + label 自己的 8dp），**M3 那边一改就得跟着重算**。
+ *   （16dp 起、32dp 高、[AppShapes.Button] 胶囊、`cardContainer` + `outlineVariant`）。
+ *   高度与底逐值对齐 M3 的 `FilterChipDefaults`（`Height` = 32dp），**M3 那边一改就得跟着重算**。
+ *   ⚠️ 唯独**文字左边距**对不齐：M3 chip 是 8dp + 8dp 的内边距（共 16dp），
+ *   本项目的小胶囊统一 12dp（见 `CountPill` 的 `PillContent`）。切换的那一瞬文字起点会挪
+ *   4dp，但两颗胶囊宽度本来就不同，看不出来。**别为了对齐把它单独改成 16dp** ——
+ *   那样它又会和下载页那条同槽位的读数胶囊差开。
  * - 右侧两枚走 [IconButtonSurface] —— 和平时那三个键**同一个件，一个参数都不用传**。
  * - 上 8dp、左右 16dp 由本组件自带，父容器必须**通栏**。
  *

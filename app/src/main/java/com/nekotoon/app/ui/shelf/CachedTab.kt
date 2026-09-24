@@ -6,13 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -24,8 +22,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,10 +49,8 @@ import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.lightButtonBorder
 import com.nekotoon.app.ui.common.MetaLine
-import com.nekotoon.app.ui.common.SecondaryButton
-import com.nekotoon.app.ui.common.PrimaryButton
+import com.nekotoon.app.ui.common.RowActionButton
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.maskedTitle
@@ -288,37 +282,22 @@ private fun CachedRow(
                         ),
                     )
 
-                    // 左边是这一行的**主动作**（主色实心，一屏里主色只出现在这里），
-                    // 右边是破坏性动作 —— 降权成浅描边，不再和主动作抢视觉重量。
-                    // 两个按钮平分列宽、各占一半、高度压在 [Sizes.ButtonRow]（同 `RowActionBar`）。
+                    // 左边是这一行的主动作（主色实心，一屏里主色只出现在这里），右边是
+                    // 破坏性动作，降权成浅描边。形态见 `RowActionButton`。
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        PrimaryButton(
+                        RowActionButton(
+                            text = "阅读",
                             onClick = onOpen,
-                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                            contentPadding = PaddingValues(horizontal = Spacing.md),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(Sizes.IconInline),
-                            )
-                            Spacer(Modifier.width(Spacing.xs))
-                            Text("阅读", maxLines = 1)
-                        }
-                        SecondaryButton(
+                            modifier = Modifier.weight(1f),
+                            primary = true,
+                            icon = Icons.Filled.PlayArrow,
+                        )
+                        RowActionButton(
+                            text = "删除",
                             onClick = onDelete,
-                            modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                            contentPadding = PaddingValues(horizontal = Spacing.sm),
-                            border = lightButtonBorder(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(Sizes.IconInline),
-                            )
-                            Spacer(Modifier.width(Spacing.xs))
-                            Text("删除", maxLines = 1)
-                        }
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.DeleteOutline,
+                        )
                     }
                 }
             }

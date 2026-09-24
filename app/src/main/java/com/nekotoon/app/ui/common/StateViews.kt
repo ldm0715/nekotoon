@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +37,18 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
 
+/**
+ * 整块加载态，走 M3 Expressive 的 loading indicator（形体在七种形状之间变形）。
+ * 全 App 的整屏 / 整块加载都从这里出。
+ *
+ * ⚠️ `LoadMoreRow` / `ReaderPageImage` / 测速那几个小转圈**不在其列** ——
+ * 它们是图内 / 行内的局部状态，尺寸小、位置紧。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+        LoadingIndicator()
     }
 }
 

@@ -28,10 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.AlbumViewMode
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
@@ -223,11 +225,13 @@ fun ListToolbar(
 }
 
 /**
- * 工具栏上的筛选按钮：M3 标准 [FilterChip]，**全 App 唯一一条筛选控件的路径**。
+ * 取值胶囊：M3 [FilterChip] + 玻璃壳，**全 App 唯一一条「取值 / 筛选」控件的路径**。
+ * 两处用它 —— [ListToolbar] 里那串（点开下拉弹层）与主题页的「配色风格」
+ * （值直接生效，所以传 `arrow = null`）。
  *
  * ⚠️ 这里曾经有个 `ChipButton`（自绘的实心胶囊）和它并列，靠 `FilterStyle` 开关二选一。
  * 2026-09-21 统一掉了 —— 同一个「筛选」在首页是透明底 + 描边、在书架是实心白底，
- * 是两副长相。**不要再加第二条路径。**
+ * 是两副长相。**不要再加第二条路径**：要新增用法就给这里加参数，别在页面里另画一颗。
  *
  * ## 不显式钉高度
  *
@@ -265,10 +269,15 @@ fun ListToolbar(
  * 玻璃关着时回落到改造前的样子：未选中 `cardContainer`、选中实心 `secondaryContainer`。
  */
 @Composable
-private fun FilterChipButton(
+internal fun FilterChipButton(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
+    /**
+     * 点开弹层的下拉箭头。**值直接生效、不弹层的**那颗（主题页的「配色风格」）传 `null`。
+     */
+    arrow: ImageVector? = Icons.Filled.KeyboardArrowDown,
 ) {
     // 液态玻璃画在**外层这个 `Box`** 上，**不画在 `FilterChip` 的 `modifier` 上**。
     //
@@ -281,9 +290,11 @@ private fun FilterChipButton(
     //   ② 48dp 的槽位改由外层 `Box` 的 MIS 提供，而它**必须写在 provider 之外** ——
     //      写进里面会读到 0.dp 一起失效（踩过：按钮会挤成一排）。
     //
-    // 形状取 `FilterChipDefaults.shape`（chip 自己的）而不是 `AppShapes.Chip`：玻璃面与
-    // chip 容器的圆角必须完全重合，差 2dp 就会在四角露出两层边。
-    val shape = FilterChipDefaults.shape
+    // 形状显式取 `AppShapes.Button`（**不是** `FilterChipDefaults.shape`）：全 App 的取值胶囊
+    // —— 筛选 chip、读数胶囊、搜索历史、详情页标签 —— 是同一副骨架，形状也得是同一个。
+    // ⚠️ 玻璃面与 chip 容器的圆角**必须完全重合**，差一点就会在四角露出一圈边，
+    // 所以下面两处只能引用同一个变量。
+    val shape = AppShapes.Button
     val glassOn = glassActive()
     // 体色：只有「**没开玻璃** + 选中」这一格用强调色容器（那正是改造前的样子）。
     // 玻璃模式下**两个态都是中性玻璃体** —— 选中改由下面那圈边表达。理由见类注释。
@@ -305,6 +316,8 @@ private fun FilterChipButton(
             FilterChip(
                 selected = selected,
                 onClick = onClick,
+                enabled = enabled,
+                shape = shape,
                 // 底一律由上面那层玻璃画，所以 chip 自己**两个态都不画容器** ——
                 // 少一层不透明的底，底下那层玻璃才有意义。关着玻璃时回落的也是
                 // `body` 那一档实心色，与改造前逐像素一致。
@@ -321,25 +334,30 @@ private fun FilterChipButton(
 
                     // 未选中：走通用规则（浅色下撤掉、深色下留着，理由见 `glassSolidBorder`）。
                     else -> glassSolidBorder(
-                        FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                        FilterChipDefaults.filterChipBorder(enabled = enabled, selected = selected),
                     )
                 },
                 label = {
                     // **不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
                     // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
                     // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
+                    //
+                    // ⚠️ 字号比 M3 chip 默认的 `labelLarge` 小一档：这一排左边是它、
+                    // 右边是三枚 32dp 的图标键，14sp 的文字配 32dp 胶囊，块头明显压过那几个键。
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
                 // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
-                // 开关型的 chip（下载页那种）不要照抄这个。
+                // 值直接生效的那种（主题页的「配色风格」）不画箭头，见参数说明。
                 trailingIcon = {
-                    Icon(imageVector = Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                    if (arrow != null) {
+                        Icon(imageVector = arrow, contentDescription = null)
+                    }
                 },
             )
         }

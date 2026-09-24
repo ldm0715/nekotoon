@@ -12,21 +12,29 @@ import androidx.compose.ui.unit.dp
  * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 20dp）。
  */
 object AppShapes {
-    /** 标签 / Chip。小元素不需要圆角。 */
+    /**
+     * 小圆角底（6dp）。**只给「一块带底色的矩形」用** —— 提示条、`Markdown` 的代码块底、
+     * 存储占用条、主题色板预览块、设置行的取值药丸。
+     *
+     * ⚠️ 按钮与小胶囊**不取它**，那些走 [Button]（胶囊形）。
+     */
     val Chip = RoundedCornerShape(6.dp)
 
     /** 封面图。比卡片圆角小一点，免得出血后在卡片内显得"圆得不一样"。 */
     val Cover = RoundedCornerShape(8.dp)
 
     /**
-     * 按钮 / 输入框。
+     * 按钮 / 小胶囊。**胶囊形**（两端各半圆）。
      *
-     * ⚠️ **和 [Chip] 同值（6dp）不是笔误。** 原来按钮是 10dp（也和输入框共用），
-     * 但一屏十几行的列表行尾各挂两个按钮时，10dp 的圆角加上 40dp 的高度看着太圆润，
-     * 把视觉焦点从封面和标题上抢走了。收到 6dp 之后它们读起来是一条横向的窄条。
-     * 元素够小的时候圆角本身也不该大 —— 同 [Chip] 的理由。
+     * 全 App 的按钮包装件（`PrimaryButton` 那几个）与所有能被点的小件
+     * （工具条筛选 chip、读数胶囊、搜索历史、详情页标签、列表行尾按钮、区块标题行的「更多 / 展开」）
+     * 都取它 —— 界面里「能被点的东西」只有这一种圆角。
+     *
+     * ⚠️ 曾经是 6dp（[Chip] 同值），理由是「一屏十几行的行尾按钮圆角一大就抢焦点」。
+     * 那条理由现在由**尺寸**承担（行尾按钮 32dp 高、标签 12sp），形状上就不该再分两套 ——
+     * 一屏里方角的按钮和半圆的胶囊混着，读起来是两种语言。
      */
-    val Button = RoundedCornerShape(6.dp)
+    val Button = RoundedCornerShape(percent = 50)
 
     /** 卡片。原来是 20dp。 */
     val Card = RoundedCornerShape(12.dp)
@@ -57,9 +65,12 @@ object AppShapes {
  * 它们的形状来自 `ButtonDefaults.shape`（`ShapeDefaults.Full`，一个胶囊），
  * 跟 `Shapes` 没关系。所以评审说的「描边胶囊按钮」改 `Shapes` 是改不掉的，
  * 必须走 [com.nekotoon.app.ui.common.PrimaryButton] 这类包装件。
+ *
+ * ⚠️ `extraSmall` 单独留在 [AppShapes.Chip]（6dp）：它那一档是 `OutlinedTextField`
+ * （搜索框 / 分组搜索框）—— 输入框是「一块能往里打字的矩形」，不跟着按钮走胶囊。
  */
 internal val M3Shapes = Shapes(
-    extraSmall = AppShapes.Button,
+    extraSmall = AppShapes.Chip,
     small = AppShapes.Chip,
     medium = AppShapes.Card,
     large = AppShapes.Button,

@@ -26,7 +26,8 @@
 
 - **控件上的图标只有四档**：行内 16 / 行首 20 / 工具栏 24 / 封面占位 32。
   空态**图形**不在四档里 —— 它是那一屏的主视觉，走 `EmptyArtwork` 64dp，见第七节。
-- 触达下限 `TouchTarget` 48dp；工具条 / 搜索条高 48dp；胶囊高 32dp；列表行尾按钮高 32dp。
+- 触达下限 `TouchTarget` 48dp；工具条 / 搜索条高 48dp；胶囊高 32dp（**标题行右侧那颗附件胶囊 28dp**）；
+  列表行尾按钮高 32dp（胶囊）。
 - 底栏胶囊 64dp；设置行最小高 64dp；分组选择行最小 52dp。
 - 设置行圆形图标底 40dp / 内部图标 22dp；设置行右侧当前值限宽 120dp。
 - 列表行缩略图宽 100dp（高 133dp）；详情页封面 126dp；首页横向卡片 140dp。
@@ -102,6 +103,12 @@
 - **边饰按短边等比缩放**（`GlassEdgeReference` = `Sizes.TouchTarget` = 48dp）：
   高光边 / 外阴影 / 内阴影在参照实现里是绝对尺寸，只有 ≥ 48dp 的面才原样用；
   更小的面（32dp 的图标键）必须把 `size` 传进 `minDimension`，否则会读成两个同心圆。
+- ⚠️ **整块玻璃必须先提升成一个图层再画**：`appGlass` 里那句 `graphicsLayer()` 打头，
+  **别删**。高光边 / 外阴影 / 内阴影是三个各自 `record()` 离屏层再合成的节点，
+  不提升的话——**滚动内容里的**玻璃件（工具条 chip、搜索历史、详情页标签、
+  区块标题行的「更多 / 展开」）在滑动过程中**边饰会消失、停下才回来**：
+  滚动时 Compose 平移的是已缓存的图层、不重跑绘制，那三条边饰不在被复用的那一层里。
+  固定不动的玻璃面（底栏 / 顶栏 / 浮起舱）本来不中招，多这一层只是常态开销。
 - **体色带一点配色**（`surfaceTint` 淡淡叠在中性底上）。玻璃是全 App 唯一会大面积铺开的面，
   用中性族槽位的话换「配色风格」它纹丝不动 —— 同 `SettingsValueBadge` 那条注释记的坑。
   用 `surfaceTint`（= 强调色）而**不是** `secondaryContainer`：后者是底栏「选中 tab」指示器的
@@ -142,6 +149,11 @@
   分组胶囊、Caution 横幅）。禁止 `surfaceVariant`（已让给卡片色）与任何中性族的**选中**槽位
   （被 `remapNeutrals` 钉死，不随配色风格变）。
   **列表行尾的动作按钮不算药丸** —— 一屏十几行各挂两个实心药丸会把强调色摊薄，见第四节。
+  ⚠️ **取值 chip 只有一条实现路径**：`ListToolbar.kt` 里的 `FilterChipButton`（internal）——
+    形状、玻璃壳、48dp 触达槽、12sp 标签、选中那圈细边全在它里面。页面里**不许再写裸
+    `FilterChip`**（M3 默认形状是 `shapes.small` = 6dp，而且没有玻璃壳）。它的**底一律
+    `cardContainer`**：`surfaceContainerLow` 是内容卡那一档，深色下比别处暗一整档
+    （详情页 `TagChip` 与搜索历史 `HistoryChip` 都栽过这一条）。
   ⚠️ **M3 组件自带一批不在我们梯子里的尺寸**（如 `FilterChipDefaults.IconSize` 是 **18dp**、
   `FilterChipDefaults.Height` 是 32dp）。要往这些组件里塞图标，**必须显式传
   `Modifier.size(Sizes.IconInline)`**，别让 18dp 这种值漏进界面 —— 它不是我们的四档之一。
@@ -165,12 +177,23 @@
 
 ## 三、卡片组件规范
 
-### 圆角 `AppShapes`（按元素尺寸拉开：越小越方）
+### 圆角 `AppShapes`
 
-`Chip` 6 · `Cover` 8 · `Button` 6 · `Card` 12 · `GroupCard` 28 · `Sheet` 20。
-映射到 M3：`extraSmall`=Button、`small`=Chip、`medium`=Card、`large`=Button、`extraLarge`=Sheet。
+`Chip` 6 · `Cover` 8 · **`Button`（胶囊，percent 50）** · `Card` 12 · `GroupCard` 28 · `Sheet` 20。
+映射到 M3：`extraSmall`=Chip、`small`=Chip、`medium`=Card、`large`=Button、`extraLarge`=Sheet。
+
+**`Button` 是「能被点的东西」唯一的形状**：全部按钮包装件（`PrimaryButton` / `SecondaryButton` /
+`TonalButton` / `AppTextButton` / `PageActionButton`）、列表行尾按钮、工具条筛选 chip、
+读数胶囊、多选计数、搜索历史、详情页标签、主题页的配色风格 chip、区块标题行的「更多 / 展开」
+—— 都是它。
+⚠️ 曾经它是 6dp（与 `Chip` 同值），理由是「一屏十几行的行尾按钮圆角一大就抢焦点」；
+那条理由现在由**尺寸**承担（行尾 32dp 高、标签 12sp），形状上不该再分两套 ——
+一屏里方角按钮与半圆胶囊混着，读起来是两种语言。
+
+⚠️ `Chip`(6dp) **不是给 chip 用的**，它只画不带手势的矩形底：提示条、`Markdown` 代码块底、
+存储占用条、主题色板预览块、设置行取值药丸、以及 `M3Shapes.extraSmall` 那一档
+（`OutlinedTextField` —— 输入框是「能往里打字的矩形」，不跟按钮走胶囊）。
 **内容卡 12dp 与设置分组卡 28dp 故意不同值，不要统一。**
-`Chip` 与 `Button` 同值也是刻意的 —— 一屏十几行的列表行尾各挂两个按钮，圆角一大就抢焦点。
 
 ### 作品网格卡 `AlbumCard`
 
@@ -216,7 +239,7 @@
   缩略图下方露出卡片底色。内容合计 120dp，**余下那 13dp 是留给系统字号放大的**，
   不要为了塞东西把它花掉。
 - 自上而下：标题（`bodyMedium` SemiBold，固定两行）→ 元信息一行
-  → 动作按钮（`SecondaryButton` 平分列宽；多选态不渲染）。
+  → 动作按钮（`RowActionButton` 平分列宽；多选态不渲染）。
 - **进度条不占内容流**：它挂在**卡片那一层**（`Box` + `align(BottomStart)` +
   `fillMaxWidth()`），横铺在底边上，**起点贴封面右缘**（`padding(start = ThumbRowTall)`）
   、右端铺到卡片右缘由圆角收口，有没有进度都不影响行高 ——
@@ -246,24 +269,36 @@
 ## 四、按钮组件规范
 
 - **M3 按钮的形状不受 `MaterialTheme.shapes` 控制**（取 `ButtonDefaults.shape` = 全圆胶囊），
-  一律走包装件，它们统一传 `AppShapes.Button`（10dp）：
+  一律走包装件，它们统一传 `AppShapes.Button`（**胶囊形**）：
   `PrimaryButton`（主色实心）· `SecondaryButton`（描边）· `TonalButton`（`secondaryContainer` 实心）·
-  `AppTextButton`（文字）。
+  `AppTextButton`（文字）。列表行尾那一对走下面的 `RowActionButton`，同样是胶囊。
 - 设置二级页的**提交型主动作**用 `PageActionButton`：**通栏、直接铺在页面背景上**。
   不得再用卡片包裹按钮（药丸悬在矩形卡里会形成视觉断层）。次级动作放分区头卡右侧。
 - **破坏性 / 中途取消用 `TonalButton`，不用描边** —— **设置页**上空心会被读成「不可点」。
   要更轻用 `AppTextButton`。
-- **列表行尾反过来**：一屏十几行，实心药丸会把强调色摊薄，所以次要动作（收藏 / 下载 /
-  删除）用 `SecondaryButton`，**平分列宽、标签居中**，且三处一起压低存在感：
-  高度 `Sizes.ButtonRow`(32dp) 而不是 M3 默认的 40dp、描边走 `lightButtonBorder()`
-  （`outlineVariant` 而不是 `outline`）、**不放图标**。
-  ⚠️ **别用无边框的文字按钮** —— 按钮的位置和边界都读不出来。
-  ⚠️ 下载页那两个按钮**例外，必须留图标**：那里图标本身带状态（▶ 还是 ⏸）。
-  主色实心 `PrimaryButton` 只留给每行**唯一**那个主动作（下载页的「开始」、缓存页的「阅读」）。
-- **窄容器必须传 `contentPadding = Spacing.md`**：默认 24dp 会让列表行内并排的两个按钮
-  文字折行或被省略号吞掉。
+- **列表行尾的一对按钮走 `RowActionButton`**（三处列表行共用：浏览列表 / 缓存页 / 下载页）：
+  **胶囊** `AppShapes.Button`、高 `Sizes.ButtonRow`(32dp)、标签 `labelMedium`(12sp)、
+  内边距 `Spacing.md`、**平分列宽**。
+  - ⚠️ 标签**比标题小一档**（标题 `bodyMedium` 14sp）。别改回 M3 默认的 `labelLarge` ——
+    同号时一屏十几行排下来，按钮和标题一样抢眼。
+  - ⚠️ 别用无边框的文字按钮 —— 按钮的位置和边界都读不出来。
+  - 图标只给下载页 / 缓存页（那里图标本身带状态，▶ 还是 ⏸）；**主色实心每行至多一颗**，
+    浏览列表那一对都走 `lightButtonBorder()`（一屏十几行，实心药丸会把强调色摊薄）。
 - 页内「添加一项」用 `SettingsActionRow` 放在列表卡最后一行（行首 20dp 朴素图标），
   不用悬在卡里的药丸按钮。
+- **区块标题行右侧的动作走 `PillButton`**（`ui/common/CountPill.kt`，与工具条读数胶囊同源）：
+  **胶囊** `AppShapes.Button`、`cardContainer` + `outlineVariant`、文字 + 可选尾随图标。
+  现在是首页的「更多 →」、详情页的「展开 / 收起」、搜索历史的「清空」、设置页的「恢复默认 /
+  重新检测」、下载页的「已缓存」。
+  - ⚠️ 挂在**标题行右边**时高度传 `Sizes.ChipSmall`(28dp)：那里没有等高的邻居，
+    32dp 的一颗带底胶囊会比左边的标题（`titleMedium` 16sp / `titleSmall` 14sp）还重。
+  - ⚠️ 展开 / 收起类**必须带箭头图标**（`ExpandMore` / `ExpandLess`），尺寸统一
+    `Sizes.IconInline`(16dp) —— 不许再出现「只有文字」的展开键，也不许箭头时 16 时 24。
+  - ⚠️ 它**不是**链接型的文字按钮：`AppTextButton` 留给对话按钮与错误态里的次级动作。
+- **小胶囊的字号与内边距全 App 只有一份**（`PillContent`）：`labelMedium`(12sp) + 12dp。
+  这一档同时管 `CountPill`（读数）、`PillButton`（动作）、以及**工具条上那颗 `FilterChip` 的标签**
+  —— `labelLarge`(14sp) 是 M3 的 chip 默认值，但配 32dp 的胶囊摆在一排 32dp 图标键旁边时，
+  块头会明显压过那几个键。高度则按「有没有等高的邻居」分 32 / 28（见上）。
 - **图标键走 `IconButtonSurface`，没有文字**：一枚图标坐在 `cardContainer` + `outlineVariant`
   的底上（同底栏胶囊、下载页浮起舱，**零阴影**）。形状**默认圆形** —— 这也是 M3 对图标键的
   定义（`IconButtonDefaults.shape` = `CircleShape`）；工具条上传 32dp、浮起舱传 48dp，只差尺寸。
@@ -317,7 +352,7 @@
 | `bodyMedium` | 14 / 20 | **作品标题**（网格卡与列表行，配 SemiBold）、行右侧当前值 |
 | `bodySmall` | 12 / 16 | 说明文字、次要信息、列表行的元信息行 |
 | `labelLarge` | 14 / 20 / Medium | 按钮、胶囊文字 |
-| `labelMedium` | 12 / 16 / Medium | 次要标签、底栏 tab 标签 |
+| `labelMedium` | 12 / 16 / Medium | 次要标签、底栏 tab 标签、**列表行尾按钮**、**小胶囊（读数 / 标题行动作 / 工具条 chip）** |
 | `labelSmall` | 11 / 16 / Medium | 角标、封面胶囊 |
 
 - **`letterSpacing` 全部归零**（界面是纯中文，M3 默认字距是为拉丁文调的）。
@@ -427,7 +462,8 @@
 
 ### 加载 `LoadingBox`
 
-纯居中转圈，无文案、无动作。
+M3 Expressive 的 loading indicator（形体会变形），居中、无文案、无动作。
+`LoadMoreRow` / `ReaderPageImage` / 测速那几个小转圈**不在其列** —— 它们是图内、行内的局部状态。
 
 ### 空列表上的工具条
 

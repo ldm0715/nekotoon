@@ -73,6 +73,15 @@ object Sizes {
     val ChipHeight = 32.dp
 
     /**
+     * 28dp：**区块标题行右侧**那颗附件胶囊的高度（`PillButton(height = Sizes.ChipSmall)`）。
+     *
+     * ⚠️ 不是 [ChipHeight] 的替代品，两者按「有没有等高的邻居」分：**和别的控件并排**的
+     * （工具条那一排、下载页顶部那行、许可页的设置行）用 32dp —— 差 4dp 就看得出错位；
+     * 挂**标题行右边**的（没有邻居）用 28dp，否则一颗带底的胶囊比左边的标题还重。
+     */
+    val ChipSmall = 28.dp
+
+    /**
      * 64dp：底栏那个**浮动胶囊**的高度。取自 AVBox（它的外条 64dp、内部再留 4dp）。
      *
      * ⚠️ 比 M3 `NavigationBar` 默认的 **80dp 矮**，这是有意的：胶囊形态本身已经

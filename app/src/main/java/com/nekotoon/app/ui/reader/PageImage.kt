@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,7 +12,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.ReaderPageImage
+import com.nekotoon.app.ui.common.SecondaryButton
 
 /**
  * 阅读器的一整页图，**带同一条 URL 的失败重试**。
@@ -91,10 +92,12 @@ private fun PageLoadFailed(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
         )
-        TextButton(onClick = onRetry) { Text("重试") }
+        // 主次分工同全 App 的错误态（`StateViews.ErrorBox`）：主要的那个走描边按钮，
+        // 次要的走文字按钮 —— 别在这里另起一套裸 `TextButton`。
+        SecondaryButton(onClick = onRetry) { Text("重试") }
         // 离线模式不重试：本地副本不在就是不在，重拉页列表也没意义
         if (!offline) {
-            TextButton(onClick = onReload) { Text("重新加载整本") }
+            AppTextButton(onClick = onReload) { Text("重新加载整本") }
         }
     }
 }

@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.nekotoon.app.R
 import com.nekotoon.app.ui.common.AppTopBar
-import com.nekotoon.app.ui.common.CountPillButton
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.RowSubtitle
 import com.nekotoon.app.ui.common.RowTitle
 import com.nekotoon.app.ui.common.SettingsCard
@@ -134,7 +134,7 @@ fun LicenseSection(onBack: () -> Unit) {
  * 一组「标题卡 +（可选的）附带内容卡」。
  *
  * 点标题行右端那枚胶囊开合协议全文。**整行不可点** —— 触达区只留在胶囊上
- * （[CountPillButton] 自己带 48dp 的槽位），免得点标题也展开、把「标题」读成一个开关。
+ * （[PillButton] 自己带 48dp 的槽位），免得点标题也展开、把「标题」读成一个开关。
  *
  * 卡片 `position` 只看有没有附带内容卡，**不随展开状态变**：标题卡无论如何都在，
  * 所以展开时不会出现圆角在 28dp / 4dp 之间跳一下。
@@ -156,7 +156,7 @@ private fun LicenseGroup(
             Column(modifier = Modifier.weight(1f)) {
                 RowTitle(title = title, enabled = true)
             }
-            CountPillButton(
+            PillButton(
                 text = licenseName,
                 icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 onClick = { expanded = !expanded },

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,13 +55,12 @@ import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.lightButtonBorder
-import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
+import com.nekotoon.app.ui.common.RowActionButton
 import com.nekotoon.app.ui.common.SelectionAction
 import com.nekotoon.app.ui.common.SelectionActionBar
 import com.nekotoon.app.ui.common.SelectionToolbar
@@ -478,50 +476,25 @@ private fun DownloadRow(
 
                     // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
                     if (!selecting) {
-                        // 两个按钮走**两套**样式，但都平分列宽、各占一半：
-                        //
-                        // - 左边那个是这一行的主动作，用填充的主色。图标跟着状态走 ——
-                        //   在跑的给 ⏸（按下去是暂停），等着的给 ▶（按下去是开始）。
-                        //   只靠「暂停 / 开始」两个字区分，扫一眼分不出这行在不在跑。
-                        // - 右边是删除，是个**破坏性**动作，降权成描边 —— 一屏十几行
-                        //   各挂两个实心药丸，加起来就是一片强调色，会把它自己摊薄。
-                        //   和底部多选那一对（`SelectionActions`）是同一套分工。
+                        // 左边是主动作（主色实心 + 跟随状态的 ▶/⏸），右边删除降权成浅描边。
+                        // 形态见 `RowActionButton`。
                         val running = item.status == DownloadStatus.RUNNING ||
                             item.status == DownloadStatus.QUEUED
 
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            PrimaryButton(
+                            RowActionButton(
+                                text = if (running) "暂停" else "开始",
                                 onClick = if (running) onPause else onStart,
-                                modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                                contentPadding = PaddingValues(horizontal = Spacing.md),
-                            ) {
-                                Icon(
-                                    imageVector = if (running) {
-                                        Icons.Filled.Pause
-                                    } else {
-                                        Icons.Filled.PlayArrow
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(Sizes.IconInline),
-                                )
-                                Spacer(Modifier.width(Spacing.xs))
-                                Text(if (running) "暂停" else "开始", maxLines = 1)
-                            }
-
-                            SecondaryButton(
+                                modifier = Modifier.weight(1f),
+                                primary = true,
+                                icon = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            )
+                            RowActionButton(
+                                text = "删除",
                                 onClick = onDelete,
-                                modifier = Modifier.weight(1f).height(Sizes.ButtonRow),
-                                contentPadding = PaddingValues(horizontal = Spacing.sm),
-                                border = lightButtonBorder(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(Sizes.IconInline),
-                                )
-                                Spacer(Modifier.width(Spacing.xs))
-                                Text("删除", maxLines = 1)
-                            }
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Outlined.DeleteOutline,
+                            )
                         }
                     }
                 }

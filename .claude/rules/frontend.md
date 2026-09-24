@@ -49,7 +49,8 @@ rg '^import androidx\.compose\.material\.(ripple|pullrefresh)' app/src
 alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版本区间。
 
 已接受的实验 API：`ExperimentalMaterial3ExpressiveApi`（页面转场的 `motionScheme`、
-`CapsuleSegmentedButton` 依赖的 `ToggleButton`）。新增实验 API 前先确认没有稳定替代。
+`CapsuleSegmentedButton` 依赖的 `ToggleButton`、`LoadingBox` 的 `LoadingIndicator`）。
+新增实验 API 前先确认没有稳定替代。
 
 ---
 
@@ -79,12 +80,13 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `ReaderPageImage` | **所有页图**。失败退避重试 + 等待提示 |
 | `AlbumCard` / `AlbumRow` | 网格卡 / 列表行 |
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
-| `Buttons.kt` | 全部按钮 |
+| `Buttons.kt` | 全部按钮（列表行尾那一对走 `RowActionButton`：胶囊 + 12sp，三处列表行共用） |
+| `CountPill.kt` | **全部小胶囊**：`CountPill`（读数，不可点）/ `PillButton`（可点：区块标题行右侧的「更多 / 展开 / 清空 / 恢复默认」、许可页展开） |
 | `StateViews.kt` | **全部空态 / 错误态 / 加载态**（`EmptyBox` / `ErrorBox` / `LoadingBox`） |
 | `Errors.kt` | 异常 → 文案的唯一转换点（`toUiError()`，两层表述见 `ui-design.md` 第七节） |
 | `MarkdownBody` | **全部 Markdown 渲染**（`ui/common/Markdown.kt`）。⚠️ 别引成套的 Compose 渲染库 —— 它们自带一套字号与块级排版，与「`AppTypography` 是全 App 唯一的字号来源」直接冲突 |
 | `AppTopBar` | 全部二级页顶栏 |
-| `ListToolbar` | 全部列表工具条（分类 / 排行 / 搜索 / 书架四处共用），**也是全部筛选控件的唯一入口** —— `FilterChipButton` 是私有的，要加筛选维度只能往这个组件里加，不许在页面里另画一排 chip。左侧那排取值 chip 是**一串** `filters: List<ToolbarFilter>`：搜索页传两枚（类型 / 语言，条件相乘），其余各一枚 |
+| `ListToolbar` | 全部列表工具条（分类 / 排行 / 搜索 / 书架四处共用），**也是取值 chip 的唯一实现** —— `FilterChipButton` 是 internal 的，要加用法（如主题页「配色风格」那颗）就给它加参数，不许在页面里另画一颗 chip。左侧那排取值 chip 是**一串** `filters: List<ToolbarFilter>`：搜索页传两枚（类型 / 语言，条件相乘），其余各一枚 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
 | `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
