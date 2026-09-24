@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -22,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.LockCredential
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.PATTERN_MIN_DOTS
@@ -40,6 +40,7 @@ import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsOptionRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.settingsCardPosition
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -261,7 +262,7 @@ fun LockSetupScreen(
 
                 // 提示区固定高度：有无错误时高度一致，否则出错时整块内容会跳动
                 Column(
-                    modifier = Modifier.height(56.dp),
+                    modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (verifying) {

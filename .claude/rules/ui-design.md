@@ -36,6 +36,9 @@
 - 图标键（`ui/common/Buttons.kt` 的 `IconButtonSurface`）：**圆形**，工具条上 32dp 直径
   （取 `ChipHeight`）、浮起舱里 48dp（取 `TouchTarget`）；两者的底与描边同源，浮起面的描边 1dp。
   （圆形是 M3 对图标键的定义 —— `IconButtonDefaults.shape` 就是 `CircleShape`。）
+- 锁屏的**圆盘**（`ui/lock` 的 `LockDisc`）：数字键与「重试指纹」64dp；九宫格九点 40dp ——
+  九点铺在 300dp 的盘上，同尺寸会让九个盘连成一张网、连线反而看不见。数字键盘**一格按屏宽
+  平分**、圆盘在格心（格取正方形，横竖才用得上同一个间距）。
 - 列表工具条：32dp 的控件在 48dp 的行里居中，**上下各留 16dp** —— 上面 8dp 在工具条自己
   （`ListToolbar` 的 `padding(top = sm)`），下面 8dp 在列表的顶部 `contentPadding` 里。
   ⚠️ 两边分着给，别把下面那 8dp 也挪进工具条：那样内容会被**永久**推下去 8dp，而不是
@@ -91,6 +94,11 @@
 - 三种落法：**有源层**（真模糊，玻璃底下必须压着会滚动的内容）／**空源层**（玻璃壳，
   浮在已处理过的内容上的小件走这条）／**开关关着或 Android 12 以下**（退回 `bodyColor`
   不透明那一档，也就是改造前的观感）。
+- **锁屏那几个圆盘也走空源层**（数字键 / 九点 / 重试指纹，`ui/lock` 的 `LockDisc`）：
+  那一屏底下只有页面底色、没有可模糊的内容，玻璃的观感全来自体色 / 高光边 / 内外阴影 ——
+  正是「玻璃壳」这一档的用途。九点因此从 `Canvas` 搬到了组合层（玻璃是修饰符，画不进
+  `Canvas`），连线仍留在 `Canvas` 里当第一个孩子。⚠️ 密码那排 12dp 的小圆点**不上玻璃**：
+  边饰缩放的下限是 0.5，那么小的面上会读成两个同心圆。
 - ⚠️ **空源层只跑 `blur()`**：`vibrancy()` 会给 `blur()` 铺好一个已存在的 `renderEffect`，
   于是 `blur()` 走 `edgeTreatment != Clamp || renderEffect != null` 那一支，把 **`padding`
   撑成模糊半径**（默认 20dp）。而 `padding` 决定源层被放大到「节点 + 2×padding」再整体画出来 ——
@@ -308,12 +316,12 @@
   反过来外层会把整棵子树钉死在 `size` 上，槽位就没了。
 - 视觉尺寸小于 48dp 的可点元素必须把触达区撑到 48dp（做法见上一条）。
 - **分段控件走 `CapsuleSegmentedButton`**（`ui/common/SegmentedButton.kt`）—— 阅读设置弹层里那三行
-  （阅读方式 / 阅读质量 / 翻页方向）与设置页「阅读设置」那三行是**同一个控件**（那边叫 `ChoiceBlock`）。
+  （阅读方式 / 阅读质量 / 翻页方向）、设置页「阅读设置」那三行（那边叫 `ChoiceBlock`）、
+  锁屏的「指纹 / 密码」二选一是**同一个控件**。
   ⚠️ **不要用 M3 原生的 `SegmentedButton`**：它 `icon` 槽位默认画一个选中对勾
   （`SegmentedButtonDefaults.Icon(selected)`），而且那个槽位的宽度是**无条件保留**的
   （M3 布局里 `IconSize + IconSpacing`）—— 传 `icon = {}` 只是去掉对勾，**文字不会回到正中**，
   标签一长（「从左往右」）就明显偏左。阅读设置弹层踩过这一次。
-  `LockScreen` 的解锁方式二选一仍在用 M3 那个。
 - **多选态的批量操作靠右下浮起，两种形态按「动作数量 × 标签长度」选，别互相统一**：
   - **竖排图标圆钮簇**（`SelectionActionCluster` + `SelectionIconAction`，书架在用）：
     一列 48dp 圆钮，右 16 / 离底 12 + `LocalBottomBarOverlap`，底与描边同 `IconButtonSurface`。

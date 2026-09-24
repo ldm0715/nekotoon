@@ -1,9 +1,15 @@
 package com.nekotoon.app.ui.lock
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -13,24 +19,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.extendPattern
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassSolidBorder
 import kotlin.math.min
 
+/** 每边的点数。九宫格就是它自己乘自己。 */
+private const val DOTS_PER_SIDE = 3
+
 /**
- * 九宫格手势锁：3×3 圆点，按住拖过去连成一条线。
+ * 九宫格手势锁：3×3 圆盘，按住拖过去连成一条线。
+ *
+ * 盘与数字键盘的键同一个形态（[LockDisc]，玻璃开着时也是玻璃壳），只是**小两档**：
+ * 九点铺在 300dp 的盘上，同尺寸会让它们连成一张网，连线反而看不见。
+ *
+ * ## 连线在 `Canvas`，圆盘在组合层
+ *
+ * 玻璃是修饰符（`Modifier.appGlass`），画不进 `Canvas` —— 所以只有**线**留在 Canvas 里
+ * （它是第一个孩子，永远压在盘下面，盘因而永远是完整的圆），九个盘走 [LockDisc]。
+ * 两层都按 `fillMaxSize()` 铺满同一个 `Box`，格心自然对齐（见 [dotCenters]）。
  *
  * ## 跟手，所以不用 `detectDragGestures`
  *
  * `detectDragGestures` 也要先过 touch slop 才回调，而手势锁**按下就要亮起那个点** ——
  * 用户期待的是「手指一碰它就选中」。所以这里自己写 `awaitEachGesture` 循环，
- * 每次指针移动都做一次命中判定。
+ * 每次指针移动都做一次命中判定。手势挂在整个 `Box` 上，九个盘自己不挂。
  *
  * ## ⚠️ 路径存在**本地**，不从参数读
  *
@@ -57,20 +78,16 @@ fun PatternLock(
     // 手指当前位置，只为了画「从最后一个点拖出来的那条线」。抬手后置空。
     var cursor by remember { mutableStateOf<Offset?>(null) }
 
-    val dotColor = MaterialTheme.colorScheme.outline
     val activeColor = MaterialTheme.colorScheme.primary
-    val dotRadius = 10.dp
-    val activeRadius = 15.dp
-    val lineWidth = 4.dp
 
     // 命中判定的宽容度：取**最近**的点，且在 0.45 个格子的距离内。
     // 太紧会点不准，太松会让相邻两点之间的死区消失、滑过去就误连。
     val hitRatio = 0.45f
 
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 320.dp)
+            .widthIn(max = Sizes.LockContentWidth)
             .aspectRatio(1f)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -109,46 +126,75 @@ fun PatternLock(
                 }
             },
     ) {
-        val centers = dotCenters(IntSize(size.width.toInt(), size.height.toInt()))
+        Canvas(Modifier.fillMaxSize()) {
+            val centers = dotCenters(IntSize(size.width.toInt(), size.height.toInt()))
+            val lineWidth = Sizes.PatternLine.toPx()
 
-        // 线画在点下面：先画线再画点，点就永远是完整的圆
-        path.zipWithNext { a, b ->
-            drawLine(
-                color = activeColor,
-                start = centers[a],
-                end = centers[b],
-                strokeWidth = lineWidth.toPx(),
-                cap = StrokeCap.Round,
-            )
-        }
-        // 从最后一个点拖到手指的实况线
-        path.lastOrNull()?.let { last ->
-            cursor?.let { pos ->
+            path.zipWithNext { a, b ->
                 drawLine(
                     color = activeColor,
-                    start = centers[last],
-                    end = pos,
-                    strokeWidth = lineWidth.toPx(),
+                    start = centers[a],
+                    end = centers[b],
+                    strokeWidth = lineWidth,
                     cap = StrokeCap.Round,
                 )
             }
+            // 从最后一个点拖到手指的实况线
+            path.lastOrNull()?.let { last ->
+                cursor?.let { pos ->
+                    drawLine(
+                        color = activeColor,
+                        start = centers[last],
+                        end = pos,
+                        strokeWidth = lineWidth,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
         }
 
-        centers.forEachIndexed { index, center ->
-            val on = index in path
-            if (on) {
-                drawCircle(color = activeColor.copy(alpha = 0.18f), radius = activeRadius.toPx() * 1.5f, center = center)
-                drawCircle(color = activeColor, radius = activeRadius.toPx(), center = center)
-            } else {
-                drawCircle(
-                    color = dotColor,
-                    radius = dotRadius.toPx(),
-                    center = center,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
+        Column(Modifier.fillMaxSize()) {
+            repeat(DOTS_PER_SIDE) { row ->
+                Row(Modifier.weight(1f)) {
+                    repeat(DOTS_PER_SIDE) { col ->
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PatternDotView(on = (row * DOTS_PER_SIDE + col) in path)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * 一格。**只有显示，没有手势**（手势挂在外层整块上）。
+ *
+ * 连上的那一格：**没开玻璃时填主色实心**（改造前的样子），**开着玻璃时只画一圈主色细边** ——
+ * 玻璃体一填色就成了不透明块，不是玻璃了，而「把色填淡」在浅色主题下做不到
+ * （半浓度的主色压到 45% 后与页面同色）。同 `FilterChipButton` 的选中断。
+ */
+@Composable
+private fun PatternDotView(on: Boolean) {
+    val glassOn = glassActive()
+    LockDisc(
+        size = Sizes.PatternDot,
+        bodyColor = if (on && !glassOn) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.cardContainer
+        },
+        border = when {
+            on && glassOn -> BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.primary)
+            on -> null
+            else -> glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            )
+        },
+    )
 }
 
 /** 九个点的中心。格子的中心，不是格子的左上角。 */

@@ -1,9 +1,7 @@
 package com.nekotoon.app.ui.lock
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,15 +10,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,14 +25,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withStateAtLeast
 import com.nekotoon.app.data.prefs.LockCredential
 import com.nekotoon.app.data.prefs.LockMethod
+import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.SegmentOption
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
@@ -53,11 +48,20 @@ private enum class UnlockMode { BIOMETRIC, CREDENTIAL }
  * **自己不铺底色、也不挡触摸**，这两件事由 [AppLockGate] 通过 `modifier` 传进来 ——
  * 它才知道底下有没有东西。单独复用本屏时必须自己补上这两样。
  *
+ * ## 版式跟着空态 / 错误态的那副骨架
+ *
+ * **图形（64dp）→ 主句 → 说明 → 内容**，同 `StateLayout`（见 `ui-design.md` 第七节）：
+ * 这一屏本来就是「整屏居中一块内容」。宽度上限 [Sizes.LockContentWidth] 由分段控件、
+ * 数字键盘、九宫格三处共用，它们不会各宽一截。
+ *
  * ## 指纹和主凭据是**平级的两个选项**，可随时切换
  *
  * 同时设了指纹和密码时，顶上给一个分段控件让用户自己选走哪条 —— 不是
  * 「先弹指纹、失败了再退回密码」那种隐式顺序。两条路**任一通过就进**，
  * 不做两步验证：这是个「锁」，不是「二次确认」。
+ *
+ * 分段控件走全 App 唯一那条实现（`ui/common/SegmentedButton.kt` 的
+ * `CapsuleSegmentedButton`），同设置页那几行。
  *
  * **默认停在指纹那一侧**（开了指纹时），用户点了分段控件才改。
  *
@@ -138,16 +142,14 @@ fun LockScreen(
             imageVector = Icons.Outlined.Lock,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.size(Sizes.EmptyArtwork),
         )
         Spacer(Modifier.height(Spacing.md))
         Text(
-            text = if (mode == UnlockMode.BIOMETRIC) {
-                "验证指纹以进入"
-            } else if (usePattern) {
-                "绘制解锁手势"
-            } else {
-                "输入启动密码"
+            text = when {
+                mode == UnlockMode.BIOMETRIC -> "验证指纹以进入"
+                usePattern -> "绘制解锁手势"
+                else -> "输入启动密码"
             },
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
@@ -157,29 +159,25 @@ fun LockScreen(
 
         // 两条路都在时才给选择器。只有一条路时摆一个只有一个选项的分段控件很蠢。
         if (canUseBiometric) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().widthIn(max = 260.dp)) {
-                SegmentedButton(
-                    selected = mode == UnlockMode.BIOMETRIC,
-                    onClick = {
-                        biometricHint = null
-                        picked = UnlockMode.BIOMETRIC
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    label = { Text("指纹") },
-                )
-                SegmentedButton(
-                    selected = mode == UnlockMode.CREDENTIAL,
-                    onClick = { picked = UnlockMode.CREDENTIAL },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    label = { Text(credentialLabel) },
-                )
-            }
+            CapsuleSegmentedButton(
+                options = listOf(
+                    SegmentOption("指纹", UnlockMode.BIOMETRIC),
+                    SegmentOption(credentialLabel, UnlockMode.CREDENTIAL),
+                ),
+                selectedValue = mode,
+                onOptionSelected = { next ->
+                    // 提示属于指纹那一路：切走就把它清掉，免得回头还挂着上一次的报错
+                    biometricHint = null
+                    picked = next
+                },
+                modifier = Modifier.fillMaxWidth().widthIn(max = Sizes.LockContentWidth),
+            )
             Spacer(Modifier.height(Spacing.lg))
         }
 
         // 提示区占固定高度：有没有错误都一样高，否则出错时整块内容会上下跳
         Column(
-            modifier = Modifier.height(56.dp).widthIn(min = 200.dp),
+            modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val message = if (mode == UnlockMode.BIOMETRIC) biometricHint else viewModel.error
@@ -208,21 +206,16 @@ fun LockScreen(
 
         if (mode == UnlockMode.BIOMETRIC) {
             // 已经自动弹过了；这里是「刚才没识别出来 / 取消了」之后的重试入口
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        biometricHint = null
-                        scope.launch { promptOrFail() }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
+            LockDiscButton(onClick = {
+                biometricHint = null
+                scope.launch { promptOrFail() }
+            }) {
                 Icon(
                     imageVector = Icons.Filled.Fingerprint,
                     contentDescription = "重试指纹",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(64.dp),
+                    // 四档图标里最大的一档；这枚图形是那一格的唯一内容，24dp 撑不住
+                    modifier = Modifier.size(Sizes.IconEmpty),
                 )
             }
             Spacer(Modifier.height(Spacing.sm))
