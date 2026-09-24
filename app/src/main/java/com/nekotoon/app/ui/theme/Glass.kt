@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -221,7 +222,18 @@ fun Modifier.appGlass(
     val bodyState = rememberUpdatedState(bodyColor)
     val tintState = rememberUpdatedState(tintColor)
 
-    return drawBackdrop(
+    // ⚠️ **先把整块玻璃提升成一个图层，再往上画**。
+    //
+    // 不提升时，**滚动内容里的玻璃件**（工具的取值 chip、搜索历史、详情页标签、
+    // 区块标题行的「更多 / 展开」）在滑动过程中**边饰会消失，停下才回来**：
+    // 滚动时 Compose 平移的是已缓存的图层、不重跑绘制，而高光边 / 外阴影 / 内阴影是
+    // 三个各自 `record()` 离屏层再合成的节点（`libs/backdrop`）—— 它们不在被复用的
+    // 那一层里，滑动的那几帧就没被画上去。提升之后整块一起走。
+    //
+    // 固定不动的玻璃面（底栏、顶栏、浮起舱）本来不中招，多这一层只是常态开销。
+    return this
+        .graphicsLayer()
+        .drawBackdrop(
         backdrop = source,
         shape = { shape },
         // ## 空源层（玻璃壳）只跑 `blur()`
