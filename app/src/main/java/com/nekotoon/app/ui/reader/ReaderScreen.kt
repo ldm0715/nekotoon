@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
@@ -315,6 +316,10 @@ private fun ReaderContent(
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+
+    // 弹层上次停在哪一段。状态必须留在这里：弹层每次 `showSettings = true` 才进组合树，
+    // 放在它内部的话每次打开都会弹回默认段。
+    var settingsSection by rememberSaveable { mutableStateOf(SheetSection.PICTURE) }
 
     // 长按页图弹出的是**哪一页**的动作面板（存页下标，`null` = 没开）。
     // 与 `floating` 同理存下标而不是 `ReaderPage`：`onReload` 会整份换掉 `pages`。
@@ -632,6 +637,7 @@ private fun ReaderContent(
             zoomEnabled = state.zoomEnabled,
             autoSpeed = state.autoSpeed,
             adjust = state.imageAdjust,
+            section = settingsSection,
             onModeChange = onModeChange,
             onHighSpeedChange = onHighSpeedChange,
             onDirectionChange = onDirectionChange,
@@ -639,6 +645,7 @@ private fun ReaderContent(
             onAutoSpeedChange = onAutoSpeedChange,
             onPreview = onPreviewAdjust,
             onCommit = onCommitAdjust,
+            onSectionChange = { settingsSection = it },
             onDismiss = { showSettings = false },
         )
     }

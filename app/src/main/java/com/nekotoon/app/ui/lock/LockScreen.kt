@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -161,8 +164,14 @@ fun LockScreen(
         if (canUseBiometric) {
             CapsuleSegmentedButton(
                 options = listOf(
-                    SegmentOption("指纹", UnlockMode.BIOMETRIC),
-                    SegmentOption(credentialLabel, UnlockMode.CREDENTIAL),
+                    SegmentOption("指纹", UnlockMode.BIOMETRIC, icon = Icons.Outlined.Fingerprint),
+                    // 主凭据的文案有三种可能（密码 / 手势），图标跟着文案走 ——
+                    // 「手势」对应九宫格连线，是个划过的弧线。
+                    SegmentOption(
+                        label = credentialLabel,
+                        value = UnlockMode.CREDENTIAL,
+                        icon = if (usePattern) Icons.Outlined.Gesture else Icons.Outlined.Password,
+                    ),
                 ),
                 selectedValue = mode,
                 onOptionSelected = { next ->

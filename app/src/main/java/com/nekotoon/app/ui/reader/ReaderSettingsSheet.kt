@@ -1,11 +1,15 @@
 package com.nekotoon.app.ui.reader
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,14 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
 
@@ -56,7 +63,27 @@ private val AUTO_SPEED_LABELS: List<SegmentOption<AutoSpeed>> =
     AutoSpeed.entries.map { SegmentOption(it.label, it) }
 
 /**
- * 阅读设置面板：阅读方式 / 阅读质量 / 翻页方向 / 双指缩放 / 自动滚动速度 / 画面调节。
+ * 阅读设置面板的两段。分段控件上那两个 `label` 就是它 —— 只有这一个语境，所以留在本文件。
+ *
+ * ⚠️ 图标不是装饰：下面那些设置行用的是**同一个** [CapsuleSegmentedButton]，顶上这一枚
+ * 不靠图标就只剩「也是分段控件」这一条信息，用户分不清它是分节还是又一个设置项。
+ */
+enum class SheetSection(val label: String, val icon: ImageVector) {
+    PICTURE("画面", Icons.Outlined.Image),
+    OTHER("其他", Icons.Outlined.MoreHoriz),
+}
+
+/**
+ * 阅读设置面板，分「画面」与「其他」两段：
+ *
+ * - **画面** —— 阅读质量 + 画面调节。
+ * - **其他** —— 阅读方式 / 翻页方向 / 双指缩放 / 自动滚动速度。
+ *
+ * 用顶部那枚通栏分段控件切换（**同一个弹层、同一个入口**，不是两个面板）。分段图的是
+ * **高度**：十项叠起来约 700dp、接近满屏，分段之后只取**较高的那一段**（约 430dp）。
+ *
+ * 那两枚分段**带图标**：下面那些设置行用的是同一个控件，不靠图标就分不出「这是分节」
+ * 还是「又一个设置项」。
  *
  * ## 四项是「本次阅读」的临时选择，后两项落盘
  *
@@ -84,8 +111,11 @@ private val AUTO_SPEED_LABELS: List<SegmentOption<AutoSpeed>> =
  *
  * ## 面板高度必须收敛
  *
- * 不能铺满整屏 —— 铺满了就没画面可调了。也**不用 `LazyColumn`**：本 App 的
- * `ModalBottomSheet` 给 `LazyColumn` 的是无限高约束，会崩。这里就是个普通 `Column`。
+ * 不能铺满整屏 —— 铺满了就没画面可调了。分段控件的部分作用就是这个。
+ *
+ * 每段另外套一层 [GroupScroll] 兜住超屏（小屏 / 大字号）：限高 + 可滚动，而不是像
+ * 改前那样内容直接溢出、底部的滑杆被裁掉。也**不用 `LazyColumn`**：本 App 的
+ * `ModalBottomSheet` 给 `LazyColumn` 的是无限高约束，会崩。
  *
  * ## 为什么行件不用 `SettingsSwitchRow` / `SettingsCard`
  *
@@ -102,6 +132,7 @@ fun ReaderSettingsSheet(
     zoomEnabled: Boolean,
     autoSpeed: AutoSpeed,
     adjust: ImageAdjust,
+    section: SheetSection,
     onModeChange: (ReaderMode) -> Unit,
     onHighSpeedChange: (Boolean) -> Unit,
     onDirectionChange: (ReaderDirection) -> Unit,
@@ -109,6 +140,7 @@ fun ReaderSettingsSheet(
     onAutoSpeedChange: (AutoSpeed) -> Unit,
     onPreview: (ImageAdjust) -> Unit,
     onCommit: () -> Unit,
+    onSectionChange: (SheetSection) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -126,108 +158,178 @@ fun ReaderSettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Spacing.lg)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                .navigationBarsPadding()
+                // 两段高度差约 200dp（画面约 470 / 其他约 260）。不补这一层的话，切段时
+                // 弹层顶边是**瞬间跳**过去的 —— `ModalBottomSheet` 的高度就是内容高度。
+                // 用「展开收起」那一档 spec，把高度差做成滑上去 / 滑下来。
+                .animateContentSize(Motion.settleSize),
+        ) {
+            // 通栏两段 —— 它就是这一屏的头部。原来的「阅读设置」标题行删掉了：
+            // 「左标签 + 右分段」是这个弹层每一行的版式，标题照那个摆会被读成一个设置项。
+            CapsuleSegmentedButton(
+                options = SheetSection.entries.map {
+                    SegmentOption(it.label, it, icon = it.icon)
+                },
+                selectedValue = section,
+                onOptionSelected = onSectionChange,
+                modifier = Modifier.padding(vertical = Spacing.sm),
+            )
+            GroupScroll {
+                // 两段各自自带 `spacedBy` —— `GroupScroll` 里那个 `Column` 不带 arrangement。
+                when (section) {
+                    SheetSection.PICTURE -> PictureSection(
+                        highSpeed = highSpeed,
+                        adjust = adjust,
+                        onHighSpeedChange = onHighSpeedChange,
+                        onPreview = onPreview,
+                        onCommit = onCommit,
+                    )
+
+                    SheetSection.OTHER -> OtherSection(
+                        mode = mode,
+                        direction = direction,
+                        zoomEnabled = zoomEnabled,
+                        autoSpeed = autoSpeed,
+                        onModeChange = onModeChange,
+                        onDirectionChange = onDirectionChange,
+                        onToggleZoom = onToggleZoom,
+                        onAutoSpeedChange = onAutoSpeedChange,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 「画面」段：阅读质量 + 画面调节。
+ *
+ * 画面调节归这一段是因为它**要边看图边调** —— 弹层用透明遮罩、KDoc 强调「铺满了就没
+ * 画面可调」，说的都是它。
+ */
+@Composable
+private fun PictureSection(
+    highSpeed: Boolean,
+    adjust: ImageAdjust,
+    onHighSpeedChange: (Boolean) -> Unit,
+    onPreview: (ImageAdjust) -> Unit,
+    onCommit: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        SegmentedRow(
+            label = "阅读质量",
+            options = QUALITY_LABELS,
+            selected = highSpeed,
+            onSelect = onHighSpeedChange,
+        )
+
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = Spacing.sm),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "阅读设置",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(vertical = Spacing.md),
+                text = "画面调节",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
             )
-
-            SegmentedRow(
-                label = "阅读方式",
-                options = MODE_LABELS,
-                selected = mode,
-                onSelect = onModeChange,
-            )
-            SegmentedRow(
-                label = "阅读质量",
-                options = QUALITY_LABELS,
-                selected = highSpeed,
-                onSelect = onHighSpeedChange,
-            )
-            // 上下滚动没有左右之分 —— 这一档的方向没有意义，整行禁用。
-            // 默认值在设置页的「阅读设置」里，那里同样按这一条置灰。
-            SegmentedRow(
-                label = "翻页方向",
-                options = DIRECTION_LABELS,
-                selected = direction,
-                enabled = mode != ReaderMode.VERTICAL,
-                onSelect = onDirectionChange,
-            )
-            // 关掉之后这一页只剩滚动 / 翻页 —— 给「总是双指误触放大」的人一个出口。
-            // ⚠️ 与上面三项相反：这一项**要落盘**，不然每次进阅读器又自己开回来。
-            ToggleRow(label = "双指缩放", checked = zoomEnabled, onToggle = onToggleZoom)
-
-            // 自动模式的刻度。开关不在这里（顶栏那一枚），这里只定速度 ——
-            // 开关是「这次要自动看」的动作，速度是改一次管很久的口径。
-            SegmentedRow(
-                label = "自动滚动速度",
-                options = AUTO_SPEED_LABELS,
-                selected = autoSpeed,
-                onSelect = onAutoSpeedChange,
-            )
-
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = Spacing.sm),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "画面调节",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                PillButton(
-                    text = "重置",
-                    onClick = {
-                        onPreview(ImageAdjust())
-                        onCommit()
-                    },
-                    // 已经在默认值上就没什么可重置的
-                    enabled = !adjust.isDefault,
-                )
-            }
-
-            AdjustSlider(
-                label = "灰度",
-                value = adjust.grayscale,
-                range = ImageAdjust.GRAYSCALE_RANGE,
-                display = percent(adjust.grayscale),
-                onPreview = { onPreview(adjust.copy(grayscale = it)) },
-                onCommit = onCommit,
-            )
-            AdjustSlider(
-                label = "饱和度",
-                value = adjust.saturation,
-                range = ImageAdjust.SATURATION_MIN..ImageAdjust.SATURATION_MAX,
-                display = percent(adjust.saturation),
-                onPreview = { onPreview(adjust.copy(saturation = it)) },
-                onCommit = onCommit,
-            )
-            AdjustSlider(
-                label = "亮度",
-                value = adjust.brightness,
-                range = ImageAdjust.BRIGHTNESS_RANGE,
-                // 亮度是加性偏移，正负号有意义 —— 单独用带符号的格式
-                display = "%+.0f%%".format(adjust.brightness * 100f),
-                onPreview = { onPreview(adjust.copy(brightness = it)) },
-                onCommit = onCommit,
-            )
-            AdjustSlider(
-                label = "对比度",
-                value = adjust.contrast,
-                range = ImageAdjust.CONTRAST_RANGE,
-                display = percent(adjust.contrast),
-                onPreview = { onPreview(adjust.copy(contrast = it)) },
-                onCommit = onCommit,
+            PillButton(
+                text = "重置",
+                onClick = {
+                    onPreview(ImageAdjust())
+                    onCommit()
+                },
+                // 已经在默认值上就没什么可重置的
+                enabled = !adjust.isDefault,
             )
         }
+
+        AdjustSlider(
+            label = "灰度",
+            value = adjust.grayscale,
+            range = ImageAdjust.GRAYSCALE_RANGE,
+            display = percent(adjust.grayscale),
+            onPreview = { onPreview(adjust.copy(grayscale = it)) },
+            onCommit = onCommit,
+        )
+        AdjustSlider(
+            label = "饱和度",
+            value = adjust.saturation,
+            range = ImageAdjust.SATURATION_MIN..ImageAdjust.SATURATION_MAX,
+            display = percent(adjust.saturation),
+            onPreview = { onPreview(adjust.copy(saturation = it)) },
+            onCommit = onCommit,
+        )
+        AdjustSlider(
+            label = "亮度",
+            value = adjust.brightness,
+            range = ImageAdjust.BRIGHTNESS_RANGE,
+            // 亮度是加性偏移，正负号有意义 —— 单独用带符号的格式
+            display = "%+.0f%%".format(adjust.brightness * 100f),
+            onPreview = { onPreview(adjust.copy(brightness = it)) },
+            onCommit = onCommit,
+        )
+        AdjustSlider(
+            label = "对比度",
+            value = adjust.contrast,
+            range = ImageAdjust.CONTRAST_RANGE,
+            display = percent(adjust.contrast),
+            onPreview = { onPreview(adjust.copy(contrast = it)) },
+            onCommit = onCommit,
+        )
+    }
+}
+
+/** 「其他」段：阅读方式 / 翻页方向 / 双指缩放 / 自动滚动速度。 */
+@Composable
+private fun OtherSection(
+    mode: ReaderMode,
+    direction: ReaderDirection,
+    zoomEnabled: Boolean,
+    autoSpeed: AutoSpeed,
+    onModeChange: (ReaderMode) -> Unit,
+    onDirectionChange: (ReaderDirection) -> Unit,
+    onToggleZoom: () -> Unit,
+    onAutoSpeedChange: (AutoSpeed) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        SegmentedRow(
+            label = "阅读方式",
+            options = MODE_LABELS,
+            selected = mode,
+            onSelect = onModeChange,
+        )
+        // 上下滚动没有左右之分 —— 这一档的方向没有意义，整行禁用。
+        // 默认值在设置页的「阅读设置」里，那里同样按这一条置灰。
+        SegmentedRow(
+            label = "翻页方向",
+            options = DIRECTION_LABELS,
+            selected = direction,
+            enabled = mode != ReaderMode.VERTICAL,
+            onSelect = onDirectionChange,
+        )
+        // 关掉之后这一页只剩滚动 / 翻页 —— 给「总是双指误触放大」的人一个出口。
+        // ⚠️ 与上面两项相反：这一项**要落盘**，不然每次进阅读器又自己开回来。
+        ToggleRow(label = "双指缩放", checked = zoomEnabled, onToggle = onToggleZoom)
+
+        // 自动模式的刻度。开关不在这里（顶栏那一枚），这里只定速度 ——
+        // 开关是「这次要自动看」的动作，速度是改一次管很久的口径。
+        SegmentedRow(
+            label = "自动滚动速度",
+            options = AUTO_SPEED_LABELS,
+            selected = autoSpeed,
+            onSelect = onAutoSpeedChange,
+        )
     }
 }
 

@@ -64,6 +64,8 @@
 
 1. 位移 / 尺寸 / 缩放 → **spring**：`Spatial`(0.9/MediumLow 默认) · `Snappy`(1.0/Medium 小元素) ·
    `Settle`(0.82/Low 展开收起) · `Flight`(共享元素) · `Floor`(阅读器进出)。
+   `Settle` 也管**容器高度跟着内容变**：`Modifier.animateContentSize(Motion.settleSize)`
+   （阅读设置弹层切段就是这一例 —— 不补的话弹层顶边是瞬间跳过去的）。
 2. 透明度 / 颜色 → **tween**：`fade()`。时长 `Instant` 80 / `Fast` 160 / `Medium` 240 / `Slow` 320。
 3. 跟手拖拽 → **不用任何 spec**（pager 拖动、sheet 拖拽、pinch/pan）。松手吸附才用 spring。
 
@@ -373,11 +375,17 @@
   输入层扩展，M3 `InteractiveComponentSize.kt` 的原话），内层的 `size` 才定住可见的底。
   反过来外层会把整棵子树钉死在 `size` 上，槽位就没了。
 - 视觉尺寸小于 48dp 的可点元素必须把触达区撑到 48dp（做法见上一条）。
-- **分段控件走 `CapsuleSegmentedButton`**（`ui/common/SegmentedButton.kt`）—— 阅读设置弹层里那三行
-  （阅读方式 / 阅读质量 / 翻页方向）、设置页「阅读设置」那三行（那边叫 `ChoiceBlock`）、
-  锁屏的「指纹 / 密码」二选一是**同一个控件**。
-  ⚠️ **不要用 M3 原生的 `SegmentedButton`**：它 `icon` 槽位默认画一个选中对勾
-  （`SegmentedButtonDefaults.Icon(selected)`），而且那个槽位的宽度是**无条件保留**的
+- **分段控件走 `CapsuleSegmentedButton`**（`ui/common/SegmentedButton.kt`）—— 阅读设置弹层里那几行
+  （画面段的阅读质量，其他段的阅读方式 / 翻页方向 / 自动滚动速度）、设置页「阅读设置」那三行
+  （那边叫 `ChoiceBlock`）、锁屏的「指纹 / 手势 / 密码」是**同一个控件**。
+  - **可以带图标**（`SegmentOption.icon`）。尺寸由 `CapsuleSegment` 统一钉成
+    `Sizes.IconInline`(16dp) —— M3 的 `Icon` 默认 24dp，那是「工具栏」那一档，漏进 32dp 的
+    胶囊里会头重脚轻。**调用方不用自己传 `Modifier.size`**。图标恒传
+    `contentDescription = null`：语义由标签承担，否则 TalkBack 会把同一件事读两遍。
+  - ⚠️ 图标只用在**分节 / 切路**这种要和下面的设置行区分开的地方（阅读设置弹层的顶部分段、
+    锁屏的解锁方式）。**一行设置里的分段不带图标** —— 一屏图标就泛滥了。
+  - ⚠️ **不要用 M3 原生的 `SegmentedButton`**：它 `icon` 槽位默认画一个选中对勾
+    （`SegmentedButtonDefaults.Icon(selected)`），而且那个槽位的宽度是**无条件保留**的
   （M3 布局里 `IconSize + IconSpacing`）—— 传 `icon = {}` 只是去掉对勾，**文字不会回到正中**，
   标签一长（「从左往右」）就明显偏左。阅读设置弹层踩过这一次。
 - **多选态的批量操作只有一种形态：右下的竖排图标圆钮簇**（`SelectionActionCluster` +
@@ -588,3 +596,16 @@ M3 Expressive 的 loading indicator（形体会变形），居中、无文案、
 顶栏上的一枚键，图标画的是**点下去会变成什么**（关 = ▶、开 = ⏸），生效时 `primary` 着色。
 ⚠️ 它**不用 `IconButtonSurface`** —— 顶栏这一条本身就是浮起面，再放一枚带底的键
 就是一层底套一层底。
+
+### 设置面板（底栏那枚「阅读设置」）
+
+`ui/reader/ReaderSettingsSheet.kt`，`ModalBottomSheet`。**scrim 必须透明**（调色是看着画面调的
+事，隔一层黑纱调出来的亮度是错的），行件**不套设置页的卡片语言**（一层底套一层底）。
+
+- **分「画面 / 其他」两段**，顶部一枚通栏分段控件切换，**两颗都带图标** —— 下面那些设置行用的是
+  同一个控件，不靠图标分不出「分节」还是「又一个设置项」。默认停在「画面」。
+- ⚠️ 两段高度差约 200dp，切段时必须 `Modifier.animateContentSize(Motion.settleSize)`，
+  否则弹层顶边是**瞬间跳**过去的（`ModalBottomSheet` 的高度就是内容高度）。
+- ⚠️ 每段外面套 `GroupScroll` 兜住超屏（小屏 / 大字号）。**不能铺满整屏**（铺满了就没画面可调），
+  也**不能用 `LazyColumn`**（`ModalBottomSheet` 给的是无限高约束，会崩）。
+- ⚠️ 这个面板里「四项会话态 / 两项落盘」的不对称是**有意的**，见 `frontend.md` §四，别顺手统一掉。

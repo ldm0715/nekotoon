@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import com.nekotoon.app.ui.theme.Sizes
 
 /** 分段控件的一段。 */
 data class SegmentOption<T>(
@@ -125,7 +126,13 @@ private fun <T> CapsuleSegment(
         interactionSource = interactionSource,
     ) {
         option.icon?.let { icon ->
-            Icon(imageVector = icon, contentDescription = null)
+            // ⚠️ 尺寸必须显式给：M3 的 `Icon` 默认 24dp，而这里是 32dp 的胶囊、标签才
+            // 12sp —— 24dp 的图标会把它整个压过去。16dp 是项目图标四档里的「行内」。
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
             Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
         }
         Text(text = option.label, overflow = TextOverflow.Ellipsis, maxLines = 1)
