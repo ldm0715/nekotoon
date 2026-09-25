@@ -79,6 +79,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `AlbumCover` | **所有封面**。工作场合模式三分支、角标、类别/页数胶囊都在这里 |
 | `ReaderPageImage` | **所有页图**。失败退避重试 + 等待提示 |
 | `AlbumCard` / `AlbumRow` | 网格卡 / 列表行 |
+| `AlbumCarousel` | **所有作品轮播**（`ui/common/AlbumCarousel.kt`，含窥视量 / 侧卡缩放与遮罩 / 吸附 / 循环）。⚠️ 横向手势的隔离（`isolateHorizontalScroll()`）长在它里面 —— 换任何横向组件都得带上，别挪回调用点 |
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
 | `Buttons.kt` | 全部按钮（列表行尾那一对走 `RowActionButton`：胶囊 + 12sp，三处列表行共用） |
 | `CountPill.kt` | **全部小胶囊**：`CountPill`（读数，不可点）/ `PillButton`（可点：区块标题行右侧的「更多 / 展开 / 清空 / 恢复默认」、许可页展开） |

@@ -47,7 +47,7 @@ import com.nekotoon.app.ui.theme.Spacing
  * （标题两行 + 一条进度槽），所以竖向占高与标题一行还是两行无关。
  *
  * ⚠️ 这个常量只服务**网格**形态的四个调用点：分类 / 排行 / 搜索 / 书架。
- * 首页「推荐」tab 走横向卡片行，用 [Sizes.CardRow]。
+ * 首页「推荐」tab 走 `AlbumCarousel`，卡片宽度由轮播的窥视比例推出来。
  */
 internal const val DEFAULT_COLUMNS = 2
 

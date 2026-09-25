@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -28,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
-import com.nekotoon.app.ui.common.AlbumCard
+import com.nekotoon.app.ui.common.AlbumCarousel
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.Emphasis
 import com.nekotoon.app.ui.common.EmptyBox
@@ -39,39 +36,30 @@ import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.common.SecondaryButton
-import com.nekotoon.app.ui.common.isolateHorizontalScroll
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** 每块横向行显示几张作品卡。 */
-private const val ROW_ITEMS = 6
-
 /**
- * 首页「推荐」tab —— `act=home` 返回的分组，每组一条**横向滑动**的作品行。
+ * 首页「推荐」tab —— `act=home` 返回的分组，每组一条**3D 轮播**的作品行。
  *
- * ## 为什么是横向行而不是网格
+ * ## 为什么是轮播
  *
- * 原来是 2×2 的固定网格：一屏纵向只能放下两组，而每组要占掉整屏高度。
- * 改成横向行之后同一屏能看到三四个分组的标题，扫首页的速度完全不同 ——
- * 横向滚动是**有提示的**（末位那张卡片露一半），纵向不用付这个代价。
+ * 原来是 `LazyRow` 排一排 140dp 的小卡，一屏露 2.5 张。换成轮播之后同一时刻只有一张卡
+ * 完整可读，两侧各露 15% 的边缘 —— 「还能往左右滑」这件事仍然一眼可见，但作品的封面
+ * 从缩略图变成了主视觉。
  *
- * 实现取 `LazyRow` 而不是 M3 的 `Carousel`：后者在 `material3 1.5.0-alpha`
- * 线上是 `CarouselState` + keyline 那一套很新的 API，而这里要的只是
- * 「一排等宽卡片 + 能横滑」，`LazyRow` 已经够且没有 alpha 风险。
+ * 取舍要说清楚：**信息密度是下降的**。一屏从「三四个分组的标题 + 十来张缩略图」
+ * 变成「两组完整轮播」。这是刻意的，但它是这一版最容易想反悔的地方 ——
+ * 要调回去先把卡片改小（见 [AlbumCarousel] 的窥视比例），别把轮播换成横向行。
  *
- * ## ⚠️ 必须挂 `isolateHorizontalScroll()`
+ * ## 横滑手势的隔离在 [AlbumCarousel] 里
  *
  * 首页的页内 tab 是全 App 唯一接横向手势的 `HorizontalPager`
- * （底部四个大 tab 那个是 `userScrollEnabled = false`）。横向子块默认会走**嵌套滚动**，
- * 滚到头之后把用剩的位移传给外层 —— 表现是「滑到最后一张，页面自己翻到了分类」。
- * 这一层的 KDoc 里写着「以后任何『横向可滚的子块 + 外层是可滑 pager』的组合都该挂上它」，
- * 这是它的第二个调用点（第一个是书架收藏页的分组条）。
- *
- * ## 卡片宽度
- *
- * `Sizes.CardRow`，一屏露出约 2.5 张。**高度不用给定** —— `AlbumCard` 是
- * 「封面（`aspectRatio(Sizes.CoverAspect)`）+ 固定两行的标题区」，所以每张卡等高。
+ * （底部四个大 tab 那个是 `userScrollEnabled = false`）。横向子块默认走**嵌套滚动**，
+ * 滚到头之后把用剩的位移传给外层 —— 表现是「滑到头，页面自己翻到了分类」。
+ * 这一层不再自己挂 `isolateHorizontalScroll()`：它现在是 [AlbumCarousel] 的组成部分，
+ * 换任何横向组件都得带上，放在调用点就是每次都要记得写。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -191,28 +179,16 @@ private fun SectionRow(
             },
         )
 
-        LazyRow(
-            modifier = Modifier
-                // 标题与卡片之间 12dp。原来是 4dp（跟着旧网格的 `vertical = xs` 走的），
-                // 换成横向行之后 4dp 会把标题压得贴在卡片上、读起来像卡片的附注。
-                .padding(top = Spacing.md)
-                .isolateHorizontalScroll(),
-            // 左右边距与 SectionHeader 自带的 Spacing.lg 对齐，首卡与标题左边缘齐平。
-            contentPadding = PaddingValues(horizontal = Spacing.lg),
-            // Spacing.sm 与 AlbumGrid 的 horizontalArrangement 同一个值 ——
-            // 两处不一致的话，首页的作品卡会比分类页的胖一圈或瘦一圈。
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            // 数量不足 ROW_ITEMS 时**不补占位** —— 横向行按内容排布，
-            // （原来的网格必须补 Spacer(weight(1f))，否则最后一行会被拉变形，这里没有这个问题。）
-            items(section.items.take(ROW_ITEMS), key = { it.id }) { album ->
-                AlbumCard(
-                    album = album,
-                    imgDomains = imgDomains,
-                    onClick = { onAlbumClick(album) },
-                    modifier = Modifier.width(Sizes.CardRow),
-                )
-            }
-        }
+        // 标题与卡片之间 12dp。原来是 4dp（跟着旧网格的 `vertical = xs` 走的），
+        // 用 4dp 会把标题压得贴在卡片上、读起来像卡片的附注。
+        //
+        // 不再传 `contentPadding` / `horizontalArrangement` —— 轮播自己那套
+        // （左右各露多少、卡间距多少）是组件内部的形状，不属于调用方。
+        AlbumCarousel(
+            items = section.items,
+            imgDomains = imgDomains,
+            onAlbumClick = onAlbumClick,
+            modifier = Modifier.padding(top = Spacing.md),
+        )
     }
 }
