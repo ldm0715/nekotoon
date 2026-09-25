@@ -34,6 +34,7 @@ import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WebdavSettings
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.prefs.createCredential
+import com.nekotoon.app.data.repo.BackupPreview
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
@@ -531,6 +532,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _restorePreview.value = null
     }
 
+    /** 覆盖确认框所需的对比数据。`null` = 无待确认的备份（今天还没有那份时也是 `null`）。 */
+    private val _backupPreview = MutableStateFlow<BackupPreview?>(null)
+    val backupPreview: StateFlow<BackupPreview?> = _backupPreview
+
     fun setWebdavEnabled(enabled: Boolean) {
         viewModelScope.launch { container.webdavStore.setEnabled(enabled) }
     }
@@ -593,9 +598,41 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         return result.isSuccess
     }
 
-    fun startBackup() {
-        // ⚠️ 运行于 appScope 而非 viewModelScope：用户可能中途离开设置页，取消会留下
-        // 「结果未知」的状态。结果本身落在 DataStore 上，页面仅订阅该状态。
+    /**
+     * 「立即备份」。**先看一眼云端再写。**
+     *
+     * 今天那份已经存在时**不直接覆盖**：把两边的内容交给页面弹确认框（[backupPreview]），
+     * 用户点「覆盖」才走 [confirmBackup]。今天还没有那份时是**新增**，不覆盖任何东西，
+     * 也就没有可对比的两栏 —— 直接写。
+     *
+     * ⚠️ 本函数只管到「弹不弹框」为止，**真正的写入在 [writeBackup]**：那一趟才是
+     * 不可取消的，跑在 `appScope` 上；这一步什么都没写，跑在页面自己的协程里，
+     * 用户退出页面就跟着取消，正是想要的。
+     */
+    suspend fun startBackup() {
+        container.backupRepo.backupPreview().fold(
+            onSuccess = { preview ->
+                if (preview.cloud == null) writeBackup() else _backupPreview.value = preview
+            },
+            onFailure = { _webdavNotice.value = "备份失败：${it.brief()}" },
+        )
+    }
+
+    /** 用户在覆盖确认框里点了「覆盖」。 */
+    fun confirmBackup() {
+        _backupPreview.value = null
+        writeBackup()
+    }
+
+    fun dismissBackupPreview() {
+        _backupPreview.value = null
+    }
+
+    /**
+     * 真正把备份推上去。**运行于 appScope 而非 viewModelScope**：用户可能中途离开设置页，
+     * 取消会留下「结果未知」的状态。结果本身落在 DataStore 上，页面仅订阅该状态。
+     */
+    private fun writeBackup() {
         container.appScope.launch {
             val result = container.backupRepo.backup()
             _webdavNotice.value = result.fold(

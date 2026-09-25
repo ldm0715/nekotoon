@@ -7,6 +7,7 @@ import com.nekotoon.app.data.net.normalizeBase
 import com.nekotoon.app.data.net.urlOrNull
 import com.nekotoon.app.data.prefs.BackupStamp
 import com.nekotoon.app.data.prefs.WebdavSettings
+import com.nekotoon.app.data.repo.BackupDiff
 import com.nekotoon.app.ui.common.formatDate
 import java.time.Instant
 import java.time.LocalDate
@@ -105,6 +106,17 @@ fun webdavStamp(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     val zoned = Instant.ofEpochMilli(at).atZone(zone)
     return "${formatDate(at, zone)} ${"%02d".format(zoned.hour)}:${"%02d".format(zoned.minute)}"
 }
+
+/**
+ * 覆盖确认框里那句「云端有 **32 本收藏、1 个分组** 不在本机」的中间那段。
+ *
+ * 只列真的少了的那几项 —— 少的是收藏就别提分组，否则用户会去数一个根本没丢的东西。
+ * 两个都为 0 时返回空串（调用方那一分支不会走到，但不该在这里抛异常）。
+ */
+fun cloudOnlyLabel(diff: BackupDiff): String = buildList {
+    if (diff.cloudOnlyFavorites > 0) add("${diff.cloudOnlyFavorites} 本收藏")
+    if (diff.cloudOnlyGroups > 0) add("${diff.cloudOnlyGroups} 个分组")
+}.joinToString("、")
 
 // ---------------- 输入框的行内校验 ----------------
 

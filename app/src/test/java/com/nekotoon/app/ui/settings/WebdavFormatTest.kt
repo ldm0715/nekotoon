@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.settings
 
 import com.nekotoon.app.data.prefs.BackupStamp
 import com.nekotoon.app.data.prefs.WebdavSettings
+import com.nekotoon.app.data.repo.BackupDiff
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -234,5 +235,15 @@ class WebdavFormatTest {
     @Test
     fun `时间戳文案带上时分`() {
         assertEquals("2026-09-20 12:00", webdavStamp(noon, zone))
+    }
+
+    // ---------------- 覆盖确认框里那句「丢了什么」 ----------------
+
+    @Test
+    fun `少什么才说什么`() {
+        // 只列真的少了的那几项：少的是收藏就别提分组，否则用户会去数一个根本没丢的东西
+        assertEquals("32 本收藏", cloudOnlyLabel(BackupDiff(cloudOnlyFavorites = 32)))
+        assertEquals("1 个分组", cloudOnlyLabel(BackupDiff(cloudOnlyGroups = 1)))
+        assertEquals("32 本收藏、1 个分组", cloudOnlyLabel(BackupDiff(32, 1)))
     }
 }

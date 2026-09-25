@@ -42,6 +42,23 @@ class RestorePreview(
 )
 
 /**
+ * 备份**之前**的一次检查：今天那份在不在服务器上、本地这次要写上去的是什么。
+ *
+ * [local] 一起带上是**有意的**：确认框里那两行数字来自这次真实算出来的内容，
+ * 而不是另算一遍 —— 但真正落盘时 [BackupRepo.backup] **会重新取一次快照**（理由见
+ * [BackupRepo.restore] 的同名说明）。
+ */
+class BackupPreview(
+    val name: String,
+    /** 本次要写上去的内容（按点下去这一刻的本地状态算）。 */
+    val local: BackupFile,
+    /** 服务器上今天那份。`null` = 今天还没备份过，这次是**新增**，不会覆盖任何东西。 */
+    val cloud: BackupFile?,
+    /** [cloud] 有而 [local] 没有的部分。 */
+    val diff: BackupDiff,
+)
+
+/**
  * 收藏备份的编排层。
  *
  * ## 只有手动
@@ -111,6 +128,28 @@ class BackupRepo(
     // ---------------- 备份 ----------------
 
     /**
+     * 备份前的检查：读今天那份（如有）、解出来、和本地现状比一比。
+     *
+     * **一个字节都不写。** 界面据此决定要不要弹覆盖确认框 —— 今天那份不存在时
+     * 弹它是白拦一道（新增一份不丢任何东西）。
+     *
+     * ⚠️ 这里**不进并发闸**：它什么都没写，卡住它没有意义。真正的写入在 [backup] 里，
+     * 那把锁在那边把着。
+     */
+    suspend fun backupPreview(): Result<BackupPreview> = catching {
+        val snapshot = library.backupSnapshot()
+        val local = buildBackupFile(snapshot, exportedAt = now(), appVersion = appVersion)
+        val name = backupFileName(LocalDate.now())
+        val cloud = fetchExisting(client(), name)?.file
+        BackupPreview(
+            name = name,
+            local = local,
+            cloud = cloud,
+            diff = cloud?.let { diffBackup(local, it) } ?: BackupDiff(),
+        )
+    }
+
+    /**
      * 把当前的收藏 / 分组 / 元数据推到服务器上今天那个文件。
      *
      * ## 流程（每一步都有理由，别省）
@@ -132,6 +171,9 @@ class BackupRepo(
      *
      * 代价是正常路径 5 次请求。这是一天一次的手动动作，多一两秒换「服务器上要么是旧的好的、
      * 要么是新的好的，不存在中间态」，值。
+     *
+     * ⚠️ **覆盖今天那份之前，界面要先弹确认框**（[backupPreview] 给出两边的数字）。
+     * 这一层不自己拦：它只负责写，拦在那一步会把「今天还没有那份」也一起拦掉。
      */
     suspend fun backup(): Result<Unit> = gated(Running.BACKUP) {
         val client = client()
@@ -143,20 +185,7 @@ class BackupRepo(
         val name = backupFileName(LocalDate.now())
         val temporary = "$name.tmp"
 
-        val previous = try {
-            client.get(name).also { existing ->
-                if (decodeBackup(existing.text(), json) !is BackupParse.Ok) {
-                    throw WebdavException(
-                        "服务器上 $name 已经存在，但不是本应用的备份，没有覆盖它",
-                    )
-                }
-            }.bytes
-        } catch (e: WebdavException) {
-            // ⚠️ 只把 **404** 当成「今天还没有旧的那份」。别的错都得冒出去 ——
-            // 尤其不能把 401 / 403 当成「不存在」，那样用户会在密码错的情况下
-            // 一路走到底、最后得到一句莫名其妙的失败。
-            if (e.status == 404) null else throw e
-        }
+        val previous = fetchExisting(client, name)?.bytes
 
         client.put(temporary, payload)
         verify(client.get(temporary), digest, file)
@@ -318,6 +347,34 @@ class BackupRepo(
 
     // ---------------- 内部 ----------------
 
+    /**
+     * 服务器上今天那份：**原始字节 + 解出来的内容**。`null` = 还没有。
+     *
+     * 字节要留着 —— [publishByOverwrite] 的失败回滚靠它把原来那份写回去。
+     *
+     * ⚠️ 只把 **404** 当成「今天还没有旧的那份」。别的错都得冒出去 ——
+     * 尤其不能把 401 / 403 当成「不存在」，那样用户会在密码错的情况下
+     * 一路走到底、最后得到一句莫名其妙的失败。
+     *
+     * ⚠️ **解不出本应用的结构就拒绝**（[WebdavException] 的 `status` 不是 404，
+     * 所以上面那个 catch 不会把它吞掉）。那是别人放在同名文件里的东西，
+     * 一个字节都不该覆盖上去。
+     */
+    private suspend fun fetchExisting(client: WebdavClient, name: String): ExistingBackup? {
+        val fetched = try {
+            client.get(name)
+        } catch (e: WebdavException) {
+            if (e.status == 404) return null else throw e
+        }
+        val file = when (val parsed = decodeBackup(fetched.text(), json)) {
+            is BackupParse.Ok -> parsed.file
+            is BackupParse.Bad -> throw WebdavException(
+                "服务器上 $name 已经存在，但不是本应用的备份，没有覆盖它",
+            )
+        }
+        return ExistingBackup(bytes = fetched.bytes, file = file)
+    }
+
     private fun decodeOrThrow(text: String): BackupFile =
         when (val parsed = decodeBackup(text, json)) {
             is BackupParse.Ok -> parsed.file
@@ -372,6 +429,9 @@ class BackupRepo(
 }
 
 private fun Fetched.text(): String = bytes.toString(Charsets.UTF_8)
+
+/** 服务器上今天那份。见 [BackupRepo.fetchExisting]（它需要字节，不只是解出来的内容）。 */
+private class ExistingBackup(val bytes: ByteArray, val file: BackupFile)
 
 private fun sha256(bytes: ByteArray): ByteArray =
     MessageDigest.getInstance("SHA-256").digest(bytes)

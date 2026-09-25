@@ -91,6 +91,46 @@ fun buildBackupFile(
 }
 
 /**
+ * 备份前「云端那份 − 本地这份」的差。**纯函数**，所以能进 JVM 单测。
+ *
+ * ## 比的是**集合**，不是数量之差
+ *
+ * 云端 100 本、本地 100 本也可能有 20 本对不上（换过设备、本地被清过再恢复过一半）。
+ * 拿两个 size 相减会得到「一样多，没事」这个错误结论 —— 而确认框存在的唯一理由
+ * 就是拦住这次误覆盖。
+ *
+ * 分组同样按**名字**比（备份文件里分组只有名字，见 `BackupGroup`）。
+ */
+data class BackupDiff(
+    /** 云端有、本地没有的收藏 —— 覆盖后今天这份就没有它们了。 */
+    val cloudOnlyFavorites: Int = 0,
+    /** 同上，分组。 */
+    val cloudOnlyGroups: Int = 0,
+) {
+    /**
+     * 云端那份有没有本机缺的收藏 / 分组。
+     *
+     * ⚠️ **不是「覆盖安不安全」**：云端那份**一定会被覆盖掉**，这一点跟本属性无关；
+     * 而且这里只比了收藏的 aid 与分组名，元数据快照、`addedAt` 那些没进比对。
+     * 它回答的只是「云端有而本机没有的，是不是空的」——`false` 时界面照旧要写明
+     * 覆盖这个动作本身。
+     */
+    val losesAnything: Boolean
+        get() = cloudOnlyFavorites > 0 || cloudOnlyGroups > 0
+}
+
+/** [local] 是本次要写上去的内容，[cloud] 是服务器上今天那份（将被覆盖）。 */
+fun diffBackup(local: BackupFile, cloud: BackupFile): BackupDiff {
+    val localAids = local.favorites.mapTo(HashSet()) { it.aid }
+    val localGroups = local.groups.mapTo(HashSet()) { it.name }
+    return BackupDiff(
+        // 先去重再比：备份文件理论上不会重复，但手改过的那份会 —— 数量得说真话
+        cloudOnlyFavorites = cloud.favorites.map { it.aid }.distinct().count { it !in localAids },
+        cloudOnlyGroups = cloud.groups.map { it.name }.distinct().count { it !in localGroups },
+    )
+}
+
+/**
  * 备份文件 + 本地现状 → 该写什么。**纯函数**，所以整套合并规则能在 JVM 单测里跑。
  *
  * ## 只增不删

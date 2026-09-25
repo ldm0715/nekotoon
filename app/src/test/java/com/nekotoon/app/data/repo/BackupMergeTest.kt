@@ -312,4 +312,80 @@ class BackupMergeTest {
         assertEquals(1, second.counts.existingFavorites)
         assertEquals(1, second.counts.reusedGroups)
     }
+
+    // ---------------- 备份前「云端 vs 本地」的对比 ----------------
+
+    /**
+     * 这一组是「误覆盖」的那道闸：数字说错了，用户就会按下一个本来不该按的按钮
+     * （或者说服自己「云端那份没多什么」）。
+     */
+    @Test
+    fun `比的是集合 不是数量之差`() {
+        // 两边都是 2 本，但 aid 完全不同 —— 相减会得出「一样多，覆盖没事」。
+        // 这正是换过设备之后最可能发生的形状。
+        val local = remoteFile(favorites = listOf(remoteFavorite(3), remoteFavorite(4)))
+        val cloud = remoteFile(favorites = listOf(remoteFavorite(1), remoteFavorite(2)))
+
+        assertEquals(BackupDiff(cloudOnlyFavorites = 2), diffBackup(local, cloud))
+    }
+
+    @Test
+    fun `云端多出来的收藏与分组分别计数`() {
+        val local = remoteFile(
+            groups = listOf(BackupGroup("待读", createdAt = 100)),
+            favorites = listOf(remoteFavorite(1)),
+        )
+        val cloud = remoteFile(
+            groups = listOf(
+                BackupGroup("待读", createdAt = 100),
+                BackupGroup("稍后读", createdAt = 200),
+            ),
+            favorites = listOf(remoteFavorite(1), remoteFavorite(2), remoteFavorite(7)),
+        )
+
+        val diff = diffBackup(local, cloud)
+        assertEquals(2, diff.cloudOnlyFavorites)
+        assertEquals(1, diff.cloudOnlyGroups)
+        assertTrue(diff.losesAnything)
+    }
+
+    @Test
+    fun `本地是超集时差值全为零`() {
+        val cloud = remoteFile(
+            groups = listOf(BackupGroup("待读", createdAt = 100)),
+            favorites = listOf(remoteFavorite(1), remoteFavorite(2)),
+        )
+        // 本地是超集：云端那份本机都有，覆盖只是把它重写一遍
+        val local = remoteFile(
+            groups = listOf(
+                BackupGroup("待读", createdAt = 100),
+                BackupGroup("本机多的", createdAt = 300),
+            ),
+            favorites = listOf(remoteFavorite(1), remoteFavorite(2), remoteFavorite(3)),
+        )
+
+        val diff = diffBackup(local, cloud)
+        assertEquals(0, diff.cloudOnlyFavorites)
+        assertEquals(0, diff.cloudOnlyGroups)
+        assertTrue(!diff.losesAnything)
+    }
+
+    @Test
+    fun `云端那份是空的时差值全为零`() {
+        // 今天早些时候备份过、但那时书架是空的（刚清过缓存就备份了）。
+        // 这时云端确实什么都没有 —— 对应确认框那句「本机都有」。
+        val diff = diffBackup(
+            local = remoteFile(favorites = listOf(remoteFavorite(1))),
+            cloud = remoteFile(),
+        )
+        assertTrue(!diff.losesAnything)
+    }
+
+    @Test
+    fun `手改过的备份里重复的 aid 只算一次`() {
+        // 备份文件理论上不会重复，但用户手改过的那份会。按条数报会把一个丢了的
+        // 收藏说成两个，用户对着一个数不出来的差额去找，只会更慌。
+        val cloud = remoteFile(favorites = listOf(remoteFavorite(1), remoteFavorite(1)))
+        assertEquals(1, diffBackup(remoteFile(), cloud).cloudOnlyFavorites)
+    }
 }
