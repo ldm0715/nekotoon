@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
@@ -50,17 +49,6 @@ import com.nekotoon.app.ui.theme.Spacing
  * 首页「推荐」tab 走 `AlbumCarousel`，卡片宽度由轮播的窥视比例推出来。
  */
 internal const val DEFAULT_COLUMNS = 2
-
-/**
- * 网格卡片的实际宽度 —— **页面宽度**去掉左右页面边距（[Spacing.lg]）与列间距（[Spacing.sm]）
- * 再按列数均分。
- *
- * 网格自己走 `GridCells.Fixed`，宽度由框架算；这里是同一套公式的另一半，给**用不了
- * `weight` 的横向行**用（详情页「热门推荐」）。不取这个值，同一张卡在详情页就会比在
- * 列表页胖或瘦一圈。
- */
-internal fun gridCardWidth(pageWidth: Dp, columns: Int = DEFAULT_COLUMNS): Dp =
-    (pageWidth - Spacing.lg * 2 - Spacing.sm * (columns - 1)) / columns
 
 /**
  * 相册卡片：**出血封面** + 卡片底面的文字区。
