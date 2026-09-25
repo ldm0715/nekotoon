@@ -61,8 +61,8 @@ import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowActionButton
-import com.nekotoon.app.ui.common.SelectionAction
-import com.nekotoon.app.ui.common.SelectionActionBar
+import com.nekotoon.app.ui.common.SelectionActionCluster
+import com.nekotoon.app.ui.common.SelectionIconAction
 import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.common.sizeText
@@ -295,15 +295,21 @@ fun DownloadsScreen(
                         ),
                 )
             }
-        }
 
-        if (state.selecting) {
-            SelectionActions(
-                selectedCount = state.selectedCount,
-                startableCount = state.startableCount,
-                onStart = { startDownload(viewModel::startSelected) },
-                onDelete = { pendingDelete = state.selected.toList() },
-            )
+            // 多选态的批量操作簇。它和浮起舱**占同一个位置**（`showMenu` 在 selecting
+            // 时本来就是 false），换进换出时锚点不动 —— 同书架两列。
+            //
+            // ⚠️ 这一簇是**浮层**，会压住最后一行右下角。以前那条横条是占布局的、
+            // 一点不遮；换成竖排圆钮之后遮一点，和浮起舱展开态一样是浮层的正常行为。
+            if (state.selecting) {
+                SelectionActions(
+                    selectedCount = state.selectedCount,
+                    startableCount = state.startableCount,
+                    onStart = { startDownload(viewModel::startSelected) },
+                    onDelete = { pendingDelete = state.selected.toList() },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
         }
     }
 
@@ -327,24 +333,30 @@ private fun SelectionActions(
     startableCount: Int,
     onStart: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    // 容器和书架两列共用 `SelectionActionBar`，差别只在里面放哪几项
-    SelectionActionBar {
+    // 竖排图标圆钮簇，书架两列用的是同一套（`SelectionActionCluster`）。
+    // 全 App 只有这一种多选操作簇 —— 以前这里是横排文字胶囊，和书架的形态不同，
+    // 也和本页行内那个浮起舱（`QueueActionsMenu` 的圆钮）不同，一个页面里两种长相。
+    //
+    // ⚠️ 顺序：**破坏性的放最上**（离拇指最远），**主动作放最下**（贴着拇指）。
+    SelectionActionCluster(modifier) {
         // 选中的都是已经在排队 / 正在下的时它没东西可做 —— 禁用比点了没反应诚实
-        SelectionAction(
-            icon = Icons.Filled.PlayArrow,
-            label = "开始下载",
-            onClick = onStart,
-            enabled = startableCount > 0,
-            // 这一行**唯一**那个主动作
-            emphasized = true,
-        )
-
-        SelectionAction(
+        SelectionIconAction(
             icon = Icons.Outlined.DeleteOutline,
-            label = "删除",
+            // 没有文字了，无障碍读到的就是这一句
+            contentDescription = "删除",
             onClick = onDelete,
             enabled = selectedCount > 0,
+        )
+
+        SelectionIconAction(
+            icon = Icons.Filled.PlayArrow,
+            contentDescription = "开始下载",
+            onClick = onStart,
+            enabled = startableCount > 0,
+            // 这一簇里**唯一**那个主动作
+            emphasized = true,
         )
     }
 }
