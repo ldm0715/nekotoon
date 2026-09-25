@@ -118,9 +118,39 @@
   不能只用闭包捕获。库里那四个节点只有 `DrawBackdropNode` 保留了 `shouldAutoInvalidate`
   默认的 true，**绘制期读状态是 Compose 保证的失效路径**（值一变只失效绘制、不重组）——
   这是玻璃跟着配色走的唯一可靠办法。只捕获值时的症状是「换了配色玻璃还是旧色，点一下才变」。
+- **合成的四项参数照抄 AVBox，不自己调**：体色 `surfaceBright @45%`、外阴影 8dp 黑 8%/16%、
+  内阴影 4dp 翻**下缘** `alpha 0.3`、高光 `-90°` 方向光。逐条的理由：
+  - 内阴影的 `offset` 要**取负**（`GLASS_THICKNESS_DP`）：库里默认是 `+radius`，而节点是
+    「填满形状 → `translate(offset)` → `BlendMode.Clear` 挖掉」，月牙落在平移的**反方向** ——
+    默认值把暗带放在**上缘**，与那条向**下**投的外阴影方向相反。`alpha` 是乘在 `color`
+    （默认仅 `Black@0.15`）之上的图层不透明度，原来的 0.1 实际只有 1.5% 黑、等于没画。
+    ⚠️ **这一档不要再往上调**：AVBox 到 12% 黑时用户报「下半部分有很明显的偏色阴影」
+    （黑压在带色的玻璃底上，把玻璃自身的色相压出来），本项目还多一层 `GLASS_TINT_ALPHA`
+    染色，更容易带出底色。
+  - **方向性高光默认只给有源层**：`Highlight.Ambient` + `HighlightStyle.Ambient(intensity, angle)`
+    配 `GLASS_LIGHT_ANGLE = -90`（正上方受光 —— 亮上缘、下缘无暗线）。小件继续
+    `Highlight.Default`：空源层的件普遍 32dp，环宽缩到约 1px、受光段只占环上约 1/4 周，
+    那里读出来是「一个受光的球」而不是「一圈镶边」。判据与下面那条边饰缩放同源。
+    ⚠️ 换 style 会一并换 `blendMode`（`Default` 是 `Plus`、`Ambient` 是 `SrcOver`），照搬 AVBox。
+    设置页那个三档分段（`GlassHighlight`）改的就是这一条的范围。
+  - **折射的两个参数不是一回事**：`lens(refractionHeight, refractionAmount, …)` 第一个是
+    **衰减深度**、第二个才是**位移量**。传同值会让变形铺满整个控件（30dp 在 64dp 高的底栏上
+    占 47%），只剩「整体糊」、读不出透镜环。现在取 `GLASS_REFRACTION_DEPTH_RATIO` = 0.4
+    并开 `depthEffect`。
+  上面四项都是**写死的常量**（AVBox 那边同样是 `const`）。设置页能动的有：「模糊 /
+  扭曲 / 通透度」三根滑杆、「边缘色散」一个开关，以及「方向性高光」的两档。
+  - **通透度**调的是**体色**的浓淡（`0.5` = 恒等点，有 `GlassConfigTest` 锁死，
+    染色层跟体色一起缩）。
+  - **色散** AVBox 默认开、本项目默认**关**（7 倍纹理采样 + 另一个 shader key，
+    按「代价只应该由主动打开它的用户付」那条取反）。
+  - **方向性高光**（`GlassHighlight`：对称 / 仅大面）调的是**作用范围**，
+    强度与角度仍写死。默认「仅大面」= 只给有源层，理由见上。
+    ⚠️ 两档的名字都要写出来，不要收成一个开关 —— 「关」等于什么，光看一个开关读不出来。
 - **边饰按短边等比缩放**（`GlassEdgeReference` = `Sizes.TouchTarget` = 48dp）：
   高光边 / 外阴影 / 内阴影在参照实现里是绝对尺寸，只有 ≥ 48dp 的面才原样用；
   更小的面（32dp 的图标键）必须把 `size` 传进 `minDimension`，否则会读成两个同心圆。
+  内阴影的 `offset` 也跟 `radius` 一起缩 —— 它决定月牙的最大厚度（绝对 4dp 在 32dp 面上
+  占掉 1/8 高，会变成「上半部分整体发灰」而不是「下缘一条厚度感」）。
 - ⚠️ **已知缺陷：滚动容器里的玻璃件，滑到顶 / 底继续滑时会丢边饰**（高光边、外阴影、内阴影一起消失，
   停下才回来）。**病因是过滚动，不是容器、也不是图层复用** —— Android 12+ 的下拉拉伸把滚动容器的
   内容录进一个 `RenderNode`，这次录制会丢掉玻璃里所有靠子图层画的部分。玻璃的**体**是直接画的，
@@ -137,7 +167,9 @@
   颜色，撞上就分不出选中态了。
 - API 门槛：模糊要 **31**、折射（AGSL）要 **33**。minSdk 26 —— 低于 31 整块退成实心。
 - 底层是一个**本地 vendor 的库**（`libs/backdrop/`，fork 自 `io.github.kyant0:backdrop`）。
-  它的版本约束与**四处对上游的偏离**见 `libs/backdrop/build.gradle.kts` 头部，**不要顺手升级**。
+  它的版本约束与**六处对上游的偏离**见 `libs/backdrop/build.gradle.kts` 头部，**不要顺手升级**。
+  ⚠️ 那份清单的编号只对它自己有效 —— AVBox 的清单编法与它不同（少我们的第 4 处），
+  对上游时不要按编号对表。
 - **给玻璃面让位**：`Surface` 的 `color` / `border` 要用 `glassSolidColor` / `glassSolidBorder`
   包一层，否则不透明底会画在玻璃之上（玻璃在修饰符链外侧）。
 - ⚠️ **别把玻璃挂在 M3 的「可点击 `Surface`」上**：那些带 `onClick` / `selected` / `checked`

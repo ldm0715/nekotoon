@@ -21,8 +21,10 @@ import com.nekotoon.app.data.prefs.BackupStamp
 import com.nekotoon.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_BLUR_DP
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
+import com.nekotoon.app.data.prefs.DEFAULT_GLASS_TRANSLUCENCY
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_SEED_ARGB
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_STYLE
+import com.nekotoon.app.data.prefs.GlassHighlight
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -172,6 +174,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val glassDistortion: StateFlow<Float> = container.settings.glassDistortion
         .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_GLASS_DISTORTION_DP)
 
+    val glassTranslucency: StateFlow<Float> = container.settings.glassTranslucency
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_GLASS_TRANSLUCENCY)
+
+    val glassHighlight: StateFlow<GlassHighlight> = container.settings.glassHighlight
+        .stateIn(viewModelScope, SharingStarted.Eagerly, GlassHighlight.LARGE_ONLY)
+
+    val glassDispersion: StateFlow<Boolean> = container.settings.glassDispersion
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     fun setLiquidGlass(enabled: Boolean) {
         viewModelScope.launch { container.settings.setLiquidGlass(enabled) }
     }
@@ -182,6 +193,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setGlassDistortion(dp: Float) {
         viewModelScope.launch { container.settings.setGlassDistortion(dp) }
+    }
+
+    fun setGlassTranslucency(value: Float) {
+        viewModelScope.launch { container.settings.setGlassTranslucency(value) }
+    }
+
+    fun setGlassHighlight(value: GlassHighlight) {
+        viewModelScope.launch { container.settings.setGlassHighlight(value) }
+    }
+
+    fun setGlassDispersion(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setGlassDispersion(enabled) }
     }
 
     /**
@@ -197,7 +220,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setBundledFont(enabled) }
     }
 
-    /** 两个强度一次回到默认值。不动总开关。 */
+    /** 三个强度一次回到默认值。不动总开关，也不动色散那个开关。 */
     fun resetGlassStrength() {
         viewModelScope.launch { container.settings.resetGlassStrength() }
     }

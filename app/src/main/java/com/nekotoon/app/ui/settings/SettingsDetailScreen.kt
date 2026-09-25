@@ -54,6 +54,8 @@ import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
 import com.nekotoon.app.data.prefs.GLASS_DISTORTION_RANGE
+import com.nekotoon.app.data.prefs.GLASS_TRANSLUCENCY_RANGE
+import com.nekotoon.app.data.prefs.GlassHighlight
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
@@ -435,6 +437,9 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
     val enabled by viewModel.liquidGlass.collectAsStateWithLifecycle()
     val blur by viewModel.glassBlur.collectAsStateWithLifecycle()
     val distortion by viewModel.glassDistortion.collectAsStateWithLifecycle()
+    val translucency by viewModel.glassTranslucency.collectAsStateWithLifecycle()
+    val highlight by viewModel.glassHighlight.collectAsStateWithLifecycle()
+    val dispersion by viewModel.glassDispersion.collectAsStateWithLifecycle()
 
     // Android 12 以下没有 `RenderEffect`，玻璃整块退成实心，开关拨了也没有任何变化。
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -442,6 +447,7 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
     // 滑杆拖动期间用草稿值，松手才落盘（同 [StorageScreen] 的缓存上限）。
     var blurDraft by remember(blur) { mutableFloatStateOf(blur) }
     var distortionDraft by remember(distortion) { mutableFloatStateOf(distortion) }
+    var translucencyDraft by remember(translucency) { mutableFloatStateOf(translucency) }
     val slidersEnabled = supported && enabled
 
     SettingsGroup {
@@ -476,7 +482,7 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 onValueChangeFinished = { viewModel.setGlassBlur(blurDraft) },
             )
         }
-        SettingsCard(SettingsCardPosition.LAST) {
+        SettingsCard(SettingsCardPosition.MIDDLE) {
             SettingsSliderRow(
                 title = "扭曲",
                 value = distortionDraft,
@@ -485,6 +491,38 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 enabled = slidersEnabled,
                 onValueChange = { distortionDraft = it },
                 onValueChangeFinished = { viewModel.setGlassDistortion(distortionDraft) },
+            )
+        }
+        SettingsCard(SettingsCardPosition.MIDDLE) {
+            SettingsSliderRow(
+                title = "通透度",
+                value = translucencyDraft,
+                // 照 AVBox 的显示口径：滑杆值本身就是 0~1，读数按百分比给。
+                valueText = "${(translucencyDraft * 100f).roundToInt()}%",
+                valueRange = GLASS_TRANSLUCENCY_RANGE,
+                enabled = slidersEnabled,
+                onValueChange = { translucencyDraft = it },
+                onValueChangeFinished = { viewModel.setGlassTranslucency(translucencyDraft) },
+            )
+        }
+        SettingsContentCard(SettingsCardPosition.MIDDLE) {
+            ChoiceBlock(
+                title = "方向性高光",
+                options = GlassHighlight.entries.map { SegmentOption(it.label, it) },
+                selected = highlight,
+                enabled = slidersEnabled,
+                // 说明跟着**当前选中**的那一档走，见 `GlassHighlight.hint`。
+                subtitle = highlight.hint,
+                onSelect = viewModel::setGlassHighlight,
+            )
+        }
+        SettingsCard(SettingsCardPosition.LAST) {
+            SettingsSwitchRow(
+                title = "边缘色散",
+                checked = dispersion,
+                enabled = slidersEnabled,
+                subtitle = "边缘上一道很淡的彩色描边，只有底栏与阅读器两条栏会用到。",
+                onCheckedChange = viewModel::setGlassDispersion,
             )
         }
     }

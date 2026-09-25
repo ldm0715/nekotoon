@@ -170,6 +170,41 @@ val GLASS_BLUR_RANGE: ClosedFloatingPointRange<Float> = 0f..40f
 val GLASS_DISTORTION_RANGE: ClosedFloatingPointRange<Float> = 0f..30f
 
 /**
+ * 通透度：玻璃**体**的浓淡。`0.5` 是**数学恒等点** —— AVBox 有单测锁死这一点，
+ * 所以加上这一维之后，默认档的观感逐像素不变。
+ *
+ * ⚠️ 与上面那两个「调出来的手感」不同：AVBox 自己的文档承认它的两个补偿系数
+ * （亮度 0.24、对比 0.5）**没有实测依据**（见 `AVBox/skill/history/features.md`）。
+ * 只是有出处而已，别按「参照实现调好的数字」对待。
+ */
+const val DEFAULT_GLASS_TRANSLUCENCY: Float = 0.5f
+val GLASS_TRANSLUCENCY_RANGE: ClosedFloatingPointRange<Float> = 0f..1f
+
+/**
+ * 方向性高光的**作用范围**。两档都是**开关型的语义**，但两边的名字必须都写出来 ——
+ * 「关」到底等于什么（回到上下对称）光看一个开关读不出来。
+ *
+ * 高光的强度与角度是按 **≥48dp** 的面调的（AVBox 的原值），而本项目的玻璃壳普遍 32dp ——
+ * 那里环宽只剩约 1px、受光段只占环上约 1/4 周，方向读不出来，只会比别处亮一点。
+ * 所以默认（[LARGE_ONLY]）只给有源层，它们恰好都 ≥48dp。
+ *
+ * @param label 分段控件上的那段字。
+ * @param hint 设置行下方的说明。**跟着当前选中的档走** —— 两档的差别光看 `label`
+ *   读不出来（尤其「大面」是个简写），所以每一档各写一句「选了它会怎样」。
+ */
+enum class GlassHighlight(val label: String, val hint: String) {
+    /** 全 App 上下**对称**的高光（方向光进来之前的样子）。 */
+    SYMMETRIC("对称", "上下对称，读起来是一圈镶边"),
+
+    /** 只给有源层（底栏与阅读器两条栏），小件仍对称。**默认**。 */
+    LARGE_ONLY("仅大面", "只有底栏与阅读器两条栏有方向光"),
+}
+
+/** [GlassHighlight] 的字符串还原。读不回来一律落 [GlassHighlight.LARGE_ONLY]。 */
+fun parseGlassHighlight(raw: String?): GlassHighlight =
+    GlassHighlight.entries.firstOrNull { it.name == raw } ?: GlassHighlight.LARGE_ONLY
+
+/**
  * 旧版「预设色板 id」→（种子色, 风格名）。
  *
  * ⚠️ **不要删**。改造前主题只有 7 套固定色板，存量设备的 DataStore 里存的是
@@ -256,6 +291,9 @@ class SettingsStore(
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
         val LIQUID_GLASS_DISTORTION = floatPreferencesKey("liquid_glass_distortion")
+        val LIQUID_GLASS_TRANSLUCENCY = floatPreferencesKey("liquid_glass_translucency")
+        val LIQUID_GLASS_HIGHLIGHT = stringPreferencesKey("liquid_glass_highlight")
+        val LIQUID_GLASS_DISPERSION = booleanPreferencesKey("liquid_glass_dispersion")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val READER_ZOOM = booleanPreferencesKey("reader_zoom")
         val WORK_MODE = stringPreferencesKey("work_mode")
@@ -475,12 +513,55 @@ class SettingsStore(
         edit { it[Keys.LIQUID_GLASS_DISTORTION] = dp.coerceIn(GLASS_DISTORTION_RANGE) }
     }
 
-    /** 两个强度一次回到默认值（主题页的「恢复默认」）。不动总开关。 */
+    /** 通透度（0~1）。`0.5` 是恒等点，见 [DEFAULT_GLASS_TRANSLUCENCY]。 */
+    val glassTranslucency: Flow<Float> =
+        context.dataStore.data.map { prefs ->
+            (prefs[Keys.LIQUID_GLASS_TRANSLUCENCY] ?: DEFAULT_GLASS_TRANSLUCENCY)
+                .coerceIn(GLASS_TRANSLUCENCY_RANGE)
+        }
+
+    suspend fun setGlassTranslucency(value: Float) {
+        mirror(glassTranslucency = value)
+        edit { it[Keys.LIQUID_GLASS_TRANSLUCENCY] = value.coerceIn(GLASS_TRANSLUCENCY_RANGE) }
+    }
+
+    /** 方向性高光的作用范围。见 [GlassHighlight] 的说明。 */
+    val glassHighlight: Flow<GlassHighlight> =
+        context.dataStore.data.map { prefs ->
+            parseGlassHighlight(prefs[Keys.LIQUID_GLASS_HIGHLIGHT])
+        }
+
+    suspend fun setGlassHighlight(value: GlassHighlight) {
+        mirror(glassHighlight = value)
+        edit { it[Keys.LIQUID_GLASS_HIGHLIGHT] = value.name }
+    }
+
+    /**
+     * 玻璃边缘的色散（彩色描边），默认**关**。
+     *
+     * AVBox 那边默认**开**，本项目取反：它是整条效果链里最贵的一处 —— 相对普通折射是
+     * 7 倍纹理采样，而且用的是**另一个 shader key**（首次绘制要现场编译），收益只是边缘
+     * 一道很淡的色边。按本项目「代价只应该由主动打开它的用户付」那条，这一档得自己开。
+     */
+    val glassDispersion: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.LIQUID_GLASS_DISPERSION] ?: false }
+
+    suspend fun setGlassDispersion(enabled: Boolean) {
+        mirror(glassDispersion = enabled)
+        edit { it[Keys.LIQUID_GLASS_DISPERSION] = enabled }
+    }
+
+    /** 三个强度一次回到默认值（主题页的「恢复默认」）。不动总开关，也不动色散那个开关。 */
     suspend fun resetGlassStrength() {
-        mirror(glassBlur = DEFAULT_GLASS_BLUR_DP, glassDistortion = DEFAULT_GLASS_DISTORTION_DP)
+        mirror(
+            glassBlur = DEFAULT_GLASS_BLUR_DP,
+            glassDistortion = DEFAULT_GLASS_DISTORTION_DP,
+            glassTranslucency = DEFAULT_GLASS_TRANSLUCENCY,
+        )
         edit {
             it[Keys.LIQUID_GLASS_BLUR] = DEFAULT_GLASS_BLUR_DP
             it[Keys.LIQUID_GLASS_DISTORTION] = DEFAULT_GLASS_DISTORTION_DP
+            it[Keys.LIQUID_GLASS_TRANSLUCENCY] = DEFAULT_GLASS_TRANSLUCENCY
         }
     }
 
@@ -540,6 +621,9 @@ class SettingsStore(
         glass: Boolean? = null,
         glassBlur: Float? = null,
         glassDistortion: Float? = null,
+        glassTranslucency: Float? = null,
+        glassHighlight: GlassHighlight? = null,
+        glassDispersion: Boolean? = null,
         bundledFont: Boolean? = null,
     ) {
         themeMirror.edit().apply {
@@ -550,6 +634,9 @@ class SettingsStore(
             glass?.let { putBoolean(MIRROR_GLASS, it) }
             glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
             glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
+            glassTranslucency?.let { putFloat(MIRROR_GLASS_TRANSLUCENCY, it) }
+            glassHighlight?.let { putString(MIRROR_GLASS_HIGHLIGHT, it.name) }
+            glassDispersion?.let { putBoolean(MIRROR_GLASS_DISPERSION, it) }
             bundledFont?.let { putBoolean(MIRROR_BUNDLED_FONT, it) }
         }.apply()
     }
@@ -588,16 +675,22 @@ class SettingsStore(
         return MirroredTheme(mode = mode, source = source, seedArgb = seed, styleName = style)
     }
 
-    /** 冷启动时同步读回的液态玻璃三元组。理由见 [liquidGlass] 的说明。 */
+    /** 冷启动时同步读回的液态玻璃六元组。理由见 [liquidGlass] 的说明。 */
     data class MirroredGlass(
         val enabled: Boolean,
         val blurDp: Float,
         val distortionDp: Float,
+        val translucency: Float,
+        val highlight: GlassHighlight,
+        val dispersion: Boolean,
     )
 
     /**
      * 同步读回液态玻璃设置。只给 `MainActivity` 的 `collectAsStateWithLifecycle(initialValue = …)` 用，
-     * 与 [mirroredTheme] 同一角色。镜像为空时就是默认值（关 + 20 + 30）。
+     * 与 [mirroredTheme] 同一角色。镜像为空时就是默认值（关 + 20 + 30 + 0.5 + 仅大面 + 关）。
+     *
+     * ⚠️ 通透度必须进镜像：它从 0.5 跳到 1 会让玻璃体的 alpha 从 45% 掉到 0，
+     * 冷启动先按 0.5 画几帧再跳过去，比配色闪一帧显眼。
      */
     fun mirroredGlass(): MirroredGlass = MirroredGlass(
         enabled = themeMirror.getBoolean(MIRROR_GLASS, false),
@@ -605,6 +698,10 @@ class SettingsStore(
             .coerceIn(GLASS_BLUR_RANGE),
         distortionDp = themeMirror.getFloat(MIRROR_GLASS_DISTORTION, DEFAULT_GLASS_DISTORTION_DP)
             .coerceIn(GLASS_DISTORTION_RANGE),
+        translucency = themeMirror.getFloat(MIRROR_GLASS_TRANSLUCENCY, DEFAULT_GLASS_TRANSLUCENCY)
+            .coerceIn(GLASS_TRANSLUCENCY_RANGE),
+        highlight = parseGlassHighlight(themeMirror.getString(MIRROR_GLASS_HIGHLIGHT, null)),
+        dispersion = themeMirror.getBoolean(MIRROR_GLASS_DISPERSION, false),
     )
 
     /**
@@ -621,6 +718,9 @@ class SettingsStore(
         const val MIRROR_GLASS = "glass"
         const val MIRROR_GLASS_BLUR = "glass_blur"
         const val MIRROR_GLASS_DISTORTION = "glass_distortion"
+        const val MIRROR_GLASS_TRANSLUCENCY = "glass_translucency"
+        const val MIRROR_GLASS_HIGHLIGHT = "glass_highlight"
+        const val MIRROR_GLASS_DISPERSION = "glass_dispersion"
         const val MIRROR_BUNDLED_FONT = "bundled_font"
 
         /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */

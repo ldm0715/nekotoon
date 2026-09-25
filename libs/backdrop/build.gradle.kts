@@ -16,6 +16,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 //   ④ **`DrawBackdropElement.update()` 补一次 `invalidateDraw()`**（本项目补的，
 //      2026-09-21）—— 上游只调 `invalidateDrawCache()`，那个不重绘，导致换主题后
 //      玻璃的体色要等下一次点击才生效。详见那里的注释。
+//   ⑤ `highlight/HighlightStyle.kt` 的 `Ambient` 加 `angle` 参数（来自 AVBox 的 fork）——
+//      上游把 45° 硬编码在 `createShader` 里。默认值 45f 与上游一致，不传即行为不变。
+//   ⑥ `internal/Shaders.kt` 的 `AmbientHighlightShaderString` 背光侧改全透明（同上）——
+//      ⚠️ 这一处**会改变上游 Ambient 的既有观感**（上游的下缘是一根细硬暗线），合并时必须保留。
+//
+// ⚠️ 编号只对本文件有效：AVBox 的清单把 ⑤⑥ 编成它的 ④⑤，而且**没有**我们的 ④ ——
+//    对上游时不要按编号对表。
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)

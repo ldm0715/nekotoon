@@ -14,18 +14,22 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_BLUR_DP
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
+import com.nekotoon.app.data.prefs.DEFAULT_GLASS_TRANSLUCENCY
+import com.nekotoon.app.data.prefs.GlassHighlight
 import kotlin.math.min
 
 /**
@@ -33,17 +37,38 @@ import kotlin.math.min
  *
  * 默认关。玻璃每帧要做的事是「把源层录进一个离屏 `GraphicsLayer` → 挂 `RenderEffect`
  * （模糊 + AGSL 折射）→ 再叠底色和高光」，代价只应该由主动打开它的用户付。
+ *
+ * @param translucency 玻璃**体**的浓淡，`0.5` 是恒等点。三个派生量照抄 AVBox 的
+ *   `LiquidGlassConfig`。⚠️ 亮度 / 对比那两个系数 AVBox 自己承认是**估的、没有实测依据**
+ *   （见 `data/prefs/SettingsStore.kt` 的 `DEFAULT_GLASS_TRANSLUCENCY`）。
+ * @param dispersion 边缘色散。默认**关**（AVBox 默认开），理由见 `glassDispersion`。
+ * @param highlight 方向性高光的作用范围。默认 [GlassHighlight.LARGE_ONLY]，见那边的说明。
  */
 data class GlassConfig(
     val enabled: Boolean,
     val blurDp: Float,
     val distortionDp: Float,
+    val translucency: Float,
+    val highlight: GlassHighlight,
+    val dispersion: Boolean,
 ) {
+    /** 通透度 → 玻璃体的缩放。0 = 两倍浓、1 = 全透明。 */
+    val containerAlphaScale: Float get() = 2f - translucency * 2f
+
+    /** 通透度 → 采样内容的亮度补偿：越透越压暗，保住压在玻璃上的文字。 */
+    val contentBrightness: Float get() = (0.5f - translucency) * 0.24f
+
+    /** 通透度 → 采样内容的对比度补偿。 */
+    val contentContrast: Float get() = 1f + (translucency - 0.5f) * 0.5f
+
     companion object {
         val Disabled = GlassConfig(
             enabled = false,
             blurDp = DEFAULT_GLASS_BLUR_DP,
             distortionDp = DEFAULT_GLASS_DISTORTION_DP,
+            translucency = DEFAULT_GLASS_TRANSLUCENCY,
+            highlight = GlassHighlight.LARGE_ONLY,
+            dispersion = false,
         )
     }
 }
@@ -111,9 +136,10 @@ fun glassSolidBorder(border: BorderStroke?): BorderStroke? =
  * 边饰占短边的比例翻了 1.5 倍 —— 读出来就不是「玻璃的边」，而是**两个同心圆**
  * （高光边是描在轮廓上的一圈，内阴影是贴边往里一圈；面小到一定程度时它们各自成环）。
  *
- * 所以：**短边 ≥ 参照尺寸 → 原样用 AVBox 的数字**（那几处已经认可了），
- * 更小的面把边饰等比缩小。`Shadow` / `InnerShadow` 的 `offset` 默认都由 `radius` 派生，
- * 所以只缩 `radius` 就够了。
+ * 所以：**短边 ≥ 参照尺寸 → 原样用 AVBox 的数字**（那几处已经认可了），更小的面把边饰等比缩小。
+ *
+ * `Shadow` 的 `offset` 由 `radius` 派生（库里默认就是这么写的），所以只缩 `radius` 就够；
+ * `InnerShadow` 传了显式的下缘 `offset`，它得跟着 `radius` 一起缩 —— `offset` 决定月牙的最大厚度。
  */
 private val GlassEdgeReference = Sizes.TouchTarget
 
@@ -148,6 +174,46 @@ private const val GLASS_BODY_ALPHA = 0.45f
  */
 private const val GLASS_TINT_ALPHA = 0.10f
 
+/**
+ * 折射的衰减深度占位移量的比例。照抄 AVBox。
+ *
+ * `lens()` 的第一个参数是**衰减深度**、第二个才是**位移量**，传同一个值会让变形铺满整个
+ * 控件（30dp 在 64dp 高的底栏上占 47%），只剩「整体糊」、读不出透镜环。所以只缩前者。
+ */
+private const val GLASS_REFRACTION_DEPTH_RATIO = 0.4f
+
+/**
+ * 方向性高光的强度与光源角度。照抄 AVBox —— 它称这一层是「立体感的主来源」。
+ *
+ * `-90` 是**正上方受光**（亮上缘、下缘无暗线）；库的默认 45 是「右下受光」。
+ */
+private const val GLASS_AMBIENT_INTENSITY = 0.55f
+private const val GLASS_LIGHT_ANGLE = -90f
+
+/** 文件级实例 —— `highlight()` 每次绘制都会求值，别在它里面新建。 */
+private val GlassAmbientStyle = HighlightStyle.Ambient(
+    intensity = GLASS_AMBIENT_INTENSITY,
+    angle = GLASS_LIGHT_ANGLE,
+)
+
+/** 方向性高光。亮上缘、下缘无暗线。 */
+private fun AmbientHighlight(width: Dp) = Highlight.Ambient.copy(
+    width = width,
+    blurRadius = width / 2f,
+    style = GlassAmbientStyle,
+)
+
+/**
+ * 内阴影（「体积带」）的厚度与不透明度。照抄 AVBox。
+ *
+ * ⚠️ **这一档不要再往上调**。AVBox 的实机记录：黑度到 12% 时用户报「下半部分有很明显的
+ * 偏色阴影」，根因是「黑压在半透明玻璃底上，玻璃自身的色相被压出来」，它降到这一档才修好。
+ * 本项目比 AVBox 还多一层 [GLASS_TINT_ALPHA] 的染色，玻璃底本来带色，同一个黑度在这里
+ * 更容易把底色带出来。
+ */
+private const val GLASS_THICKNESS_DP = 4f
+private const val GLASS_THICKNESS_ALPHA = 0.3f
+
 
 /**
  * 把一个面画成玻璃。**全 App 唯一的玻璃入口** —— 不要在任何页面里直接调 `drawBackdrop`。
@@ -162,10 +228,16 @@ private const val GLASS_TINT_ALPHA = 0.10f
  *
  * ## 对齐 AVBox 的部分
  *
- * 四层合成顺序与参数（体色 `surfaceBright @45%`、`Highlight.Default`、外阴影 8dp
- * 黑 8%/16%、内阴影 4dp alpha 0.1）照抄 `AVBox/.../components/GlassTopBar.kt` 的
- * `glassSurface`，不自己调 —— 但**短边小于 [GlassEdgeReference] 时边饰等比缩小**
- * （理由见那边），体色也允许调用方换成强调色容器（见 [bodyColor]）。
+ * 四层合成顺序与参数照抄 `AVBox/.../components/GlassTopBar.kt` 的 `glassSurface`，不自己调：
+ * 体色 `surfaceBright @45%`、外阴影 8dp 黑 8%/16%、内阴影 [GLASS_THICKNESS_DP]dp 翻下缘
+ * `alpha` [GLASS_THICKNESS_ALPHA]、折射衰减深度取位移量的 [GLASS_REFRACTION_DEPTH_RATIO] 倍
+ * 且开 `depthEffect`。**但有三处是按本项目的面调的，别「统一」回去**：
+ *
+ * - 短边小于 [GlassEdgeReference] 时边饰等比缩小（理由见那边）。
+ * - 体色允许调用方换成强调色容器（见 [bodyColor]）。
+ * - 方向性高光（[GlassAmbientStyle]）**只给有源层**，小件继续用 `Highlight.Default`（理由见
+ *   `highlight` 参数处）。
+ *
  * 折射半径夹在短边的一半以内，否则 shader 会在边缘采到形状外面。
  *
  * ⚠️ **API 门槛**：模糊要 31、折射（AGSL）要 33。本项目 minSdk 26 —— 低于门槛时整块退成实心，
@@ -243,7 +315,7 @@ fun Modifier.appGlass(
         //
         // 三条效果里只有它是**必须**的，另两条在这个档上都是错的：
         //
-        // - **`vibrancy()` 不能跑**：给源层加饱和在空源层上毫无意义，更关键的是它会先设上
+        // - **`colorControls()` 不能跑**：给源层加饱和在空源层上毫无意义，更关键的是它会先设上
         //   一个 `renderEffect`，于是紧接着的 `blur()` 会走
         //   `if (edgeTreatment != Clamp || renderEffect != null)` 那一支，把 **`padding`
         //   撑成模糊半径（默认 20dp）**。而 `padding` 决定源层被放大到「节点 + 2×padding」
@@ -255,18 +327,45 @@ fun Modifier.appGlass(
         //   少了它，玻璃要等下一次点击才变色（已经踩过两次）。
         effects = {
             if (source.isCoordinatesDependent) {
-                vibrancy()
+                // 通透度那两个补偿量在恒等点（0.5）时是 `0f / 1f`，也就是 `vibrancy()` 的
+                // 同一个矩阵 —— 所以这一支只负责把「越透越压暗采样内容」接上。
+                colorControls(
+                    brightness = config.contentBrightness,
+                    contrast = config.contentContrast,
+                    saturation = 1.5f,
+                )
                 blur(blurPx)
                 if (supportsLens) {
                     val refraction = min(distortionPx, size.minDimension / 2f)
-                    lens(refraction, refraction)
+                    // 只缩衰减深度。⚠️ 这会让 `lens()` 少减一截 `padding`（它做
+                    // `padding -= refractionHeight`），源层绘制范围比改前大一圈
+                    // （20 - 12 = 8dp）。有源层这一圈画的是同一份模糊内容、且被形状裁掉，
+                    // 观感无差、边缘反而更干净 —— 与空源层那个「凭空多出绘制范围」的坑不同。
+                    lens(
+                        refraction * GLASS_REFRACTION_DEPTH_RATIO,
+                        refraction,
+                        depthEffect = true,
+                        chromaticAberration = config.dispersion,
+                    )
                 }
             } else {
                 blur(blurPx)
             }
         },
         highlight = {
-            Highlight.Default.copy(width = highlightWidth, blurRadius = highlightWidth / 2f)
+            // 三档的取舍见 `GlassHighlight` —— 方向光那套数字是按 ≥48dp 的面调的，
+            // 32dp 的玻璃壳上环宽 `0.5dp × edge` 之后只剩约 1px、受光段又只占环上约 1/4 周，
+            // 方向在那里读不出来，只会比别处亮一点。判据与 `edgeScale` 同源。
+            val directional = when (config.highlight) {
+                GlassHighlight.SYMMETRIC -> false
+                GlassHighlight.LARGE_ONLY -> source.isCoordinatesDependent
+            }
+            // 换 style 会一并换 `blendMode`（Default 是 `Plus`、Ambient 是 `SrcOver`），照搬 AVBox。
+            if (directional) {
+                AmbientHighlight(highlightWidth)
+            } else {
+                Highlight.Default.copy(width = highlightWidth, blurRadius = highlightWidth / 2f)
+            }
         },
         shadow = {
             Shadow(
@@ -274,12 +373,29 @@ fun Modifier.appGlass(
                 color = Color.Black.copy(if (isLightTheme) 0.08f else 0.16f),
             )
         },
-        innerShadow = { InnerShadow(radius = 4.dp * edge, alpha = 0.1f) },
+        innerShadow = {
+            InnerShadow(
+                radius = GLASS_THICKNESS_DP.dp * edge,
+                // 暗带翻到下缘。库里 `offset` 默认 = `+radius`，而 `InnerShadowNode` 是
+                // 「填满形状 → translate(offset) → Clear 挖掉」，月牙落在平移的**反方向** ——
+                // 默认值把暗带放在上缘，与本项目那条向下投的外阴影方向相反。
+                // `offset` 跟 `radius` 一起缩：它决定月牙的最大厚度，绝对 4dp 在 32dp 面上
+                // 占掉 1/8 高（64dp 面上只占 6%），会变成「上半部分整体发灰」。
+                offset = DpOffset(0.dp, -GLASS_THICKNESS_DP.dp * edge),
+                // `alpha` 是乘在 `color`（默认仅 `Black@0.15f`）之上的图层不透明度 ——
+                // 原来的 0.1 实际只有 1.5% 黑，等于没画。
+                alpha = GLASS_THICKNESS_ALPHA,
+            )
+        },
         // 体色铺一遍，再把配色的强调色淡淡叠一层 —— 换「配色风格」时玻璃才跟着走。
+        // 两层都乘 `containerAlphaScale`：通透度调的是**体色**的浓淡，而染色本来就是体色的
+        // 一部分（见 `GLASS_TINT_ALPHA`）。只缩前者的话，拉到 1 会剩一片 10% 的色斑 ——
+        // 那不叫全透明。
         // 取 `.value`（绘制期快照读）而不是闭包里的值，见 `bodyState` 的说明。
         onDrawSurface = {
-            drawRect(bodyState.value.copy(alpha = GLASS_BODY_ALPHA))
-            drawRect(tintState.value)
+            val scale = config.containerAlphaScale
+            drawRect(bodyState.value.copy(alpha = GLASS_BODY_ALPHA * scale))
+            drawRect(tintState.value.copy(alpha = tintState.value.alpha * scale))
         },
     )
 }

@@ -89,15 +89,35 @@ class MainActivity : FragmentActivity() {
             val dark = resolveDark(themeMode, isSystemInDarkTheme())
 
             // 液态玻璃。初值同样取自镜像 —— 开关错了的话，底栏会先按实心画几帧
-            // 再跳成玻璃，比配色闪一帧显眼。三个值合成一个 `GlassConfig` 往下发。
+            // 再跳成玻璃，比配色闪一帧显眼。六个值合成一个 `GlassConfig` 往下发。
             val glassOn by container.settings.liquidGlass
                 .collectAsStateWithLifecycle(initialValue = mirroredGlass.enabled)
             val glassBlur by container.settings.glassBlur
                 .collectAsStateWithLifecycle(initialValue = mirroredGlass.blurDp)
             val glassDistortion by container.settings.glassDistortion
                 .collectAsStateWithLifecycle(initialValue = mirroredGlass.distortionDp)
-            val glass = remember(glassOn, glassBlur, glassDistortion) {
-                GlassConfig(glassOn, glassBlur, glassDistortion)
+            val glassTranslucency by container.settings.glassTranslucency
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.translucency)
+            val glassHighlight by container.settings.glassHighlight
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.highlight)
+            val glassDispersion by container.settings.glassDispersion
+                .collectAsStateWithLifecycle(initialValue = mirroredGlass.dispersion)
+            val glass = remember(
+                glassOn,
+                glassBlur,
+                glassDistortion,
+                glassTranslucency,
+                glassHighlight,
+                glassDispersion,
+            ) {
+                GlassConfig(
+                    enabled = glassOn,
+                    blurDp = glassBlur,
+                    distortionDp = glassDistortion,
+                    translucency = glassTranslucency,
+                    highlight = glassHighlight,
+                    dispersion = glassDispersion,
+                )
             }
 
             // 界面用打包进来的字体。初值同样取自镜像 —— 关掉它的用户冷启动时
