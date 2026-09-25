@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -180,6 +179,17 @@ private const val GLASS_TINT_ALPHA = 0.10f
  * ⚠️ 这是「全项目零阴影」的**唯一例外**：玻璃自带外阴影与内阴影，
  * 见 `.claude/rules/ui-design.md`。
  *
+ * ## ⚠️ 已知缺陷：滚动容器里的玻璃件在过滚动时丢边饰
+ *
+ * 滑到顶 / 底继续滑时，高光边 / 外阴影 / 内阴影会一起消失（玻璃的**体**还在）、停下才回来。
+ * 病因是 Android 12+ 的下拉拉伸把滚动容器的内容录进一个 `RenderNode`，这次录制会
+ * **丢掉玻璃里所有靠子图层画的部分**，而三条边饰各自录在一个私有 `GraphicsLayer` 里
+ * （`libs/backdrop` 的三个节点）。
+ *
+ * **别再往「容器是哪个」和「图层复用」上查** —— 换滚动容器、给玻璃叠图层、
+ * `CompositingStrategy.Offscreen` 拍平，三样都试过，全无效（拍平还会多一层糊底）。
+ * 完整结论与唯一没试过的方向见 `.claude/rules/ui-design.md` §二。
+ *
  * @param bodyColor 玻璃的**体色**。开关关着时它就是不透明的底；开着时压到
  *   [GLASS_BODY_ALPHA] 当玻璃的体。默认档是各处的抬升面（`cardContainer`）；
  *   传 `secondaryContainer` 这类**强调色容器**就得到「选中态的玻璃」——
@@ -222,17 +232,10 @@ fun Modifier.appGlass(
     val bodyState = rememberUpdatedState(bodyColor)
     val tintState = rememberUpdatedState(tintColor)
 
-    // ⚠️ **先把整块玻璃提升成一个图层，再往上画**。
-    //
-    // 不提升时，**滚动内容里的玻璃件**（工具的取值 chip、搜索历史、详情页标签、
-    // 区块标题行的「更多 / 展开」）在滑动过程中**边饰会消失，停下才回来**：
-    // 滚动时 Compose 平移的是已缓存的图层、不重跑绘制，而高光边 / 外阴影 / 内阴影是
-    // 三个各自 `record()` 离屏层再合成的节点（`libs/backdrop`）—— 它们不在被复用的
-    // 那一层里，滑动的那几帧就没被画上去。提升之后整块一起走。
-    //
-    // 固定不动的玻璃面（底栏、顶栏、浮起舱）本来不中招，多这一层只是常态开销。
+    // ⚠️ 这里原来还有一句 `.graphicsLayer()`，`1b9e275` 加的，理由是「滚动时 Compose 平移的是
+    // 已缓存的图层，三条边饰不在被复用的那一层里」。**那个理由是错的，已于 2026-09-25 删除。**
+    // 真正的病因见函数 KDoc 的「已知缺陷」一节。
     return this
-        .graphicsLayer()
         .drawBackdrop(
         backdrop = source,
         shape = { shape },
