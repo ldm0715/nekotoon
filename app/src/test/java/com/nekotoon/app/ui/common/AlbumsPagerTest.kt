@@ -76,4 +76,31 @@ class AlbumsPagerTest {
         yield()
         assertEquals(listOf(16L), pager.state.value.albums.map { it.id })
     }
+
+    /**
+     * 分页接口在「翻页期间有新作品插入」时页边界会整体后移，把同一本重发一次。
+     *
+     * 列表拿 `id` 当 LazyGrid 的 key —— 重复一次就是整个页面崩掉，
+     * 0.4.0 上真实发生过（`Key "386780" was already used`）。
+     */
+    @Test
+    fun `下一页返回重复作品时按 id 去重`() = runBlocking {
+        val pager = AlbumsPager(this) { page ->
+            when (page) {
+                1 -> AlbumListData(list = listOf(album(1), album(2)), pages = 2)
+                else -> AlbumListData(list = listOf(album(2), album(3)), pages = 2)
+            }
+        }
+
+        pager.refresh()
+        yield()
+        yield()
+        assertEquals(listOf(1L, 2L), pager.state.value.albums.map { it.id })
+
+        pager.loadMore()
+        yield()
+        yield()
+        // 2 只留一条，且仍在它首次出现的位置上
+        assertEquals(listOf(1L, 2L, 3L), pager.state.value.albums.map { it.id })
+    }
 }

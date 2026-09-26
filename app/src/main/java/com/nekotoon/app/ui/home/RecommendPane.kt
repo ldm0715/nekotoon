@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -132,7 +132,12 @@ fun RecommendPane(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xl),
             ) {
-                items(state.sections, key = { "${it.cate_id}-${it.title}" }) { section ->
+                // 下标进 key：两个同分类同标题的区块（服务端下发的配置里可以有）
+                // 会让 key 撞上，症状与 `AlbumsPager` 那条一样是整个页面崩掉。
+                itemsIndexed(
+                    items = state.sections,
+                    key = { index, section -> "$index-${section.cate_id}-${section.title}" },
+                ) { _, section ->
                     SectionRow(
                         section = section,
                         imgDomains = imgDomains,

@@ -74,6 +74,23 @@ class AlbumsPager(
         else -> data.list.isNotEmpty()
     }
 
+    /**
+     * 合并两段结果，**按 id 去重**。
+     *
+     * ⚠️ 分页接口会给出重复条目：翻页期间有新作品插入时页边界整体后移，
+     * 同一本会在相邻两页各出现一次。而列表拿 `id` 当 LazyGrid 的 key，
+     * 重复一次就是整个页面崩掉（0.4.0 上真实发生过）。
+     *
+     * 顺序保持首次出现，同一本的元数据取**后出现的那份**（较新）——
+     * `LinkedHashMap` 重复 put 只换值、不动位置，正好是这两条。
+     */
+    private fun mergeDistinct(first: List<AlbumBrief>, second: List<AlbumBrief>): List<AlbumBrief> {
+        val byId = LinkedHashMap<Long, AlbumBrief>(first.size + second.size)
+        first.forEach { byId[it.id] = it }
+        second.forEach { byId[it.id] = it }
+        return byId.values.toList()
+    }
+
     /** 加载一页。[gen] 是发起时的条件版本，返回时对不上就整段丢弃。 */
     private fun load(page: Int, gen: Int) {
         val job = scope.launch {
@@ -82,7 +99,11 @@ class AlbumsPager(
                 if (gen != generation) return@launch
                 _state.update { prev ->
                     prev.copy(
-                        albums = if (page == 1) data.list else prev.albums + data.list,
+                        // 第一页也过一遍：服务端在同一页里重发一次同样会崩
+                        albums = mergeDistinct(
+                            if (page == 1) emptyList() else prev.albums,
+                            data.list,
+                        ),
                         page = page,
                         hasMore = computeHasMore(data, page),
                         loading = false,
@@ -130,7 +151,7 @@ class AlbumsPager(
                 if (gen != generation) return@launch
                 // 整个换掉：refreshing 顺便归位，页码回到 1
                 _state.value = AlbumsPageState(
-                    albums = data.list,
+                    albums = mergeDistinct(emptyList(), data.list),
                     page = 1,
                     hasMore = computeHasMore(data, 1),
                     loadedOnce = true,
