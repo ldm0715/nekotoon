@@ -237,7 +237,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "阅读设置",
                             icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
-                            subtitle = "阅读方式、画质与启动页",
+                            subtitle = "阅读方式、画质、翻页与启动页",
                             valueText = readerModeLabel(readerMode),
                             onClick = { onOpenSection(SettingsSection.READER) },
                         )

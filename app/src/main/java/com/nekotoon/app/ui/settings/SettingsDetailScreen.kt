@@ -231,10 +231,11 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 // ---------------- 阅读 ----------------
 
 /**
- * 阅读设置。两组：
+ * 阅读设置。三组：
  * 1. 四件「怎么读」的默认值 —— 阅读质量 / 阅读方式 / 翻页方向 / 自动滚动速度。
  *    不加分区头卡，页标题已经说明（同主题页）。
- * 2. 启动 —— 冷启动默认打开的那一页。
+ * 2. 翻页 —— 音量键在阅读器里做什么。
+ * 3. 启动 —— 冷启动默认打开的那一页。
  *
  * ⚠️ 这里是**默认值**。阅读器弹层（Tune 图标）里改同样四项只对**本次阅读**生效，
  * 退出即还原 —— 阅读器那四个 setter 不写 DataStore，见 `ReaderViewModel.setMode`。
@@ -245,6 +246,7 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val highSpeed by viewModel.readerHighSpeed.collectAsStateWithLifecycle()
     val direction by viewModel.readerDirection.collectAsStateWithLifecycle()
     val autoSpeed by viewModel.readerAutoSpeed.collectAsStateWithLifecycle()
+    val volumeKey by viewModel.readerVolumeKey.collectAsStateWithLifecycle()
     val startTab by viewModel.startTab.collectAsStateWithLifecycle()
 
     var startSheet by remember { mutableStateOf(false) }
@@ -310,6 +312,23 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         options = AutoSpeed.entries.map { SegmentOption(it.label, it) },
                         selected = autoSpeed,
                         onSelect = viewModel::setReaderAutoSpeed,
+                    )
+                }
+            }
+
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "翻页",
+                    subtitle = "音量键在阅读器里做什么",
+                )
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsSwitchRow(
+                        title = "音量键翻页",
+                        // 「不再调音量」必须写出来 —— 那是这个开关的代价，藏起来用户会以为坏了
+                        subtitle = "按音量键翻一屏。开启后阅读器内音量键不再调音量。",
+                        checked = volumeKey,
+                        onCheckedChange = viewModel::setReaderVolumeKey,
                     )
                 }
             }

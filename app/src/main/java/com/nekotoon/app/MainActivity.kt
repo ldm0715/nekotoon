@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +21,7 @@ import com.nekotoon.app.data.update.UpdateNotifier
 import com.nekotoon.app.ui.lock.AppLockGate
 import com.nekotoon.app.ui.nav.AppNavHost
 import com.nekotoon.app.ui.proxy.ProxyGate
+import com.nekotoon.app.ui.reader.VolumeKeys
 import com.nekotoon.app.ui.theme.GlassConfig
 import com.nekotoon.app.ui.theme.NekoToonTheme
 import com.nekotoon.app.ui.theme.paletteStyleOf
@@ -200,6 +202,29 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         acceptTabRequest(intent)
         acceptUpdateRequest(intent)
+    }
+
+    /**
+     * 音量键 → 阅读器翻页。
+     *
+     * ⚠️ **只能从 Activity 拦。** Compose 的 `Modifier.onKeyEvent` 要在节点持有焦点时才收得到，
+     * 而阅读器里没有任何可获焦节点（全 App 唯一的 `FocusRequester` 在搜索框）。
+     *
+     * 「阅读器在不在前台」由 `VolumeKeys.handler` 在不在表示 —— 它由 `ReaderViewModel`
+     * 进出时注册 / 注销，所以离开阅读器后这里自然放行，音量键照常调音量。
+     * 弹层（`ModalBottomSheet`）是独立 window，开着时按键根本到不了这里 —— 那也正是想要的。
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // ⚠️ 音量「+」是物理上**上面**那个键，映射到**往回**翻（`-1`）。
+        //
+        // 一开始按「+ = 往后翻」写，装机实测方向反了 —— 参照滑动模式的手感：
+        // 上面那个键对应「视口往上走」，也就是看到前面的内容。
+        val delta = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> -1
+            KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return VolumeKeys.handler?.invoke(delta) == true || super.onKeyDown(keyCode, event)
     }
 
     /**

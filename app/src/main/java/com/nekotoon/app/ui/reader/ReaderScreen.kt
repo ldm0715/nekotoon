@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -126,6 +127,7 @@ fun ReaderScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
     val seek by viewModel.seek.collectAsStateWithLifecycle()
+    val turn by viewModel.turn.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
 
     // ---- 长按页图 → 保存这一张原图到相册 ----
@@ -249,6 +251,7 @@ fun ReaderScreen(
                 state = state,
                 pageIndex = pageIndex,
                 seek = seek,
+                turn = turn,
                 onPageChanged = viewModel::onPageChanged,
                 onSeek = viewModel::seekTo,
                 onModeChange = viewModel::setMode,
@@ -287,11 +290,20 @@ fun ReaderScreen(
     }
 }
 
+/**
+ * 音量键在上下滚动模式下一次推进多少屏。
+ *
+ * 留一成重叠：正好推一屏时，视口切在图片中间的那一截会被直接跳过去 ——
+ * 而漫画常常一屏放不下，切在中间是常态。重叠让那半截在下一屏里再露一次。
+ */
+private const val TURN_OVERLAP = 0.9f
+
 @Composable
 private fun ReaderContent(
     state: ReaderUiState,
     pageIndex: Int,
     seek: SeekRequest?,
+    turn: TurnRequest?,
     onPageChanged: (Int) -> Unit,
     onSeek: (Int) -> Unit,
     onModeChange: (ReaderMode) -> Unit,
@@ -475,6 +487,7 @@ private fun ReaderContent(
                     highSpeed = state.highSpeed,
                     initialIndex = pageIndex,
                     seek = seek,
+                    turn = turn,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
@@ -495,6 +508,7 @@ private fun ReaderContent(
                     direction = state.direction,
                     initialIndex = pageIndex,
                     seek = seek,
+                    turn = turn,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
@@ -515,6 +529,7 @@ private fun ReaderContent(
                     direction = state.direction,
                     initialIndex = pageIndex,
                     seek = seek,
+                    turn = turn,
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
@@ -679,6 +694,7 @@ private fun VerticalReader(
     highSpeed: Boolean,
     initialIndex: Int,
     seek: SeekRequest?,
+    turn: TurnRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
@@ -717,6 +733,12 @@ private fun VerticalReader(
         val target = seek?.pageIndex ?: return@LaunchedEffect
         // 纵向列表用**瞬移**：跨几百项做一个滚动动画既慢又没意义
         listState.scrollToItem(target.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
+    }
+    // 音量键：推一屏。`scrollBy` 到底时返回 ≤0，不用额外判界 —— 它自己就是终点。
+    LaunchedEffect(listState, turn?.id) {
+        val delta = turn?.delta ?: return@LaunchedEffect
+        val viewport = listState.layoutInfo.viewportSize.height
+        if (viewport > 0) listState.scrollBy(viewport * TURN_OVERLAP * delta)
     }
 
     // 预热：三种模式共用同一个 helper。返回的 lambda 变了（换书 / 换画质 / 换工作模式）
@@ -790,6 +812,7 @@ private fun PagedReader(
     direction: ReaderDirection,
     initialIndex: Int,
     seek: SeekRequest?,
+    turn: TurnRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
@@ -831,6 +854,11 @@ private fun PagedReader(
     LaunchedEffect(pagerState, seek?.id) {
         val target = seek?.pageIndex ?: return@LaunchedEffect
         pagerState.scrollToPage(target.coerceIn(0, pages.lastIndex))
+    }
+    // 音量键：翻一屏。复用点击翻页那枚扩展，语义与点击完全一致（都允许翻到尾页黑板）。
+    LaunchedEffect(pagerState, turn?.id) {
+        val delta = turn?.delta ?: return@LaunchedEffect
+        pagerState.step(scope, delta, pages.size)
     }
 
     // 预热：单页模式同样需要。`prefetch` 自己会把落在尾页上的 center 夹回 `pages` 范围。
@@ -908,6 +936,7 @@ private fun DoubleReader(
     direction: ReaderDirection,
     initialIndex: Int,
     seek: SeekRequest?,
+    turn: TurnRequest?,
     colorFilter: ColorFilter?,
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
@@ -952,6 +981,12 @@ private fun DoubleReader(
     LaunchedEffect(pagerState, seek?.id) {
         val target = seek?.pageIndex ?: return@LaunchedEffect
         pagerState.scrollToPage(spreadOf(target).coerceIn(0, (realSpreads - 1).coerceAtLeast(0)))
+    }
+    // 音量键：翻一屏（两页）。⚠️ 这里正是「拿 `seekTo(pageIndex + 1)` 顶替」会退化的地方 ——
+    // 页级 +1 经常落在同一个跨页上，等于按了没反应。
+    LaunchedEffect(pagerState, turn?.id) {
+        val delta = turn?.delta ?: return@LaunchedEffect
+        pagerState.step(scope, delta, realSpreads)
     }
 
     // 预热以当前跨页的**左半页**为窗口中心，前后各 2 页 —— 对双页来说正好覆盖

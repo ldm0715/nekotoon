@@ -71,6 +71,24 @@ enum class PageSource {
  */
 data class SeekRequest(val id: Long, val pageIndex: Int)
 
+/**
+ * 一次「翻一屏」的请求。[delta] 是 ±1。
+ *
+ * ⚠️ **不能拿 [SeekRequest] 顶替**：那个按**页下标**跳，双页模式下 `+1` 会落在同一个跨页上
+ * （等于按了没反应），纵向模式下也只是「瞬移到下一张图的顶部」。
+ * 「一屏」在这三种模式里是三件不同的事，只有各自的 reader 知道 ——
+ * 所以这条请求由它们各自消费：纵向 `scrollBy(视口高 × 0.9)`，单页 / 双页 `step(±1)`。
+ */
+data class TurnRequest(val id: Long, val delta: Int)
+
+/**
+ * 长按音量键的节流间隔。
+ *
+ * 系统的按键重复率约 50ms（取决于设置），不节流的话按住一秒能翻二十屏，看不住。
+ * 120ms ≈ 每秒 8 次，快速浏览够用。**首次按下不受影响** —— 距上次必然超过这个窗口。
+ */
+private const val TURN_THROTTLE_MS = 120L
+
 data class ReaderUiState(
     val pages: List<ReaderPage> = emptyList(),
     /**
@@ -96,6 +114,11 @@ data class ReaderUiState(
      * 见 `ReaderBottomPanel` 上那个开关。
      */
     val zoomEnabled: Boolean = true,
+    /**
+     * 音量键翻页。**落盘**（同 [zoomEnabled]）—— 它是「设一次就不动」的偏好，不是这次读什么。
+     * 幅度不给用户调：由阅读方式决定，见 [TurnRequest]。
+     */
+    val volumeKeyPaging: Boolean = false,
     /** 画面调节：灰度 / 饱和度 / 亮度 / 对比度。全局共用一套。 */
     val imageAdjust: ImageAdjust = ImageAdjust(),
     /**
@@ -174,6 +197,16 @@ class ReaderViewModel(
     /** [_seek] 的单调递增号。见 [SeekRequest.id]。 */
     private var seekId = 0L
 
+    /** 最新一次「翻一屏」请求。语义同 [_seek]，见 [TurnRequest]。 */
+    private val _turn = MutableStateFlow<TurnRequest?>(null)
+    val turn: StateFlow<TurnRequest?> = _turn.asStateFlow()
+
+    /** [_turn] 的单调递增号。 */
+    private var turnId = 0L
+
+    /** 上一次真的翻了屏的时刻，用于长按节流。 */
+    private var lastTurnAt = 0L
+
     /** [albumMeta] 的一次性缓存。**只缓存成功读到的值**，失败不缓存，下次还会再试。 */
     private var albumCache: AlbumEntity? = null
 
@@ -200,7 +233,27 @@ class ReaderViewModel(
                 imageAdjust = settings.imageAdjust.first(),
                 brightness = settings.readerBrightness.first(),
                 autoSpeed = settings.readerAutoSpeed.first(),
+                volumeKeyPaging = settings.readerVolumeKey.first(),
             ) }
+        }
+
+        // 音量键。注册点在这儿、注销在 `onCleared` —— 「阅读器在不在前台」就是
+        // 「`VolumeKeys.handler` 在不在」，不必再维护一个会忘记清的布尔标志。
+        //
+        // ⚠️ 开关**关着时必须返回 `false`**（放行）：返回 `true` 的话音量键被吃掉却什么都不做，
+        // 用户会觉得「关了这个开关反而调不了音量」。
+        VolumeKeys.handler = { delta ->
+            if (!_state.value.volumeKeyPaging) {
+                false
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastTurnAt >= TURN_THROTTLE_MS) {
+                    lastTurnAt = now
+                    _turn.value = TurnRequest(++turnId, delta)
+                }
+                // 节流掉的那次**也吃掉** —— 长按连翻时不该同时把音量调下去
+                true
+            }
         }
         // 收藏与下载都是纯本地的订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
         viewModelScope.launch {
@@ -578,6 +631,8 @@ class ReaderViewModel(
 
     override fun onCleared() {
         flushProgress()
+        // 交还音量键。忘了这一步的后果是「退出阅读器后音量键仍然不调音量」。
+        VolumeKeys.handler = null
         super.onCleared()
     }
 

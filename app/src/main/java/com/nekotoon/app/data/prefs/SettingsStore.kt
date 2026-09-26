@@ -296,6 +296,7 @@ class SettingsStore(
         val LIQUID_GLASS_DISPERSION = booleanPreferencesKey("liquid_glass_dispersion")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val READER_ZOOM = booleanPreferencesKey("reader_zoom")
+        val READER_VOLUME_KEY = booleanPreferencesKey("reader_volume_key")
         val WORK_MODE = stringPreferencesKey("work_mode")
         val WORK_MODE_ASKED = booleanPreferencesKey("work_mode_asked")
         val BROWSE_VIEW_MODE = stringPreferencesKey("browse_view_mode")
@@ -741,6 +742,17 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.READER_ZOOM] ?: true }
 
     suspend fun setReaderZoom(enabled: Boolean) = edit { it[Keys.READER_ZOOM] = enabled }
+
+    /**
+     * 阅读器里**音量键翻页**。
+     *
+     * 默认 `false` —— 开了之后音量键在阅读器内不再调音量，属「代价项」，同液态玻璃那一类默认关。
+     * 幅度不给用户调：由阅读方式决定（上下滚动推一屏、单页翻一页、双页翻一屏）。
+     */
+    val readerVolumeKey: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.READER_VOLUME_KEY] ?: false }
+
+    suspend fun setReaderVolumeKey(enabled: Boolean) = edit { it[Keys.READER_VOLUME_KEY] = enabled }
 
     /**
      * 当前工作场合模式。

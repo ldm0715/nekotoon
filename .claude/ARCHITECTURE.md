@@ -245,6 +245,19 @@ WorkManager 会在**没有 Activity** 的情况下把进程拉起来续传
   热启动（`onNewIntent`）时它早已定死，只能 `switchTo` + `popBackStack` 弹掉二级页。
   两条都由 `AppContainer.tabRequest` 驱动，见 §5。
 
+### 阅读器的音量键
+
+音量键**只能从 `MainActivity.onKeyDown` 拦**：Compose 的 `Modifier.onKeyEvent` 要在节点持有
+焦点时才收得到，而阅读器里**没有任何可获焦节点**（全 App 唯一的 `FocusRequester` 在搜索框）。
+
+发起方（Activity）与处理方（`ReaderViewModel`）互相看不见，中间借 `ui/reader/VolumeKeys`
+这个小单例传一声（形态同 `JankMonitor`）—— **「回调在不在」就表示「阅读器在不在前台」**，
+所以 `ReaderViewModel.onCleared` 里必须注销，忘了的症状是「退出阅读器后音量键一直调不动音量」。
+
+⚠️ **翻页不能用 `seekTo`**：它按**页下标**跳，双页模式下 `+1` 会落在同一个跨页上（按了没反应）。
+「一屏」在三种模式里是三件不同的事，走 `TurnRequest` 由各自的 reader 消费。
+详见 [`docs/changes/volume-key-paging.md`](../docs/changes/volume-key-paging.md)。
+
 ### 主题
 
 配色由种子色经 MaterialKolor 派生，来源为「自选种子色」或「系统动态取色」二选一；
