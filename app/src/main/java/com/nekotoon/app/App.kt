@@ -8,6 +8,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.nekotoon.app.data.download.AppWorkerFactory
+import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.JankMonitor
 import com.nekotoon.app.ui.common.maskedTitle
@@ -19,7 +20,15 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this, ::maskedTitle)
+        // 必须最先装：下面 `AppContainer` 的构造里有 `runBlocking { settings.cacheLimitMb.first() }`
+        // 和裸的 `Room.databaseBuilder(...).build()`，都是真实的可崩点。
+        // ⚠️ manifest 里 provider 的 `onCreate` 早于这里（`FileProvider` 就在那一档），
+        // 那一段崩了抓不到 —— 别以为「装在最前面所以全覆盖」。
+        ErrorLog.install(this)
+
+        container = runCatching { AppContainer(this, ::maskedTitle) }
+            .onFailure { ErrorLog.record("AppContainer", it) }
+            .getOrThrow()
         Log.i("NekoToon", "App 启动，线路种子 ${com.nekotoon.app.data.net.LineManager.SEED_LINES.size} 条")
         // 逐帧掉帧日志（tag = JankMonitor）。Choreographer 自带的那条只报 500ms 以上，
         // 这台机型的 gfxinfo 又拿不到 —— 100~500ms 的偶发卡顿只能靠它数出来。

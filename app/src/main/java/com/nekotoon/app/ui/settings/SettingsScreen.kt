@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
@@ -120,6 +121,10 @@ fun SettingsScreen(
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
+    val errorLogCount by viewModel.errorLogCount.collectAsStateWithLifecycle()
+    // 条数从磁盘数出来（一次 readdir，不进子目录）。日志页每次改动自己也会刷，
+    // 这一句管的是「冷启动后第一次进设置页」。
+    LaunchedEffect(Unit) { viewModel.refreshErrorLogCount() }
     val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
@@ -388,7 +393,7 @@ fun SettingsScreen(
 
             item("about") {
                 SettingsGroup {
-                    // ⚠️ 这一组现在有三张卡，position 必须 FIRST / MIDDLE / LAST 连贯 ——
+                    // ⚠️ 这一组现在有四张卡，position 必须 FIRST / MIDDLE / MIDDLE / LAST 连贯 ——
                     // 都写 SINGLE 的话组内 2dp 缝隙和 28dp/4dp 的内外圆角会同时崩
                     // （`SettingsCard` 的 KDoc 记了这条）。
                     SettingsCard(SettingsCardPosition.FIRST) {
@@ -412,6 +417,17 @@ fun SettingsScreen(
                             // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
                             // `ActivityNotFoundException`。
                             onClick = { runCatching { uriHandler.openUri(REPO_URL) } },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        SettingsRow(
+                            title = SettingsSection.ERROR_LOG.title,
+                            icon = Icons.Outlined.BugReport,
+                            subtitle = "崩溃与严重错误的本地记录",
+                            // 只数文件名，不进子目录递归 —— 与存储页那条「不在主页做 IO」
+                            // 的规则不冲突，见 `SettingsViewModel.refreshErrorLogCount`。
+                            valueText = if (errorLogCount == 0) "无记录" else "$errorLogCount 条",
+                            onClick = { onOpenSection(SettingsSection.ERROR_LOG) },
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {

@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.di.AppContainer
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -256,7 +257,13 @@ class DownloadMigrationWorker(
      * 界面上显示失败原因，给「重试」和「放弃迁移」两个出口 —— 自动放弃等于
      * 把用户选的目录静默丢掉，那比失败更糟。
      */
-    private fun fail(message: String): Result = Result.failure(workDataOf(KEY_ERROR to message))
+    private fun fail(message: String): Result {
+        // 迁移失败 = 下载内容分裂在两处、闸门关死、用户自助无门 —— 错误日志的判据五问全过。
+        // 这一处是**所有**迁移失败的出口，所以只记这里一处。
+        // ⚠️ 不走 `Thread` 的未捕获处理器：Worker 的失败是 `Result.failure`，不是抛异常。
+        ErrorLog.record("DownloadMigration", IllegalStateException(message))
+        return Result.failure(workDataOf(KEY_ERROR to message))
+    }
 
     companion object {
         private const val TAG = "DownloadMigration"

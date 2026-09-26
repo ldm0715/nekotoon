@@ -14,9 +14,14 @@
   ⚠️ WebDAV 那个 DataStore 同理，而且更狠：它是**第三方服务的账号密码**，
   泄露面比本地启动锁还大。代价是换机后要重填一次，界面上写明了。
   （见 `WebdavStore` 的类注释。）
+
+  ⚠️ 也要排除 logs/（错误日志）。**理由是隐私，不是配额** —— 那点体积撑不爆 25MB。
+  日志里有设备型号、系统版本和完整堆栈（堆栈里可能带 URL），把它送到 Google Drive
+  上是用户没同意的事；换机迁移时那些旧崩溃还会跟着到新手机上，用户只会莫名其妙。
 -->
 <full-backup-content>
     <exclude domain="file" path="downloads/" />
+    <exclude domain="file" path="logs/" />
     <exclude domain="file" path="datastore/app_lock.preferences_pb" />
     <exclude domain="file" path="datastore/webdav.preferences_pb" />
 </full-backup-content>

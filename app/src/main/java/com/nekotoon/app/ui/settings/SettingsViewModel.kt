@@ -11,6 +11,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.data.download.DownloadScheduler
+import com.nekotoon.app.data.log.ErrorLog
+import com.nekotoon.app.data.log.ErrorLogEntry
 import com.nekotoon.app.data.net.DohProvider
 import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.net.RemoteFolder
@@ -420,6 +422,39 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 存储页统计「已下载作品」使用。迁移中**源与目标均计入**。 */
     suspend fun downloadsBytes(): Long = container.downloadLocation.measuredBytes()
+
+    // ---- 错误日志 ----
+    //
+    // 页面不直接碰 `data/log`，一律从这里转手 —— 同 `downloadsBytes` / `clearImageCache`。
+    // 每个都是几 KB 的文件操作，切 IO 是必须的（主线程上做目录列举是 ANR 的经典来源）。
+
+    suspend fun errorLogs(): List<ErrorLogEntry> = withContext(Dispatchers.IO) { ErrorLog.list() }
+
+    suspend fun errorLogText(entry: ErrorLogEntry): String =
+        withContext(Dispatchers.IO) { ErrorLog.read(entry) }
+
+    suspend fun deleteErrorLog(entry: ErrorLogEntry) {
+        withContext(Dispatchers.IO) { ErrorLog.delete(entry) }
+    }
+
+    suspend fun clearErrorLogs() {
+        withContext(Dispatchers.IO) { ErrorLog.clear() }
+    }
+
+    /**
+     * 设置主页那一行要的条数。
+     *
+     * 一次 `readdir`，**不进子目录、不算字节** —— 与存储页那条「不在主页做 IO」的规则
+     * 不冲突（那边要的是递归求和，这边只是数文件名，20 个条目）。
+     */
+    private val _errorLogCount = MutableStateFlow(0)
+    val errorLogCount: StateFlow<Int> = _errorLogCount
+
+    fun refreshErrorLogCount() {
+        viewModelScope.launch {
+            _errorLogCount.value = withContext(Dispatchers.IO) { ErrorLog.count() }
+        }
+    }
 
     /** 迁移中即源与目标同时存在数据，存储页据此追加说明。 */
     val migrationSpansTwoLocations: StateFlow<Boolean> = container.settings.downloadLocation

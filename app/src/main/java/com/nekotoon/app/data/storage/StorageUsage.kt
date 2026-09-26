@@ -30,6 +30,10 @@ enum class StorageKind {
 
     /** 两个 DataStore 文件。 */
     SETTINGS,
+    // ⚠️ 这里**没有**「错误日志」一档，是有意的：`filesDir/logs/` 有 20 条上限、
+    // 每条 64KB 封顶，撑死几百 KB。单开一档的代价是它和 `StorageScreen.SEGMENT_ALPHAS`
+    // 隐式耦合 —— 那个色阶是固定长度的，加第 6 档会撞出两个一模一样的透明度。
+    // 日志的入口在「设置 → 关于 → 错误日志」。
 }
 
 data class StorageItem(val kind: StorageKind, val bytes: Long)

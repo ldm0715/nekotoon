@@ -71,6 +71,7 @@ app/src/main/java/com/nekotoon/app/
 │   ├── download/          DownloadScheduler · DownloadWorker · DownloadNotifier
 │   │                      DownloadRepo 的存储层 · DownloadStore（PrivateStore / TreeStore）
 │   │                      DownloadLocation · DownloadMigrationWorker
+│   ├── log/               ErrorLog —— 崩溃与严重错误的落盘（见 §5）
 │   ├── prefs/             SettingsStore · LockStore · WebdavStore · AppLock · SearchHistory
 │   ├── repo/              BrowseRepo · DetailRepo · ReaderRepo · LibraryRepo
 │   │                      DownloadRepo · BackupRepo · BackupPlan
@@ -89,8 +90,10 @@ app/src/main/java/com/nekotoon/app/
 
 ```
 App.onCreate
+  ├── ErrorLog.install(this)              ⚠️ 必须最先：容器构造里就有可崩点（见 §5）
   ├── AppContainer(this, ::maskedTitle)   建全部单例；同步读两项设置（见 §5）
   │                                       ⚠️ 第二个参数是标题脱敏函数，见 §5
+  │                                       构造失败会记进错误日志，再原样抛出
   ├── JankMonitor.start
   └── WorkManager.initialize              ⚠️ 必须手动：manifest 移除了 androidx.startup 的
                                             初始化器（它无条件用默认配置，不看
@@ -172,6 +175,28 @@ WorkManager 会在**没有 Activity** 的情况下把进程拉起来续传
 ⚠️ `TabRequest` 带一个单调递增的 `id` —— `StateFlow` 靠相等性去重，
 连点两次通知必须能触发两次。
 
+### 崩溃与严重错误的记录
+
+`data/log/ErrorLog` 是个 `object` 单例（形状同 `JankMonitor`），**必须在容器之前就能工作** ——
+`AppContainer` 的构造里就有 `runBlocking { settings.cacheLimitMb.first() }` 和
+`Room.databaseBuilder(...).build()`，都是真实的可崩点。
+
+它是**三层**而不是一层（分工与判据见 [`docs/changes/error-log.md`](../docs/changes/error-log.md)）：
+
+1. `Thread.setDefaultUncaughtExceptionHandler` —— **全部** JVM 未捕获异常，一处代码全覆盖；
+2. `ErrorLog.record(...)` —— 只记那些**被 `runCatching` 静默吞掉、永远不会变成崩溃**的故障
+   （线路 bootstrap、库打开、下载位置切换、迁移失败）。**`ui/` 层任何页面都不许调它**，
+   `ErrorLogGuardTest` 守着这条；
+3. `ApplicationExitInfo`（API 30+）—— native 崩溃与 ANR 在**下次启动**时补记
+   （当时我们自己的代码根本没被调用，只能靠系统留的 trace）。
+
+⚠️ 日志里**不含任何作品字段**（标题 / 简介 / aid）—— 这是写入期的不变式，
+也是这条导出路径**不套 `WorkMode` 门禁**的理由。设备信息全是 `Build.*` 静态常量，不含用户标识。
+两份备份排除表都排掉了 `logs/`（**理由是隐私，不是配额**）。
+
+`record()` 是**同步**写盘：严重错误常发生在「马上要死」的时刻，投给协程可能永远不执行。
+崩溃路径同理 —— 所以设备信息在 `install()` 时就预拼好。
+
 ## 6. 数据层要点
 
 - **API 恒返回 HTTP 200，错误在 body 的 `code`**（0 成功 / 1 参数错误 / 404 不存在）。
@@ -230,9 +255,16 @@ WorkManager 会在**没有 Activity** 的情况下把进程拉起来续传
 
 ## 8. 测试策略
 
-517 个 JVM 单测（`app/src/test/`），覆盖**纯函数与协议层**：URL 拼装与规范化、图片域名替换、
+563 个 JVM 单测（`app/src/test/`），覆盖**纯函数与协议层**：URL 拼装与规范化、图片域名替换、
 缓存 key 稳定性、退避时刻表、信封 `code` 语义、收藏分组、备份编解码与合并计划、
-WebDAV 的 PROPFIND 解析与错误文案，以及用 **MockWebServer 起真 HTTP 服务**跑 `WebdavClient`。
+WebDAV 的 PROPFIND 解析与错误文案、错误日志的文件名解析与裁剪计划，
+以及用 **MockWebServer 起真 HTTP 服务**跑 `WebdavClient`。
+
+另有一类**源码扫描测试**（不是行为测试）：`WorkSafeGuardTest` 守工作场合模式的四个绕过点，
+`ErrorLogGuardTest` 守错误日志的三条纪律。共同前提是「**约定编译器不拦，所以把它变成可执行的**」——
+项目没有 Compose UI 测试基建，而「有没有人新写了一个绕过点」是结构性属性，扫源码比跑 UI 更直接。
+⚠️ 它们扫的是**全文，注释也算**：`ErrorLog.kt` 里 `formatText(` 恰好含 `Text(`，
+所以那个文件里连注释出现「接收者点标题」的写法都会让 `WorkSafeGuardTest` 变红。
 
 **测不到的**（无 instrumented test、不引 Robolectric）：Room 的真实行为与迁移、
 `BackupRepo` 的完整链路、SAF。这些只能靠**真机验收**，改动时列出验收项交给用户操作。
@@ -244,7 +276,7 @@ WebDAV 的 PROPFIND 解析与错误文案，以及用 **MockWebServer 起真 HTT
 不安装构建环境 · 不实现账号系统 · 不抓网页 · 不调广告接口 · 不做 iOS / 跨平台 ·
 不做自动备份与双向同步 · **不做前台服务**（下载通知由 Room 观察者发，不保活，见 §5）·
 备份不含进度 / 历史 / 设置 · 不支持 WebDAV Digest 认证 ·
-不做「按图片数排序」（API 不支持）。
+不做「按图片数排序」（API 不支持）· **不做崩溃上报**（错误日志只落在本机，见 §5）。
 
 ## 10. 命名边界
 

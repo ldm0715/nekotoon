@@ -70,6 +70,9 @@ enum class SettingsSection(val id: String, val title: String) {
      * 是唯一的出口。字体从哪来、为什么改名，见 `artwork/build_font.py`。
      */
     LICENSE("license", "开源许可"),
+
+    /** 崩溃与严重错误的本地记录。写入点在 `data/log/ErrorLog`。 */
+    ERROR_LOG("error-log", "错误日志"),
     ;
 
     companion object {

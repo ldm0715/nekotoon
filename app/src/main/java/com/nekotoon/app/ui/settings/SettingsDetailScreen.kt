@@ -125,6 +125,7 @@ fun SettingsDetailScreen(
             SettingsSection.WEBDAV_RESTORE -> WebdavRestoreScreen(viewModel, onBack)
             SettingsSection.WEBDAV_FOLDER -> WebdavFolderScreen(viewModel, onBack)
             SettingsSection.LICENSE -> LicenseSection(onBack)
+        SettingsSection.ERROR_LOG -> ErrorLogScreen(viewModel, onBack)
         }
     }
 }

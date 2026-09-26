@@ -17,6 +17,7 @@ import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.data.download.DownloadNotifier
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.download.PrivateStore
+import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.net.DohDns
 import com.nekotoon.app.data.net.HttpClients
 import com.nekotoon.app.data.net.ImageDomainProbe
@@ -484,29 +485,51 @@ class AppContainer(
         // 「启动时检查代理」只取冷启动那一刻的值，见 [proxyGuardAtLaunch]
         scope.launch {
             runCatching { settings.proxyGuard.first() }
+                .onFailure { ErrorLog.record("proxyGuard", it) }
                 .getOrNull()
                 ?.let { _proxyGuardAtLaunch.value = it }
         }
         // 启动密码同理，见 [lockStateAtLaunch]
         scope.launch {
             runCatching { lockStore.state.first() }
+                .onFailure { ErrorLog.record("lockState", it) }
                 .getOrNull()
                 ?.let { _lockStateAtLaunch.value = it }
         }
         // 把用户在设置里改过的 DoH 服务商灌回去；没改过就是默认值
         scope.launch {
             runCatching { settings.dohProvider.first() }
+                .onFailure { ErrorLog.record("dohProvider", it) }
                 .getOrNull()
                 ?.let { dohDns.updateEndpoint(it.endpoint) }
         }
         // 冷启动先把持久化的线路 / 图片域名恢复出来。**不在这里探测** ——
         // 探测会打 7 个请求，让它由设置页和需要它的地方显式触发。
-        scope.launch { runCatching { lineManager.bootstrapIfNeeded() } }
+        //
+        // 这条失败 = 没有可用线路 = 全 App 什么都加载不出来，属于必记。
+        scope.launch {
+            runCatching { lineManager.bootstrapIfNeeded() }
+                .onFailure { ErrorLog.record("LineManager.bootstrap", it) }
+        }
 
         // 用户在设置页改完下载目录 → 这里跟着换 [DownloadLocation] 的 store。
         // seed() 已经在构造期同步跑过一次了，这条只处理「之后」的每一次变化。
         scope.launch {
-            settings.downloadLocation.collect { state -> runCatching { downloadLocation.accept(state) } }
+            settings.downloadLocation.collect { state ->
+                runCatching { downloadLocation.accept(state) }
+                    .onFailure { ErrorLog.record("DownloadLocation.accept", it) }
+            }
+        }
+
+        // 主动把库打开一次。
+        //
+        // ⚠️ `Room.databaseBuilder(...).build()` 是**惰性**的：迁移失败不在那一行发生，
+        // 而在第一次查询时 —— 那可能是任何一个 ViewModel 里，既抓不到也归不了因。
+        // 在这儿触发一次，把「库打不开」收敛到唯一一个可记录的挂点；
+        // 顺带把迁移成本前移到启动，用户不会翻页翻到一半才撞上。
+        scope.launch {
+            runCatching { database.openHelper.writableDatabase }
+                .onFailure { ErrorLog.record("Room.open", it) }
         }
 
         // 下载进度通知。用 appScope（IO + SupervisorJob）—— notify 是 binder 调用，
