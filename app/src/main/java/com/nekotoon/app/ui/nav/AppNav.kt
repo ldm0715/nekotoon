@@ -882,10 +882,15 @@ fun AppNavHost(
                     // 从设置主页那些行进来时，飞的是**页面自己**（从那一行长出来，
                     // 见 `MorphContent.Page` / `Modifier.sectionMorph`），页面再滑一下就打架。
                     // 从 WebDAV 页拐进来的那几个（恢复 / 选目录）没有来源行，同样走淡入。
-                    enterTransition = { fadeIn(Motion.entryMorph) },
-                    exitTransition = { fadeOut(Motion.entryMorph) },
-                    popEnterTransition = { fadeIn(Motion.entryMorph) },
-                    popExitTransition = { fadeOut(Motion.entryMorph) },
+                    //
+                    // ⚠️ 这一条走 `sectionExpand` 而不是另两条路由用的 `entryMorph`：
+                    // 它是**原地长大**，拿为跨大半屏定的软弹簧去跑只会显得慢（见那边的 KDoc）。
+                    // ⚠️ 而且必须和 `MorphFlight` 驱动窗口那条**同一条** —— 窗口的长大与页面的
+                    // 淡入要同步，两条错开就会读成「先长完再出现」或者反过来。
+                    enterTransition = { fadeIn(Motion.sectionExpand) },
+                    exitTransition = { fadeOut(Motion.sectionExpand) },
+                    popEnterTransition = { fadeIn(Motion.sectionExpand) },
+                    popExitTransition = { fadeOut(Motion.sectionExpand) },
                 ) { entry ->
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable

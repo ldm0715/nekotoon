@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -203,12 +204,22 @@ class MorphFlight {
         stack.firstOrNull { it.key == key }?.leaving = value
     }
 
+    /**
+     * 这条腿走哪条 spec。
+     *
+     * [MorphContent.Page]（设置行 → 二级页）是**原地长大**，走 [Motion.sectionExpand]；
+     * 封面与标签都是跨大半屏的位移，走 [Motion.entryMorph]。两条 spec 的取值理由见各自的 KDoc。
+     */
+    private fun Leg.spec(): SpringSpec<Float> =
+        if (content is MorphContent.Page) Motion.sectionExpand else Motion.entryMorph
+
     /** 浮层把当前这条腿的动画跑到头。 */
     suspend fun runCurrentLeg() {
         val leg = current ?: return
+        val spec = leg.spec()
         if (leg.leaving) {
             leg.settled = false
-            leg.anim.animateTo(0f, Motion.entryMorph)
+            leg.anim.animateTo(0f, spec)
             end()
             return
         }
@@ -225,7 +236,7 @@ class MorphFlight {
         withTimeoutOrNull(WaitingForTargetMillis) {
             snapshotFlow { leg.to }.first { it != null }
         }
-        leg.anim.animateTo(1f, Motion.entryMorph)
+        leg.anim.animateTo(1f, spec)
         leg.settled = true
     }
 
@@ -442,6 +453,10 @@ fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifi
         )
     }
     .graphicsLayer {
+        // ⚠️ **这里只早退，不要「顺手」把三个属性归零。** 图层属性是持久的，提前返回
+        //    等于保持上一帧的值 —— 而这**正是这里要的**：收起跑完、腿被弹掉之后
+        //    `flight.key` 就成了 null，那一刻页面恰好停在「缩回那一行」的位置上，
+        //    接着淡出正好收在那里。归零会让它跳回全屏再消失。
         if (flight.key != key) return@graphicsLayer
         val r = flight.rectNow()
         translationX = r.left
