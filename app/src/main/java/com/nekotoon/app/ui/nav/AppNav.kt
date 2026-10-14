@@ -820,10 +820,13 @@ fun AppNavHost(
                     // 早先交给这条路由动画驱动，问题是：详情页一旦被移出组合（回程还没跑完就被
                     // 销毁）驱动它的动画就没了，封面被腰斩 —— 表现是**「回程有时有、有时没有」**，
                     // 手势返回比点按钮更容易撞上。浮层不随二级页生死，所以现在两种返回都一样。
+                    //
+                    // ⚠️ **退场那一侧走 `exitMorph`（比进场快）**：那一侧的时长直接等于
+                    // 用户被挡住的时间 —— 页面在这个窗口里仍然占着满屏、照样吃点击。
                     enterTransition = { fadeIn(Motion.entryMorph) },
-                    exitTransition = { fadeOut(Motion.entryMorph) },
+                    exitTransition = { fadeOut(Motion.exitMorph) },
                     popEnterTransition = { fadeIn(Motion.entryMorph) },
-                    popExitTransition = { fadeOut(Motion.entryMorph) },
+                    popExitTransition = { fadeOut(Motion.exitMorph) },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     // 详情页只汇报两件事，别的一概不碰：
@@ -895,10 +898,12 @@ fun AppNavHost(
                     //   ② 更要命的是——滑入时输入框**在动**，而形变只认落点的**第一次**上报
                     //      （见 `MorphFlight.arrive`），胶囊会朝着输入框滑入**之前**的位置飞。
                     // 从首页搜索框进来同样走淡入（那个入口没有飞行，少一段滑入而已）。
+                    //
+                    // ⚠️ 退场那一侧走 `exitMorph`（比进场快），同 `DETAIL`。
                     enterTransition = { fadeIn(Motion.entryMorph) },
-                    exitTransition = { fadeOut(Motion.entryMorph) },
+                    exitTransition = { fadeOut(Motion.exitMorph) },
                     popEnterTransition = { fadeIn(Motion.entryMorph) },
-                    popExitTransition = { fadeOut(Motion.entryMorph) },
+                    popExitTransition = { fadeOut(Motion.exitMorph) },
                 ) { entry ->
                     // NavController 自己会解码，这里拿到的是原文
                     val kw = entry.arguments?.getString(Routes.ARG_KW).orEmpty()

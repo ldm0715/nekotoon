@@ -205,18 +205,21 @@ class MorphFlight {
     }
 
     /**
-     * 这条腿走哪条 spec。
+     * 这条腿走哪条 spec。两个维度：
      *
-     * [MorphContent.Page]（设置行 → 二级页）是**原地长大**，走 [Motion.sectionExpand]；
-     * 封面与标签都是跨大半屏的位移，走 [Motion.entryMorph]。两条 spec 的取值理由见各自的 KDoc。
+     * - [MorphContent.Page]（设置行 → 二级页）是**原地长大**，单独一档
+     * - 其余是跨大半屏的位移，**退场比进场快** —— 用户按了返回就想操作了，见 [Motion.exitMorph]
      */
-    private fun Leg.spec(): SpringSpec<Float> =
-        if (content is MorphContent.Page) Motion.sectionExpand else Motion.entryMorph
+    private fun Leg.spec(leaving: Boolean): SpringSpec<Float> = when {
+        content is MorphContent.Page -> Motion.sectionExpand
+        leaving -> Motion.exitMorph
+        else -> Motion.entryMorph
+    }
 
     /** 浮层把当前这条腿的动画跑到头。 */
     suspend fun runCurrentLeg() {
         val leg = current ?: return
-        val spec = leg.spec()
+        val spec = leg.spec(leaving = leg.leaving)
         if (leg.leaving) {
             leg.settled = false
             leg.anim.animateTo(0f, spec)
