@@ -151,14 +151,14 @@ fun AlbumCover(
     // ⚠️ **落定之后要解除隐身**（`landed`）—— 浮层那时已经停手，真身不露出来就是空的；
     //    而且真身会跟着详情页滚，浮层里那张不会。
     //
-    // ⚠️⚠️ **`landed` 必须短路在 `key` 命中之后读。** 它是**每帧都在变**的（浮层在写进度）；
+    // ⚠️⚠️ **`settled` 必须短路在 `key` 命中之后读。** 它是**每帧都在变**的（浮层在写进度）；
     //     无条件读的话，全屏每一张封面都会订阅它 → 整个飞行过程中**每帧全屏重组一次**
     //     （一屏几十张封面）。这就是「感觉有点卡」的来源。
     val morph = LocalMorphFlight.current
     val flyingKey = morph?.key
     val flownAway = flyingKey != null &&
         flyingKey == coverMorphKey(albumId) &&
-        morph?.landed == false
+        !morph.settled
 
     Box(
         modifier = modifier

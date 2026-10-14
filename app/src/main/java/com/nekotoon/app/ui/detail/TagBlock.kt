@@ -29,12 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import com.nekotoon.app.ui.common.LocalMorphFlight
+import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionTitle
+import com.nekotoon.app.ui.common.tagMorphKey
+import com.nekotoon.app.ui.common.takeOff
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -230,10 +237,17 @@ private fun TagChip(
     onClick: () -> Unit,
     muted: Boolean = false,
 ) {
+    // 形变用：这一颗在屏幕上的位置，点的那一刻交给 `MorphFlight`
+    var chipRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+
     Surface(
         modifier = Modifier
             // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的可点胶囊都是这个高度
             .height(Sizes.ChipHeight)
+            // 量**可见**的那 32dp（`height` 会把 `minimumInteractiveComponentSize`
+            // 想撑到 48dp 的槽位夹回去，所以这里量到的就是胶囊本身）
+            .onGloballyPositioned { chipRect = it.boundsInWindow() }
             // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
             .minimumInteractiveComponentSize()
             .widthIn(max = Sizes.ChipMaxWidth)
@@ -244,7 +258,14 @@ private fun TagChip(
                 minDimension = Sizes.ChipHeight,
             )
             .clip(AppShapes.Button)
-            .clickable(onClick = onClick),
+            .clickable {
+                // 先交出「从哪儿起飞」**再**导航（顺序不能反，见 `takeOff`）。
+                // ⚠️ 行尾那个「+N」（`muted`）不是标签，不点也不飞。
+                if (!muted) {
+                    flight.takeOff(tagMorphKey(text), MorphContent.Tag(text), chipRect)
+                }
+                onClick()
+            },
         shape = AppShapes.Button,
         // 底与描边取全 App「取值胶囊」那一套（同 `ListToolbar` 的筛选胶囊、
         // `SelectionCountPill`、`IconButtonSurface`）：`cardContainer` + `outlineVariant`。

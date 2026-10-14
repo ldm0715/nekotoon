@@ -56,7 +56,9 @@ import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.MorphFlight
+import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SectionTitle
@@ -273,6 +275,10 @@ fun DetailScreen(
  */
 @Composable
 private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
+    // 只有「飞行内容是封面」时才画得出来；标签那条腿跟这一页无关
+    val cover = flight.content as? MorphContent.Cover ?: return
+    val key = flight.key ?: return
+
     Column(modifier = modifier.padding(vertical = Spacing.sm)) {
         Column(
             modifier = Modifier.padding(horizontal = Spacing.lg),
@@ -289,17 +295,17 @@ private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     AlbumCover(
-                        coverUrl = flight.coverUrl,
-                        albumId = flight.albumId,
+                        coverUrl = cover.url,
+                        albumId = cover.albumId,
                         modifier = Modifier
                             .width(Sizes.CoverDetail)
                             .aspectRatio(Sizes.CoverAspect)
                             .clip(AppShapes.Cover)
                             // 形变用：结构没变化，它得和 `DetailContent` 里那处一样报落点。
-                            // ⚠️ **带上 albumId** —— 详情页会叠好几层，报落点必须按 aid
+                            // ⚠️ **带上 key** —— 页面会叠好几层，报落点必须按 key
                             // 找自己那条腿，不能写栈顶（见 `MorphFlight.arrive`）。
                             .onGloballyPositioned { coords ->
-                                flight.arrive(flight.albumId, coords.boundsInWindow())
+                                flight.arrive(key, coords.boundsInWindow())
                             },
                     )
                     // 右栏留空即可 —— 它的高度其实不参与卡片高度（封面更高），
@@ -384,7 +390,7 @@ private fun DetailContent(
                             // 形变用：报上落点。只在本次飞行还没记到时写一次（`arrive` 里有守卫），
                             // 否则页面一滚动落点就跟着变，飞行中的封面会追着手指跑。
                             .onGloballyPositioned { coords ->
-                                flight?.arrive(detail.id, coords.boundsInWindow())
+                                flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
                             },
                     )
                     Column(

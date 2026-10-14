@@ -1,8 +1,12 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -10,21 +14,37 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.cardContainer
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
- * 二级页的**封面形变**：点卡片上的封面 → 封面等比飞到详情页那张 126dp 封面上，
- * 页面同时淡入 / 淡出。
+ * 一级页进入二级页时，**来源元素长出/缩回**的那套动效。
+ *
+ * 目前两处：卡片封面 → 详情页封面；详情页的标签胶囊 → 搜索页的输入框。
+ * 两者的共同点是「有一块东西从 A 的位置挪到 B 的位置，并且变形」。
  *
  * ## 为什么不用 Compose 的共享元素 ★
  *
@@ -36,21 +56,20 @@ import kotlin.math.roundToInt
  *
  * 详情页可以叠好几层（详情 A → 底部推荐 → 详情 B）。早先飞行数据只有一个槽：
  * B 进场时把 A 的起点**覆盖**了，B 退回来飞行又整个收场 —— 于是**再按一次返回，
- * A 那条已经没有数据、飞不回去**。
+ * A 那条已经没有数据、飞不回去**。现在每一层各有一条自己的腿，进栈 / 出栈。
  *
- * 现在每一层各有一条自己的腿（[Leg]），进栈 / 出栈。退回上一层时，外层那条的进度是
- * **原样恢复**出来的（不是重放），所以视觉上不会又飞一次。
+ * 退回上一层时，外层那条的进度是**原样恢复**出来的（不是重放），所以视觉上不会又飞一次。
  *
- * ## 动画为什么住在浮层里，而不是详情页里 ★★
+ * ## 动画为什么住在浮层里，而不是目的地页面里 ★★
  *
- * 进度早先交给**详情页那条路由动画**驱动。退场时详情页一旦被移出组合（回程还没跑完就被
- * 销毁）驱动它的动画就没了，封面腰斩 —— 表现是「回程有时有、有时没有」，**手势返回**
+ * 进度早先交给**目的地那条路由动画**驱动。退场时目的地一旦被移出组合（回程还没跑完就被
+ * 销毁）驱动它的动画就没了，被腰斩 —— 表现是「回程有时有、有时没有」，**手势返回**
  * 比点按钮更容易撞上。现在动画由浮层自己跑，浮层挂在根节点上，不随任何二级页生死。
  */
 class MorphFlight {
 
     /**
-     * 一次飞行的全部数据。**每一层详情页各有一条。**
+     * 一次飞行的全部数据。**每一层目的地各有一条。**
      *
      * ⚠️ **动画（[anim]）也逐条存，不是全栈共用一个。** 共用的话有个竞态：
      * 推进新一层的那一帧，写入用的还是**上一条腿残留的值**（上一层已经跑到 1.0），
@@ -59,96 +78,123 @@ class MorphFlight {
      */
     private class Leg(
         val key: String,
-        val coverUrl: String?,
-        val albumId: Long,
+        val content: MorphContent,
         val from: Rect,
     ) {
         var to by mutableStateOf<Rect?>(null)
         var leaving by mutableStateOf(false)
 
+        /**
+         * 已经落定（进度到 1）。
+         *
+         * ⚠️ **是个**粗粒度**的可观察量，故意和 [anim] 分开。** 读 `anim.value` 会每帧失效
+         * （浮层在写它），而 `settled` 一次飞行只变两次 —— 浮层、"隐身"判断都读它，
+         * 于是只有真正在变形的那一个元素跟着帧走，其余一律不动。
+         */
+        var settled by mutableStateOf(false)
+
         /** 这条腿自己的进度动画。`Animatable.value` 本身是可观察的。 */
         val anim = Animatable(0f)
-
-        val progress: Float get() = anim.value
-        val landed: Boolean get() = progress >= 1f
     }
 
     private val stack = mutableStateListOf<Leg>()
 
-    /**
-     * 每次**换了一条腿**（推入或弹出）自增。浮层拿它当 `LaunchedEffect` 的 key，
-     * 保证一次飞行一条动画。
-     */
+    /** 每次**换了一条腿**（推入或弹出）自增。浮层拿它当 `LaunchedEffect` 的 key。 */
     var token by mutableStateOf(0)
         private set
 
     private val current: Leg? get() = stack.lastOrNull()
 
-    /** 正在飞的封面：`coverMorphKey(albumId)`。`null` = 没有形变在飞。 */
+    /** 当前这条腿的身份。`null` = 没有形变在飞。 */
     val key: String? get() = current?.key
 
-    /** 飞行中那张封面的图（**已经换过域名的**，同 `AlbumCover` 的口径）。 */
-    val coverUrl: String? get() = current?.coverUrl
+    /** 当前这条腿飞的是什么（封面 / 标签）。 */
+    val content: MorphContent? get() = current?.content
 
-    val albumId: Long get() = current?.albumId ?: 0L
-
-    /** 来源封面的屏幕矩形 —— 点击那一刻的快照。 */
+    /** 来源矩形 —— 点击那一刻的快照。 */
     val from: Rect? get() = current?.from
 
-    /** 目的封面的屏幕矩形。详情页布局完才有，所以一开始是 null。 */
+    /** 目的矩形。目的地布局完才有，所以一开始是 null。 */
     val to: Rect? get() = current?.to
-
-    /** 0..1。**由浮层那条 `Animatable` 写**。 */
-    val progress: Float get() = current?.progress ?: 0f
 
     val leaving: Boolean get() = current?.leaving ?: false
 
-    /** 已经落到目的地 —— 交还给详情页那张真封面（它会跟着页面滚，浮层里那张不会）。 */
-    val landed: Boolean get() = current?.landed ?: false
+    /** 已经落到目的地 —— 交还给目的地那个真元素。**粗粒度**，见 `Leg.settled`。 */
+    val settled: Boolean get() = current?.settled ?: false
 
     val active: Boolean get() = current != null
 
-    fun begin(key: String, coverUrl: String?, albumId: Long, from: Rect) {
-        // 同一本再进一次（比如从推荐又点到同一本）先把旧的那条摘掉，免得栈里堆同 aid 的
-        stack.removeAll { it.albumId == albumId }
-        stack.add(Leg(key, coverUrl, albumId, from))
+    /**
+     * 当前这条腿**此刻**的矩形：`lerp(from, to, progress)`。
+     *
+     * ⚠️ **只在 layout / draw 期的 lambda 里调它**（`Modifier.offset {}` / `layout {}` /
+     * `graphicsLayer {}` / `drawBehind {}`）。在那里读状态只失效绘制或布局，**不触发重组**；
+     * 拿到组合体里去读就等于每帧重建整条 modifier 链。本项目对"每帧都在变的值"的既有
+     * 规矩就是这个（见 `HomeHeader`）。
+     */
+    fun rectNow(): Rect {
+        val leg = current ?: return Rect.Zero
+        return lerp(leg.from, leg.to ?: leg.from, leg.anim.value.coerceIn(0f, 1f))
+    }
+
+    /** 同上，进度本身。**同样只在 layout / draw 期的 lambda 里调。** */
+    fun progressNow(): Float = current?.anim?.value?.coerceIn(0f, 1f) ?: 0f
+
+    fun begin(key: String, content: MorphContent, from: Rect) {
+        // 同一个东西再进一次先把旧的那条摘掉，免得栈里堆同 key 的
+        stack.removeAll { it.key == key }
+        stack.add(Leg(key, content, from))
         token++
     }
 
     /**
-     * 详情页那张封面报上自己的位置。
+     * 目的元素报上自己的位置。
      *
-     * ⚠️ **必须按 [albumId] 找自己那条腿，不能写栈顶。** 详情页会叠好几层，
-     * 上层被推上来时下层的封面**还在组合里、还会报**；写栈顶的话，上层自己的落点
-     * 还没报就被下层的坐标占了（`to` 只认第一次），于是封面朝着**另一层封面的位置**
-     * 飞过去 —— 表现就是「乱飞」和「有时看着像没动画」。2026-10-14 踩过。
+     * ⚠️ **必须按 [key] 找自己那条腿，不能写栈顶。** 页面会叠好几层，上层被推上来时
+     * 下层的元素**还在组合里、还会报**；写栈顶的话，上层自己的落点还没报就被下层的坐标
+     * 占了（`to` 只认第一次），于是朝着**另一个元素的位置**飞过去 —— 表现是「乱飞」。
      *
-     * ⚠️ 而且**只在还没记到时才写** —— 详情页会滚动，每滚一下位置都变，
-     * 反复覆盖会让已经飞到一半的封面**跟着手指跑**。
+     * ⚠️ 而且**只在还没记到时才写** —— 页面的内容会滚动，位置一直在变，
+     * 反复覆盖会让已经飞到一半的东西**跟着手指跑**。
      */
-    fun arrive(albumId: Long, to: Rect) {
-        stack.firstOrNull { it.albumId == albumId }?.let { if (it.to == null) it.to = to }
+    fun arrive(key: String, to: Rect) {
+        stack.firstOrNull { it.key == key }?.let { if (it.to == null) it.to = to }
     }
 
     /**
      * 某一层宣布「我在退场」。
      *
-     * ⚠️ 按 `aid` 找而不是改栈顶：**只有那一层自己的返回才算数**，
-     * 栈顶可能是它上面那一层（详情被压在下面时路由状态也是 `PostExit`，那不是返回）。
+     * ⚠️ 按 [key] 找而不是改栈顶：**只有那一层自己的返回才算数**，
+     * 栈顶可能是它上面那一层（被压在下面时路由状态也是 `PostExit`，那不是返回）。
      */
-    fun setLeaving(albumId: Long, value: Boolean) {
-        stack.firstOrNull { it.albumId == albumId }?.leaving = value
+    fun setLeaving(key: String, value: Boolean) {
+        stack.firstOrNull { it.key == key }?.leaving = value
     }
 
     /** 浮层把当前这条腿的动画跑到头。 */
     suspend fun runCurrentLeg() {
         val leg = current ?: return
         if (leg.leaving) {
+            leg.settled = false
             leg.anim.animateTo(0f, Motion.entryMorph)
             end()
-        } else if (leg.anim.value < 1f) {
-            leg.anim.animateTo(1f, Motion.entryMorph)
+            return
         }
+        if (leg.anim.value >= 1f) {
+            // 退回上一层时外层那条：进度原样恢复，**不重放**
+            leg.settled = true
+            return
+        }
+        // ⚠️ **等落点报上来再开跑。** 不等的话：进度从点下去就开始涨，而落点要等目的地
+        //    布局完才有；那几帧里 `rectNow()` 只能返回 `from`（没有终点就没法插值），
+        //    落点一到就被换成 `lerp(from, to, p)` —— 而 `p` 已经涨了一截，**尺寸瞬跳一下**。
+        //    表现就是「大小的变形不顺滑」。`withTimeoutOrNull` 是兜底：
+        //    落点一直不来（目的地没接上）也别卡住不走。
+        withTimeoutOrNull(WaitingForTargetMillis) {
+            snapshotFlow { leg.to }.first { it != null }
+        }
+        leg.anim.animateTo(1f, Motion.entryMorph)
+        leg.settled = true
     }
 
     /** 栈顶那条飞完了，出栈。浮层退回上一层（外层那条的进度原样恢复）。 */
@@ -164,20 +210,45 @@ class MorphFlight {
     }
 }
 
-/** 形变来源与目的共用的 key。带 `albumId`，所以同一屏里几本作品互不干扰。 */
-fun coverMorphKey(albumId: Long): String = "cover:$albumId"
+/**
+ * 飞行中画什么。
+ *
+ * 两者的画法**不一样**，不是配色差别 ——
+ * [Cover] 来源与落点同是 3:4，等比缩放即可；[Tag] 来源是 32dp 的小胶囊、落点是通栏的
+ * 输入框，宽高比差得远，只能**跟着矩形实时变形**（宽 / 高 / 圆角一起插值）。
+ */
+sealed interface MorphContent {
+    data class Cover(val albumId: Long, val url: String?) : MorphContent
+    data class Tag(val text: String) : MorphContent
+}
 
 /**
- * 封面被点时把「从哪儿起飞」交出去。**每一处会进详情页的封面都要调它。**
+ * 等落点上阤最多等多久（毫秒）。兜底用 —— 目的地没接上时也别把飞行卡死。
+ */
+private const val WaitingForTargetMillis = 250L
+
+/** 封面那条路的 key。 */
+fun coverMorphKey(albumId: Long): String = "cover:$albumId"
+
+/** 标签那条路的 key。 */
+fun tagMorphKey(text: String): String = "tag:$text"
+
+/**
+ * 元素被点时把「从哪儿起飞」交出去。
  *
- * ⚠️ **必须在导航之前调**（`takeCoverOff(...)` 然后 `onClick()`）。反过来详情页会先组合，
- * 那时 `from` 还是空的，封面会直接跳到终点、飞不起来。
+ * ⚠️ **必须在导航之前调**（`takeOff(...)` 然后真正的 `onClick()`）。反过来目的地会先组合，
+ * 那时 `from` 还是空的，东西会直接跳到终点、飞不起来。
  *
  * 接收者写成可空，是为了让调用点天然免掉一次判空：没有形变宿主（预览等）时整句是 no-op。
  */
+fun MorphFlight?.takeOff(key: String, content: MorphContent?, rect: Rect?) {
+    if (this == null || content == null || rect == null) return
+    begin(key, content, rect)
+}
+
+/** 封面那条路的薄包装 —— 调用点不用自己拼 key 和 content。 */
 fun MorphFlight?.takeCoverOff(rect: Rect?, coverUrl: String?, albumId: Long) {
-    if (this == null || rect == null) return
-    begin(coverMorphKey(albumId), coverUrl, albumId, rect)
+    takeOff(coverMorphKey(albumId), MorphContent.Cover(albumId, coverUrl), rect)
 }
 
 /**
@@ -187,17 +258,20 @@ fun MorphFlight?.takeCoverOff(rect: Rect?, coverUrl: String?, albumId: Long) {
 val LocalMorphFlight = compositionLocalOf<MorphFlight?> { null }
 
 /**
- * 飞行的封面 + **驱动它的那条动画**。挂在 `AppNavHost` 根 `Box` 的**最后一个子节点**，
+ * 飞行的东西 + **驱动它的那条动画**。挂在 `AppNavHost` 根 `Box` 的**最后一个子节点**，
  * 压过整个 `NavHost`。
  *
- * 动画在这里跑（不是详情页里）：浮层活在根节点上，**不随二级页的生死**。
+ * 动画在这里跑（不是目的地页面里）：浮层活在根节点上，**不随二级页的生死**。
  *
- * ⚠️ 必须走 [AlbumCover]（工作场合模式的三条分支在里面，绕过去就是泄图）。
- * ⚠️ 里面套一层 `LocalMorphFlight provides null`：否则 `AlbumCover` 会按「key 命中」
- * 把自己藏掉，浮层上什么都不剩。
+ * ⚠️ 封面那条必须走 [AlbumCover]（工作场合模式的三条分支在里面，绕过去就是泄图），
+ * 且要套一层 `LocalMorphFlight provides null` —— 否则它会按「key 命中」把自己藏掉，
+ * 浮层上什么都不剩。
  */
 @Composable
 fun MorphFlightOverlay(flight: MorphFlight) {
+    // ⚠️ 这里读的全是**粗粒度**的量（`active` / `settled` / `from` / `content` 只在换腿时变）。
+    // **不要在这里读 `progress`** —— 它是每帧都在变的，读了就等于每帧重建整条 modifier 链。
+    // 逐帧的部分全在下面那些 lambda（layout / draw 期）里读，见 `MorphFlight.rectNow`。
     if (!flight.active) return
 
     // 换了一条腿（推入或弹出）就重跑一次。**进度不在这里写**，动画直接写在
@@ -205,33 +279,117 @@ fun MorphFlightOverlay(flight: MorphFlight) {
     // 「上一帧把新腿写成已落定」的窗口。
     LaunchedEffect(flight.token, flight.leaving) { flight.runCurrentLeg() }
 
-    val progress = flight.progress
-    // 已落定 → 停手，让详情页那张真封面露出来（它会跟着页面滚）
-    if (progress >= 1f) return
+    // ⚠️⚠️ **落定只停「画」，绝不停「驱动」。** 这一句必须在 `LaunchedEffect` 之后 ——
+    // 早先把它和 `active` 合并成一句早退（`if (!active || settled) return`），
+    // 结果落定后连 `LaunchedEffect` 都不再组合，**返回时没人接 `leaving`，收回动画直接消失**。
+    if (flight.settled) return
 
     val from = flight.from ?: return
     if (from.width <= 0f || from.height <= 0f) return
+    when (val content = flight.content ?: return) {
+        is MorphContent.Cover -> CoverFlight(content, from, flight)
+        is MorphContent.Tag -> TagFlight(content.text, from, flight)
+    }
+}
 
-    val rect = lerp(from, flight.to ?: from, progress.coerceIn(0f, 1f))
+/** 封面：以**来源尺寸**画，再等比缩放平移过去（两边同是 3:4，不会变形）。 */
+@Composable
+private fun CoverFlight(content: MorphContent.Cover, from: Rect, flight: MorphFlight) {
     val density = LocalDensity.current
     val width = with(density) { from.width.toDp() }
     val height = with(density) { from.height.toDp() }
-    val scaleX = rect.width / from.width
-    val scaleY = rect.height / from.height
 
     CompositionLocalProvider(LocalMorphFlight provides null) {
         AlbumCover(
-            coverUrl = flight.coverUrl,
-            albumId = flight.albumId,
+            coverUrl = content.url,
+            albumId = content.albumId,
+            // 尺寸钉死在**来源**尺寸；位移与缩放都在 lambda 里按当前矩形算 ——
+            // 于是整段飞行只走 layout / draw，不重组。
             modifier = Modifier
-                .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
                 .size(width = width, height = height)
+                .offset {
+                    val r = flight.rectNow()
+                    IntOffset(r.left.roundToInt(), r.top.roundToInt())
+                }
                 // 以**左上角**为原点缩放：绕中心缩的话落点会全错
                 .graphicsLayer {
-                    this.scaleX = scaleX
-                    this.scaleY = scaleY
+                    val r = flight.rectNow()
+                    scaleX = r.width / from.width
+                    scaleY = r.height / from.height
                     transformOrigin = TransformOrigin(0f, 0f)
                 },
+        )
+    }
+}
+
+/**
+ * 标签：**跟着矩形实时变形**（宽 / 高 / 圆角一起插值），不是缩放。
+ *
+ * 蓝本是被点的那个 `TagChip`（`AppShapes.Button` 胶囊 + `cardContainer` + `outlineVariant`），
+ * 落点是搜索页的 `OutlinedTextField`（6dp 直角、无底）。所以：
+ * - 圆角从**来源高度的一半**（胶囊）插值到 `AppShapes.ChipCorner`（6dp）
+ * - 底与描边在最后四分之一**淡掉** —— 输入框自己没有底，硬切会闪一下
+ *
+ * ⚠️ **尺寸是每帧变的**，所以尺寸走 `Modifier.layout`、底与描边走 `drawBehind`，
+ * 两处都在 lambda 里读进度 —— 不重组，只走布局与绘制。
+ *
+ * ⚠️ 这里**不上液态玻璃**：飞行中每帧都在变尺寸，玻璃（体色 + 高光边 + 内外阴影）
+ * 跟着每帧重算是纯浪费，而且它是全 App 最贵的一层绘制。玻璃开着时胶囊起止两帧会
+ * 有一点观感差（源/目的都是玻璃壳），中途一致。
+ */
+@Composable
+private fun TagFlight(text: String, from: Rect, flight: MorphFlight) {
+    val density = LocalDensity.current
+    val pillRadiusPx = from.height / 2f
+    val chipCornerPx = with(density) { AppShapes.ChipCorner.toPx() }
+    val strokePx = with(density) { Sizes.Stroke.toPx() }
+    // 主题色在组合期取一次就够 —— 它们不逐帧变
+    val bodyColor = MaterialTheme.colorScheme.cardContainer
+    val lineColor = MaterialTheme.colorScheme.outlineVariant
+
+    Box(
+        modifier = Modifier
+            .offset {
+                val r = flight.rectNow()
+                IntOffset(r.left.roundToInt(), r.top.roundToInt())
+            }
+            .layout { measurable, _ ->
+                val r = flight.rectNow()
+                val w = r.width.roundToInt().coerceAtLeast(0)
+                val h = r.height.roundToInt().coerceAtLeast(0)
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) { placeable.place(0, 0) }
+            }
+            .drawBehind {
+                val p = flight.progressNow()
+                val radius = pillRadiusPx + (chipCornerPx - pillRadiusPx) * p
+                // 最后四分之一把底与描边淡掉，交给输入框自己
+                val chrome = ((1f - p) / 0.25f).coerceIn(0f, 1f)
+                if (chrome > 0f) {
+                    drawRoundRect(
+                        color = bodyColor,
+                        cornerRadius = CornerRadius(radius),
+                        alpha = chrome,
+                    )
+                    drawRoundRect(
+                        color = lineColor,
+                        topLeft = Offset(strokePx / 2, strokePx / 2),
+                        size = Size(size.width - strokePx, size.height - strokePx),
+                        cornerRadius = CornerRadius(radius),
+                        alpha = chrome,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            // 文字与内边距都对齐被点的那个 `TagChip`（左右 [Spacing.md]）
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = Spacing.md),
         )
     }
 }

@@ -12,13 +12,21 @@ import androidx.compose.ui.unit.dp
  * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 20dp）。
  */
 object AppShapes {
+
+    /**
+     * [Chip] 的圆角值，**单独开一个 `Dp`**。
+     *
+     * `RoundedCornerShape` 本身没法插值，而标签形变要逐帧把圆角从「胶囊」算到这一档
+     * （见 `EntryMorph.TagFlight`）—— 那边需要的是数值不是形状，所以这里留一份单一来源。
+     */
+    internal val ChipCorner = 6.dp
     /**
      * 小圆角底（6dp）。**只给「一块带底色的矩形」用** —— 提示条、`Markdown` 的代码块底、
      * 存储占用条、主题色板预览块、设置行的取值药丸。
      *
      * ⚠️ 按钮与小胶囊**不取它**，那些走 [Button]（胶囊形）。
      */
-    val Chip = RoundedCornerShape(6.dp)
+    val Chip = RoundedCornerShape(ChipCorner)
 
     /** 封面图。比卡片圆角小一点，免得出血后在卡片内显得"圆得不一样"。 */
     val Cover = RoundedCornerShape(8.dp)

@@ -33,7 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +46,9 @@ import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.isIdQuery
@@ -107,6 +112,13 @@ fun SearchScreen(
     val facets by viewModel.facets.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+
+    // 标签形变：这一页可能是从详情页点标签进来的，那时搜索框就是那个胶囊的落点。
+    val flight = LocalMorphFlight.current
+    val morphKey = tagMorphKey(initialQuery)
+    // ⚠️ `settled` 是**每帧都在变**的，**只在 key 命中之后读** —— 无条件读会让整页
+    //    在飞行期间每帧重组一次（同 `AlbumCover` 里那条说明）。
+    val fieldHidden = flight?.key == morphKey && !flight.settled
 
     // ⚠️ **`LaunchedEffect` 在「重新组合」时同样会跑**，不只是在全新进页时。
     // 从本页点进详情再返回，本页是重新组合的，而 ViewModel 挂在返回栈条目上、
@@ -202,7 +214,14 @@ fun SearchScreen(
                     end = Spacing.lg,
                     top = Spacing.sm,
                     bottom = Spacing.sm,
-                ),
+                )
+                // 形变用：把「标签该落到哪儿」报回去。从首页搜索框进来时没有飞行，是 no-op。
+                .onGloballyPositioned { coords ->
+                    flight?.arrive(morphKey, coords.boundsInWindow())
+                }
+                // 标签还在飞的时候先把输入框藏起来 —— 浮层里那个正在变形的胶囊就是它。
+                // ⚠️ 只改透明度：**布局不能塌**，落点还得靠它量出来。
+                .alpha(if (fieldHidden) 0f else 1f),
             singleLine = true,
             placeholder = { Text("搜索作品或 #编号") },
             trailingIcon = {

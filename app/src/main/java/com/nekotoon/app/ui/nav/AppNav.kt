@@ -109,6 +109,7 @@ import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.MorphFlightOverlay
 import com.nekotoon.app.ui.common.coverMorphKey
+import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
 import com.nekotoon.app.ui.detail.DetailScreen
@@ -779,7 +780,7 @@ fun AppNavHost(
                     // 早先按 `PostExit` 判，于是点详情页的标签会莫名把封面飞回列表。
                     // 现在改成：**返回键与顶栏返回共用这一处**，只有它们宣布 `leaving`。
                     BackHandler(enabled = ownsFlight) {
-                        morphFlight.setLeaving(aid, true)
+                        morphFlight.setLeaving(coverMorphKey(aid), true)
                         navController.popBackStack()
                     }
                     DetailScreen(
@@ -791,7 +792,7 @@ fun AppNavHost(
                         // 顶栏的返回键要和系统返回手势**走同一条路**，否则一边有回程动画、
                         // 一边没有。见上面 `BackHandler` 那段说明。
                         onBack = {
-                            if (ownsFlight) morphFlight.setLeaving(aid, true)
+                            if (ownsFlight) morphFlight.setLeaving(coverMorphKey(aid), true)
                             navController.popBackStack()
                         },
                         // 一步回首页。两件事都要做，缺一不可：
@@ -830,13 +831,30 @@ fun AppNavHost(
                             defaultValue = ""
                         },
                     ),
+                    // ⚠️ **这一页从「滑入」改成了「淡入」，两个原因缺一不可：**
+                    //   ① 从详情页点标签进来时，飞的是那个标签胶囊，页面再滑一下是两层运动打架；
+                    //   ② 更要命的是——滑入时输入框**在动**，而形变只认落点的**第一次**上报
+                    //      （见 `MorphFlight.arrive`），胶囊会朝着输入框滑入**之前**的位置飞。
+                    // 从首页搜索框进来同样走淡入（那个入口没有飞行，少一段滑入而已）。
+                    enterTransition = { fadeIn(Motion.entryMorph) },
+                    exitTransition = { fadeOut(Motion.entryMorph) },
+                    popEnterTransition = { fadeIn(Motion.entryMorph) },
+                    popExitTransition = { fadeOut(Motion.entryMorph) },
                 ) { entry ->
+                    // NavController 自己会解码，这里拿到的是原文
+                    val kw = entry.arguments?.getString(Routes.ARG_KW).orEmpty()
+                    // 标签形变：只有「点的是这一页对应的那个标签」时才算自己的
+                    val tagKey = tagMorphKey(kw)
+                    val ownsFlight = morphFlight.key == tagKey
+                    BackHandler(enabled = ownsFlight) {
+                        morphFlight.setLeaving(tagKey, true)
+                        navController.popBackStack()
+                    }
                     SearchScreen(
                         viewModel = viewModel(factory = SearchViewModel.factory(container)),
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
-                        // NavController 自己会解码，这里拿到的是原文
-                        initialQuery = entry.arguments?.getString(Routes.ARG_KW).orEmpty(),
+                        initialQuery = kw,
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
                         // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
                         // 返回键回到搜索页，输入框里那个编号还在。
