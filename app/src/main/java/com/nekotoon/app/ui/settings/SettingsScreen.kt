@@ -81,6 +81,7 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
+import com.nekotoon.app.ui.common.sectionMorphKey
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsOptionSheet
@@ -202,6 +203,7 @@ fun SettingsScreen(
                             subtitle = "深浅模式与配色",
                             valueText = themeSummary(themeSource, themeMode),
                             onClick = { onOpenSection(SettingsSection.THEME) },
+                            morphKey = sectionMorphKey(SettingsSection.THEME.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -240,6 +242,7 @@ fun SettingsScreen(
                             subtitle = "阅读方式、画质、翻页与启动页",
                             valueText = readerModeLabel(readerMode),
                             onClick = { onOpenSection(SettingsSection.READER) },
+                            morphKey = sectionMorphKey(SettingsSection.READER.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -264,6 +267,7 @@ fun SettingsScreen(
                             subtitle = "打开应用时验证身份",
                             valueText = lockState.summary(),
                             onClick = { onOpenSection(SettingsSection.APP_LOCK) },
+                            morphKey = sectionMorphKey(SettingsSection.APP_LOCK.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -277,6 +281,7 @@ fun SettingsScreen(
                             subtitle = "启动时检查 VPN 与代理",
                             valueText = if (proxyGuard) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
+                            morphKey = sectionMorphKey(SettingsSection.PROXY_GUARD.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -307,6 +312,7 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Dns,
                             subtitle = "接口与图片的访问线路",
                             onClick = { onOpenSection(SettingsSection.LINES) },
+                            morphKey = sectionMorphKey(SettingsSection.LINES.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -339,6 +345,7 @@ fun SettingsScreen(
                                 downloadKindLabel(downloadLocation.treeUri)
                             },
                             onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
+                            morphKey = sectionMorphKey(SettingsSection.DOWNLOAD_LOCATION.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -349,6 +356,7 @@ fun SettingsScreen(
                             // ⚠️ 仅报告**上限**，不报告实际占用：统计需递归扫描目录，在二级页内执行。
                             valueText = "上限 ${cacheLimitMb} MB",
                             onClick = { onOpenSection(SettingsSection.STORAGE) },
+                            morphKey = sectionMorphKey(SettingsSection.STORAGE.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -386,6 +394,7 @@ fun SettingsScreen(
                             // 摘要会把标题挤没，也让人以为这一行能直接备份。
                             valueText = if (webdavSettings.enabled) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.WEBDAV) },
+                            morphKey = sectionMorphKey(SettingsSection.WEBDAV.id),
                         )
                     }
                 }
@@ -428,6 +437,7 @@ fun SettingsScreen(
                             // 的规则不冲突，见 `SettingsViewModel.refreshErrorLogCount`。
                             valueText = if (errorLogCount == 0) "无记录" else "$errorLogCount 条",
                             onClick = { onOpenSection(SettingsSection.ERROR_LOG) },
+                            morphKey = sectionMorphKey(SettingsSection.ERROR_LOG.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -436,6 +446,7 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Description,
                             subtitle = "本应用与第三方组件的授权协议",
                             onClick = { onOpenSection(SettingsSection.LICENSE) },
+                            morphKey = sectionMorphKey(SettingsSection.LICENSE.id),
                         )
                     }
                 }

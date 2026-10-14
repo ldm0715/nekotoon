@@ -109,6 +109,8 @@ import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.MorphFlightOverlay
 import com.nekotoon.app.ui.common.coverMorphKey
+import com.nekotoon.app.ui.common.sectionMorph
+import com.nekotoon.app.ui.common.sectionMorphKey
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
@@ -868,15 +870,40 @@ fun AppNavHost(
                     arguments = listOf(
                         navArgument(Routes.ARG_SECTION) { type = NavType.StringType },
                     ),
+                    // 从设置主页那些行进来时，飞的是**页面自己**（从那一行长出来，
+                    // 见 `MorphContent.Page` / `Modifier.sectionMorph`），页面再滑一下就打架。
+                    // 从 WebDAV 页拐进来的那几个（恢复 / 选目录）没有来源行，同样走淡入。
+                    enterTransition = { fadeIn(Motion.entryMorph) },
+                    exitTransition = { fadeOut(Motion.entryMorph) },
+                    popEnterTransition = { fadeIn(Motion.entryMorph) },
+                    popExitTransition = { fadeOut(Motion.entryMorph) },
                 ) { entry ->
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable
+                    val sectionKey = sectionMorphKey(section.id)
+                    val ownsFlight = morphFlight.key == sectionKey
+                    BackHandler(enabled = ownsFlight) {
+                        morphFlight.setLeaving(sectionKey, true)
+                        navController.popBackStack()
+                    }
                     SettingsDetailScreen(
                         section = section,
                         // 与 pager 第 4 页共用同一个实例，见上面的注释
                         viewModel = settingsViewModel,
-                        modifier = Modifier.pageChrome(),
-                        onBack = { navController.popBackStack() },
+                        // ⚠️ `sectionMorph` 必须在 `pageChrome` **之前**（外层）——
+                        // 不然页面那层不透明底是在裁剪之外画的，窗口外的区域照样被涂满。
+                        modifier = Modifier
+                            .sectionMorph(
+                                flight = morphFlight,
+                                key = sectionKey,
+                                // 和 `pageChrome()` 铺的是同一个底 —— 窗口里那层要跟页面同色
+                                fill = MaterialTheme.colorScheme.background,
+                            )
+                            .pageChrome(),
+                        onBack = {
+                            if (ownsFlight) morphFlight.setLeaving(sectionKey, true)
+                            navController.popBackStack()
+                        },
                         // 存储页那条「去下载页管理」。走**影子路由**而不是 pager 的第 3 页 ——
                         // 那样 pop 之后会退回 tab 层，用户看完进度想回存储页
                         // 还得重新找一遍。压在上面、返回回到存储页才对。

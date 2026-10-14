@@ -17,11 +17,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,14 +55,44 @@ internal fun SettingsRowShell(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     minHeight: Dp = Sizes.SettingsRowMin,
+    /**
+     * 传了就把这一行的矩形交给形变 —— 点它进二级页时，**页面从这一行长出来**
+     * （见 `MorphContent.Page`）。只有**会进二级页**的行才传；不传的行行为完全不变。
+     *
+     * 形状按 `SettingsSection.id` 拼（`sectionMorphKey`）。
+     */
+    morphKey: String? = null,
+    /**
+     * 窗口里要画的那份「这一行」。**与 [morphKey] 成对传** —— 那一行自己不画底
+     * （底在 `SettingsCard` 上），形状变形时没法直接缩放它，只能照它再画一份。
+     * 见 `EntryMorph.SectionGhost`。
+     */
+    morphGhost: MorphContent.Page? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    // 形变用：这一行在屏幕上的位置，点的那一刻交给 `MorphFlight`。
+    // 落点（整屏）这边当场就能定 —— 不必等目的地上报，所以那套「等落点」的逻辑
+    // 在这条路上根本不触发。
+    var rowRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val windowRect = remember(windowSize) {
+        Rect(0f, 0f, windowSize.width.toFloat(), windowSize.height.toFloat())
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { rowRect = it.boundsInWindow() }
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                    Modifier.clickable(enabled = enabled) {
+                        // 先交出「从哪儿展开」**再**导航（顺序不能反，见 `takeOff`）
+                        if (morphKey != null && morphGhost != null) {
+                            flight.takeOff(morphKey, morphGhost, rowRect, to = windowRect)
+                        }
+                        onClick()
+                    }
                 } else {
                     Modifier
                 },

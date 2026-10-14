@@ -50,9 +50,23 @@ fun SettingsRow(
     valueEmphasis: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    /**
+     * 传了就把这一行的矩形交给形变 —— 点它进二级页时**页面从这一行长出来**
+     * （见 `MorphContent.Page`）。只有**会进二级页**的行才传。
+     */
+    morphKey: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    SettingsRowShell(onClick = onClick, enabled = enabled, modifier = modifier) {
+    SettingsRowShell(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        morphKey = morphKey,
+        // 窗口里那份替身照这一行的样子画 —— 就是这一行自己的参数，不用调用方再给一遍
+        morphGhost = morphKey?.let {
+            MorphContent.Page(title = title, subtitle = subtitle, valueText = valueText, icon = icon)
+        },
+    ) {
         if (icon != null) {
             SettingsIconBadge(icon)
             Spacer(Modifier.width(Spacing.lg))
