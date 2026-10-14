@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,11 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -457,7 +459,20 @@ fun AlbumList(
     onAddFavorite: ((AlbumBrief) -> Unit)? = null,
     onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
     onManageGroups: ((AlbumBrief) -> Unit)? = null,
+    /**
+     * 入场批次。值一变就是「整批换新」，这一批按行错峰浮入一次 ——
+     * 见 [AlbumsPageState.entryBatch]。
+     *
+     * 默认 `0` 只服务书架：那一列的数据在 Room Flow 上、没有「换条件」这回事，
+     * 于是首次进页整批铺开一次，之后新增的条目各自浮入。
+     */
+    entryBatch: Int = 0,
 ) {
+    val batch = rememberEntryBatch(entryBatch, albums)
+    // 只在播的这段时间里挂图层，播完就摘掉 —— 常态下每行少一层。
+    val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
+    val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
+
     if (onLoadMore != null) {
         val shouldLoadMore by remember {
             derivedStateOf {
@@ -490,7 +505,10 @@ fun AlbumList(
         if (header != null) {
             item { header() }
         }
-        items(albums, key = { it.id }) { album ->
+        itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
+            // ⚠️ 必须包 `remember`，理由同 `AlbumGrid`：`isFresh` 是有副作用的记账。
+            //    key 里也必须带 `batch`（= 这一批），否则老项会被一起重新浮一遍。
+            val fresh = remember(album.id, batch) { batch.isFresh(album.id) }
             AlbumRow(
                 album = album,
                 imgDomains = imgDomains,
@@ -505,6 +523,13 @@ fun AlbumList(
                 onAddFavorite = onAddFavorite?.let { cb -> { cb(album) } },
                 onRemoveFavorite = onRemoveFavorite?.let { cb -> { cb(album) } },
                 onManageGroups = onManageGroups?.let { cb -> { cb(album) } },
+                // 列表一列，整批时行号就是下标；追加时统一从 0 起步（不错峰）。
+                modifier = if (fresh && entering) {
+                    val row = if (batch.whole) index else 0
+                    Modifier.entryFloat(batch.timeline, row, liftPx)
+                } else {
+                    Modifier
+                },
             )
         }
         if (footer != null) {

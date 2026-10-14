@@ -103,4 +103,37 @@ class AlbumsPagerTest {
         // 2 只留一条，且仍在它首次出现的位置上
         assertEquals(listOf(1L, 2L, 3L), pager.state.value.albums.map { it.id })
     }
+
+    /**
+     * 批次号是列表播错峰浮入的唯一信号：只有**整批换新**才推进它。
+     *
+     * 追加不推 —— 加载更多是滚动触发的，那会儿视口里只露两三条新内容，
+     * 再铺开一次读出来是「有点迟」而不是「一行行铺开」。
+     */
+    @Test
+    fun `只有整批换新才推进入场批次`() = runBlocking {
+        val pager = AlbumsPager(this) { page ->
+            AlbumListData(
+                list = if (page == 1) listOf(album(1), album(2)) else listOf(album(3)),
+                pages = 2,
+            )
+        }
+
+        val before = pager.state.value.entryBatch
+        pager.refresh()
+        yield()
+        yield()
+        val refreshed = pager.state.value.entryBatch
+        assertEquals(before + 1, refreshed)
+
+        pager.loadMore()
+        yield()
+        yield()
+        assertEquals(refreshed, pager.state.value.entryBatch)
+
+        pager.pullRefresh()
+        yield()
+        yield()
+        assertEquals(refreshed + 1, pager.state.value.entryBatch)
+    }
 }

@@ -230,6 +230,7 @@ fun AlbumListPane(
                 onAddDownload = onAddDownload,
                 onAddFavorite = onAddFavorite,
                 onRemoveFavorite = onRemoveFavorite,
+                entryBatch = page.entryBatch,
             )
 
             else -> AlbumGrid(
@@ -240,6 +241,7 @@ fun AlbumListPane(
                 modifier = listModifier,
                 onLoadMore = onLoadMore,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
+                entryBatch = page.entryBatch,
             )
         }
     }

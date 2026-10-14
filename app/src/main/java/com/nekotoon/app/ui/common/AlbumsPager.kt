@@ -28,6 +28,15 @@ data class AlbumsPageState(
     val error: UiError? = null,
     /** 首次加载是否已经完成（成功或失败），用于区分「加载中」和「空」 */
     val loadedOnce: Boolean = false,
+    /**
+     * 入场批次。**整批换新**（[AlbumsPager.refresh] / [AlbumsPager.pullRefresh]）时自增，
+     * 列表据此播一次错峰浮入；[AlbumsPager.loadMore] 不动它。
+     *
+     * ⚠️ 判据取「换条件」而不是「列表里的 id 变了」：后者区分不出「用户换了条件」
+     * 和「页面被重新组合」（从详情页返回）—— 两者在列表看来都是一批全新的 id，
+     * 但后者重播一次铺开是明显的打扰。
+     */
+    val entryBatch: Int = 0,
 )
 
 /**
@@ -127,7 +136,7 @@ class AlbumsPager(
     fun refresh() {
         firstPageJob?.cancel()
         generation++
-        _state.value = AlbumsPageState(loading = true)
+        _state.value = AlbumsPageState(loading = true, entryBatch = _state.value.entryBatch + 1)
         load(1, generation)
     }
 
@@ -155,6 +164,7 @@ class AlbumsPager(
                     page = 1,
                     hasMore = computeHasMore(data, 1),
                     loadedOnce = true,
+                    entryBatch = s.entryBatch + 1,
                 )
             } catch (e: CancellationException) {
                 throw e

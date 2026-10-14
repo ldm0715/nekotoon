@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +35,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -281,8 +283,21 @@ fun AlbumGrid(
      * 以后要加「长按进多选」这类**不导航**的长按，得先把形变摘出去。
      */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
+    /**
+     * 入场批次。值一变就是「整批换新」，这一批按行错峰浮入一次 ——
+     * 见 [AlbumsPageState.entryBatch]。
+     *
+     * 默认 `0` 只服务书架：那一列的数据在 Room Flow 上、没有「换条件」这回事，
+     * 于是首次进页整批铺开一次，之后新增的条目各自浮入。
+     */
+    entryBatch: Int = 0,
 ) {
     val gridState = state
+
+    val batch = rememberEntryBatch(entryBatch, albums)
+    // 只在播的这段时间里挂图层，播完就摘掉 —— 常态下每张卡少一层。
+    val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
+    val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
 
     if (onLoadMore != null) {
         val shouldLoadMore by remember {
@@ -318,7 +333,15 @@ fun AlbumGrid(
         if (header != null) {
             item(span = { GridItemSpan(maxLineSpan) }) { header() }
         }
-        items(albums, key = { it.id }) { album ->
+        itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
+            // ⚠️ 必须包 `remember`：`isFresh` 会往记账里加一笔，每次重组都调等于
+            // 把「新来的」判成「见过的」，谁都不播。项滚出屏幕再被组合回来时这里重跑，
+            // 读到的正是「已经播过」—— 于是不重播。
+            //
+            // ⚠️ key 里必须带 `batch`（= 这一批）。只按 id 记的话，整批换新时视口内
+            // 那些项会被记成「新的」，而加载更多时 Compose 按 key 复用它们、
+            // `remember` 不重跑 —— 屏幕上的老项会跟着新一页一起再浮一遍。
+            val fresh = remember(album.id, batch) { batch.isFresh(album.id) }
             AlbumCard(
                 album = album,
                 imgDomains = imgDomains,
@@ -330,6 +353,14 @@ fun AlbumGrid(
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
                 // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                // 条件性地**加修饰符**，不是条件性地生效 —— 不播的时候整层都不挂。
+                // 追加的那几项拿到行号 0（不错峰，一起浮入）。
+                modifier = if (fresh && entering) {
+                    val row = if (batch.whole) index / columns else 0
+                    Modifier.entryFloat(batch.timeline, row, liftPx)
+                } else {
+                    Modifier
+                },
             )
         }
         if (footer != null) {

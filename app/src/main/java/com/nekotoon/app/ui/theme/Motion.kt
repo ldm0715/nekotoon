@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 
 /**
  * 动效尺度。**只在这里取值**，不要在各页面现写 `tween(247)`。
@@ -240,6 +241,37 @@ object Motion {
         dampingRatio = 0.8f,
         stiffness = 100f,
     )
+
+    /**
+     * 作品列表**整批换新**时的错峰浮入（`AlbumGrid` / `AlbumList` 共用）。
+     *
+     * 只在整批换新时播：搜索落地、换分类、首次进某页。追加（加载更多）不播 ——
+     * 那时用户在滚，视口里只露两三条新内容，错峰读出来是「有点迟」而不是「一行行铺开」。
+     *
+     * 全部项由**同一条时间轴**驱动（`entryProgress` 把 0..1 按行号切成窗口），
+     * 不是每项各起一个 `Animatable` —— 所以项滚出屏幕再滚回来时读到的时间轴
+     * 早已走完，天然不会重播。
+     *
+     * ⚠️ **这里用 tween 而不是 spring，是对类注释第 1 条的例外。**
+     * spring 既没有固定时长、也没有 `delayMillis`，切不出确定的窗口；
+     * 而入场动画不可能被手势打断（列表还没开始交互），spring 的「速度连续」用不上。
+     */
+    object EntryStagger {
+        /** 单项从起点浮到落位的时长。 */
+        const val ItemMillis = 300
+
+        /** 相邻两行之间的错开量。 */
+        const val RowStepMillis = 50
+
+        /** 错开的封顶行数 —— 更靠下的行不再往后排，免得整批拖长。 */
+        const val MaxRowSteps = 8
+
+        /** 时间轴总长：最后一行起步，再加单项时长。 */
+        const val TotalMillis = ItemMillis + RowStepMillis * MaxRowSteps
+
+        /** 起点相对落点的下移量。 */
+        val Lift: Dp = 12.dp
+    }
 }
 
 /**
