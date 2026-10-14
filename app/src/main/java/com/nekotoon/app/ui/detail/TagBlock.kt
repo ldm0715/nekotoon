@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +110,9 @@ fun TagBlock(
 
     // 换一本作品要收起 —— 同一个 composable 实例会被复用，不 key 的话
     // 从标签多的那本划到标签少的这本会带着「已展开」的状态过来。
-    var expanded by remember(tags) { mutableStateOf(false) }
+    // ⚠️ 必须是 `rememberSaveable` —— 点标签会 push 搜索页，本页当场离开组合，
+    //    普通 `remember` 的展开状态会丢，返回时又收回去。
+    var expanded by rememberSaveable(tags) { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
