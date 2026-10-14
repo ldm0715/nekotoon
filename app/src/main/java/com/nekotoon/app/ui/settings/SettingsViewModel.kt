@@ -222,6 +222,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setBundledFont(enabled) }
     }
 
+    /**
+     * 主底栏随滚动收起，默认 `false`。
+     *
+     * `AppNavHost` 订阅它（驱动底栏显隐），所以写入后立刻生效，不用重进页面。
+     */
+    val chromeAutoHide: StateFlow<Boolean> = container.settings.chromeAutoHide
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setChromeAutoHide(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setChromeAutoHide(enabled) }
+    }
+
     /** 三个强度一次回到默认值。不动总开关，也不动色散那个开关。 */
     fun resetGlassStrength() {
         viewModelScope.launch { container.settings.resetGlassStrength() }

@@ -308,6 +308,7 @@ class SettingsStore(
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
         val BUNDLED_FONT = booleanPreferencesKey("bundled_font")
+        val CHROME_AUTO_HIDE = booleanPreferencesKey("chrome_auto_hide")
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val DOWNLOAD_MIGRATION = stringPreferencesKey("download_migration")
@@ -584,6 +585,23 @@ class SettingsStore(
     suspend fun setBundledFont(enabled: Boolean) {
         mirror(bundledFont = enabled)
         edit { it[Keys.BUNDLED_FONT] = enabled }
+    }
+
+    /**
+     * 主底栏是否**随滚动收起**，默认 `false`。
+     *
+     * 关着时行为与加这个功能之前完全一致。默认关的理由同 [liquidGlass] 与边缘色散 ——
+     * 代价只由主动打开它的用户付：底栏是切 tab 的**唯一入口**，它藏起来时得先往回拉一下
+     * 才能切。
+     *
+     * ⚠️ **不进同步镜像**。镜像只服务冷启动第一帧，而这一项在那时无所谓 ——
+     * 首帧列表都在顶部，底栏本来就该显示，异步读到 `true` 也不会闪。
+     */
+    val chromeAutoHide: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.CHROME_AUTO_HIDE] ?: false }
+
+    suspend fun setChromeAutoHide(enabled: Boolean) {
+        edit { it[Keys.CHROME_AUTO_HIDE] = enabled }
     }
 
     // ---------- 主题的同步镜像 ----------

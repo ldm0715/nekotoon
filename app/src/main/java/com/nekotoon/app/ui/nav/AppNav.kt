@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
@@ -109,6 +110,7 @@ import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.MorphFlightOverlay
 import com.nekotoon.app.ui.common.coverMorphKey
+import com.nekotoon.app.ui.common.rememberChromeScrollConnection
 import com.nekotoon.app.ui.common.sectionMorph
 import com.nekotoon.app.ui.common.sectionMorphKey
 import com.nekotoon.app.ui.common.tagMorphKey
@@ -508,8 +510,39 @@ fun AppNavHost(
      * **还在屏幕上**，而 `LocalBottomBarOverlap` 要认的是「还在不在场」，
      * 不是「该不该在」（见下面那处 `when`）。
      */
+    /**
+     * 底栏**因导航**而有的进出态（有没有二级页压上来）。
+     *
+     * ⚠️ **只服务 `LocalBottomBarOverlap`**，与 [tabBarState] 的分工见下面那处 `when`。
+     */
+    val tabBarNavState = remember { MutableTransitionState(atTabLevel) }
+    tabBarNavState.targetState = atTabLevel
+
+    /** 底栏**因滚动**而藏起来了没。开关关着时它恒为 `false`（那条连接压根不挂）。 */
+    val chromeHidden = remember { mutableStateOf(false) }
+
+    // 切 tab、以及从二级页回到 tab 层时，都回到「显示」—— 不然会出现「切过去底栏就不见了、
+    // 用户找不到页签入口」这种死角。
+    LaunchedEffect(pagerState.currentPage) { chromeHidden.value = false }
+    LaunchedEffect(atTabLevel) { if (atTabLevel) chromeHidden.value = false }
+
+    /**
+     * 底栏胶囊自己的进出态 = **导航 ∧ 没被滚动藏起来**。
+     *
+     * ⚠️ **和 [tabBarNavState] 拆成两个是必须的**，两个消费方要的不是同一件事：
+     * - `AnimatedVisibility` 要的是「此刻该不该在屏幕上」→ 用这个（含滚动那一半）
+     * - `LocalBottomBarOverlap` 要的是「因导航在场的时长」→ 用 [tabBarNavState]。
+     *   它最终落在四个 tab 页滚动容器的 `contentPadding.bottom` 上，**滚动期间绝不能动**，
+     *   否则每滚一下就重排一次列表；而二级页转场那一段又必须保住 76dp
+     *   （那时 tab 层还露在 1/4 屏之外）。
+     */
     val tabBarState = remember { MutableTransitionState(atTabLevel) }
-    tabBarState.targetState = atTabLevel
+    tabBarState.targetState = atTabLevel && !chromeHidden.value
+
+    /** 主底栏随滚动收起（设置 → 主题）。默认关。 */
+    val chromeAutoHide by settingsViewModel.chromeAutoHide.collectAsStateWithLifecycle()
+    val chromeThresholdPx = with(LocalDensity.current) { Sizes.NavBarOverlap.toPx() }
+    val chromeConnection = rememberChromeScrollConnection(chromeHidden, chromeThresholdPx)
 
     /**
      * 封面形变（点封面 → 展开进详情页）的状态机。
@@ -590,12 +623,14 @@ fun AppNavHost(
         // ⚠️ 阅读器是第三种：它在阅读器里**没有**底栏胶囊，但底部压着「信息行 + 底栏」两条
         // 浮起面 —— 让位高度按那一摞算，否则提示条（`NoticeLayer` 也读这个值）会盖住进度条。
         //
-        // ⚠️ 判据是 [tabBarState] 而**不是** `atTabLevel`：底栏现在是滑出去/滑进来的，
-        // 退场动画那一段它还在屏幕上 —— 这时把让位高度瞬时归 0，pager 里列表的
-        // bottom padding 会在转场途中跳 76dp，而那一刻列表还露在 1/4 屏之外。
-        // `currentState || targetState` 读作「在场，或者正在离场」。
+        // ⚠️ 判据是 [tabBarNavState]（**只含导航那一半**），不是 [tabBarState]：
+        // 后者现在还会因「滚动收起」而变，而它最终落在四个 tab 页滚动容器的
+        // `contentPadding.bottom` 上 —— 跟着滚动变就是每滚一下就重排一次列表。
+        // 用导航态则两件事同时成立：转场那一段照旧保住 76dp（那时 tab 层还露在 1/4 屏之外），
+        // 而底栏被滚动藏起来时它**纹丝不动**（列表底部仍留 76dp，只有滚到底才看得见）。
+        // `currentState || targetState` 读作「因导航在场，或者正在离场」。
         LocalBottomBarOverlap provides when {
-            tabBarState.currentState || tabBarState.targetState -> Sizes.NavBarOverlap
+            tabBarNavState.currentState || tabBarNavState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
             else -> 0.dp
         },
@@ -658,6 +693,19 @@ fun AppNavHost(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(inner)
+                            // 底栏「随滚动收起」的采样点。挂**这一层**是因为四个 tab 页的
+                            // 纵向滚动容器全是它的后代，挂一次收全，不必挨个页面接。
+                            // ⚠️ 条件性地**加修饰符**（`ui-design.md` §五第 2 条）：开关关着时
+                            // 整条连接都不挂，别留一个永远挂着、什么都不做的节点在树上。
+                            // ⚠️ 也判 `atTabLevel`：二级页压上来时底栏本来就不在场，
+                            // 不必跟着它们底下的滚动去切状态。
+                            .then(
+                                if (chromeAutoHide && atTabLevel) {
+                                    Modifier.nestedScroll(chromeConnection)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .then(
                                 if (glassOn) {
                                     Modifier.layerBackdrop(glassBackdrop, glassBandBounds)

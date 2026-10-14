@@ -147,6 +147,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val seedArgb by viewModel.themeSeed.collectAsStateWithLifecycle()
     val styleName by viewModel.themeStyle.collectAsStateWithLifecycle()
     val style = paletteStyleOf(styleName)
+    val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
 
     val isCustom = source == ThemeSource.CUSTOM
     var pickerOpen by remember { mutableStateOf(false) }
@@ -216,6 +217,25 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             GlassBlock(viewModel = viewModel)
+
+            // 底部导航。与配色、玻璃都无关，独立一组。
+            SettingsGroup {
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "底部导航",
+                    subtitle = "往下读的时候把底栏收起来，往回拉再带出来。",
+                )
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsSwitchRow(
+                        title = "随滚动收起底栏",
+                        checked = chromeAutoHide,
+                        // ⚠️ 代价必须写出来：底栏是切页签的唯一入口，它藏起来时
+                        // 用户会一时找不到怎么切 —— 得先往回拉一下。
+                        subtitle = "底栏是切页签的唯一入口，收起来时要往回拉一下才能切。",
+                        onCheckedChange = viewModel::setChromeAutoHide,
+                    )
+                }
+            }
         }
     }
 
