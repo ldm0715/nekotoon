@@ -1004,6 +1004,10 @@ private fun ShelfTab(
             onAddFavorite = onAddFavorite,
             onRemoveFavorite = onRemoveFavorite,
             onManageGroups = onManageGroups,
+            // ⚠️ 书架**点击是进阅读器**（`onClick` 那一路），阅读器里没有封面接着 ——
+            // 缩略图起飞的话那条腿等不到落点，会停在原地卡在形变栈里，封面还会浮在
+            // 阅读器上面。所以点击不飞；长按（进详情页）照旧飞。
+            clickMorph = false,
         )
     } else {
         AlbumGrid(
@@ -1016,6 +1020,8 @@ private fun ShelfTab(
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             onAlbumLongClick = onAlbumLongClick,
+            // 同上：书架点击进阅读器，不飞
+            clickMorph = false,
         )
     }
 }

@@ -108,6 +108,14 @@ fun AlbumCard(
     selected: Boolean? = null,
     onLongClick: (() -> Unit)? = null,
     /**
+     * 点击时封面**要不要飞**。默认 `true`（点了进详情页，封面飞到那张上）。
+     *
+     * ⚠️ **书架的点击是进阅读器**，那边没有封面接着 —— 起飞的那条腿等不到落点，
+     * 会停在原地卡在形变栈里，而且封面会浮在阅读器上面。那几处传 `false`。
+     * 长按（语义固定是「进详情页」）不受它管，一律飞。
+     */
+    clickMorph: Boolean = true,
+    /**
      * 封面**右上角**胶囊的文字：作品类别。默认取 `album.category`（空串 → 「未分类」）。
      *
      * 传 `null` = **整块不出现**。缓存页的数据源（`DownloadEntity`）**根本没有类别这一列**，
@@ -143,7 +151,9 @@ fun AlbumCard(
             .combinedClickable(
                 onClick = {
                     // 先交出「封面从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
-                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    if (clickMorph) {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    }
                     onClick()
                 },
                 onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
@@ -291,6 +301,8 @@ fun AlbumGrid(
      * 于是首次进页整批铺开一次，之后新增的条目各自浮入。
      */
     entryBatch: Int = 0,
+    /** 点击时封面要不要飞。**书架那几列要传 `false`** —— 见 `AlbumCard` 的同名参数。 */
+    clickMorph: Boolean = true,
 ) {
     val gridState = state
 
@@ -353,6 +365,7 @@ fun AlbumGrid(
                 // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
                 // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
                 onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                clickMorph = clickMorph,
                 // 条件性地**加修饰符**，不是条件性地生效 —— 不播的时候整层都不挂。
                 // 追加的那几项拿到行号 0（不错峰，一起浮入）。
                 modifier = if (fresh && entering) {

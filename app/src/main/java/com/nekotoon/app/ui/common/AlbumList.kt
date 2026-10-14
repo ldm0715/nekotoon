@@ -189,6 +189,14 @@ fun AlbumRow(
      * （点「已收藏」就取消，标签回到「收藏」）。只传一个的话另一个方向不显示。
      */
     onRemoveFavorite: (() -> Unit)? = null,
+    /**
+     * 点击时缩略图**要不要飞**。默认 `true`（点了进详情页，缩略图飞到那张封面上）。
+     *
+     * ⚠️ **书架的点击是进阅读器**，那边没有封面接着 —— 起飞的那条腿等不到落点，
+     * 停在原地卡在形变栈里，封面还会浮在阅读器上面。那几处传 `false`。
+     * 长按（语义固定是「进详情页」）不受它管，一律飞。
+     */
+    clickMorph: Boolean = true,
 ) {
     val metaItems = meta?.takeIf { it.isNotEmpty() } ?: defaultAlbumMeta(album)
 
@@ -252,7 +260,9 @@ fun AlbumRow(
             .combinedClickable(
                 onClick = {
                     // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
-                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    if (clickMorph) {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    }
                     onClick()
                 },
                 onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
@@ -467,6 +477,8 @@ fun AlbumList(
      * 于是首次进页整批铺开一次，之后新增的条目各自浮入。
      */
     entryBatch: Int = 0,
+    /** 点击时缩略图要不要飞。**书架那几列要传 `false`** —— 见 `AlbumRow` 的同名参数。 */
+    clickMorph: Boolean = true,
 ) {
     val batch = rememberEntryBatch(entryBatch, albums)
     // 只在播的这段时间里挂图层，播完就摘掉 —— 常态下每行少一层。
@@ -523,6 +535,7 @@ fun AlbumList(
                 onAddFavorite = onAddFavorite?.let { cb -> { cb(album) } },
                 onRemoveFavorite = onRemoveFavorite?.let { cb -> { cb(album) } },
                 onManageGroups = onManageGroups?.let { cb -> { cb(album) } },
+                clickMorph = clickMorph,
                 // 列表一列，整批时行号就是下标；追加时统一从 0 起步（不错峰）。
                 modifier = if (fresh && entering) {
                     val row = if (batch.whole) index else 0
