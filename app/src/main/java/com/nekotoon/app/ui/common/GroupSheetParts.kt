@@ -311,11 +311,12 @@ internal fun GroupSearchField(query: String, onQueryChange: (String) -> Unit, sh
 
 /** 一行浅色说明。用来解释某个取值的含义，或交代当前状态。 */
 @Composable
-internal fun GroupSheetHint(text: String) {
+internal fun GroupSheetHint(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
     )
 }
 

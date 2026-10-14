@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -146,6 +147,10 @@ fun SearchScreen(
     // 当前开着哪一维的取值弹层。两维各开各的。
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
 
+    // 高级查询弹层。**不是常用功能**，所以整块收在弹层里 —— 不放常驻的键排，
+    // 那会白占搜索页一条。入口是输入框尾部那枚调节键。
+    var syntaxOpen by remember { mutableStateOf(false) }
+
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
 
@@ -225,8 +230,19 @@ fun SearchScreen(
             singleLine = true,
             placeholder = { Text("搜索作品或 #编号") },
             trailingIcon = {
-                IconButton(onClick = { submit() }) {
-                    Icon(Icons.Filled.Search, contentDescription = "搜索")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        // ⚠️ 先收键盘再开弹层，同 `openFacetSheet` —— 这一页刻意不吃
+                        // ime insets，而弹层是独立窗口、它要吃；键盘立着就开，两个窗口
+                        // 抢 insets，表现是点下去卡一下。弹层自己会重新聚焦。
+                        focusManager.clearFocus()
+                        syntaxOpen = true
+                    }) {
+                        Icon(Icons.Outlined.Tune, contentDescription = "高级搜索")
+                    }
+                    IconButton(onClick = { submit() }) {
+                        Icon(Icons.Filled.Search, contentDescription = "搜索")
+                    }
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -393,6 +409,18 @@ fun SearchScreen(
                 openFacet = null
             },
             onDismiss = { openFacet = null },
+        )
+    }
+
+    // 高级查询。⚠️ 它只写 `keyword`（走 `onKeywordChange`），**不触发搜索** ——
+    // 拼完由用户自己按放大镜 / 回车。弹层里每改一下都实时回写，所以关掉时输入框已是最新。
+    if (syntaxOpen) {
+        SearchSyntaxSheet(
+            initial = keyword,
+            onChange = viewModel::onKeywordChange,
+            // 走页面自己那条提交路径 —— `#编号` 那一支也一并处理了
+            onSubmit = { submit(it) },
+            onDismiss = { syntaxOpen = false },
         )
     }
 }
