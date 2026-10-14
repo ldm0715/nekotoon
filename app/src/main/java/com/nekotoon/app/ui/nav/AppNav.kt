@@ -797,6 +797,18 @@ fun AppNavHost(
                 startDestination = Routes.SHELL,
                 modifier = Modifier
                     .fillMaxSize()
+                    // ⚠️ 二级页在场时**铺一层不透明底**。转场里旧页只滑走 1/4、新页也只滑进来
+                    // 1/4，NavHost 容器**中间那块本来是空的** —— 不铺底就透出下面的 tab 层，
+                    // 表现是「手势返回拉到一半，看到主页和上一页重合」。
+                    // ⚠️ **只在 `!atTabLevel` 时铺**：tab 层时 NavHost 只是个空壳，
+                    // 铺了会把整个 tab 层盖住。
+                    .then(
+                        if (atTabLevel) {
+                            Modifier
+                        } else {
+                            Modifier.background(MaterialTheme.colorScheme.background)
+                        },
+                    )
                     .then(if (atTabLevel) Modifier else Modifier.blockTouches()),
                 enterTransition = { pages.enter },
                 exitTransition = { pages.exit },
