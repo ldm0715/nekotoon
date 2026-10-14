@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,8 +146,24 @@ fun AlbumCover(
     // coverUrl 变了就是另一张图，状态必须重置
     var state by remember(coverUrl) { mutableStateOf(CoverState.LOADING) }
 
+    // 形变飞行中这张要隐身 —— 真正在飞的是 `MorphFlightOverlay` 里那份。
+    // ⚠️ 用 alpha 而不是撤掉节点：**布局不能塌**，`AlbumCard` 还得从这一格量出屏幕矩形。
+    // ⚠️ **落定之后要解除隐身**（`landed`）—— 浮层那时已经停手，真身不露出来就是空的；
+    //    而且真身会跟着详情页滚，浮层里那张不会。
+    //
+    // ⚠️⚠️ **`landed` 必须短路在 `key` 命中之后读。** 它是**每帧都在变**的（浮层在写进度）；
+    //     无条件读的话，全屏每一张封面都会订阅它 → 整个飞行过程中**每帧全屏重组一次**
+    //     （一屏几十张封面）。这就是「感觉有点卡」的来源。
+    val morph = LocalMorphFlight.current
+    val flyingKey = morph?.key
+    val flownAway = flyingKey != null &&
+        flyingKey == coverMorphKey(albumId) &&
+        morph?.landed == false
+
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .then(if (flownAway) Modifier.alpha(0f) else Modifier)
+            .background(MaterialTheme.colorScheme.outlineVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (imagesSuppressed(mode)) {

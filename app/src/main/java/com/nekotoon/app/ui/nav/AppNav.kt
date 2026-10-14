@@ -8,13 +8,17 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,8 +49,8 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -99,8 +103,12 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.MorphFlight
+import com.nekotoon.app.ui.common.MorphFlightOverlay
+import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
 import com.nekotoon.app.ui.detail.DetailScreen
@@ -262,6 +270,11 @@ private const val SHELF_PAGE = 1
  * 而且**四个方向完全一样** —— 前进和返回看起来没区别，用户无法从动画判断
  * 自己是「深入一层」还是「退回上一层」。700ms 也远超 M3 的推荐上限（500ms）。
  *
+ * ⚠️ **位移和透明度都来自 `motionScheme`，是弹簧** —— 2026-10-14 一度换成 FlClash
+ * 那条 450ms 的 tween（`Curves.easeInOutCubicEmphasized` + 错峰淡入），但用户反馈
+ * 「没有弹簧的感觉」，而 `motionScheme.standard()` 的 `defaultSpatialSpec` 本来就是
+ * `spring(...)`，所以换回了这一版。**不要再为了「对齐某个参照实现」把它换成 tween。**
+ *
  * ⚠️ **tab 层在 NavHost 之外，所以它不参与这里任何一个转场** ——
  * 详情页从这里推入时，下面的列表是**原地不动**的。这正是设计要的效果：
  * 返回时列表原样露出、滚动位置一字不差，不需要任何"禁用动画"的代码。
@@ -300,66 +313,6 @@ private class PageTransitionSpec(
     val popEnter: EnterTransition,
     val popExit: ExitTransition,
 )
-
-/**
- * 页面转场：**左滑进入、右滑退出**，四个方向两两成对。
- *
- * ## 曲线与时长来自 M3 自己的 motion scheme
- *
- * `MaterialTheme.motionScheme` 的 `defaultSpatialSpec()`（位移）与
- * `defaultEffectsSpec()`（透明度）—— **不要在这里手写 `spring()` / `tween()`**。
- *
- * ⚠️ 这**推翻了** [`Motion`] 里原来那条「刻意不接 `motionScheme`，它还是 experimental」
- * 的决定（用户 2026-09-21 明确要求用 M3 自带的）。那条理由本身没错，
- * 只是现在为了**和 M3 组件的动感一致**而接受了这个实验 API。
- *
- * ⚠️ **`Motion` 里的 `Spatial` / `Snappy` 那些仍然有效** —— 它们服务的是
- * 页面内部的小元素（指示器、色条、展开收起），那些地方 `motionScheme`
- * 要么读不到（非 composable 上下文），要么粒度不对。两套并存是有意的。
- *
- * ## 位移取 1/4 屏，不是整屏
- *
- * 量级取自 AVBox。**这一层下面是原地不动的 tab 层**（tab 层不在 NavHost 里、
- * 不参与任何转场）—— 位移越大，滑动过程中露出的那一块越大。
- * 1/4 屏足够读成「在滑」，又不会把下面那层扫成主角。
- *
- * ⚠️ **`ReaderEnter` 曾经是 `EnterTransition.None`**，理由是阅读器的黑底必须
- * 第一帧就铺满，否则会闪过下面那个常驻的 tab 层。2026-09-21 用户要求阅读器
- * 也走同一套转场，所以改成滑入 —— 滑动中未覆盖的区域同样会露出 tab 层，
- * **这是这次唯一没在真机上验过的风险点**。真要退回去，把阅读器那处的四个
- * transition 换回 `EnterTransition.None` + `fadeOut` 即可（改动前的写法见 git 历史）。
- */
-
-/**
- * 阅读器：**进场瞬时铺满，出场淡出**。
- *
- * ## 进场为什么是 `None` ★
- *
- * 下面压着的是 **tab 层**，而 tab 层不在 NavHost 里、**不参与任何转场** —— 它原地不动。
- * 所以任何「从 0 淡入」都会让上一屏在头 100ms 里**原样露出来**；从「浏览记录」
- * 「已缓存」直接点进阅读器时最明显，因为下面就是那个列表。
- *
- * 一度用「把起点抬到 `initialAlpha = 0.85`」盖住它 —— 那等于没有动画，
- * 点进去就是「啪」一下全黑。
- *
- * 正解是分工：**黑底第一帧就到位**（不淡入，就不可能闪过上一屏），
- * **动效交给内容** —— `ReaderScreen` 内部做 0.94 → 1.0 缩放 + 淡入。
- *
- * ⚠️ **`None` 成立的前提是阅读器那一层第一帧就不透明。** 这个前提一度被破坏过：
- * 黑底住在 `ReaderContent` 里，而它在 `ready` 门禁**之后**才组合，于是从点击到
- * 页列表拉回来那一两秒里整层是个透明的洞 —— 透出下面常驻的 tab 层，看起来就是
- * 「点进阅读器却回到了上一个 tab + 一个转圈」（见 `inner-tab-swipe` 那批之后的
- * 阅读器闪屏问题）。现在黑底无条件铺在 `ReaderScreen` 最外层。
- * **改 `ReaderScreen` 的门禁结构时，先确认黑底还在门禁外面。**
- *
- * ## 出场方向相反
- *
- * pop 是"揭开"而不是"盖住"—— 淡出时露出的是**没动过的**列表，本来就是想要的效果，
- * 没有要藏的东西。
- */
-
-
-
 
 /**
  * 「再返回一次退出」的判定窗口。
@@ -546,6 +499,24 @@ fun AppNavHost(
     val atTabLevel = currentRoute == null || currentRoute == Routes.SHELL
 
     /**
+     * 底栏胶囊自己的进出态。
+     *
+     * ⚠️ **和 [atTabLevel] 分开是必须的**：底栏改成滑出之后，它在退场动画那一段里
+     * **还在屏幕上**，而 `LocalBottomBarOverlap` 要认的是「还在不在场」，
+     * 不是「该不该在」（见下面那处 `when`）。
+     */
+    val tabBarState = remember { MutableTransitionState(atTabLevel) }
+    tabBarState.targetState = atTabLevel
+
+    /**
+     * 封面形变（点封面 → 展开进详情页）的状态机。
+     *
+     * 挂在**这一层**是因为它的两端跨了整棵树：来源是 tab 层里的卡片，去处是 `NavHost` 里的
+     * 详情页，而飞行中的那张封面画在根 `Box` 的浮层上。三者只有在这一层才汇合。
+     */
+    val morphFlight = remember { MorphFlight() }
+
+    /**
      * 返回键。
      *
      * - **非首页 tab** → 滑回首页。这里**该有**动画：用户看到的是"滑回首页"，
@@ -615,8 +586,13 @@ fun AppNavHost(
         //
         // ⚠️ 阅读器是第三种：它在阅读器里**没有**底栏胶囊，但底部压着「信息行 + 底栏」两条
         // 浮起面 —— 让位高度按那一摞算，否则提示条（`NoticeLayer` 也读这个值）会盖住进度条。
+        //
+        // ⚠️ 判据是 [tabBarState] 而**不是** `atTabLevel`：底栏现在是滑出去/滑进来的，
+        // 退场动画那一段它还在屏幕上 —— 这时把让位高度瞬时归 0，pager 里列表的
+        // bottom padding 会在转场途中跳 76dp，而那一刻列表还露在 1/4 屏之外。
+        // `currentState || targetState` 读作「在场，或者正在离场」。
         LocalBottomBarOverlap provides when {
-            atTabLevel -> Sizes.NavBarOverlap
+            tabBarState.currentState || tabBarState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
             else -> 0.dp
         },
@@ -640,6 +616,7 @@ fun AppNavHost(
             navController.popBackStack(Routes.SHELL, inclusive = false)
             scope.launch { pagerState.switchTo(SHELF_PAGE) }
         },
+        LocalMorphFlight provides morphFlight,
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层）在下
@@ -722,13 +699,23 @@ fun AppNavHost(
             }
 
             // 浮起的底栏。**压在 tab 层之上**（不是 `Scaffold` 的 `bottomBar` 槽）——
-            // 内容从胶囊底下滚过去是液态玻璃的前提。二级页压上来时它退场。
-            if (atTabLevel) {
+            // 内容从胶囊底下滚过去是液态玻璃的前提。二级页压上来时它从下缘滑出去。
+            //
+            // 时长取 `Motion.pageOffset`（240ms），正是 `Duration.Medium` 注释里
+            // 那一档「底栏进出」；位移与透明度分属两条线，所以走的是「tween 位移 +
+            // tween 透明度」而不是弹簧（见 `Motion` 的三条规则）。
+            AnimatedVisibility(
+                visibleState = tabBarState,
+                // 位移走 `settleOffset`（弹簧，收尾有一下「落」）—— 它的 KDoc 点名的就是
+                // 「底部操作条升起」这一档；透明度照规则 2 走 tween。
+                enter = slideInVertically(Motion.settleOffset) { it } + fadeIn(Motion.fade()),
+                exit = slideOutVertically(Motion.settleOffset) { it } + fadeOut(Motion.fade()),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
                 TabBar(
                     selected = pagerState.currentPage,
                     onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
                     backdrop = glassBackdrop.takeIf { glassOn },
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
 
@@ -762,15 +749,51 @@ fun AppNavHost(
                 composable(
                     route = Routes.DETAIL,
                     arguments = listOf(navArgument(Routes.ARG_AID) { type = NavType.LongType }),
+                    // 详情页**不走统一那套「左进右出」** —— 它的进出场是封面形变，见 `EntryMorph.kt`。
+                    //
+                    // ⚠️ **这里必须是「真」的转场（`fadeIn` / `fadeOut`），不能是 `None`。**
+                    // 2026-10-14 第一版设成 `None`，`AnimatedContent` 的转场**瞬时结束**，
+                    // 页面「啪」一下出现，用户反馈「封面根本没上去」。
+                    // 页面自己的淡入淡出就交给这两个 fade。
+                    //
+                    // ⚠️ **形变的进度不在这里驱动** —— 它由根节点上那个浮层自己跑。
+                    // 早先交给这条路由动画驱动，问题是：详情页一旦被移出组合（回程还没跑完就被
+                    // 销毁）驱动它的动画就没了，封面被腰斩 —— 表现是**「回程有时有、有时没有」**，
+                    // 手势返回比点按钮更容易撞上。浮层不随二级页生死，所以现在两种返回都一样。
+                    enterTransition = { fadeIn(Motion.entryMorph) },
+                    exitTransition = { fadeOut(Motion.entryMorph) },
+                    popEnterTransition = { fadeIn(Motion.entryMorph) },
+                    popExitTransition = { fadeOut(Motion.entryMorph) },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
+                    // 详情页只汇报两件事，别的一概不碰：
+                    //   ① 这次飞行是不是我的（详情页可以叠好几层，只有一层是东家）；
+                    //   ② 我是不是在退场。
+                    val ownsFlight = morphFlight.key == coverMorphKey(aid)
+                    // ⚠️ **「该回程了」只能由「返回」这一个动作宣布，不能从路由状态推断。**
+                    //
+                    // `AnimatedContent` 的 `PostExit` 在**两种**情况下都会出现：
+                    //   · 详情页被 pop —— 该飞回去；
+                    //   · 详情页被**压在下面** —— 点标签进搜索、点推荐进另一本详情，它还在栈里，
+                    //     **不该飞**。
+                    // 早先按 `PostExit` 判，于是点详情页的标签会莫名把封面飞回列表。
+                    // 现在改成：**返回键与顶栏返回共用这一处**，只有它们宣布 `leaving`。
+                    BackHandler(enabled = ownsFlight) {
+                        morphFlight.setLeaving(aid, true)
+                        navController.popBackStack()
+                    }
                     DetailScreen(
                         viewModel = viewModel(
                             factory = DetailViewModel.factory(container, aid),
                         ),
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
-                        onBack = { navController.popBackStack() },
+                        // 顶栏的返回键要和系统返回手势**走同一条路**，否则一边有回程动画、
+                        // 一边没有。见上面 `BackHandler` 那段说明。
+                        onBack = {
+                            if (ownsFlight) morphFlight.setLeaving(aid, true)
+                            navController.popBackStack()
+                        },
                         // 一步回首页。两件事都要做，缺一不可：
                         //  ① 把 tab 层切回首页 —— 否则弹回 tab 层时露出的是
                         //     进去之前那个 tab（从书架点进来的就是书架）。
@@ -779,7 +802,11 @@ fun AppNavHost(
                         // 用 animateScrollToPage 而不是 scrollToPage：pager 在 NavHost 之下、
                         // 始终在组合里，出场的 240ms 里会被看见，瞬移会像画面被切了一下。
                         // 同 BackHandler 里那处的做法。
+                        //
+                        // ⚠️ **不做回程动画**：落点（`from`）可能在被弹掉的某个列表页上，
+                        // 飞过去没有意义。直接收场，免得飞行状态一直挂着。
                         onBackToHome = {
+                            morphFlight.clear()
                             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
                             navController.popBackStack(Routes.SHELL, inclusive = false)
                         },
@@ -920,6 +947,10 @@ fun AppNavHost(
             // 更新弹层。**挂在这一层**，不是设置页里 —— 自动检查在任何 tab 上
             // 都可能发现新版，弹层不该只在用户正好待在设置页时才出得来。
             UpdateLayer(viewModel = updateViewModel)
+
+            // 飞行中的那张封面。**必须是最后一个子节点** —— 声明顺序即叠放顺序，
+            // 它要压过整个 `NavHost`，否则会被详情页盖住，飞行过程根本看不见。
+            MorphFlightOverlay(morphFlight)
         }
     }
 }
@@ -1114,12 +1145,14 @@ private fun TabBar(
                 val tabWidth = maxWidth / TABS.size
 
                 // 高亮胶囊。动画用 `Motion.Snappy` —— 它的 KDoc 点名了这档是给
-                // 「小元素（色条、指示器、进度条）」的：不过冲、比页面转场快。
+                // ⚠️ **`Motion.tabIndicator`，不是 `Motion.Snappy`。** 这颗胶囊的全部
+                // 讲究就是那点过冲 —— `Snappy` 的阻尼是 1.0，过冲恒为 0，胶囊只会
+                // 「移过去」不会「弹过去」。理由写在那条 token 的 KDoc 里。
                 // 动的是**0..n 的比例**再乘 `tabWidth`，因为 `Motion` 里那几个 spec
                 // 都是 `SpringSpec<Float>`，而 `animateDpAsState` 要的是 `Dp` 的 spec。
                 val progress by animateFloatAsState(
                     targetValue = selected.toFloat(),
-                    animationSpec = Motion.Snappy,
+                    animationSpec = Motion.tabIndicator,
                     label = "tabIndicator",
                 )
 

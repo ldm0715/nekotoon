@@ -25,11 +25,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,14 +130,31 @@ fun AlbumCard(
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
 
+    // 封面形变用：这一格在屏幕上的位置，点击那一刻交给 `MorphFlight`
+    var coverRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .combinedClickable(
-                onClick = onClick,
+                onClick = {
+                    // 先交出「封面从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
+                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    onClick()
+                },
                 onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
-                onLongClick = onLongClick,
+                // ⚠️ **长按也要接形变。** `onAlbumLongClick` 的语义就是「进详情页」
+                // （见 `AlbumGrid` 的同名参数：只有书架「收藏 / 历史」列用，
+                // 其余调用点不传即无长按），所以这条路上封面也该飞
+                // —— 早先只接了 `onClick`，书架长按进详情时封面不飞。
+                onLongClick = onLongClick?.let { cb ->
+                    {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                        cb()
+                    }
+                },
             ),
         shape = shape,
         // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）。
@@ -147,7 +169,8 @@ fun AlbumCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(Sizes.CoverAspect),
+                    .aspectRatio(Sizes.CoverAspect)
+                    .onGloballyPositioned { coverRect = it.boundsInWindow() },
             ) {
                 AlbumCover(
                     coverUrl = coverUrl(album.cover, imgDomains),
@@ -250,7 +273,13 @@ fun AlbumGrid(
     showFavoriteBadge: Boolean = true,
     /** 多选态。**`null` = 不在多选态**；否则每张卡片封面左上角出现一个勾选框。 */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
-    /** 长按卡片。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
+    /**
+     * 长按卡片。**语义是「进详情页」** —— 只有书架「收藏 / 历史」列用，
+     * 其余调用点不传即无长按。
+     *
+     * ⚠️ 正因为语义单一，长按也会走封面形变（见 `AlbumCard` 那处）。
+     * 以后要加「长按进多选」这类**不导航**的长按，得先把形变摘出去。
+     */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
 ) {
     val gridState = state

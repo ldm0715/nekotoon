@@ -48,9 +48,11 @@ rg '^import androidx\.compose\.material\.(ripple|pullrefresh)' app/src
 `material3 = 1.5.0-alpha28`（**显式覆盖 BOM**，Expressive 只存在于 alpha 线，无稳定版）。
 alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版本区间。
 
-已接受的实验 API：`ExperimentalMaterial3ExpressiveApi`（页面转场的 `motionScheme`、
-`CapsuleSegmentedButton` 依赖的 `ToggleButton`、`LoadingBox` 的 `LoadingIndicator`）。
-新增实验 API 前先确认没有稳定替代。
+已接受的实验 API：`ExperimentalMaterial3ExpressiveApi`（`CapsuleSegmentedButton` 依赖的
+`ToggleButton`、`LoadingBox` 的 `LoadingIndicator`）。新增实验 API 前先确认没有稳定替代。
+
+⚠️ 页面转场仍然走 `motionScheme`（它是弹簧）。2026-10-14 一度换成 tween，因「没有弹簧的
+感觉」撤回；tab 切换与底栏进出则从 tween 换成了弹簧。详见 `ui-design.md` §一 / §六。
 
 ---
 

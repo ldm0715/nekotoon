@@ -42,6 +42,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +61,7 @@ import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowActionButton
@@ -68,6 +72,7 @@ import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.common.sizeText
 import com.nekotoon.app.ui.common.statusIcon
 import com.nekotoon.app.ui.common.statusText
+import com.nekotoon.app.ui.common.takeCoverOff
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -381,8 +386,16 @@ private fun DownloadRow(
     // 再挂一个 ⬇✓ / ⬇ 才是纯噪声（这一行自己的状态行 + 进度条已经说得很清楚）。
     val favorites = LocalLibraryIds.current.favorites
 
+    // 封面形变用：这一格在屏幕上的位置，点的那一刻交给 `MorphFlight`
+    var coverRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+
     Surface(
-        onClick = onClick,
+        onClick = {
+            // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
+            flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
+            onClick()
+        },
         modifier = modifier.fillMaxWidth(),
         shape = AppShapes.Card,
         // 多选态给选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
@@ -432,7 +445,8 @@ private fun DownloadRow(
                     // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
                     modifier = Modifier
                         .width(Sizes.ThumbRowTall)
-                        .aspectRatio(Sizes.CoverAspect),
+                        .aspectRatio(Sizes.CoverAspect)
+                        .onGloballyPositioned { coverRect = it.boundsInWindow() },
                 )
 
                 Column(

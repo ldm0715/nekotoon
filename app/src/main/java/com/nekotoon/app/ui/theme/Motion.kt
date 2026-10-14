@@ -69,7 +69,7 @@ object Motion {
         /** 160ms：淡入淡出、三态切换、网格/列表交叉淡入。 */
         const val Fast = 160
 
-        /** 240ms：页面转场、底栏进出。 */
+        /** 240ms：阅读器上下栏进出、页面内的中等长度过渡。 */
         const val Medium = 240
 
         /** 320ms：共享元素飞行。唯一允许「慢」的地方。 */
@@ -121,6 +121,11 @@ object Motion {
      *
      * ⚠️ 不传 `visibilityThreshold` —— 它对 `Rect` 没有合适的常量，
      * 传 `Rect.Zero` 会让收敛判据变成「四个分量都为 0」，动画永远结束不了。
+     *
+     * ⚠️ **目前仍然没有调用方。** 2026-10-14 做封面形变时，飞行的矩形是从一条
+     * 0..1 的进度 lerp 出来的（进度由详情页那条路由动画给，进入退出共用），
+     * 所以实际用的是 [entryMorph]。保留这一条是因为 [RectConverter] 和它配套、
+     * 而且「同时插值位置与尺寸」这个能力迟早用得上 —— **不是**没人管的死代码。
      */
     val Flight: SpringSpec<Rect> =
         spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
@@ -128,6 +133,28 @@ object Motion {
     /** 阅读器进出的内容缩放。比 [Spatial] 软一点，因为它是大画面的运动。 */
     val Floor: SpringSpec<Float> =
         spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)
+
+    /**
+     * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。
+     *
+     * 两个极端都不对：
+     * - 一律用 [Duration.Medium]：跨 3 页时 240ms 内要走 3 屏，中间页糊成一片，
+     *   看起来像是在抖而不是在滑。
+     * - 一律按距离线性放大：相邻 tab 也要等半秒，日常最高频的操作变得拖泥带水。
+     *
+     * 所以只对**跨页**加时间，且封顶在 [Duration.Slow] —— 跨 2 页和跨 3 页
+     * 花的时间一样，因为"更远"这件事已经由中间页飞过的数量表达出来了。
+     *
+     * ⚠️ 这里**只管页面内容怎么滑**，跟底栏那颗选中背景无关 —— 那颗是 [tabIndicator]。
+     * 2026-10-14 一度把它也换成弹簧，用户明确说了「不是页面切换有这种感觉」，已换回。
+     *
+     * @param distance 相隔的页数，相邻为 1
+     */
+    fun tabSwitch(distance: Int): FiniteAnimationSpec<Float> = tween(
+        durationMillis = (Duration.Medium + Duration.Instant * (distance - 1))
+            .coerceAtMost(Duration.Slow),
+        easing = Easing.Standard,
+    )
 
     /** 透明度 / 颜色：一律 tween，见类注释第 2 条。 */
     fun <T> fade(durationMillis: Int = Duration.Fast): FiniteAnimationSpec<T> =
@@ -169,22 +196,49 @@ object Motion {
     )
 
     /**
-     * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。
+     * 底栏那颗**选中背景**（滑动高亮胶囊）的位移。
      *
-     * 两个极端都不对：
-     * - 一律用 [Duration.Medium]：跨 3 页时 240ms 内要走 3 屏，中间页糊成一片，
-     *   看起来像是在抖而不是在滑。
-     * - 一律按距离线性放大：相邻 tab 也要等半秒，日常最高频的操作变得拖泥带水。
+     * ## 两个旋钮，别搞混 ★
      *
-     * 所以只对**跨页**加时间，且封顶在 [Duration.Slow] —— 跨 2 页和跨 3 页
-     * 花的时间一样，因为"更远"这件事已经由中间页飞过的数量表达出来了。
+     * 弹簧只有两个自由度，手感全由它们决定 —— 调之前先认清说的是哪一个：
      *
-     * @param distance 相隔的页数，相邻为 1
+     * | 旋钮 | 管 | 往哪调 |
+     * |---|---|---|
+     * | `stiffness` 刚度 | **软 / 硬**（多快收住） | 越小越**软、越慢** |
+     * | `dampingRatio` 阻尼 | **弹 / 不弹**（过冲量） | 越接近 1 越**不弹** |
+     *
+     * ⚠️ 0.6 的错：**阻尼给了弹性、刚度却留在 `Medium`(1500)** —— 结果是一下又尖又快的
+     * 甩动，用户的原话是「太硬太快」。**弹不等于柔**：要「丝滑」得靠降刚度（拉长收束），
+     * 阻尼只负责收尾那一点点回落。
+     *
+     * ## 当前取值
+     *
+     * 过冲 `e^(-π·0.75/√(1-0.5625)) ≈ 2.8%` —— 收尾有一下**极轻**的回落；
+     * 刚度取 [Spring.StiffnessLow]，收束约 0.4~0.5s，比原来慢一倍多。
+     * 「软」这条线再往下还有 [Spring.StiffnessVeryLow]，但那个档在每日常用的
+     * tab 切换上会显得拖。
      */
-    fun tabSwitch(distance: Int): FiniteAnimationSpec<Float> = tween(
-        durationMillis = (Duration.Medium + Duration.Instant * (distance - 1))
-            .coerceAtMost(Duration.Slow),
-        easing = Easing.Standard,
+    val tabIndicator: SpringSpec<Float> = spring(
+        dampingRatio = 0.75f,
+        stiffness = Spring.StiffnessLow,
+    )
+
+    /**
+     * 二级页**封面形变**的进度：0 = 封面还在列表里，1 = 已经落到详情页那张上。
+     *
+     * ## 为什么它比 [tabIndicator] 更软 ★
+     *
+     * **弹簧的收敛时间与距离无关** —— 同一根弹簧跑 90dp（底栏那颗胶囊）和跑大半屏
+     * （封面从列表飞到详情页），花的时间一样多，于是后者的**速度**高得多，读起来
+     * 就是「太快、没有落点」。所以跨整屏的这条必须单独降刚度，**不能和胶囊共用一档**。
+     *
+     * 当前取值：刚度 `100f`（比 `StiffnessLow` 的 200 再低一半，收束约 0.9~1.1s）；
+     * 阻尼 `0.8f` 比胶囊的 0.75 略收 —— 全屏距离上过冲会被放大得看得见。
+     * ⚠️ 这两个值只属于「跨整屏的飞行」，别顺手拿去改底栏那颗胶囊。
+     */
+    val entryMorph: SpringSpec<Float> = spring(
+        dampingRatio = 0.8f,
+        stiffness = 100f,
     )
 }
 

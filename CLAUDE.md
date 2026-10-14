@@ -24,7 +24,8 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方 Android 客户端。
 - 阅读器跳页一律瞬移，不用 `animateScrollToPage`。
 - 不改 Coil 的三个 `*CoroutineContext`。
 - Room 升版本必须手写 `Migration`，禁止 `fallbackToDestructiveMigration()`。
-- 对齐 `AVBox/` 时读它的源码，不对着截图目测；不自造参照实现里没有的机制或数字。
+- 对齐 `AVBox/`（UI 样式）与 `FlClash 0.9.0`（动效）时读源码，不对着截图目测；
+  不自造参照实现里没有的机制或数字。⚠️ FlClash 是 Flutter，**只搬参数、不搬实现**。
 - 注释简要：不写长篇 KDoc、不复述实现。
 
 ## 详细规范（按需加载）

@@ -4,7 +4,9 @@
 （`ui/theme/` 下 `Palette` · `Colors` · `Shape` · `Sizes` · `Spacing` · `Type` · `Motion`）。
 页面内不得书写 dp / sp 字面量，一律从 token 取。
 
-样式参照实现是 `AVBox/`（Compose 版 TVBox）；对齐它时读源码，不目测截图。
+样式参照实现是 `AVBox/`（Compose 版 TVBox）；**动效**的参照实现是 **FlClash 0.9.0**
+（Flutter 写的代理客户端，`office/` 下那个 APK 就是它）。两者都**读源码，不目测截图**。
+⚠️ FlClash 是 Flutter，它的实现**不能照搬**，只能把参数翻译成 Compose 原语 —— 见 §六。
 
 ---
 
@@ -63,13 +65,30 @@
 ### 动效 `Motion`
 
 1. 位移 / 尺寸 / 缩放 → **spring**：`Spatial`(0.9/MediumLow 默认) · `Snappy`(1.0/Medium 小元素) ·
-   `Settle`(0.82/Low 展开收起) · `Flight`(共享元素) · `Floor`(阅读器进出)。
+   `Settle`(0.82/Low 展开收起、底栏升起) · `Flight`(共享元素) · `Floor`(阅读器进出)。
    `Settle` 也管**容器高度跟着内容变**：`Modifier.animateContentSize(Motion.settleSize)`
    （阅读设置弹层切段就是这一例 —— 不补的话弹层顶边是瞬间跳过去的）。
 2. 透明度 / 颜色 → **tween**：`fade()`。时长 `Instant` 80 / `Fast` 160 / `Medium` 240 / `Slow` 320。
 3. 跟手拖拽 → **不用任何 spec**（pager 拖动、sheet 拖拽、pinch/pan）。松手吸附才用 spring。
 
 不做动画的场景：阅读器纵向 seek、进度条拖动中的页码、**主题深浅与配色切换**。
+
+⚠️ **光"用了弹簧"不够 —— 档位才是关键 ★**
+
+弹簧只有两个自由度，手感全由它们决定。调之前先认清说的是哪一个：
+
+| 旋钮 | 管 | 往哪调 |
+|---|---|---|
+| `stiffness` 刚度 | **软 / 硬**（多快收住） | 越小越**软、越慢** |
+| `dampingRatio` 阻尼 | **弹 / 不弹**（过冲量） | 越接近 1 越**不弹** |
+
+2026-10-14 的教训（底栏那颗选中胶囊）：原本走 `Snappy`（阻尼 1.0，**过冲恒为 0**），
+用户说「没有弹簧的感觉」；我把阻尼降到 0.6、**刚度却留在 `Medium`(1500)**，用户又说
+「太硬太快」。**「弹」不等于「柔」** —— 最后定在 `dampingRatio = 0.75 + StiffnessLow`，
+用户确认「这版对了」。
+
+**改任何「整块东西移过去」的动效，从「低刚度 + 高阻尼」起步**（软、慢、收尾极轻回落）。
+⚠️ `Spatial`(0.9 / MediumLow) 是**默认档，不是最优档**；`Medium` 及以上基本都偏硬。
 
 页面转场用 `MaterialTheme.motionScheme`，页内小元素用 `Motion` 手写 spec — **两套并存，不要统一**。
 
@@ -465,7 +484,8 @@
 - 选中态：`secondaryContainer` 高亮小胶囊 + `onSecondaryContainer` 图标与文字 + SemiBold；
   未选中 `onSurfaceVariant` + Normal。图标未选描边 / 选中填充，24dp，
   标签 `labelMedium`，图标与标签间距 2dp，指示器动画 `Motion.Snappy`。
-- 有二级页压上来时底栏隐藏。
+- 有二级页压上来时底栏**从下缘滑出**（不是瞬消），弹簧走 `Motion.settleOffset`，同进同出。
+  ⚠️ 它的可见态与 `LocalBottomBarOverlap` 必须同相，否则列表底部 padding 会在转场途中跳一下。
 
 ### 顶栏 `AppTopBar`
 
@@ -486,12 +506,31 @@
 
 ### 转场
 
-- **四个二级页与阅读器共用同一套**：左滑进入、右滑退出，四个方向两两相反，
+- **封面形变（点封面 → 展开进详情页）**：`ui/common/EntryMorph.kt`。点卡片上的封面 →
+  封面**等比飞到**详情页那张 126dp 封面上（网格卡→变小、列表缩略图→变大），页面同时淡入。
+  **详情页不走下面那套统一转场**，它那四个 transition 全是 `None`。
+  机制是「自己量矩形（`boundsInWindow`）+ 根 `Box` 的浮层画飞行封面」，**不是** Compose 的共享元素。
+  ⚠️ **别改回共享元素**：那套要求来源那端也参与「退出」（官方两个样例里列表与详情都在同一个
+  `AnimatedContent` 内），而 tab 层是刻意留在 `NavHost` 之外、原地不动的；硬塞进去的症状是
+  **封面脱离容器乱飞**（2026-10-14 踩过）。
+  ⚠️ 进入与退出**共用详情页那一条路由动画**（`transition.animateFloat` → `Motion.entryMorph`），
+  所以退出不用拦返回键；代价是转场时长全压在那一头上，**动它之前先真机确认动画还在跑**。
+  ⚠️ 浮层里必须走 `AlbumCover`（工作场合模式的门禁在里面），且要 `provides null` 包一层，
+  否则那张会按「key 命中」把自己藏掉。
+- **其余二级页与阅读器共用同一套**：左滑进入、右滑退出，四个方向两两相反，
   位移 **1/4 屏**，曲线取 `MaterialTheme.motionScheme` 的
   `defaultSpatialSpec`（位移）/ `defaultEffectsSpec`（透明度）。
-  `motionScheme` 是 composable，须在 `NavHost` 外读好再捕获进 lambda。
+  ⚠️ 这两个是**弹簧**（`motionScheme.standard()` 内部就是 `spring(...)`）。2026-10-14 一度
+  换成 FlClash 的 450ms tween + 错峰淡入，用户反馈「没有弹簧的感觉」而撤回 ——
+  **别再把它换回 tween。**
 - tab 层不在 `NavHost` 里，**不参与页面转场**（返回时列表原样露出，滚动位置不变）。
 - 切 tab 是独立路径：`Motion.tabSwitch()` —— 相邻 240ms，每多跨一页 +80ms，封顶 320ms。
+  它管的是**页面内容怎么滑**，跟底栏那颗胶囊无关。
+- **底栏那颗选中背景（滑动胶囊）走 `Motion.tabIndicator`** ——
+  `spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow)`：**软、慢、收尾一下极轻的回落**。
+  ⚠️ 别换回 `Motion.Snappy`（阻尼 1.0，**过冲恒为 0**，只会「移过去」不会「弹过去」），
+  也别只降阻尼不降刚度（那样是「又尖又快」，用户的原话是「太硬太快」）。
+  这两个值用户 2026-10-14 亲自确认过，改之前先读 §一 那张旋钮表。
 
 ### 路由
 

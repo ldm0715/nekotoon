@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,7 +54,9 @@ import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LoadingBox
+import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SectionTitle
@@ -193,7 +198,23 @@ fun DetailScreen(
             // （同 `ShelfScreen` 里那条注释）。加载 / 错误态给了 weight，
             // 居中点才落在顶栏以下的可视区中心。
             state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.weight(1f))
-            state.detail == null -> LoadingBox(modifier = Modifier.weight(1f))
+            // ⚠️ **数据没回来时也要先把封面画上**，不能用一片 LoadingBox 顶着。
+            //
+            // 理由不是好看，是**封面形变**：它得在第一帧就量到「该落到哪儿」。
+            // 早先这里直接给了 `LoadingBox`，封面要等详情数据（约 0.4~0.6s）才组合，
+            // 而形变那条弹簧 0.5s 就跑完了 —— 落点永远赶不上，用户看到的是「什么都没发生」。
+            //
+            // 封面 URL 在**点卡片的那一刻**就已知（`MorphFlight` 里带着），没必要等网络。
+            // 位置也是稳的：封面 126×168dp，而卡片右栏通常比它矮（见首屏卡那段注释），
+            // **卡片高度由封面决定**，所以提前画出来不会等数据回来时跳一下。
+            state.detail == null -> {
+                val stub = LocalMorphFlight.current
+                if (stub != null) {
+                    DetailCoverStub(modifier = Modifier.weight(1f), flight = stub)
+                } else {
+                    LoadingBox(modifier = Modifier.weight(1f))
+                }
+            }
             else -> DetailContent(
                 modifier = Modifier.weight(1f),
                 detail = state.detail!!,
@@ -243,6 +264,53 @@ fun DetailScreen(
     }
 }
 
+/**
+ * 详情还没回来时的首屏：**只画封面那张卡**。
+ *
+ * 见 `DetailScreen` 里那段说明 —— 它存在的全部理由是给封面形变一个第一帧就能量到的落点。
+ * 版面必须和 [DetailContent] 的首屏卡**逐项对齐**（外 Column 的边距、卡内 `Spacing.lg`、
+ * 右栏 `weight(1f)`），否则落点会偏。
+ */
+@Composable
+private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
+    Column(modifier = modifier.padding(vertical = Spacing.sm)) {
+        Column(
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.Card,
+                color = MaterialTheme.colorScheme.cardContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    AlbumCover(
+                        coverUrl = flight.coverUrl,
+                        albumId = flight.albumId,
+                        modifier = Modifier
+                            .width(Sizes.CoverDetail)
+                            .aspectRatio(Sizes.CoverAspect)
+                            .clip(AppShapes.Cover)
+                            // 形变用：结构没变化，它得和 `DetailContent` 里那处一样报落点。
+                            // ⚠️ **带上 albumId** —— 详情页会叠好几层，报落点必须按 aid
+                            // 找自己那条腿，不能写栈顶（见 `MorphFlight.arrive`）。
+                            .onGloballyPositioned { coords ->
+                                flight.arrive(flight.albumId, coords.boundsInWindow())
+                            },
+                    )
+                    // 右栏留空即可 —— 它的高度其实不参与卡片高度（封面更高），
+                    // 放个转圈反而会在数据回来时闪一下
+                    Box(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailContent(
     detail: AlbumDetail,
@@ -259,6 +327,9 @@ private fun DetailContent(
     onAlbumClick: (AlbumBrief) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 封面形变用：把「该落到哪儿」报回去。不在飞行中时这里是 null，一行逻辑都不变。
+    val flight = LocalMorphFlight.current
+
     Column(
         // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
         // 这里再 fillMaxSize 把它撑满。
@@ -309,7 +380,12 @@ private fun DetailContent(
                         modifier = Modifier
                             .width(Sizes.CoverDetail)
                             .aspectRatio(Sizes.CoverAspect)
-                            .clip(AppShapes.Cover),
+                            .clip(AppShapes.Cover)
+                            // 形变用：报上落点。只在本次飞行还没记到时写一次（`arrive` 里有守卫），
+                            // 否则页面一滚动落点就跟着变，飞行中的封面会追着手指跑。
+                            .onGloballyPositioned { coords ->
+                                flight?.arrive(detail.id, coords.boundsInWindow())
+                            },
                     )
                     Column(
                         modifier = Modifier.weight(1f),

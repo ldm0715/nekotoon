@@ -32,6 +32,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.nekotoon.app.data.api.coverUrl
@@ -190,6 +193,10 @@ fun AlbumRow(
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
 
+    // 封面形变用：缩略图在屏幕上的位置，点击那一刻交给 `MorphFlight`
+    var coverRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+
     var confirmBigDownload by remember { mutableStateOf(false) }
 
     // 行尾动作。**至多两项** —— 文字列只有约 239dp，三个按钮每个只剩 70dp，
@@ -241,9 +248,20 @@ fun AlbumRow(
             .fillMaxWidth()
             .clip(shape)
             .combinedClickable(
-                onClick = onClick,
+                onClick = {
+                    // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
+                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    onClick()
+                },
                 onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
-                onLongClick = onLongClick,
+                // ⚠️ **长按也要接形变**：`onAlbumLongClick` 的语义就是「进详情页」
+                // （理由同 `AlbumGrid` 那处）。
+                onLongClick = onLongClick?.let { cb ->
+                    {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                        cb()
+                    }
+                },
             ),
         shape = shape,
         // 多选态下选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
@@ -284,7 +302,8 @@ fun AlbumRow(
                     // 出血贴死左上角，行内没有左 / 上 / 下内边距 —— 高度预算见 KDoc。
                     modifier = Modifier
                         .width(Sizes.ThumbRowTall)
-                        .aspectRatio(Sizes.CoverAspect),
+                        .aspectRatio(Sizes.CoverAspect)
+                        .onGloballyPositioned { coverRect = it.boundsInWindow() },
                 )
 
                 Column(
@@ -425,7 +444,13 @@ fun AlbumList(
      * 见 [AlbumRow] 的同名参数。
      */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
-    /** 长按某一行。只有书架「收藏」tab 用，其余调用点不传即无长按。 */
+    /**
+     * 长按某一行。**语义是「进详情页」** —— 只有书架「收藏 / 历史」列用，
+     * 其余调用点不传即无长按。
+     *
+     * ⚠️ 正因为语义单一，长按也会走封面形变（见 `AlbumRow` 那处）。
+     * 以后要加「长按进多选」这类**不导航**的长按，得先把形变摘出去。
+     */
     onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
     /** 透传给 [AlbumRow] 的三个行内动作，见那边的说明。三个都为 `null` 时不渲染按钮行。 */
     onAddDownload: ((AlbumBrief) -> Unit)? = null,
