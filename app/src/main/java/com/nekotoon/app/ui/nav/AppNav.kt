@@ -635,68 +635,77 @@ fun AppNavHost(
                 // 留空之后 `inner.bottom` = 导航栏 inset，页面再各自加 `LocalBottomBarOverlap`。
                 bottomBar = {},
             ) { inner ->
-                HorizontalPager(
-                    state = pagerState,
-                    // ★ 永远关掉。横滑归**页面内的 tab**（`TabPager`），这一层只保留
-                    // 程序化切换的动画（点底栏 / 返回键滑回首页）。
-                    userScrollEnabled = false,
-                    // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
-                    // 理由见上面 pagerState 的注释（附实测数字）。
-                    beyondViewportPageCount = TABS.size - 1,
-                    key = { TABS[it].key },
-                    // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
-                    // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
-                    // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(inner)
-                        .then(
-                            if (glassOn) {
-                                Modifier.layerBackdrop(glassBackdrop, glassBandBounds)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) { page ->
-                    // 返回键归属，见 `LocalActiveTab`。四页常驻组合，页面级的 BackHandler
-                    // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
-                    // 继续吃返回键（退出的是一个看不见的界面）。
-                    val activeHere = page == pagerState.currentPage && atTabLevel
-                    when (page) {
-                        0 -> HomeScreen(
-                            container = container,
-                            imgDomains = imgDomains,
-                            onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                            // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
-                            // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
-                            // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
-                            onSearchClick = { navController.navigate(Routes.search()) },
-                        )
-
-                        1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
-                            ShelfScreen(
-                                // 与这一层那一个共用实例，见上面的注释
-                                viewModel = shelfViewModel,
+                // ⚠️ tab 层的四页看到的让位量必须**恒定** —— 它们的底栏永远在场
+                //    （二级页压上来时它们是整页被盖住，不是自己少了一条底栏）。
+                //    而外层那个值在二级页进出时会在 0 / 76dp 之间跳，这几页的
+                //    `contentPadding` 就跟着跳、列表在**被盖住的那段时间里**悄悄重排：
+                //    用户停在列表底部时最明显 —— 回来发现位置变了。这里钉成 tab 层的恒定值。
+                CompositionLocalProvider(
+                    LocalBottomBarOverlap provides Sizes.NavBarOverlap,
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        // ★ 永远关掉。横滑归**页面内的 tab**（`TabPager`），这一层只保留
+                        // 程序化切换的动画（点底栏 / 返回键滑回首页）。
+                        userScrollEnabled = false,
+                        // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
+                        // 理由见上面 pagerState 的注释（附实测数字）。
+                        beyondViewportPageCount = TABS.size - 1,
+                        key = { TABS[it].key },
+                        // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
+                        // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
+                        // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(inner)
+                            .then(
+                                if (glassOn) {
+                                    Modifier.layerBackdrop(glassBackdrop, glassBandBounds)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) { page ->
+                        // 返回键归属，见 `LocalActiveTab`。四页常驻组合，页面级的 BackHandler
+                        // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
+                        // 继续吃返回键（退出的是一个看不见的界面）。
+                        val activeHere = page == pagerState.currentPage && atTabLevel
+                        when (page) {
+                            0 -> HomeScreen(
+                                container = container,
                                 imgDomains = imgDomains,
-                                onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                                // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
-                                onContinueReading = { navController.navigate(Routes.reader(it)) },
+                                onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
+                                // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
+                                // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
+                                // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
+                                onSearchClick = { navController.navigate(Routes.search()) },
+                            )
+
+                            1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                ShelfScreen(
+                                    // 与这一层那一个共用实例，见上面的注释
+                                    viewModel = shelfViewModel,
+                                    imgDomains = imgDomains,
+                                    onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                                    // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
+                                    onContinueReading = { navController.navigate(Routes.reader(it)) },
+                                )
+                            }
+
+                            2 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                DownloadsScreen(
+                                    viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                                    imgDomains = imgDomains,
+                                    onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                                )
+                            }
+
+                            else -> SettingsScreen(
+                                viewModel = settingsViewModel,
+                                updateViewModel = updateViewModel,
+                                onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
                             )
                         }
-
-                        2 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
-                            DownloadsScreen(
-                                viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
-                                imgDomains = imgDomains,
-                                onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                            )
-                        }
-
-                        else -> SettingsScreen(
-                            viewModel = settingsViewModel,
-                            updateViewModel = updateViewModel,
-                            onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
-                        )
                     }
                 }
             }
