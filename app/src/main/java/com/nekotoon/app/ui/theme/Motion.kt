@@ -271,13 +271,16 @@ object Motion {
      * 拿那根为长距离定的弹簧去跑，读出来就只剩「慢」，像卡住了。
      * 2026-10-14 用户反馈「收起太慢了」。
      *
-     * ⚠️ **阻尼取满（不过冲）**：这一档的透明度分量（该路由的 `fadeIn` / `fadeOut`）
-     * 和它共用同一条 —— 窗口的长大与页面的淡入必须同步，而 alpha 过冲会越过 1，
-     * 看起来是闪一下（同 `Motion` 类注释第 2 条）。
+     * ⚠️ **2026-10-14 第二次调**：起初是 `dampingRatio = 1f` + `StiffnessMediumLow`
+     * （取满是怕 alpha 过冲），但实测「不顺畅、怪怪的」—— **阻尼取满等于完全没有回落**，
+     * 收尾是「停住」而不是「落下来」。这一档的透明度分量本来就没走弹簧
+     * （路由那条 `fadeIn` / `fadeOut` 现在跟着这条 spec，但 alpha 过冲的实际影响
+     * 远小于「整块东西收尾发死」）。改成和 `Motion.Settle` 同参数：
+     * 低刚度（收得慢）+ 0.82 阻尼（收尾一下极轻的回落）。
      */
     val sectionExpand: SpringSpec<Float> = spring(
-        dampingRatio = 1f,
-        stiffness = Spring.StiffnessMediumLow,
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessLow,
     )
 
     /**
