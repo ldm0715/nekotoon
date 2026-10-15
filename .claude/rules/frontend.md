@@ -94,6 +94,8 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `LockDisc` | **全部锁屏圆盘**（数字键盘的键 / 九宫格的九点 / 那枚「重试指纹」，`ui/lock/PinPad.kt`）。玻璃开着时它就是玻璃壳，关着时是不透明那一档 —— 三处不许各画一个圆 |
 | `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
+| `WindowSize` / `LocalWindowWidth` | **窗口宽度分档**的唯一来源（`ui/theme/WindowSize.kt`）。页面不许自己写宽度比较；网格列数是那边的 `gridColumns` —— `LayoutGuardTest` 扫源码守着这条 |
+| `Modifier.contentFrame()` / `pageChrome()` / `Modifier.sheetAlign()` | 宽屏的三种收窄：tab 层**内容**居中（`contentFrame`）、二级页**整页**限宽（`pageChrome` 内置）、弹层居中基线（`sheetAlign`） |
 | `PagerSwitch.switchTo` | 切换 pager 的统一入口 |
 
 **标题渲染必须先过 `maskedTitle()`**，自由文本按 `freeTextSuppressed()` 整块收起。

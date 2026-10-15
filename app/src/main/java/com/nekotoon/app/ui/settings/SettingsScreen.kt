@@ -164,15 +164,17 @@ fun SettingsScreen(
     val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     Column(modifier.fillMaxSize()) {
-        // 无返回键：设置 tab 无上级页面。
-        AppTopBar(title = "设置")
-
+        // ⚠️ **没有页面标题**（曾经有一条 `AppTopBar(title = "设置")`）。
+        //    底栏那枚「设置」已经说明了当前在哪一页，页面内再来一条是同一件事说两遍；
+        //    `ui-design.md` 的标题档位写的也是「tab 页不设大标题」。
         LazyColumn(
             modifier = Modifier.weight(1f),
             // ⚠️ 左右 16dp 由**页面**提供，`SettingsCard` 不自带边距。
+            // 顶部 16dp 顶上原来那条标题栏留下的位置 —— 不加的话内容会贴着状态栏。
             // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
             contentPadding = PaddingValues(
                 start = Spacing.lg,
+                top = Spacing.lg,
                 end = Spacing.lg,
                 bottom = Spacing.xl + LocalBottomBarOverlap.current,
             ),

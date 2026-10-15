@@ -3,9 +3,11 @@ package com.nekotoon.app.ui.common
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -498,9 +500,14 @@ fun AlbumList(
         }
     }
 
+    // 一列铺满内容区时缩略图只占 100dp、右边剩 600dp+ 的文字区，一行读起来是
+    // 「左边一张小图 + 一大片空白」。所以按**可用宽度**分列（见 [listColumns]）——
+    // 手机上自然是一列，平板竖持 / 横屏是两列。
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val columns = listColumns(maxWidth)
     LazyColumn(
         state = state,
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
         // chip 与第一张卡片之间那 16dp（见 `ListToolbar` 的「上下留白是两边分着给的」）。
         // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
@@ -517,39 +524,66 @@ fun AlbumList(
         if (header != null) {
             item { header() }
         }
-        itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
-            // ⚠️ 必须包 `remember`，理由同 `AlbumGrid`：`isFresh` 是有副作用的记账。
-            //    key 里也必须带 `batch`（= 这一批），否则老项会被一起重新浮一遍。
-            val fresh = remember(album.id, batch) { batch.isFresh(album.id) }
-            AlbumRow(
-                album = album,
-                imgDomains = imgDomains,
-                onClick = { onAlbumClick(album) },
-                meta = metaOf(album),
-                progress = progressOf(album),
-                showFavoriteBadge = showFavoriteBadge,
-                selected = selectedOf(album),
-                // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
-                onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
-                onAddDownload = onAddDownload?.let { cb -> { cb(album) } },
-                onAddFavorite = onAddFavorite?.let { cb -> { cb(album) } },
-                onRemoveFavorite = onRemoveFavorite?.let { cb -> { cb(album) } },
-                onManageGroups = onManageGroups?.let { cb -> { cb(album) } },
-                clickMorph = clickMorph,
-                // 列表一列，整批时行号就是下标；追加时统一从 0 起步（不错峰）。
-                modifier = if (fresh && entering) {
-                    val row = if (batch.whole) index else 0
-                    Modifier.entryFloat(batch.timeline, row, liftPx)
-                } else {
-                    Modifier
-                },
-            )
+        // 每 [columns] 条一行（见函数开头的说明）。`key` 取该行**第一条**的 id ——
+        // 与网格一样按作品 id 记账，换条件整批换掉时 Compose 才知道谁是谁。
+        items(
+            count = (albums.size + columns - 1) / columns,
+            key = { row -> albums[row * columns].id },
+        ) { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                for (column in 0 until columns) {
+                    val index = row * columns + column
+                    if (index >= albums.size) {
+                        // 末行只剩一条时补个空位，剩下那条才不会被拉成整行宽
+                        Spacer(Modifier.weight(1f))
+                        continue
+                    }
+                    val album = albums[index]
+                    // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列），没有它 Compose
+                    //    按位置复用，`remember` 的槽位会串到别的作品上。
+                    key(album.id) {
+                        // ⚠️ 必须包 `remember`，理由同 `AlbumGrid`：`isFresh` 是有副作用的记账。
+                        //    key 里也必须带 `batch`（= 这一批），否则老项会被一起重新浮一遍。
+                        val fresh = remember(album.id, batch) { batch.isFresh(album.id) }
+                        AlbumRow(
+                            album = album,
+                            imgDomains = imgDomains,
+                            onClick = { onAlbumClick(album) },
+                            meta = metaOf(album),
+                            progress = progressOf(album),
+                            showFavoriteBadge = showFavoriteBadge,
+                            selected = selectedOf(album),
+                            // ⚠️ 显式绑 `cb`，理由同 `AlbumGrid`：嵌套的隐式 `it` 会静默指错对象。
+                            onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                            onAddDownload = onAddDownload?.let { cb -> { cb(album) } },
+                            onAddFavorite = onAddFavorite?.let { cb -> { cb(album) } },
+                            onRemoveFavorite = onRemoveFavorite?.let { cb -> { cb(album) } },
+                            onManageGroups = onManageGroups?.let { cb -> { cb(album) } },
+                            clickMorph = clickMorph,
+                            // 两列时平分列宽；单列时就是整行。
+                            modifier = Modifier.weight(1f).then(
+                                if (fresh && entering) {
+                                    // 错峰按**行号**：两列时同一行的两条一起浮入。
+                                    val r = if (batch.whole) row else 0
+                                    Modifier.entryFloat(batch.timeline, r, liftPx)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        )
+                    }
+                }
+            }
         }
         if (footer != null) {
             item {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { footer() }
             }
         }
+    }
     }
 }
 

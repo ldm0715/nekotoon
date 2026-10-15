@@ -40,15 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CollectionsBookmark
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +62,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -101,6 +91,7 @@ import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.LocalContentStartInset
 import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
@@ -109,6 +100,7 @@ import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.MorphFlightOverlay
+import com.nekotoon.app.ui.common.contentFrame
 import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.rememberChromeScrollConnection
 import com.nekotoon.app.ui.common.sectionMorph
@@ -137,9 +129,11 @@ import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
 import com.nekotoon.app.ui.theme.LocalGlass
+import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
@@ -225,37 +219,7 @@ object Routes {
     const val NO_START_PAGE = -1
 }
 
-/**
- * 底部导航的一项，同时是 `HorizontalPager` 的一页。
- *
- * [key] **不再是路由**（tab 早就不在 NavHost 里了），只剩两个用途：
- * 给 pager 当 `key`（决定 `SaveableStateHolder` 按什么恢复滚动位置），
- * 以及日志/调试时认人。改它等于清掉那一页保存的状态。
- *
- * [icon] / [iconSelected] 成对：未选中用描边、选中用填充 —— 这是 Material 的标准做法，
- * 比「换个颜色」更能一眼看出选了哪个，而且四个图标风格统一
- * （之前「书架」用的是 `Icons.Filled.List`，一个纯列表图形，和 Home / Settings 不是一套）。
- */
-private data class Tab(
-    val key: String,
-    val label: String,
-    val icon: ImageVector,
-    val iconSelected: ImageVector,
-)
-
-// 图标来自 material-icons-extended。core 只有 49 个图标，
-// 没有 CollectionsBookmark 这类书架语义的图形，见 libs.versions.toml 的说明。
-private val TABS = listOf(
-    Tab("home", "首页", Icons.Outlined.Home, Icons.Filled.Home),
-    Tab(
-        "shelf",
-        "书架",
-        Icons.Outlined.CollectionsBookmark,
-        Icons.Filled.CollectionsBookmark,
-    ),
-    Tab("downloads", "下载", Icons.Outlined.Download, Icons.Filled.Download),
-    Tab("settings", "设置", Icons.Outlined.Settings, Icons.Filled.Settings),
-)
+// `Tab` / `TABS` 移到了 `NavTabs.kt` —— 底部胶囊与宽屏的左侧导航栏共用同一份定义。
 
 /** [TABS] 里「首页」那一页的下标，返回键要回到它。 */
 private const val HOME_PAGE = 0
@@ -615,6 +579,21 @@ fun AppNavHost(
         )
     }
 
+    // 非手机竖屏走左侧导航栏；COMPACT 仍是底部浮动胶囊。
+    //
+    // ⚠️ 判据是 **`!= COMPACT`**（不是 `== EXPANDED`）：平板**竖持**（约 800dp）落在
+    // 竖持（约 711dp）**落回 COMPACT**，走底部胶囊那套 —— 竖着拿的平板就是一台大手机，
+    // 再给它一条侧栏只是多一种没更好的形态。代价是 6.7 寸手机横屏（约 914dp）也会拿到
+    // rail，那一档不在本次范围内，可接受。
+    //
+    // ⚠️ 取的是**窗口**宽度（`NekoToonTheme` 下发）。栏占位后内容区窄 80dp，但
+    // `Sizes.ContentMaxWidth`(720) 比「840 − 栏宽 80」还小，所以不必再按内容区重算档位
+    // —— 那样会让「栏出不出现」与「档」互为因果。
+    val wide = LocalWindowWidth.current != WindowWidth.COMPACT
+
+    // 内容区给左侧导航栏让出的宽度：栏宽 + 左边距 + 与内容之间的间隙。
+    val railSpace = if (wide) Sizes.NavRailWidth + Spacing.md * 2 else 0.dp
+
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
         LocalLibraryIds provides libraryIds,
@@ -629,11 +608,19 @@ fun AppNavHost(
         // 用导航态则两件事同时成立：转场那一段照旧保住 76dp（那时 tab 层还露在 1/4 屏之外），
         // 而底栏被滚动藏起来时它**纹丝不动**（列表底部仍留 76dp，只有滚到底才看得见）。
         // `currentState || targetState` 读作「因导航在场，或者正在离场」。
+        // ⚠️ 宽屏走左侧导航栏、**没有底部浮层**，所以底部让位是 0（阅读器那 104dp 除外）。
+        // 导航栏的让位由内容区自己的 `padding(start = railSpace)` 完成，**不经这个
+        // CompositionLocal** —— 它是「浮层压在内容上的高度」，而导航栏是**布局占位**。
         LocalBottomBarOverlap provides when {
+            wide -> if (currentRoute == Routes.READER) Sizes.ReaderChromeOverlap else 0.dp
             tabBarNavState.currentState || tabBarNavState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
             else -> 0.dp
         },
+        // 宽屏下左侧导航栏占掉的宽度。`Scaffold`（tab 层）与 `NavHost`（二级页）各自加一条
+        // `padding(start = railSpace)`，两边的内容区才对得齐；`SettingsRowShell` 也读它
+        // 来算整页形变的落点。
+        LocalContentStartInset provides railSpace,
         // 空态里那颗「去首页逛逛」。**两件事都要做，缺一不可**，同 `onBackToHome`：
         //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
         //   ② 把 tab 层切回首页。
@@ -665,6 +652,10 @@ fun AppNavHost(
         Box(modifier.fillMaxSize()) {
 
             Scaffold(
+                // 宽屏下内容区整体右移，给左侧导航栏让位。⚠️ 用 `padding` 而不是把
+                // 导航栏放进 `Row`：导航栏是**浮层**（与底栏一样），二级页压上来时
+                // 由 `NavHost` 一并盖住 —— 两者行为才一致。
+                modifier = Modifier.fillMaxSize().padding(start = railSpace),
                 // ⚠️ `bottomBar` 槽**故意留空**：底栏改成了下面那个浮层。
                 // 槽里放东西的话 `Scaffold` 会把 pager 顶上来，内容就滚不到胶囊底下了。
                 // 留空之后 `inner.bottom` = 导航栏 inset，页面再各自加 `LocalBottomBarOverlap`。
@@ -676,7 +667,8 @@ fun AppNavHost(
                 //    `contentPadding` 就跟着跳、列表在**被盖住的那段时间里**悄悄重排：
                 //    用户停在列表底部时最明显 —— 回来发现位置变了。这里钉成 tab 层的恒定值。
                 CompositionLocalProvider(
-                    LocalBottomBarOverlap provides Sizes.NavBarOverlap,
+                    // 宽屏没有底部胶囊，四页不需要底部让位。
+                    LocalBottomBarOverlap provides if (wide) 0.dp else Sizes.NavBarOverlap,
                 ) {
                     HorizontalPager(
                         state = pagerState,
@@ -693,6 +685,9 @@ fun AppNavHost(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(inner)
+                            // 宽屏下内容限宽居中；窄屏无操作。包在**这一层**，
+                            // 四个 tab 页一次覆盖 —— 各页自己不用管。
+                            .contentFrame()
                             // 底栏「随滚动收起」的采样点。挂**这一层**是因为四个 tab 页的
                             // 纵向滚动容器全是它的后代，挂一次收全，不必挨个页面接。
                             // ⚠️ 条件性地**加修饰符**（`ui-design.md` §五第 2 条）：开关关着时
@@ -706,8 +701,10 @@ fun AppNavHost(
                                     Modifier
                                 },
                             )
+                            // ⚠️ 宽屏下没有底部胶囊 → 这条玻璃带**一个采样方都没有** → 整条不挂。
+                            // （rail 是浮在左侧的独立件，不吃这个 backdrop。）
                             .then(
-                                if (glassOn) {
+                                if (glassOn && !wide) {
                                     Modifier.layerBackdrop(glassBackdrop, glassBandBounds)
                                 } else {
                                     Modifier
@@ -764,19 +761,24 @@ fun AppNavHost(
             // 时长取 `Motion.pageOffset`（240ms），正是 `Duration.Medium` 注释里
             // 那一档「底栏进出」；位移与透明度分属两条线，所以走的是「tween 位移 +
             // tween 透明度」而不是弹簧（见 `Motion` 的三条规则）。
-            AnimatedVisibility(
-                visibleState = tabBarState,
-                // 位移走 `settleOffset`（弹簧，收尾有一下「落」）—— 它的 KDoc 点名的就是
-                // 「底部操作条升起」这一档；透明度照规则 2 走 tween。
-                enter = slideInVertically(Motion.settleOffset) { it } + fadeIn(Motion.fade()),
-                exit = slideOutVertically(Motion.settleOffset) { it } + fadeOut(Motion.fade()),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                TabBar(
-                    selected = pagerState.currentPage,
-                    onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
-                    backdrop = glassBackdrop.takeIf { glassOn },
-                )
+            // ⚠️ 宽屏下整块不组合 —— 导航改走左侧 `NavRail`。用 `if` 而不是把
+            // `visibleState` 钉成 false：后者仍会组合 `TabBar`（玻璃壳、`BoxWithConstraints`、
+            // 四个 tab 的图标与文字），白白多一棵树。
+            if (!wide) {
+                AnimatedVisibility(
+                    visibleState = tabBarState,
+                    // 位移走 `settleOffset`（弹簧，收尾有一下「落」）—— 它的 KDoc 点名的就是
+                    // 「底部操作条升起」这一档；透明度照规则 2 走 tween。
+                    enter = slideInVertically(Motion.settleOffset) { it } + fadeIn(Motion.fade()),
+                    exit = slideOutVertically(Motion.settleOffset) { it } + fadeOut(Motion.fade()),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    TabBar(
+                        selected = pagerState.currentPage,
+                        onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
+                        backdrop = glassBackdrop.takeIf { glassOn },
+                    )
+                }
             }
 
             /**
@@ -809,6 +811,10 @@ fun AppNavHost(
                             Modifier.background(MaterialTheme.colorScheme.background)
                         },
                     )
+                    // ⚠️ **这里不加 `padding(start = railSpace)`。** 宽屏下二级页要让开左侧
+                    //    导航栏，但那个让位必须落在**每个页面自己的 `pageChrome()`** 里 ——
+                    //    加在这一层会连阅读器一起推开（它不挂 `pageChrome()`，本该整屏铺黑），
+                    //    表现是阅读器左边露出一条页面底色。踩过一次。
                     .then(if (atTabLevel) Modifier else Modifier.blockTouches()),
                 enterTransition = { pages.enter },
                 exitTransition = { pages.exit },
@@ -1048,6 +1054,29 @@ fun AppNavHost(
                         onBack = { navController.popBackStack() },
                     )
                 }
+            }
+
+            // 宽屏的左侧导航栏。
+            //
+            // ⚠️ **必须声明在 `NavHost` 之后**（= 压在它上面）。二级页那一层的 modifier 上
+            //    挂着一层不透明底（转场时防止透出下面的 tab 层），而那层底是**铺满全屏**的 ——
+            //    导航栏若声明在它之前就会被整块盖住，表现正是「展开之后底栏没了」。
+            // ⚠️ 不传 `backdrop`：它底下是页面底色、没有可模糊的内容，走「玻璃壳」那一档。
+            // ⚠️ 阅读器例外：它自铺纯黑、一整屏就是页图，导航栏压在上面会挡住内容。
+            if (wide && currentRoute != Routes.READER) {
+                NavRail(
+                    selected = pagerState.currentPage,
+                    onSelect = { index ->
+                        // ⚠️ **两件事都要做**：切 tab，并且**弹掉所有二级页**。
+                        // 只切 pager 的话，二级页还压在 `NavHost` 里 —— 用户看到的还是那一页，
+                        // 读起来就是「点了侧栏没反应」。底部胶囊没有这个问题是因为它在二级页时
+                        // 是隐藏的、根本点不到；侧栏常驻，就得自己把这一步补上。
+                        // 同 `LocalGoCached` 那处的做法。tab 层时 `popBackStack` 是 no-op。
+                        navController.popBackStack(Routes.SHELL, inclusive = false)
+                        scope.launch { pagerState.switchTo(index) }
+                    },
+                    modifier = Modifier.align(Alignment.CenterStart),
+                )
             }
 
             // 提示条。挂在根 `Box` 的**最后一个子节点**上：声明顺序即叠放顺序，它要压过

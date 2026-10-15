@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,8 +68,10 @@ import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.cardContainer
 
 /**
@@ -336,6 +341,9 @@ private fun DetailContent(
     // 封面形变用：把「该落到哪儿」报回去。不在飞行中时这里是 null，一行逻辑都不变。
     val flight = LocalMorphFlight.current
 
+    // 宽屏下首屏改成两栏（封面卡 + 标签并排），见下面首屏那一段的说明。
+    val wide = LocalWindowWidth.current != WindowWidth.COMPACT
+
     Column(
         // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
         // 这里再 fillMaxSize 把它撑满。
@@ -362,10 +370,30 @@ private fun DetailContent(
         //
         // ⚠️ 卡里**不放按钮**：`Buttons.kt` 的 `PageActionButton` 已定规矩 ——
         // 提交型主动作通栏铺页面背景，药丸悬在矩形卡里会形成视觉断层。
-        Column(
+        //
+        // 宽屏下首屏是一**横向**排：左列（封面卡 + 「开始阅读」）+ 右列（标签）。
+        // 窄屏时右列不组合，剩下的这个 `Column` 撑满整行 —— 与原来的单列逐像素一致。
+        // 左列的实际高度，量出来给右列封顶用。
+        //
+        // ⚠️ **不能用 `Modifier.height(IntrinsicSize.Min)`**：它要求整棵子树能回答
+        // intrinsic 测量，而子树里只要有一个 `SubcomposeLayout`（`BoxWithConstraints`、
+        // `FlowRow`、lazy 列表…）就会当场抛 `IllegalStateException`。实测崩过，
+        // 崩在 `TagBlock` 的 `BoxWithConstraints` 上。
+        //
+        // 初值取**封面那一格的高度** —— 卡片至少这么高，首帧不会比实际矮太多。
+        val density = LocalDensity.current
+        var leftHeight by remember { mutableStateOf(Sizes.CoverDetail / Sizes.CoverAspect) }
+
+        Row(
             modifier = Modifier.padding(horizontal = Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = AppShapes.Card,
@@ -421,6 +449,8 @@ private fun DetailContent(
             }
 
             // 一本作品 = 一个平铺的图片列表，API 没有章节概念（用 495 页样本核实过）
+            // 撑满**左列**（上面的卡片同宽）。宽屏下它因为左列变窄而自然比原来小，
+            // 窄屏下左列就是整行 —— 与原来的通栏一致。
             PrimaryButton(
                 onClick = { onRead(null) },
                 modifier = Modifier.fillMaxWidth(),
@@ -440,6 +470,25 @@ private fun DetailContent(
                     },
                     modifier = Modifier.padding(start = Spacing.sm),
                 )
+            }
+            }
+
+            // 宽屏：标签挪到这一行的右边，高度**封顶在左列上**（=「开始阅读」的下缘），
+            // 超出在这块里滑 —— 既不会把按钮推下去，也不像「展开」那样把多出来的标签藏起来。
+            if (wide && detail.tags.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        // 封顶在左列的高度上（= 「开始阅读」的下缘）
+                        .height(leftHeight)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    TagBlock(
+                        tags = detail.tags,
+                        onTagClick = onTagClick,
+                        collapsible = false,
+                    )
+                }
             }
         }
 
@@ -471,11 +520,15 @@ private fun DetailContent(
 
         // tags 可能为空数组，也可能有值 —— 两种都要能正常显示，
         // 空值整块不出现那条判断在 `TagBlock` 里
-        TagBlock(
-            tags = detail.tags,
-            onTagClick = onTagClick,
-            modifier = Modifier.padding(horizontal = Spacing.lg),
-        )
+        //
+        // ⚠️ 宽屏下它已经挪到首屏那一行的右边（见上），这里**不要**再画一份。
+        if (!wide) {
+            TagBlock(
+                tags = detail.tags,
+                onTagClick = onTagClick,
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+            )
+        }
 
         // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
         // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。

@@ -67,25 +67,45 @@ const val END_PAGE_KEY = "reader-end"
  * 本地已下载的页不预热（解码是瞬时磁盘读，预热只会白占一份缓存）；
  * `WorkMode.NO_IMAGES` 下整条不做。
  */
+/**
+ * 阅读器里**一页被渲染时的宽度**（px）。
+ *
+ * 三种模式的预热解码尺寸、以及纵向模式的尾页高度，**必须**都走它 —— 这两处以前各写一遍
+ * `LocalConfiguration.screenWidthDp`，靠注释互相提醒「改一边另一边要跟」。现在是同一条
+ * 式子，改不成单边。
+ *
+ * ⚠️ 量的是**窗口**宽。阅读器全屏铺满（宽屏下也不让开左侧导航栏、不限宽），所以它等于
+ * 容器宽。哪天阅读器不再全屏，这里要换成实测容器宽（`BoxWithConstraints` 在阅读器根节点
+ * 上是合法的 —— 那条禁令只管 lazy item 里面）。
+ */
+@Composable
+internal fun rememberPageWidthPx(pagesPerScreen: Int = 1): Int =
+    with(LocalDensity.current) {
+        LocalConfiguration.current.screenWidthDp.dp.toPx()
+    }.toInt() / pagesPerScreen
+
 @Composable
 fun rememberPrefetcher(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
+    /**
+     * 一屏几页。**对开时每页只有半宽**，解码尺寸必须跟着减半 —— 否则预热出来的条目与
+     * 显示时的尺寸对不上，而 Coil 的内存缓存按 `(data, size, extras)` 找，等于一页都没预热到。
+     */
+    pagesPerScreen: Int = 1,
 ): (Int) -> Unit {
     val workMode = LocalWorkMode.current
     val context = LocalPlatformContext.current
     val imageLoader = context.imageLoader
 
     // ⚠️ 必须在组合期取，不能放进滚动回调里现算 —— 那样每次滚动都要过一遍 density。
-    val screenWidthPx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }.toInt()
+    val pageWidthPx = rememberPageWidthPx(pagesPerScreen)
 
     // 返回的 lambda 以 pages / highSpeed / workMode 这几个值为键 `remember`，所以换书 /
     // 换画质 / 换工作模式时，**已预热集合与 lambda 一起作废**，调用方的
     // `LaunchedEffect(prefetch)` 也随之重启。两者必须同生共死，否则会出现
     // 「换画质之后同一页再也不预热」。
-    return remember(pages, highSpeed, workMode, screenWidthPx) {
+    return remember(pages, highSpeed, workMode, pageWidthPx) {
         // snapshotFlow 在滚动中连续发值，没有它同一页会被反复 enqueue
         val prefetched = mutableSetOf<Int>()
 
@@ -106,7 +126,7 @@ fun rememberPrefetcher(
                     context = context,
                     data = page.dataFor(highSpeed),
                     mode = workMode,
-                    size = Size(screenWidthPx, prefetchHeightPx(page, screenWidthPx)),
+                    size = Size(pageWidthPx, prefetchHeightPx(page, pageWidthPx)),
                 ) ?: continue
                 imageLoader.enqueue(request)
             }

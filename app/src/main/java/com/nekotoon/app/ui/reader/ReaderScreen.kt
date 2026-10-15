@@ -70,6 +70,7 @@ import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
+import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
@@ -337,6 +338,12 @@ private fun ReaderContent(
     // 与 `floating` 同理存下标而不是 `ReaderPage`：`onReload` 会整份换掉 `pages`。
     var pageMenu by remember { mutableStateOf<Int?>(null) }
 
+    // 本次实际用哪种排版 —— 宽屏下「单页」自动对开。**只在渲染层派生**，不回写 VM：
+    // 它是「意图 + 窗口宽」的函数，存进 UiState 就有了第二份真相。
+    // ⚠️ 窗口宽在**这一层**读一次：`ReaderContent` 是阅读器的根、不是 lazy item 里的节点，
+    // 所以读 CompositionLocal 是安全的（`ZoomablePage` 里那两条禁令管不到这里）。
+    val mode = effectiveReaderMode(state.mode, LocalWindowWidth.current)
+
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
 
@@ -360,7 +367,7 @@ private fun ReaderContent(
     // `LaunchedEffect` 每一处都要把它们一起复位，一个都不能漏。
     val onZoomChanged: (Int?, ZoomState) -> Unit = { index, zoom ->
         zoomed = zoom.isZoomed
-        floating = if (zoom.isZoomed && index != null && state.mode == ReaderMode.VERTICAL) {
+        floating = if (zoom.isZoomed && index != null && mode == ReaderMode.VERTICAL) {
             index to zoom
         } else {
             null
@@ -378,7 +385,10 @@ private fun ReaderContent(
     // 里，模式一换整棵 item 子树重建、缩放清零，但 `pageIndex` 不变 ——
     // 上面那个 effect 不会重跑，`zoomed = true` 会原样带进新模式：
     // 页面明明是未缩放的，滚动 / 翻页却永久关着。
-    LaunchedEffect(state.mode) { zoomed = false; floating = null }
+    //
+    // ⚠️ key 用**有效模式**而不是 `state.mode`：宽屏下旋转会把 `SINGLE` 升成 `DOUBLE`，
+    // 触发的是同一条重建路径，而 `state.mode` 一点没变 —— 用后者就等于漏了这一支。
+    LaunchedEffect(mode) { zoomed = false; floating = null }
 
     // 画面调节的滤镜。**必须按 adjust 缓存** —— 每帧新建一个
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
@@ -481,7 +491,7 @@ private fun ReaderContent(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         ) {
-            when (state.mode) {
+            when (mode) {
                 ReaderMode.VERTICAL -> VerticalReader(
                     pages = pages,
                     highSpeed = state.highSpeed,
@@ -757,7 +767,8 @@ private fun VerticalReader(
     // S = 尾页高）。宽扁的末页（H 很小）会让「S = H」不成立，进度条就还是差一页。
     // 取 max 之后 `S ≥ V > V − H` 恒成立。
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }.toInt()
+    // 与预热走**同一个**宽度基准 —— 见 `rememberPageWidthPx` 的说明。
+    val screenWidthPx = rememberPageWidthPx()
     val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.toInt()
     val endPageHeight = with(density) {
         max(prefetchHeightPx(pages.last(), screenWidthPx), screenHeightPx).toDp()
@@ -991,7 +1002,9 @@ private fun DoubleReader(
 
     // 预热以当前跨页的**左半页**为窗口中心，前后各 2 页 —— 对双页来说正好覆盖
     // 上一屏和下一屏，比自己算跨页边界简单且不会漏。
-    val prefetch = rememberPrefetcher(pages, highSpeed)
+    // ⚠️ `pagesPerScreen = 2`：一屏两页、每页只有半宽 —— 解码尺寸必须跟着减半，
+    // 否则预热出来的条目与显示时的尺寸对不上，等于一页都没预热到。
+    val prefetch = rememberPrefetcher(pages, highSpeed, pagesPerScreen = 2)
     LaunchedEffect(prefetch, pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()

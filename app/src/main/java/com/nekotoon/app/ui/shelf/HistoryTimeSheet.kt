@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.db.ShelfRow
+import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.GroupSelectRow
@@ -53,7 +54,11 @@ internal fun HistoryTimeSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
+        sheetState = sheetState,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             GroupSheetTitle("时间范围")
             GroupSheetDivider()

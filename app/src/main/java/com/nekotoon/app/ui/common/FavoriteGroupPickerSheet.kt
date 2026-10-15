@@ -143,7 +143,11 @@ fun FavoriteGroupPickerSheet(
     // 查重按**全量**算，不是按筛出来的那批 —— 否则搜着「本子」建一个屏上看不见的重名分组。
     val existingNames = userGroups.map { it.name } + pending
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
+        sheetState = sheetState,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             GroupSheetTitle(intent.title)
             GroupSheetDivider()

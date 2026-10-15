@@ -104,6 +104,13 @@ fun TagBlock(
     tags: List<String>,
     onTagClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 折叠到 [TAG_LINES] 行 + 给「展开」。
+     *
+     * 宽屏下这块挪到首屏卡右边、高度由左列决定，那时它**自己在容器里滑** ——
+     * 再叠一个「展开」就是两套「看更多」的机制，而且滑到底还剩几条根本看不出来。
+     */
+    collapsible: Boolean = true,
 ) {
     // 空数组整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则
     if (tags.isEmpty()) return
@@ -174,7 +181,7 @@ fun TagBlock(
             }
 
             // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块
-            val visible = if (expanded) tags else tags.take(maxOf(shown, 1))
+            val visible = if (!collapsible || expanded) tags else tags.take(maxOf(shown, 1))
             val hidden = tags.size - visible.size
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -184,7 +191,7 @@ fun TagBlock(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
-                    if (hasOverflow) {
+                    if (collapsible && hasOverflow) {
                         PillButton(
                             text = if (expanded) "收起" else "展开",
                             icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -205,7 +212,11 @@ fun TagBlock(
 
                     // 行尾的「+N」：把最后一行留下的那块空白填上，
                     // 顺带告诉用户还藏着几个。展开后没有藏起来的东西，就不出现。
-                    if (!expanded && hasOverflow) {
+                    //
+                    // ⚠️ `collapsible = false` 时也**不能出现**：那时 `visible` 就是全部，
+                    // `hidden` 恒为 0，而 `hasOverflow` 仍按 [TAG_LINES] 算 ——
+                    // 漏掉这一条就会画出一个「+0」（踩过）。
+                    if (collapsible && !expanded && hasOverflow) {
                         TagChip(
                             text = "+$hidden",
                             muted = true,

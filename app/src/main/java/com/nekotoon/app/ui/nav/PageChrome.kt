@@ -4,12 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import com.nekotoon.app.ui.common.LocalContentStartInset
+import com.nekotoon.app.ui.common.contentFrame
 
 /**
  * 二级页的外壳：**不透明底 + 系统栏内边距**。
@@ -33,6 +37,20 @@ import androidx.compose.ui.input.pointer.pointerInput
  */
 @Composable
 fun Modifier.pageChrome(): Modifier = this
+    // 整页限宽居中：`contentFrame` 让节点**报满宽**（父容器照旧按满宽摆它），
+    // 而内容被收到 [Sizes.ContentMaxWidth] 以内并**居中**；下面几条都在它**之内**，
+    // 所以「底」也只铺到内容区 —— 两侧露出下面的 tab 层。
+    //
+    // ⚠️ **别改成 `wrapContentWidth`。** 那个只在传入的 min 约束大于内容宽时才居中，
+    //    而 `NavHost` 给页面的是 `[0, max]`（min = 0）—— 于是页面**贴左**、右边空一片，
+    //    看着像「只用了半屏」。踩过一次。
+    // ⚠️ 左侧让位在这一层给，**不是**在 `NavHost` 上加 `padding` —— 那样连阅读器也会被
+    //    推开一截（它不挂本修饰符，本该整屏铺黑；踩过一次，阅读器左边露出一条页面底色）。
+    .contentFrame(startInset = LocalContentStartInset.current)
+    .fillMaxWidth()
+    .fillMaxHeight()
+    // 底色铺满**内容区**（含系统栏那一条的高度）。写在 insets **之前** ——
+    // 写在后面的话它只铺 insets 以内，状态栏那一条会露出下面的页面。
     .background(MaterialTheme.colorScheme.background)
     .windowInsetsPadding(WindowInsets.systemBars)
 

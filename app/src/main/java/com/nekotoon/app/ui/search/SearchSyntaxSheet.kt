@@ -45,6 +45,7 @@ import com.nekotoon.app.ui.common.GroupSheetDivider
 import com.nekotoon.app.ui.common.GroupSheetHint
 import com.nekotoon.app.ui.common.GroupSheetTitle
 import com.nekotoon.app.ui.common.PillButton
+import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -104,7 +105,11 @@ fun SearchSyntaxSheet(
         onDismiss()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
+        sheetState = sheetState,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             GroupSheetTitle("高级搜索")
             GroupSheetDivider()

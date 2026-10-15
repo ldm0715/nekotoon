@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,10 @@ internal fun SettingsRowShell(
     var rowRect by remember { mutableStateOf<Rect?>(null) }
     val flight = LocalMorphFlight.current
     val windowSize = LocalWindowInfo.current.containerSize
+    // ⚠️ 落点必须是**整屏**，不能改成「内容区矩形」。
+    // `sectionMorph` 是把页面**整体平移**到窗口左上角（`translationX = r.left`）——
+    // 而宽屏下页面已经由 `pageChrome()` 把内容限宽居中了，再给一个非零的 `left`
+    // 就等于把整页又往右推一次（实测偏出去约 260dp、右侧还被切掉）。踩过一次。
     val windowRect = remember(windowSize) {
         Rect(0f, 0f, windowSize.width.toFloat(), windowSize.height.toFloat())
     }

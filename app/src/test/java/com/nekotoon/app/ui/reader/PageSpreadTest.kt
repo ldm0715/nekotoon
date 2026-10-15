@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.reader
 
+import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.ui.theme.WindowWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,6 +88,45 @@ class PageSpreadTest {
                     assertTrue("第 $spread 屏的右半页 $right 越界（共 $count 页）", right in 0 until count)
                     assertEquals("右半页应当紧挨左半页", first + 1, right)
                 }
+            }
+        }
+    }
+
+    // ---------- 宽屏下的排版提升 ----------
+
+    @Test
+    fun `宽屏下单页自动升为对开`() {
+        assertEquals(
+            ReaderMode.DOUBLE,
+            effectiveReaderMode(ReaderMode.SINGLE, WindowWidth.EXPANDED),
+        )
+    }
+
+    @Test
+    fun `其余档位与其余模式的排版原样不动`() {
+        // 窄屏（手机 + 平板竖持）都不提升 —— 逐像素不变。
+        assertEquals(ReaderMode.SINGLE, effectiveReaderMode(ReaderMode.SINGLE, WindowWidth.COMPACT))
+        // 纵向连续滚动没有左右之分，任何档位都不提升。
+        assertEquals(ReaderMode.VERTICAL, effectiveReaderMode(ReaderMode.VERTICAL, WindowWidth.EXPANDED))
+        assertEquals(ReaderMode.VERTICAL, effectiveReaderMode(ReaderMode.VERTICAL, WindowWidth.COMPACT))
+        // 本来就是对开的，不受影响。
+        assertEquals(ReaderMode.DOUBLE, effectiveReaderMode(ReaderMode.DOUBLE, WindowWidth.COMPACT))
+        assertEquals(ReaderMode.DOUBLE, effectiveReaderMode(ReaderMode.DOUBLE, WindowWidth.EXPANDED))
+    }
+
+    @Test
+    fun `升为对开后原来那一页仍然看得见`() {
+        // 档位切换（旋转 / 拖窗口）时唯一的用户可见契约：切过去之后不该跳到别的页。
+        // 首屏独占那条规则下，「第 0 页单独一屏」正是最容易破坏它的地方。
+        for (count in 1..20) {
+            for (page in 0 until count) {
+                val spread = spreadOf(page)
+                val first = firstPageOfSpread(spread)
+                val second = secondPageOfSpread(spread, count)
+                assertTrue(
+                    "第 $page 页（共 $count 页）在对开下不在第 $spread 屏里",
+                    page == first || page == second,
+                )
             }
         }
     }

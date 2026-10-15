@@ -32,6 +32,7 @@ import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
+import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
@@ -150,6 +151,7 @@ fun ReaderSettingsSheet(
             onCommit()
             onDismiss()
         },
+        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
         // 见上：透明遮罩，否则用户是「隔着黑纱」在调色
         scrimColor = Color.Transparent,

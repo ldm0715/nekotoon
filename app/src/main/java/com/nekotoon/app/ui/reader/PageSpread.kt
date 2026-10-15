@@ -1,5 +1,8 @@
 package com.nekotoon.app.ui.reader
 
+import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.ui.theme.WindowWidth
+
 /**
  * 双页模式的「跨页」编号 ↔ 页下标换算。
  *
@@ -53,3 +56,22 @@ fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
     val right = 2 * spread
     return right.takeIf { it < pageCount }
 }
+
+/**
+ * 本次阅读**实际**用哪种排版。
+ *
+ * 用户的 [ReaderMode] 是**意图**（落盘、设置弹层里显示、不因窗口变化而变）；
+ * 这里是渲染层的派生值：
+ * - 宽屏（[WindowWidth.EXPANDED]）下「单页」自动变对开 —— 一屏一页在 840dp+ 上左右
+ *   各留一大片黑，而对开后每页仍有 ≥420dp，正是纸书对开的比例；
+ * - 其余档位原样返回 —— **窄屏逐像素不变**；
+ * - [ReaderMode.VERTICAL] 永不参与，上下滚动没有左右之分。
+ *
+ * ⚠️ **派生值不进 `ReaderUiState`**：它只由「意图 + 窗口宽」决定，存进 VM 就有了第二份
+ * 真相，窗口一变就要同步，迟早对不上。`ReaderViewModel` 也**不读**它 —— 翻页与进度
+ * 全靠 `onPageChanged` 回报的**页下标**，三个 reader 共用同一套，与模式无关。
+ *
+ * 抽成纯函数是为了在 JVM 上钉边界（`PageSpreadTest`）。
+ */
+fun effectiveReaderMode(mode: ReaderMode, width: WindowWidth): ReaderMode =
+    if (mode == ReaderMode.SINGLE && width == WindowWidth.EXPANDED) ReaderMode.DOUBLE else mode

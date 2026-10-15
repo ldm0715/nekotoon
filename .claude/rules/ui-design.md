@@ -62,6 +62,36 @@
 - **封面宽高比 `CoverAspect` = 3:4**（与官方 App、`/data/t/` 缩略图一致），全 App 封面唯一一份。
   详情页内容预览九宫格用 `PageAspect` 0.72（正文扫描页，与封面是两个值）。
 
+### 窗口宽度分档（宽屏适配）
+
+分档只有一个来源：`ui/theme/WindowSize.kt`。`NekoToonTheme` 读一次窗口宽度、经
+`LocalWindowWidth` 下发；**页面里不许写 `screenWidthDp` 比较**（`LayoutGuardTest` 扫源码守着）。
+
+| 档 | 阈值 | 典型设备 | 内容宽度上限 |
+|---|---|---|---|
+| `COMPACT` | < 600dp | 手机竖屏 | 不限 |
+| `MEDIUM` | 600–839dp | 平板竖持 | 720dp |
+| `EXPANDED` | ≥ 840dp | 平板横屏 | 720dp |
+
+- **网格列数按档取**（`gridColumns`）：COMPACT 2 / MEDIUM 3 / EXPANDED 4。
+- **列表视图在非 COMPACT 档排两列**（`AlbumList` 的 `columns`）—— 一列铺满内容区时缩略图
+  只占 100dp、右边剩 600dp+ 的空白。
+- **两种限宽，语义不同，别混用**：
+  - `Modifier.contentFrame()`（`ui/common/ContentFrame.kt`）—— **内容**限宽居中，节点仍满宽、
+    底仍铺满。给 tab 层用（两侧是页面底色）。
+  - `pageChrome()` 里的 `wrapContentWidth` —— **整页含底一起收窄**并居中。给二级页用：
+    宽屏下二级页就是一块内容区，**两侧露出下面的 tab 层**。
+- 弹层（`ModalBottomSheet`）走 `Modifier.sheetAlign()` 补一条左侧内边距 —— 它是独立 window、
+  默认居中于**整屏**，不补的话会比它下面那一页偏左半个栏宽。
+- **轮播卡跟着行宽按固定比例缩放，没有宽度上限。** 试过加绝对上限，结果窥视区反过来比卡片
+  还宽 ——「两侧的空隙大过中间那本」。这个组件卖的就是「一张主视觉 + 两侧**可预期**的露出」，
+  比例一破就不成立。
+- 阅读器在 `EXPANDED` 下把「单页」自动升成对开（`effectiveReaderMode`，纯渲染层派生，
+  **不进 `ReaderUiState`**）。`MEDIUM` 与 `COMPACT` 不提升。
+- ⚠️ **`COMPACT` 必须与加宽屏支持之前逐像素一致**（`WindowSizeTest` 钉着阈值边界）。
+- ⚠️ 真机教训：**宽屏不要靠加列来「利用」空间。** 这套适配只做三件事 —— 换导航形态、
+  内容限宽居中、阅读器对开。列数与卡片尺寸在任何档位下都不动。
+
 ### 动效 `Motion`
 
 1. 位移 / 尺寸 / 缩放 → **spring**：`Spatial`(0.9/MediumLow 默认) · `Snappy`(1.0/Medium 小元素) ·
@@ -486,6 +516,32 @@
   标签 `labelMedium`，图标与标签间距 2dp，指示器动画 `Motion.Snappy`。
 - 有二级页压上来时底栏**从下缘滑出**（不是瞬消），弹簧走 `Motion.settleOffset`，同进同出。
   ⚠️ 它的可见态与 `LocalBottomBarOverlap` 必须同相，否则列表底部 padding 会在转场途中跳一下。
+
+### 左侧导航栏（宽屏）
+
+`MEDIUM` 及以上档位用左侧导航栏（`ui/nav/NavRail.kt`），`COMPACT` 仍是底部浮动胶囊 ——
+**两种形态不是「切换」而是各出现各的**，所以不给它们做交叉动画，旋转时页面整体重排。
+
+- 尺寸全部照抄 M3 `NavigationRail` 的 token：栏宽 `Sizes.NavRailWidth`(80dp)、
+  条目高 `Sizes.NavRailItemHeight`(64dp)、图标 24dp、标签 `labelMedium` —— 其中后三样与
+  底部胶囊**逐值相同**，两种形态是一家人。
+  ⚠️ **选中指示器不用 M3 的 56×32**（那是「只包住图标」的扁条），而是与底部胶囊同款的
+  **整格**胶囊（格高 − 四周 `Spacing.xs`）—— 两种导航形态共用同一个选中反馈，
+  rail 不能自己长成一个扁椭圆。
+- **自绘，不用 M3 的 `NavigationRail`。** ⚠️ **不是**因为它带阴影 —— Compose 版的
+  `ContainerElevation` 是 `Level0`、底色就是 `surface`，并没有 elevation（3dp 那个是 View 版
+  `NavigationRailView` 的 Expressive 档）。真理由：① 选中态要与底部胶囊同源
+  （`secondaryContainer` + `Motion.tabIndicator` 的**滑动**；M3 的指示器是逐条目长出来的）；
+  ② M3 版自带 `systemBars(Vertical + Start)` 的 insets，而本栏坐在 `Scaffold` 的 `inner` 里；
+  ③ 与「刻意不用 M3 `NavigationBar`」是同一条既有决定。
+- **栏是常驻的**：`Scaffold`（tab 层）与 `NavHost`（二级页）各加一条 `padding(start = railSpace)`，
+  于是二级页坐在栏**右边**、与 tab 层的内容区**对齐** —— 从列表点进详情时内容不会横向跳一下。
+  ⚠️ 这与底部胶囊**相反**：那个是浮层，二级页压上来时把它盖住。两者的差别是有意的 ——
+  竖栏占的是布局宽度，横条占的是内容高度。
+- **宽屏下 `LocalBottomBarOverlap` 恒为 0**（阅读器那 104dp 除外）：没有底部浮层，不需要底部
+  让位。栏的让位是**布局占位**，不走这个 CompositionLocal。
+- ⚠️ **宽屏下 `pager` 上那条 `layerBackdrop` 不挂**：没有底部胶囊就没有采样方，录了白录。
+  rail 自己也**不传 `backdrop`** —— 它浮在页面底色上、没有可模糊的内容，走「玻璃壳」那一档。
 
 ### 顶栏 `AppTopBar`
 

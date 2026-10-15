@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.GroupFilter
+import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.common.GROUP_SEARCH_THRESHOLD
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupNameDialog
@@ -108,7 +109,11 @@ fun FavoriteGroupSheet(
     val selfName = renaming?.name
     val existingNames = userGroups.map { it.name }.filter { it != selfName }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
+        sheetState = sheetState,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             GroupSheetTitle("收藏分组")
             GroupSheetDivider()

@@ -45,6 +45,9 @@ fun NekoToonTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    // 窗口宽度档。读法收在 `WindowSize.rememberWindowWidth` 里 —— 全 App 只有那一处
+    // 读窗口宽度（`LayoutGuardTest` 守着这条）。
+    val windowWidth = rememberWindowWidth()
     val colorScheme = remember(source, seedArgb, style, darkTheme, context) {
         appColorScheme(context, source, seedArgb, style, darkTheme)
     }
@@ -60,6 +63,8 @@ fun NekoToonTheme(
             LocalSpeedColors provides if (darkTheme) DarkSpeedColors else LightSpeedColors,
             // 液态玻璃的配置。同样没有 M3 槽位可挂，走 CompositionLocal —— 见 Glass.kt。
             LocalGlass provides glass,
+            // 窗口宽度档。全 App 唯一的分档来源，见 WindowSize.kt。
+            LocalWindowWidth provides windowWidth,
         ) {
             // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
             //

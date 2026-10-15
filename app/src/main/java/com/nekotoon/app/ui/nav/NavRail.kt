@@ -1,0 +1,184 @@
+package com.nekotoon.app.ui.nav
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import com.kyant.backdrop.Backdrop
+import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.appGlass
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassSolidBorder
+import com.nekotoon.app.ui.theme.glassSolidColor
+import kotlin.math.roundToInt
+
+/**
+ * 宽屏下的左侧导航栏。
+ *
+ * 与底部胶囊（`AppNav.kt` 的 `TabBar`）**同一个形态**，只是转了 90°：一条浮起的玻璃
+ * 胶囊、选中项一枚 `secondaryContainer` 小胶囊、同一档 `Motion.tabIndicator`。
+ * 换形态不换语言 —— 用户在手机与平板之间看到的是同一条导航。
+ *
+ * ## ⚠️ 不用 M3 的 `NavigationRail`
+ *
+ * **不是**因为它带阴影 —— Compose 版的 `ContainerElevation` 是 `Level0`、底色就是
+ * `surface`，并没有 elevation（3dp 那个是 View 版 `NavigationRailView` 的 Expressive 档）。
+ * 真理由有三条：
+ * 1. **选中态要与底部胶囊同源**：`secondaryContainer` 指示器 + `Motion.tabIndicator` 的
+ *    **滑动**。M3 的指示器是逐条目「长出来」的，两种形态的选中反馈会长得不一样。
+ * 2. M3 版自带 `systemBars(Vertical + Start)` 的 insets，而本栏坐在 `Scaffold` 的
+ *    `inner` 里，insets 已经吃过一遍了。
+ * 3. 与「刻意不用 M3 `NavigationBar` 而自绘胶囊」是同一条既有决定。
+ *
+ * ## 尺寸全部照抄 M3 token
+ *
+ * 栏宽 80dp、条目高 64dp、图标 24dp、标签 `labelMedium` —— 不自己编数字。其中后三样与
+ * 底部胶囊**逐值相同**，所以两种形态天然是一家人。
+ *
+ * ⚠️ **选中指示器不用 M3 的 56×32**：那是「只包住图标」的扁条，而本项目底部胶囊那颗是
+ * **整格**（格高 − 四周 `Spacing.xs`）。两种导航形态共用同一个选中反馈，rail 不能自己
+ * 长成一个扁椭圆。
+ *
+ * ⚠️ 栏在 `Scaffold` **之外**（`AppNav` 里它浮在左侧），所以系统栏内边距要自己吃。
+ */
+@Composable
+internal fun NavRail(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    val density = LocalDensity.current
+    val itemPx = with(density) { Sizes.NavRailItemHeight.toPx() }
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            // 左侧的系统栏（横屏刘海 / 手势区）。用 `Left` 而不是 `Start` ——
+            // 导航栏是**物理靠左**的，不跟着 RTL 翻。
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Left))
+            .padding(start = Spacing.md, top = Spacing.lg, bottom = Spacing.lg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(Sizes.NavRailWidth)
+                // 有源层时是真模糊；没有时是玻璃壳。与底栏同一条路径。
+                .appGlass(
+                    shape = shape,
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    backdrop = backdrop,
+                ),
+            shape = shape,
+            // 玻璃那一路没有描边（分界来自高光边与外阴影），只有关着时才有 —— 同底栏。
+            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            border = glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            ),
+        ) {
+            Box(Modifier.padding(vertical = Spacing.sm)) {
+                // 高亮胶囊。位移 = `条目高 × 选中下标`；动的是 0..n 的比例再乘像素，
+                // 因为 `Motion.tabIndicator` 是 `SpringSpec<Float>`，而 `offset` 的 lambda
+                // 要的是整数像素。
+                //
+                // ⚠️ 它是**整格大小**（条目高 − 四周 `Spacing.xs`），与底部胶囊那颗**完全同款**。
+                // M3 的 rail 用 56×32 的扁条、只包住图标 —— 那是另一套语言，本项目两种导航
+                // 形态共用一个选中反馈，rail 不能自己长成一个扁椭圆。
+                val progress by animateFloatAsState(
+                    targetValue = selected.toFloat(),
+                    animationSpec = Motion.tabIndicator,
+                    label = "railIndicator",
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset { IntOffset(0, (itemPx * progress).roundToInt()) }
+                        .width(Sizes.NavRailWidth)
+                        .height(Sizes.NavRailItemHeight)
+                        // 四周比格子小一圈，胶囊才不会顶到容器边
+                        .padding(Spacing.xs)
+                        // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在圆角外面
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                )
+
+                Column {
+                    TABS.forEachIndexed { index, tab ->
+                        RailItem(
+                            tab = tab,
+                            selected = index == selected,
+                            onClick = { onSelect(index) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+    // 选中态**同时**靠颜色和字重表达 —— 与底部胶囊的 `TabItem` 同一个理由：
+    // 只靠色块时「选中了哪一个」要逐个数才看得出来，加一档字重代价为零。
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Column(
+        modifier = Modifier
+            .width(Sizes.NavRailWidth)
+            .height(Sizes.NavRailItemHeight)
+            .clip(RoundedCornerShape(percent = 50))
+            .clickable(role = Role.Tab, onClick = onClick),
+        // 图标与标签之间 2dp：同底部胶囊，用 `Spacing` 里最细的一档。
+        verticalArrangement = Arrangement.spacedBy(Spacing.hairline, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = if (selected) tab.iconSelected else tab.icon,
+            contentDescription = null,      // 标签紧跟着，读屏不必念两遍
+            tint = tint,
+            modifier = Modifier.size(Sizes.IconBar),
+        )
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}

@@ -3,9 +3,11 @@ package com.nekotoon.app.ui.shelf
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,8 +50,8 @@ import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.AlbumCover
-import com.nekotoon.app.ui.common.DEFAULT_COLUMNS
 import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
+import com.nekotoon.app.ui.common.listColumns
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalMorphFlight
@@ -124,8 +127,11 @@ fun CachedTab(
     }
 
     if (viewMode == AlbumViewMode.LIST) {
+        // 按可用宽度分列（见 `listColumns`）。
+        BoxWithConstraints(modifier.fillMaxSize()) {
+        val columns = listColumns(maxWidth)
         LazyColumn(
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             // 和 `AlbumList` 一致：每行是一张**独立**的 12dp 圆角卡，行间 8dp。
             // 上边 8 而不是 16：工具条那一排自己下面已留了 8dp，合起来才是 16dp。
             // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
@@ -137,22 +143,46 @@ fun CachedTab(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            items(items, key = { it.download.aid }) { row ->
-                CachedRow(
-                    item = row.download,
-                    category = row.category,
-                    progress = row.progress,
-                    imgDomains = imgDomains,
-                    selected = selectedOf(row),
-                    onOpen = { onClick(row.download.aid) },
-                    onOpenDetail = { onOpenDetail(row.download.aid) },
-                    onDelete = { onRequestDelete(listOf(row.download.aid)) },
-                )
+            // 每 [columns] 条一行。`key` 取该行第一条的 aid —— 与网格一样按 id 记账。
+            items(
+                count = (items.size + columns - 1) / columns,
+                key = { row -> items[row * columns].download.aid },
+            ) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    for (column in 0 until columns) {
+                        val index = row * columns + column
+                        if (index >= items.size) {
+                            // 末行只剩一条时补个空位，剩下那条才不会被拉成整行宽
+                            Spacer(Modifier.weight(1f))
+                            continue
+                        }
+                        val item = items[index]
+                        // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列）。
+                        key(item.download.aid) {
+                            CachedRow(
+                                item = item.download,
+                                category = item.category,
+                                progress = item.progress,
+                                imgDomains = imgDomains,
+                                selected = selectedOf(item),
+                                onOpen = { onClick(item.download.aid) },
+                                onOpenDetail = { onOpenDetail(item.download.aid) },
+                                onDelete = { onRequestDelete(listOf(item.download.aid)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
+        }
         }
     } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(DEFAULT_COLUMNS),
+            // 与 `AlbumGrid` 同一套：按可用宽度自适应，不跟导航分档
+            columns = GridCells.Adaptive(Sizes.GridCardMin),
             modifier = modifier.fillMaxSize(),
             // 和 `AlbumGrid` 用同一套边距，否则书架这一列会比别的网格胖一圈
             // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
@@ -201,6 +231,8 @@ private fun CachedRow(
     onOpen: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
+    /** 宽屏下两列时由调用方传 `weight(1f)` 平分列宽。 */
+    modifier: Modifier = Modifier,
 ) {
     val shape = AppShapes.Card
     // 收藏角标。**下载 ≠ 收藏**，所以这个 ♥ 说的是这一页别处看不到的事
@@ -212,7 +244,7 @@ private fun CachedRow(
     val flight = LocalMorphFlight.current
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .combinedClickable(

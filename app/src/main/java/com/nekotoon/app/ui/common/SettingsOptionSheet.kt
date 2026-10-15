@@ -53,6 +53,7 @@ fun SettingsOptionSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {

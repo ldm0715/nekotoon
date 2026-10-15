@@ -6,9 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,6 +66,7 @@ import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.listColumns
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowActionButton
 import com.nekotoon.app.ui.common.SelectionActionCluster
@@ -220,6 +224,9 @@ fun DownloadsScreen(
                     action = { PrimaryButton(onClick = goHome) { Text("去首页逛逛") } },
                 )
             } else {
+                // 按可用宽度分列（见 `listColumns`）—— 手机上是一列、平板竖持 / 横屏是两列。
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                val columns = listColumns(maxWidth)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -240,37 +247,59 @@ fun DownloadsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    items(state.queue, key = { it.download.aid }) { item ->
-                        DownloadRow(
-                            item = item.download,
-                            // 类别只存在 `albums`，靠 `observeQueue()` 的 LEFT JOIN 带过来。
-                            // `null` = 取不到，那时封面上的胶囊**整块不显示**（不是「未分类」）
-                            category = item.category,
-                            imgDomains = imgDomains,
-                            selecting = state.selecting,
-                            selected = item.download.aid in state.selected,
-                            // ⚠️ `animateItem()` 不是装饰。
-                            // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
-                            // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
-                            // 闪走、上面几行凭空挪位，用户会以为点错了或者列表乱了。
-                            // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
-                            modifier = Modifier.animateItem(),
-                            onClick = {
-                                // 要离开（去详情 / 要开始选了），舱没必要还开着
-                                menuOpen = false
-                                // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
-                                // 但下完的已经不在这一页了，所以这里统一去详情页
-                                if (state.selecting) {
-                                    viewModel.toggleSelection(item.download.aid)
-                                } else {
-                                    onOpenDetail(item.download.aid)
+                    // 每 [columns] 条一行。`key` 取该行第一条的 aid —— 与网格一样按 id 记账。
+                    items(
+                        count = (state.queue.size + columns - 1) / columns,
+                        key = { row -> state.queue[row * columns].download.aid },
+                    ) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            for (column in 0 until columns) {
+                                val index = row * columns + column
+                                if (index >= state.queue.size) {
+                                    // 末行只剩一条时补个空位，剩下那条才不会被拉成整行宽
+                                    Spacer(Modifier.weight(1f))
+                                    continue
                                 }
-                            },
-                            onStart = { startDownload { viewModel.start(item.download.aid) } },
-                            onPause = { viewModel.pause(item.download.aid) },
-                            onDelete = { pendingDelete = listOf(item.download.aid) },
-                        )
+                                val item = state.queue[index]
+                                // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列）。
+                                key(item.download.aid) {
+                                    DownloadRow(
+                                        item = item.download,
+                                        // 类别只存在 `albums`，靠 `observeQueue()` 的 LEFT JOIN 带过来。
+                                        // `null` = 取不到，那时封面上的胶囊**整块不显示**（不是「未分类」）
+                                        category = item.category,
+                                        imgDomains = imgDomains,
+                                        selecting = state.selecting,
+                                        selected = item.download.aid in state.selected,
+                                        // ⚠️ `animateItem()` 不是装饰。
+                                        // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
+                                        // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
+                                        // 闪走、上面几行凭空挪位，用户会以为点错了或者列表乱了。
+                                        // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
+                                        modifier = Modifier.weight(1f).animateItem(),
+                                        onClick = {
+                                            // 要离开（去详情 / 要开始选了），舱没必要还开着
+                                            menuOpen = false
+                                            // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
+                                            // 但下完的已经不在这一页了，所以这里统一去详情页
+                                            if (state.selecting) {
+                                                viewModel.toggleSelection(item.download.aid)
+                                            } else {
+                                                onOpenDetail(item.download.aid)
+                                            }
+                                        },
+                                        onStart = { startDownload { viewModel.start(item.download.aid) } },
+                                        onPause = { viewModel.pause(item.download.aid) },
+                                        onDelete = { pendingDelete = listOf(item.download.aid) },
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
                 }
             }
 

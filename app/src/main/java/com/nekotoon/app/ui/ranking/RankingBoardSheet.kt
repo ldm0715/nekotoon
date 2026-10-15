@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.dto.RankingType
+import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -45,7 +46,11 @@ fun RankingBoardSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetAlign(),
+        sheetState = sheetState,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = "选择榜单",

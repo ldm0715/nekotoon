@@ -338,4 +338,62 @@ object Sizes {
      * 圆点里的选中勾用 [IconRow]。
      */
     val Swatch = 40.dp
+
+    // ---------- 宽屏 ----------
+
+    /**
+     * 720dp：宽屏下**内容区**的宽度上限（`ui/common/ContentFrame.kt`）。超过就居中留白。
+     *
+     * 取 720 而不是贴着 840 那条档位线：10 寸横屏约 1280dp，扣掉左侧导航栏与页面边距后
+     * 仍有 1100dp+，不限宽的话网格 4 列每列会被拉到 260dp、列表行一行铺满 1200dp ——
+     * 缩略图和文字之间空出一大片。720dp 下 4 列每列约 166dp，与手机 2 列同档。
+     *
+     * ⚠️ 手机竖屏（约 363dp）下这个值大于屏宽，`widthIn` 无操作 —— 窄屏逐像素不变。
+     */
+    val ContentMaxWidth = 720.dp
+
+    /**
+     * 80dp：宽屏下**左侧导航栏**的宽度。
+     *
+     * 出处是 M3 Compose 版 `NavigationRailCollapsedTokens.NarrowContainerWidth`
+     * （落成 `widthIn(min = 80.dp)`；Expressive 档是 96dp，本项目不用）。
+     *
+     * ⚠️ 它同时是内容区的让位量 —— 栏在 `Row` 里占位、内容靠 `weight(1f)` 让开，
+     * **不需要**额外的 CompositionLocal。这与底栏胶囊相反：那个是浮层，让位量走
+     * [NavBarOverlap] 下发。
+     */
+    val NavRailWidth = 80.dp
+
+    /**
+     * 64dp：导航栏里**一个条目**的高度。
+     *
+     * 出处 M3 `NavigationRailBaselineItemTokens.ContainerHeight`。
+     *
+     * ⚠️ 与 [NavBarHeight] 同值但**不是同一个东西** —— 那个是浮动胶囊的高度（设计选择），
+     * 这个是 M3 的规格值。两者可以合法地各自变化，所以不合并。
+     * ⚠️ 指示器的竖向位移按它算（`条目高 × 选中下标`），改它要连带核一遍指示器的居中量。
+     */
+    val NavRailItemHeight = 64.dp
+
+    /**
+     * 165dp：**网格卡片的最小宽度** —— `GridCells.Adaptive` 的阈值。
+     *
+     * 就是手机两列时的卡宽（内容区 363dp − 页边距 32 − 列间距 8，再除以 2 约 161dp）。
+     * 取它当阈值，卡片在**任何**宽度下都落在设计好的那一档里：窄了减列、宽了加列，
+     * 而不是像按档写死列数那样在 711dp 上把卡片拉到 340dp。
+     *
+     * ⚠️ **列数与导航分档是两件事**，别用 `LocalWindowWidth` 去决定列数 ——
+     * 平板竖持走的是手机端导航（底部胶囊），但它的网格仍然该多排几列。
+     */
+    val GridCardMin = 165.dp
+
+    /**
+     * 340dp：**列表行的最小宽度** —— 列表视图分列的阈值。
+     *
+     * 手机单列时的行宽（内容区 363 − 页边距 32 约 331dp，留一点余量）。
+     * 与 [GridCardMin] 同一个思路：按可用宽度分列，不跟导航分档。
+     *
+     * ⚠️ 名字里带 `Width` 是为了避开已有的 [ListRowMin]（那是分组选择行的**高度**）。
+     */
+    val ListRowMinWidth = 340.dp
 }

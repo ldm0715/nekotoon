@@ -47,17 +47,6 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
 /**
- * 网格列数。**2 列** —— 卡片约 165~178dp 宽，封面按 [Sizes.CoverAspect] 得 220~237dp 高。
- *
- * 卡片是「一段封面 + 一段卡片底面的文字区」（见 `AlbumCard`），文字区高度固定
- * （标题两行 + 一条进度槽），所以竖向占高与标题一行还是两行无关。
- *
- * ⚠️ 这个常量只服务**网格**形态的四个调用点：分类 / 排行 / 搜索 / 书架。
- * 首页「推荐」tab 走 `AlbumCarousel`，卡片宽度由轮播的窥视比例推出来。
- */
-internal const val DEFAULT_COLUMNS = 2
-
-/**
  * 相册卡片：**出血封面** + 卡片底面的文字区。
  *
  * 标题在**封面下方**，不在封面上。压在图上就得配一层黑渐变才读得出来，
@@ -246,7 +235,7 @@ fun AlbumCard(
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
  *
- * 列数见 [DEFAULT_COLUMNS]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
+ * 列数按窗口宽度取档，见 [gridColumns]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
  * 这两个值跟首页推荐流的横向卡片行**必须一致**，否则同一张封面在两个 tab 上
  * 会一边胖一边瘦。
  *
@@ -259,7 +248,6 @@ fun AlbumGrid(
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
     modifier: Modifier = Modifier,
-    columns: Int = DEFAULT_COLUMNS,
     state: LazyGridState = rememberLazyGridState(),
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
@@ -315,7 +303,9 @@ fun AlbumGrid(
         val shouldLoadMore by remember {
             derivedStateOf {
                 val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
-                last >= gridState.layoutInfo.totalItemsCount - columns * 2
+                // 提前两屏左右开始取下一页。列数是自适应的（运行时才知道），
+                // 这里用固定条数 —— 它只影响「提前多久取」，取早取晚都不出错。
+                last >= gridState.layoutInfo.totalItemsCount - 6
             }
         }
         LaunchedEffect(gridState) {
@@ -324,7 +314,8 @@ fun AlbumGrid(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
+        // 按**可用宽度**排，不跟导航分档 —— 见 [Sizes.GridCardMin]。
+        columns = GridCells.Adaptive(Sizes.GridCardMin),
         state = gridState,
         modifier = modifier.fillMaxSize(),
         // 上边 8 而不是 16：工具条那一排自己下面已经留了 8dp，合起来才是
@@ -369,7 +360,9 @@ fun AlbumGrid(
                 // 条件性地**加修饰符**，不是条件性地生效 —— 不播的时候整层都不挂。
                 // 追加的那几项拿到行号 0（不错峰，一起浮入）。
                 modifier = if (fresh && entering) {
-                    val row = if (batch.whole) index / columns else 0
+                    // 列数是运行时才知道的，这里按两列近似 —— 错峰只是浮入的顺序，
+                    // 不精确不影响任何功能。
+                    val row = if (batch.whole) index / 2 else 0
                     Modifier.entryFloat(batch.timeline, row, liftPx)
                 } else {
                     Modifier

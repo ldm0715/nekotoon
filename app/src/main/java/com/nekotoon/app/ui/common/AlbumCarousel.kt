@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.drop
  * 0.285 落在「行宽 395dp → 卡片约 170 × 291dp」——和网格卡（165~178dp）同档，
  * 两侧露得多一些。改之前先把目标卡片宽度反推出来核对一遍：
  * 这里出过一次「照着 15% 写、结果卡片被顶到 433dp 高」的事。
+ *
+ * ⚠️ **不要给它加绝对宽度上限**。试过让卡片在宽屏下不跟着行宽长胖，结果窥视区反过来
+ * 比卡片还宽，「两侧的空隙大过中间那本」—— 见 [AlbumCarousel] 里那段说明。
  */
 private const val PEEK_FRACTION = 0.285f
 
@@ -107,6 +110,12 @@ fun AlbumCarousel(
         // KDoc 与那条「绝不改成每帧无条件 consume」的警告见 [isolateHorizontalScroll]。
         modifier = modifier.fillMaxWidth().isolateHorizontalScroll(),
     ) {
+        // 卡片宽 = 行宽 − 2 × peek，**任何档位下都按同一个比例**。
+        //
+        // ⚠️ 曾经试过给卡片加一个绝对宽度上限（宽屏下不让它跟着行宽长胖）。**退回来了**：
+        // 上限一旦小于「比例算出来的卡宽」，窥视区就会反过来比卡片还宽 —— 表现是
+        // 「中央那本两边的空隙大得离谱」，卡片与两侧的关系失去比例感。
+        // 这个组件卖的是一张主视觉 + 两侧**可预期**的露出，比例一破就不成立。
         val peek = maxWidth * PEEK_FRACTION
         HorizontalPager(
             state = pagerState,
