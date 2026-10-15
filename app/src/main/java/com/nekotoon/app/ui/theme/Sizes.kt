@@ -339,6 +339,18 @@ object Sizes {
      */
     val Swatch = 40.dp
 
+    /**
+     * 168dp：主题页**样式缩略图**里手机屏的宽度。
+     *
+     * 取自 FlClash 0.9.0 `ThemeLivePreview._phoneWidth`（`lib/views/theme_preview.dart`）。
+     * ⚠️ 是**固定值**、不随窗口宽变化，同参照实现：缩略图是一张「手机的照片」，
+     * 宽屏上放大它只会让它不再是手机的尺寸。宽屏下它在外层卡里居中、两边留白。
+     */
+    val ThemePreviewPhone = 168.dp
+
+    /** 样式缩略图的宽高比（宽 / 高）。取自 FlClash 的 `AspectRatio(9 / 17)`。 */
+    const val ThemePreviewAspect = 9f / 17f
+
     // ---------- 宽屏 ----------
 
     /**

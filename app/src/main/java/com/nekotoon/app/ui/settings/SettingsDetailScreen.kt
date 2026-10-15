@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
@@ -83,6 +84,7 @@ import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.PaletteStyles
+import com.nekotoon.app.ui.theme.appColorScheme
 import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -161,6 +163,15 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         ThemeMode.DARK -> true
     }
 
+    // 顶部那张缩略图按**实际生效**的整套配色画。取色走 `appColorScheme` ——
+    // 全项目唯一的分支点，`NekoToonTheme` 与窗口底色都走它，所以缩略图和
+    // 切过去的界面不可能对不上（系统取色那条分支也一并覆盖）。重算只在
+    // 这四个值变化时发生，不是每帧。
+    val context = LocalContext.current
+    val previewScheme = remember(source, seedArgb, style, dark) {
+        appColorScheme(context, source, seedArgb, style, dark)
+    }
+
     Column(Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.THEME.title)
 
@@ -173,6 +184,12 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
+            // 样式缩略图。单独一组放在最上面：它是「看着配色决定改什么」的那块，
+            // 与下面那些**行**不是同一类东西。
+            SettingsGroup {
+                ThemePreviewCard(previewScheme)
+            }
+
             SettingsGroup {
                 ThemeCard(SettingsCardPosition.FIRST) {
                     ThemeModeRow(

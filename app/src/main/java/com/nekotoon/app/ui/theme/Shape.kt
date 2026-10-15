@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -62,6 +63,27 @@ object AppShapes {
 
     /** 底部弹层 / 对话框。原来是 24dp —— 与 Button(10) / Card(12) 差距过大，收到 20。 */
     val Sheet = RoundedCornerShape(20.dp)
+
+    /**
+     * 按**短边**取一档圆角，照搬 FlClash 0.9.0 的 `AppCorner.fit`（`lib/common/shape.dart`）：
+     * 取 `短边 / 3` 容得下的**最大**一档。
+     *
+     * ⚠️ 这张梯子（28 / 24 / 20 / 16 / 8 / 4）是**参照实现自己的**，与上面那几个值无关。
+     * 目前唯一的用途是主题页缩略图里那些按比例缩放的方块（`ThemePreview.kt`）——
+     * 方块小圆角就小、方块大圆角就大，**不要拿它当本项目自己的圆角尺度**。
+     */
+    internal fun fitCorner(shortestSide: Dp): Dp {
+        val limit = shortestSide / 3
+        return when {
+            limit >= 28.dp -> 28.dp
+            limit >= 24.dp -> 24.dp
+            limit >= 20.dp -> 20.dp
+            limit >= 16.dp -> 16.dp
+            limit >= 8.dp -> 8.dp
+            limit >= 4.dp -> 4.dp
+            else -> 0.dp
+        }
+    }
 }
 
 /**
