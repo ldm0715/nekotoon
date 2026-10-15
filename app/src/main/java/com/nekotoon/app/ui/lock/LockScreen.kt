@@ -2,11 +2,13 @@ package com.nekotoon.app.ui.lock
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -29,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withStateAtLeast
@@ -136,122 +140,148 @@ fun LockScreen(
         promptOrFail()
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize().padding(horizontal = Spacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Outlined.Lock,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(Sizes.EmptyArtwork),
-        )
-        Spacer(Modifier.height(Spacing.md))
-        Text(
-            text = when {
-                mode == UnlockMode.BIOMETRIC -> "验证指纹以进入"
-                usePattern -> "绘制解锁手势"
-                else -> "输入启动密码"
-            },
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        // 矮屏档收两样：键盘 / 九宫格**共用的宽度上限**收一档（键与键之间不至于散开），
+        // 再给它们一个高度上限（横屏塞不下）。
+        // 两个触发条件各有各的理由（见两个 token）：**不够高**是为了塞得下（横屏下
+        // 不收这一屏约 670dp 高、比 666dp 的窗口还高，居中之后最后一行正好压在系统栏上），
+        // **够宽**是为了不摊开（平板竖屏 711dp，最下一行离拇指太远）。
+        // ⚠️ 图标与各段间距**不动** —— 一开始连它们一起收，整屏挤成一团，退回来了。
+        val tight = maxHeight < Sizes.LockRoomyMin || maxWidth >= Sizes.LockWideMin
+        // 分段控件 / 键盘 / 九宫格共用这一个宽度上限，收的时候一起收（不能各宽一截）
+        val contentWidth =
+            if (tight) Sizes.LockContentWidthTight else Sizes.LockContentWidth
+        // 上面那一摞的高度：图标 + 标题 + 可选的分段控件 + 提示区 + 圆点（逐项对着下面的子项）
+        val chrome = Sizes.EmptyArtwork + Spacing.md + rememberTitleLineHeight() + Spacing.lg +
+            (if (canUseBiometric) Sizes.ChipHeight + Spacing.lg else 0.dp) +
+            Sizes.LockHintHeight + Spacing.md + Sizes.PinDot + Spacing.xl
+        val inputMax = if (tight) lockInputMaxHeight(maxHeight, chrome) else Dp.Infinity
 
-        Spacer(Modifier.height(Spacing.lg))
-
-        // 两条路都在时才给选择器。只有一条路时摆一个只有一个选项的分段控件很蠢。
-        if (canUseBiometric) {
-            CapsuleSegmentedButton(
-                options = listOf(
-                    SegmentOption("指纹", UnlockMode.BIOMETRIC, icon = Icons.Outlined.Fingerprint),
-                    // 主凭据的文案有三种可能（密码 / 手势），图标跟着文案走 ——
-                    // 「手势」对应九宫格连线，是个划过的弧线。
-                    SegmentOption(
-                        label = credentialLabel,
-                        value = UnlockMode.CREDENTIAL,
-                        icon = if (usePattern) Icons.Outlined.Gesture else Icons.Outlined.Password,
-                    ),
-                ),
-                selectedValue = mode,
-                onOptionSelected = { next ->
-                    // 提示属于指纹那一路：切走就把它清掉，免得回头还挂着上一次的报错
-                    biometricHint = null
-                    picked = next
-                },
-                modifier = Modifier.fillMaxWidth().widthIn(max = Sizes.LockContentWidth),
-            )
-            Spacer(Modifier.height(Spacing.lg))
-        }
-
-        // 提示区占固定高度：有没有错误都一样高，否则出错时整块内容会上下跳
         Column(
-            modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            val message = if (mode == UnlockMode.BIOMETRIC) biometricHint else viewModel.error
-            message?.let {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Sizes.EmptyArtwork),
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Text(
+                text = when {
+                    mode == UnlockMode.BIOMETRIC -> "验证指纹以进入"
+                    usePattern -> "绘制解锁手势"
+                    else -> "输入启动密码"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Spacer(Modifier.height(Spacing.lg))
+
+            // 两条路都在时才给选择器。只有一条路时摆一个只有一个选项的分段控件很蠢。
+            if (canUseBiometric) {
+                CapsuleSegmentedButton(
+                    options = listOf(
+                        SegmentOption("指纹", UnlockMode.BIOMETRIC, icon = Icons.Outlined.Fingerprint),
+                        // 主凭据的文案有三种可能（密码 / 手势），图标跟着文案走 ——
+                        // 「手势」对应九宫格连线，是个划过的弧线。
+                        SegmentOption(
+                            label = credentialLabel,
+                            value = UnlockMode.CREDENTIAL,
+                            icon = if (usePattern) Icons.Outlined.Gesture else Icons.Outlined.Password,
+                        ),
+                    ),
+                    selectedValue = mode,
+                    onOptionSelected = { next ->
+                        // 提示属于指纹那一路：切走就把它清掉，免得回头还挂着上一次的报错
+                        biometricHint = null
+                        picked = next
+                    },
+                    modifier = Modifier.fillMaxWidth().widthIn(max = contentWidth),
+                )
+                Spacer(Modifier.height(Spacing.lg))
+            }
+
+            // 提示区占固定高度：有没有错误都一样高，否则出错时整块内容会上下跳
+            Column(
+                modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val message = if (mode == UnlockMode.BIOMETRIC) biometricHint else viewModel.error
+                message?.let {
+                    Spacer(Modifier.height(Spacing.sm))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                // 剩余次数只在主凭据那一边显示 —— 指纹失败是系统自己管的，
+                // 和「密码错了几次」不是同一个计数器
+                if (mode == UnlockMode.CREDENTIAL && viewModel.attemptsLeft < MAX_ATTEMPTS) {
+                    Text(
+                        text = "还可以试 ${viewModel.attemptsLeft} 次",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(Spacing.md))
+
+            if (mode == UnlockMode.BIOMETRIC) {
+                // 已经自动弹过了；这里是「刚才没识别出来 / 取消了」之后的重试入口
+                LockDiscButton(onClick = {
+                    biometricHint = null
+                    scope.launch { promptOrFail() }
+                }) {
+                    Icon(
+                        imageVector = Icons.Filled.Fingerprint,
+                        contentDescription = "重试指纹",
+                        tint = MaterialTheme.colorScheme.primary,
+                        // 四档图标里最大的一档；这枚图形是那一格的唯一内容，24dp 撑不住
+                        modifier = Modifier.size(Sizes.IconEmpty),
+                    )
+                }
                 Spacer(Modifier.height(Spacing.sm))
                 Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            // 剩余次数只在主凭据那一边显示 —— 指纹失败是系统自己管的，
-            // 和「密码错了几次」不是同一个计数器
-            if (mode == UnlockMode.CREDENTIAL && viewModel.attemptsLeft < MAX_ATTEMPTS) {
-                Text(
-                    text = "还可以试 ${viewModel.attemptsLeft} 次",
+                    text = "点一下重新验证",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                )
+            } else if (usePattern) {
+                PatternLock(
+                    path = viewModel.path,
+                    onPathChange = viewModel::onPathChange,
+                    onFinish = { viewModel.onPatternFinish(credential, onExit) },
+                    enabled = !viewModel.verifying,
+                    modifier = Modifier
+                        .widthIn(max = contentWidth)
+                        .heightIn(max = inputMax),
+                )
+            } else {
+                PinDots(filled = viewModel.pin.length, error = viewModel.error != null)
+                Spacer(Modifier.height(Spacing.xl))
+                PinPad(
+                    onDigit = { digit ->
+                        viewModel.onDigit(digit)
+                        // 六位输满立刻提交，不另设确定键
+                        viewModel.onPinComplete(credential, onExit)
+                    },
+                    onBackspace = viewModel::onBackspace,
+                    enabled = !viewModel.verifying,
+                    modifier = Modifier
+                        .widthIn(max = contentWidth)
+                        .heightIn(max = inputMax),
                 )
             }
-        }
-
-        Spacer(Modifier.height(Spacing.md))
-
-        if (mode == UnlockMode.BIOMETRIC) {
-            // 已经自动弹过了；这里是「刚才没识别出来 / 取消了」之后的重试入口
-            LockDiscButton(onClick = {
-                biometricHint = null
-                scope.launch { promptOrFail() }
-            }) {
-                Icon(
-                    imageVector = Icons.Filled.Fingerprint,
-                    contentDescription = "重试指纹",
-                    tint = MaterialTheme.colorScheme.primary,
-                    // 四档图标里最大的一档；这枚图形是那一格的唯一内容，24dp 撑不住
-                    modifier = Modifier.size(Sizes.IconEmpty),
-                )
-            }
-            Spacer(Modifier.height(Spacing.sm))
-            Text(
-                text = "点一下重新验证",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else if (usePattern) {
-            PatternLock(
-                path = viewModel.path,
-                onPathChange = viewModel::onPathChange,
-                onFinish = { viewModel.onPatternFinish(credential, onExit) },
-                enabled = !viewModel.verifying,
-            )
-        } else {
-            PinDots(filled = viewModel.pin.length, error = viewModel.error != null)
-            Spacer(Modifier.height(Spacing.xl))
-            PinPad(
-                onDigit = { digit ->
-                    viewModel.onDigit(digit)
-                    // 六位输满立刻提交，不另设确定键
-                    viewModel.onPinComplete(credential, onExit)
-                },
-                onBackspace = viewModel::onBackspace,
-                enabled = !viewModel.verifying,
-            )
         }
     }
 }

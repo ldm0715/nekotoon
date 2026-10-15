@@ -2,12 +2,15 @@ package com.nekotoon.app.ui.lock
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import com.nekotoon.app.data.prefs.LockCredential
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.PATTERN_MIN_DOTS
@@ -247,67 +251,88 @@ fun LockSetupScreen(
                 onBiometricChange = onBiometricChange,
             )
         } else {
-            // 输入步骤内容居中，使视线落在输入区；「选择方式」步骤为顶对齐列表
-            Column(
+            // 输入步骤内容居中，使视线落在输入区；「选择方式」步骤为顶对齐列表。
+            //
+            // ⚠️ 矮屏档与锁屏（`LockScreen`）同一套：不够高就收一档把键盘塞下，够宽就
+            // 收一档免得摊开 —— 见 `Sizes.LockRoomyMin` / `Sizes.LockWideMin`。
+            BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stage.title(method),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
+                val tight = maxHeight < Sizes.LockRoomyMin || maxWidth >= Sizes.LockWideMin
+                // 与锁屏同一档：键盘 / 九宫格在矮屏下收窄，键与键之间不至于散开
+                val contentWidth =
+                    if (tight) Sizes.LockContentWidthTight else Sizes.LockContentWidth
+                // 上面那一摞：标题 + 提示区 + 圆点（逐项对着下面的子项）。
+                // 这一屏比锁屏少一个图标与分段控件，上限要按自己的账算 —— 按比例算
+                // 会让它白白缩一截，看着「明明有空间却缩在下面」。
+                val chrome = rememberTitleLineHeight() + Sizes.LockHintHeight +
+                    Sizes.PinDot + Spacing.xl
+                val inputMax = if (tight) lockInputMaxHeight(maxHeight, chrome) else Dp.Infinity
 
-                // 提示区固定高度：有无错误时高度一致，否则出错时整块内容会跳动
-                Column(
-                    modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (verifying) {
-                        Spacer(Modifier.height(Spacing.sm))
-                        Text(
-                            text = "验证中…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = stage.title(method),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+
+                    // 提示区固定高度：有无错误时高度一致，否则出错时整块内容会跳动
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(Sizes.LockHintHeight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (verifying) {
+                            Spacer(Modifier.height(Spacing.sm))
+                            Text(
+                                text = "验证中…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        error?.let {
+                            Spacer(Modifier.height(Spacing.sm))
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+
+                    if (method == LockMethod.PATTERN) {
+                        PatternLock(
+                            path = path,
+                            onPathChange = { path = it },
+                            onFinish = ::submitPattern,
+                            enabled = !verifying,
+                            modifier = Modifier
+                                .widthIn(max = contentWidth)
+                                .heightIn(max = inputMax),
+                        )
+                    } else {
+                        PinDots(filled = pin.length, error = error != null)
+                        Spacer(Modifier.height(Spacing.xl))
+                        PinPad(
+                            onDigit = { digit ->
+                                if (pin.length < PIN_LENGTH) {
+                                    pin += digit
+                                    submitPin()
+                                }
+                            },
+                            onBackspace = {
+                                pin = pin.dropLast(1)
+                                error = null
+                            },
+                            enabled = !verifying,
+                            modifier = Modifier
+                                .widthIn(max = contentWidth)
+                                .heightIn(max = inputMax),
                         )
                     }
-                    error?.let {
-                        Spacer(Modifier.height(Spacing.sm))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-
-                if (method == LockMethod.PATTERN) {
-                    PatternLock(
-                        path = path,
-                        onPathChange = { path = it },
-                        onFinish = ::submitPattern,
-                        enabled = !verifying,
-                    )
-                } else {
-                    PinDots(filled = pin.length, error = error != null)
-                    Spacer(Modifier.height(Spacing.xl))
-                    PinPad(
-                        onDigit = { digit ->
-                            if (pin.length < PIN_LENGTH) {
-                                pin += digit
-                                submitPin()
-                            }
-                        },
-                        onBackspace = {
-                            pin = pin.dropLast(1)
-                            error = null
-                        },
-                        enabled = !verifying,
-                    )
                 }
             }
         }

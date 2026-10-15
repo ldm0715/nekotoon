@@ -10,10 +10,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -101,11 +101,15 @@ private fun PinDotSlot(on: Boolean, color: Color) {
  * 键位是标准的 `1-9 / [空] 0 ⌫`，每个键是一枚 [LockDiscButton] —— 与那枚「重试指纹」
  * 同一个形态。
  *
- * ## 格**按屏幕宽度平分**，圆盘在格里居中
+ * ## 格**按两个方向里更紧的那个**平分，圆盘在格里居中
  *
- * 一行三格铺满可用宽度，格子取正方形，横竖同一个 `Spacing.sm` —— 圆盘之间横竖都余
- * 约 39dp。⚠️ 别把格子退回定尺（一行 3 个 64dp 的键：手机上只占屏宽的三分之二，
- * 整块挤在中间），也别只给行距不给格高（纵向缝 8dp、横向 30dp，一摞挤一排散）。
+ * 一行三格铺满可用宽度，格子取正方形，横竖同一个 `Spacing.sm`；**边长同时受高度约束**：
+ * 矮屏下调用方会传一个 `heightIn(max = …)` 进来（见 [Sizes.LockRoomyMin]），这里就跟着
+ * 收起四行的总高。⚠️ 只按列宽算的话（原来那样）键盘会撑到 400dp 高 —— 横屏下最后一行
+ * 落到系统栏底下，点不到。
+ *
+ * ⚠️ 别把格子退回定尺（一行 3 个 64dp 的键：手机上只占屏宽的三分之二，整块挤在中间），
+ * 也别只给行距不给格高（纵向缝 8dp、横向 30dp，一摞挤一排散）。
  */
 @Composable
 fun PinPad(
@@ -114,65 +118,81 @@ fun PinPad(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Column(
-        // 铺满可用宽度，只留一个上限：平板 / 折叠屏展开后不能一行三个巨大的圆盘，
-        // 手指要跨越的距离反而变长。
+    // 铺满可用宽度，只留一个上限：平板 / 折叠屏展开后不能一行三个巨大的圆盘，
+    // 手指要跨越的距离反而变长。
+    BoxWithConstraints(
         modifier = modifier.fillMaxWidth().widthIn(max = Sizes.LockContentWidth),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        contentAlignment = Alignment.Center,
     ) {
-        listOf("123", "456", "789").forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                row.forEach { digit ->
-                    PinKey(enabled = enabled, onClick = { onDigit(digit) }) {
-                        Text(
-                            text = digit.toString(),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+        // 列宽平分 / 高度平分成四行，取小的那个；圆盘再按格子的边长封顶。
+        // 高度约束无上限时（没传 `heightIn`）这里算出 Infinity，于是只受列宽约束。
+        val cell = minOf(
+            (maxWidth - Spacing.sm * 2) / 3,
+            (maxHeight - Spacing.sm * 3) / 4,
+        ).coerceAtLeast(Sizes.TouchTarget)
+
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf("123", "456", "789").forEach { row ->
+                PinRow(cell) {
+                    row.forEach { digit ->
+                        PinKey(cell, enabled = enabled, onClick = { onDigit(digit) }) {
+                            Text(
+                                text = digit.toString(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            // 左下角留空 —— 这是数字键盘的通行排布，把 0 放中间
-            Box(Modifier.weight(1f).aspectRatio(1f))
-            PinKey(enabled = enabled, onClick = { onDigit('0') }) {
-                Text(
-                    text = "0",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            PinKey(enabled = enabled, onClick = onBackspace) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Backspace,
-                    contentDescription = "删除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(Sizes.IconBar),
-                )
+            PinRow(cell) {
+                // 左下角留空 —— 这是数字键盘的通行排布，把 0 放中间
+                Box(Modifier.size(cell))
+                PinKey(cell, enabled = enabled, onClick = { onDigit('0') }) {
+                    Text(
+                        text = "0",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                PinKey(cell, enabled = enabled, onClick = onBackspace) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Backspace,
+                        contentDescription = "删除",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(Sizes.IconBar),
+                    )
+                }
             }
         }
     }
 }
 
-/** 键盘上的一格：**正方形**（按列宽平分）里居中一枚 [Sizes.LockDisc] 圆盘。 */
+/** 一行三格。格子定尺之后**整行居中** —— 高度收过时行会窄于可用宽度。 */
+@Composable
+private fun PinRow(cell: Dp, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+        content = content,
+    )
+}
+
+/** 键盘上的一格：**正方形**（边长见 [PinPad]）里居中一枚圆盘（不超过格子的边长）。 */
 @Composable
 private fun RowScope.PinKey(
+    cell: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Box(
-        modifier = Modifier.weight(1f).aspectRatio(1f),
-        contentAlignment = Alignment.Center,
-    ) {
-        LockDiscButton(onClick = onClick, enabled = enabled, content = content)
+    Box(modifier = Modifier.size(cell), contentAlignment = Alignment.Center) {
+        LockDiscButton(
+            onClick = onClick,
+            enabled = enabled,
+            size = minOf(Sizes.LockDisc, cell),
+            content = content,
+        )
     }
 }
 
