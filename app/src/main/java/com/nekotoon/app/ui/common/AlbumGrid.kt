@@ -235,7 +235,8 @@ fun AlbumCard(
 /**
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
  *
- * 列数按窗口宽度取档，见 [gridColumns]。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
+ * 列数按**可用宽度**自适应（`GridCells.Adaptive(Sizes.GridCardMin)`），不按窗口分档 ——
+ * 平板竖持走的是手机端导航，但它的网格仍该多排几列。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
  * 这两个值跟首页推荐流的横向卡片行**必须一致**，否则同一张封面在两个 tab 上
  * 会一边胖一边瘦。
  *

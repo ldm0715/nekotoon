@@ -77,15 +77,22 @@
 分档只有一个来源：`ui/theme/WindowSize.kt`。`NekoToonTheme` 读一次窗口宽度、经
 `LocalWindowWidth` 下发；**页面里不许写 `screenWidthDp` 比较**（`LayoutGuardTest` 扫源码守着）。
 
+**只有两档。**
+
 | 档 | 阈值 | 典型设备 | 内容宽度上限 |
 |---|---|---|---|
-| `COMPACT` | < 600dp | 手机竖屏 | 不限 |
-| `MEDIUM` | 600–839dp | 平板竖持 | 720dp |
-| `EXPANDED` | ≥ 840dp | 平板横屏 | 720dp |
+| `COMPACT` | < 840dp | 手机竖屏、**平板竖持**（约 711dp）、手机横屏（约 740dp） | 720dp（窄屏下大于可用宽，无操作） |
+| `EXPANDED` | ≥ 840dp | 平板横屏（约 1138dp） | 720dp |
 
-- **网格列数按档取**（`gridColumns`）：COMPACT 2 / MEDIUM 3 / EXPANDED 4。
-- **列表视图在非 COMPACT 档排两列**（`AlbumList` 的 `columns`）—— 一列铺满内容区时缩略图
-  只占 100dp、右边剩 600dp+ 的空白。
+⚠️ **阈值是 840，不是 600** —— 平板**竖持**刻意落回 `COMPACT`：竖着拿的平板就是一台大手机，
+再给它单独一套（三列网格 + 侧栏）只是多一种形态要维护。代价是 6.7 寸手机横屏（约 914dp）
+也会拿到左侧导航栏，那一档可接受。
+
+- ⚠️ **分档只管「形态」，不管「尺寸」。** 跟着档走的只有三样：导航形态（底部胶囊 / 左侧栏）、
+  阅读器对开、详情页两栏。**网格列数、列表分列、轮播张数一律按可用宽度自适应** ——
+  `GridCells.Adaptive(Sizes.GridCardMin)` / `ListColumns`（`Sizes.ListRowMinWidth`）/
+  `Sizes.CarouselWideMin`。那一类按档写死会在 711dp 的平板上把卡片拉到 340dp：
+  平板竖持走的仍是手机端导航，但它早就该多排两列了。
 - **两种限宽，语义不同，别混用**：
   - `Modifier.contentFrame()`（`ui/common/ContentFrame.kt`）—— **内容**限宽居中，节点仍满宽、
     底仍铺满。给 tab 层用（两侧是页面底色）。
@@ -98,7 +105,7 @@
   比例一破就不成立。⚠️ 宽屏那一档**不是靠上限收的，而是改张数**（3 → 5，见 §一）；
   按比例缩到 0.43 以下的卡片在宽屏上就是 290dp 起，一屏只扫得到两本半。
 - 阅读器在 `EXPANDED` 下把「单页」自动升成对开（`effectiveReaderMode`，纯渲染层派生，
-  **不进 `ReaderUiState`**）。`MEDIUM` 与 `COMPACT` 不提升。
+  **不进 `ReaderUiState`**）。`COMPACT` 不提升。
 - ⚠️ **`COMPACT` 必须与加宽屏支持之前逐像素一致**（`WindowSizeTest` 钉着阈值边界）。
 - ⚠️ 真机教训：**宽屏不要靠加列来「利用」空间。** 这套适配只做三件事 —— 换导航形态、
   内容限宽居中、阅读器对开。列数与卡片尺寸在任何档位下都不动。
@@ -530,8 +537,11 @@
 
 ### 左侧导航栏（宽屏）
 
-`MEDIUM` 及以上档位用左侧导航栏（`ui/nav/NavRail.kt`），`COMPACT` 仍是底部浮动胶囊 ——
+`EXPANDED` 档位用左侧导航栏（`ui/nav/NavRail.kt`），`COMPACT` 仍是底部浮动胶囊 ——
 **两种形态不是「切换」而是各出现各的**，所以不给它们做交叉动画，旋转时页面整体重排。
+⚠️ 判据取的是**窗口**宽度（`NekoToonTheme` 下发）。栏占位后内容区窄 80dp，但那之后
+720dp 的限宽仍小于剩下的宽度，所以不必按内容区重算档位 —— 那样会让「栏出不出现」
+与「档」互为因果。
 
 - 尺寸全部照抄 M3 `NavigationRail` 的 token：栏宽 `Sizes.NavRailWidth`(80dp)、
   条目高 `Sizes.NavRailItemHeight`(64dp)、图标 24dp、标签 `labelMedium` —— 其中后三样与
