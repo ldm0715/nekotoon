@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.AlbumEntity
@@ -64,6 +65,7 @@ import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.rememberTabPager
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Spacing
 import java.time.ZoneId
 
@@ -358,7 +360,8 @@ fun ShelfScreen(
             selectedTabIndex = tabPager.index,
             // 页面第一件东西就是它了，离状态栏取页面边距 `lg` —— 和左右边距同值，
             // 除底边之外三边一致。原来标题块占掉的 16+32+4+16+8 = 76dp 全还给内容。
-            modifier = Modifier.padding(top = Spacing.lg),
+            // `clip` 与首页那条同源：三段合起来像一颗胶囊，两端两格的按压水波纹跟着圆角收。
+            modifier = Modifier.padding(top = Spacing.lg).clip(AppShapes.Button),
             divider = {},
             // 显式传 `background`：不传的话默认 `surface`（同为页面底色，但那是巧合），
             // 而且首页那条 tab 行是显式传的，两边必须同源。

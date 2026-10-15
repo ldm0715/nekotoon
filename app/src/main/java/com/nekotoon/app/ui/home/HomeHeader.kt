@@ -50,6 +50,7 @@ import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.icon
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.common.next
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -244,12 +245,16 @@ fun HomeHeader(
                     .padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 与 ShelfScreen 逐字一致（同样的 divider = {} + containerColor）：见 HomeScreen 里的说明。
+                // 与 ShelfScreen 逐字一致（同样的 divider = {} + containerColor + clip）：见 HomeScreen 里的说明。
                 PrimaryTabRow(
                     selectedTabIndex = selectedIndex,
                     divider = {},
                     containerColor = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.weight(1f),
+                    // ⚠️ 三段合起来**像一颗胶囊**：`clip` 让最左（推荐）与最右（排行）那两格
+                    //    的按压水波纹跟着圆角收，而不是一直铺到直角。中间两段之间仍是直角。
+                    //    整条没有底、也没有描边，所以这个形状平时看不见，只有按下去才读得出来。
+                    //    ⚠️ `clip` 必须在 `clickable` 之前 —— 它挂在外层，`Tab` 自己的手势在里层。
+                    modifier = Modifier.weight(1f).clip(AppShapes.Button),
                 ) {
                     labels.forEachIndexed { index, label ->
                         Tab(
