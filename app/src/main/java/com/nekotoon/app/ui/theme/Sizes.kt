@@ -351,6 +351,26 @@ object Sizes {
     /** 样式缩略图的宽高比（宽 / 高）。取自 FlClash 的 `AspectRatio(9 / 17)`。 */
     const val ThemePreviewAspect = 9f / 17f
 
+    // ---------- 关于页 ----------
+
+    /**
+     * 96dp：「关于」页顶部那枚**应用图标**的边长。
+     *
+     * 取自 FlClash 0.9.0 `_AboutHero._logoSize`（`lib/views/about.dart`）。
+     * ⚠️ 参照在图标外面还套了一层 96dp 的 `surfaceContainerHigh` 圆角底、图标内缩 14dp ——
+     * 我们**不套那一层**：本项目的图标位图自带圆角底板（见 `AppInfoCard` 那条注释），
+     * 再套一层就是「底里还有一层底」。
+     */
+    val AboutLogo = 96.dp
+
+    /**
+     * 420dp：「关于」页那段居中说明的宽度上限（同样取自 `_AboutHero` 的
+     * `ConstrainedBox(maxWidth: 420)`）。
+     *
+     * 不设上限的话，宽屏下这段说明会横铺满整个内容区（≤720dp），一行字太长读着累。
+     */
+    val AboutDescMaxWidth = 420.dp
+
     // ---------- 宽屏 ----------
 
     /**

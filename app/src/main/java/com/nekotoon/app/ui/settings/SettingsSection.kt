@@ -38,6 +38,13 @@ enum class SettingsSection(val id: String, val title: String) {
      */
     PRIVACY("privacy", "隐私保护"),
 
+    /**
+     * 关于：应用标识与版本、更新入口、项目链接。
+     *
+     * 设置主页那一组（自动检查更新 / GitHub / 错误日志 / 开源许可）整组搬到这里。
+     */
+    ABOUT("about", "关于"),
+
     /** 接口线路与图片线路合并为一页。 */
     LINES("lines", "切换线路"),
 

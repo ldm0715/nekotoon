@@ -975,6 +975,11 @@ fun AppNavHost(
                         section = section,
                         // 与 pager 第 4 页共用同一个实例，见上面的注释
                         viewModel = settingsViewModel,
+                        updateViewModel = updateViewModel,
+                        // 二级页之间互跳（「关于」里的错误日志 / 开源许可）。
+                        // ⚠️ 同 `SettingsScreen` 那条：**禁止 `launchSingleTop`** —— 会复用栈顶，
+                        // 导致返回栈不长（见 `ui-design.md` 的路由一节）。
+                        onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
                         // ⚠️ `sectionMorph` 必须在 `pageChrome` **之前**（外层）——
                         // 不然页面那层不透明底是在裁剪之外画的，窗口外的区域照样被涂满。
                         modifier = Modifier

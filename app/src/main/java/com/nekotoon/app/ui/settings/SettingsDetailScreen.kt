@@ -82,6 +82,7 @@ import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
+import com.nekotoon.app.ui.update.UpdateViewModel
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.PaletteStyles
 import com.nekotoon.app.ui.theme.appColorScheme
@@ -104,6 +105,10 @@ import kotlin.math.roundToInt
 fun SettingsDetailScreen(
     section: SettingsSection,
     viewModel: SettingsViewModel,
+    /** 更新页 / 关于页要用（检查更新、自动检查开关），与 pager 第 4 页共用同一个实例。 */
+    updateViewModel: UpdateViewModel,
+    /** 二级页之间互跳（「关于」里的错误日志 / 开源许可）。 */
+    onOpenSection: (SettingsSection) -> Unit,
     onBack: () -> Unit,
     /** 存储页的「去下载页管理」，跳转意图由宿主传入，同 `AppNavHost` 惯例。 */
     onOpenDownloads: () -> Unit,
@@ -120,6 +125,7 @@ fun SettingsDetailScreen(
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
             SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
+            SettingsSection.ABOUT -> AboutSection(viewModel, updateViewModel, onOpenSection, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
             SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)

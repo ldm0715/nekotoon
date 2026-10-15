@@ -18,13 +18,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -32,16 +30,12 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -73,7 +66,6 @@ import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
-import com.nekotoon.app.data.repo.REPO_URL
 import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
@@ -120,15 +112,10 @@ fun SettingsScreen(
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
-    val errorLogCount by viewModel.errorLogCount.collectAsStateWithLifecycle()
-    // 条数从磁盘数出来（一次 readdir，不进子目录）。日志页每次改动自己也会刷，
-    // 这一句管的是「冷启动后第一次进设置页」。
-    LaunchedEffect(Unit) { viewModel.refreshErrorLogCount() }
     val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val version = rememberAppVersion()
-    val uriHandler = LocalUriHandler.current
 
     // 「下载进度通知」那一行。状态的真源在系统里（权限 + 应用级开关 + 渠道开关），
     // 所以**从系统设置回来必须重算** —— 见 `rememberNotificationsAllowed`。
@@ -141,7 +128,6 @@ fun SettingsScreen(
     // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读它的形态。
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val updateDownload by updateViewModel.download.collectAsStateWithLifecycle()
-    val autoCheckUpdate by updateViewModel.autoCheck.collectAsStateWithLifecycle()
     val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
 
     // 「已是最新版本」「检查更新失败」走全局提示条。⚠️ 更新弹层是独立 window，
@@ -183,12 +169,10 @@ fun SettingsScreen(
                     // ⚠️ 只有**手动**那次才显示「检查中…」—— 冷启动的自动检查不许改变药丸，
                     // 理由见 `UpdateUiState.Checking`
                     checking = (updateState as? UpdateUiState.Checking)?.manual == true,
-                    // 下载中 / 待安装时药丸是状态 + 「把弹层调回来」的入口（见 `onVersionPillClick`）。
-                    // 它也是**通知被拒绝时的唯一兜底**：弹层关了就只剩这里能回去。
+                    // 下载中 / 待安装时药丸报进度 / 状态。这里只是**读数**了 ——
+                    // 手动查更新与「把更新弹层调回来」都在「关于」页那枚按钮上。
                     downloadProgress = (updateDownload as? UpdateDownload.Running)?.progress,
                     awaitInstall = updateDownload is UpdateDownload.Ready,
-                    // 点版本号 = 手动查一次。**绕过**自动开关和两道抑制（见 `UpdateViewModel.check`）
-                    onCheckUpdate = updateViewModel::onVersionPillClick,
                 )
             }
 
@@ -394,51 +378,15 @@ fun SettingsScreen(
 
             item("about") {
                 SettingsGroup {
-                    // ⚠️ 这一组现在有四张卡，position 必须 FIRST / MIDDLE / MIDDLE / LAST 连贯 ——
-                    // 都写 SINGLE 的话组内 2dp 缝隙和 28dp/4dp 的内外圆角会同时崩
-                    // （`SettingsCard` 的 KDoc 记了这条）。
-                    SettingsCard(SettingsCardPosition.FIRST) {
-                        SettingsSwitchRow(
-                            title = "自动检查更新",
-                            icon = Icons.Outlined.SystemUpdate,
-                            subtitle = "启动时检查是否有新版本",
-                            checked = autoCheckUpdate,
-                            onCheckedChange = updateViewModel::setAutoCheck,
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        // 跳转外部浏览器。**不给 `valueText`** —— 行尾写完整 URL 会被截成
-                        // `https://github.com/ldm0715/nekot…`，截掉的正是仓库名，
-                        // 留着等于写了个看不全的地址。
+                    // 这一组原本是四张卡（自动检查更新 / GitHub / 错误日志 / 开源许可）。
+                    // 全部搬进「关于」二级页（FlClash 的 `AboutView` 那个形态），主页只留入口。
+                    SettingsCard(SettingsCardPosition.SINGLE) {
                         SettingsRow(
-                            title = "GitHub 仓库",
-                            icon = Icons.Outlined.Code,
-                            subtitle = "访问 GitHub 代码仓库",
-                            // ⚠️ 必须捕获异常：`AndroidUriHandler.openUri` 直接调用
-                            // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
-                            // `ActivityNotFoundException`。
-                            onClick = { runCatching { uriHandler.openUri(REPO_URL) } },
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        SettingsRow(
-                            title = SettingsSection.ERROR_LOG.title,
-                            icon = Icons.Outlined.BugReport,
-                            subtitle = "崩溃与严重错误的本地记录",
-                            // 只数文件名，不进子目录递归 —— 与存储页那条「不在主页做 IO」
-                            // 的规则不冲突，见 `SettingsViewModel.refreshErrorLogCount`。
-                            valueText = if (errorLogCount == 0) "无记录" else "$errorLogCount 条",
-                            onClick = { onOpenSection(SettingsSection.ERROR_LOG) },
-                            morphKey = sectionMorphKey(SettingsSection.ERROR_LOG.id),
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsRow(
-                            title = SettingsSection.LICENSE.title,
-                            icon = Icons.Outlined.Description,
-                            subtitle = "本应用与第三方组件的授权协议",
-                            onClick = { onOpenSection(SettingsSection.LICENSE) },
-                            morphKey = sectionMorphKey(SettingsSection.LICENSE.id),
+                            title = SettingsSection.ABOUT.title,
+                            icon = Icons.Outlined.Info,
+                            subtitle = "版本、更新与开源许可",
+                            onClick = { onOpenSection(SettingsSection.ABOUT) },
+                            morphKey = sectionMorphKey(SettingsSection.ABOUT.id),
                         )
                     }
                 }
@@ -524,9 +472,12 @@ private fun pillText(
  * ⚠️ **不能用 `isSystemInDarkTheme()` 挑插画**，要用 [isLightScheme]：本 App 的深浅色
  * 可以钉死成和系统相反，读系统那一套会取反。
  *
+ * ⚠️ 药丸是**纯读数**（不可点）。手动查更新与「把更新弹层调回来」都在「关于」页那枚
+ * 「检查更新」按钮上 —— 药丸这一处原来兼着「通知被拒时的兜底入口」，那个角色已经交出去。
+ *
  * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
- * @param downloadProgress 非空 = 正在下载（负值 = 服务器没给长度）。这时药丸报进度而不是
- *   版本号，点它会把更新弹层调回来 —— **这是通知被拒 / 被静音时唯一的兜底入口**。
+ * @param downloadProgress 非空 = 正在下载（负值 = 服务器没给长度）。这时药丸报进度
+ *   而不是版本号。
  */
 @Composable
 private fun AppInfoCard(
@@ -534,7 +485,6 @@ private fun AppInfoCard(
     checking: Boolean,
     downloadProgress: Float?,
     awaitInstall: Boolean,
-    onCheckUpdate: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val artwork = painterResource(
@@ -568,40 +518,23 @@ private fun AppInfoCard(
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 if (version.isNotBlank()) {
-                    // 版本药丸 = **手动检查更新**的入口。
-                    //
-                    // ⚠️ 可见的底只有约 24dp，触达区必须撑到 48dp。两句修饰符的顺序不能反，
-                    // 而且 `Surface(onClick)` 自己会插一个 `minimumInteractiveComponentSize`，
-                    // 那个会把**可见的底也量成 48dp**（胖药丸）—— 所以：
-                    //   外层 Box 的 MIS 负责让出 48dp 的槽位，
-                    //   内层用 provider 把 Surface 自己那个关掉。
-                    // 同 `IconButtonSurface` / `ListToolbar.FilterChipButton` 的手法。
-                    Box(
-                        modifier = Modifier
-                            .padding(top = Spacing.sm)
-                            .minimumInteractiveComponentSize(),
-                        contentAlignment = Alignment.Center,
+                    // 版本药丸：**不可点**的读数。底与字取 `onPrimaryContainer` / `primaryContainer`
+                    // 这对反色（压在渐变卡上，同 `AppInfoCard` 的文字口径）—— 不走 `CountPill`：
+                    // 那个是中性玻璃壳 + `cardContainer` 底，是给页面底色上的胶囊用的。
+                    Surface(
+                        modifier = Modifier.padding(top = Spacing.sm),
+                        shape = CircleShape,
+                        color = scheme.onPrimaryContainer,
+                        contentColor = scheme.primaryContainer,
                     ) {
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                            Surface(
-                                onClick = onCheckUpdate,
-                                // 下载中 / 待安装时**照常可点** —— 那是「把弹层调回来」的入口。
-                                // 只有「检查中…」该禁用（正在等 GitHub 回话）。
-                                enabled = !checking,
-                                shape = CircleShape,
-                                color = scheme.onPrimaryContainer,
-                                contentColor = scheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = pillText(version, checking, downloadProgress, awaitInstall),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(
-                                        horizontal = Spacing.md,
-                                        vertical = Spacing.xs,
-                                    ),
-                                )
-                            }
-                        }
+                        Text(
+                            text = pillText(version, checking, downloadProgress, awaitInstall),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(
+                                horizontal = Spacing.md,
+                                vertical = Spacing.xs,
+                            ),
+                        )
                     }
                 }
             }
@@ -680,7 +613,7 @@ private fun AppLockState.summary(): String = when (this) {
 
 /** 从 `PackageManager` 获取 `versionName`。取不到时返回空串，对应区块不绘制。 */
 @Composable
-private fun rememberAppVersion(): String {
+internal fun rememberAppVersion(): String {
     val context = LocalContext.current
     return remember(context) {
         runCatching {

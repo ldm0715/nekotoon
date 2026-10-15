@@ -195,11 +195,6 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 设置页那枚版本药丸。正在下载 / 待安装时它是「把弹层调回来」的入口，不再查一次。 */
-    fun onVersionPillClick() {
-        if (downloading()) reopenSheet() else check(manual = true)
-    }
-
     /** 把已经收起来的弹层重新露出来（弹层状态由下载链推出来，这里只翻 `hidden`）。 */
     fun reopenSheet() {
         val current = container.updateDownloader.state.value ?: return
