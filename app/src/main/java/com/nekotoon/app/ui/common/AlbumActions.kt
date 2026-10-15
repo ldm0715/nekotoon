@@ -72,33 +72,47 @@ fun FavoriteToggle(
     val active = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
 
+    // ⚠️ **取消**收藏要先确认（它会连带丢掉分组归属，而那一条在界面上看不见）；
+    //    **加**收藏是纯增量，不拦。挡在开关内部，所以详情页 / 阅读器 / 书架…… 一起生效。
+    var confirming by remember { mutableStateOf(false) }
+    val toggle: () -> Unit = { if (favorite) confirming = true else onToggle() }
+
     if (container) {
         IconButtonSurface(
             icon = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             contentDescription = if (favorite) "取消收藏" else "收藏",
-            onClick = onToggle,
+            onClick = toggle,
             iconTint = if (favorite) active else idle,
             onLongClick = onLongClick,
         )
-        return
+    } else {
+        Box(
+            modifier = Modifier
+                // 48dp = `IconButton` 的默认触达尺寸，和旁边的 `DownloadToggle` 对齐
+                .size(48.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = toggle,
+                    onLongClickLabel = onLongClick?.let { "选择分组" },
+                    onLongClick = onLongClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                contentDescription = if (favorite) "取消收藏" else "收藏",
+                tint = if (favorite) active else idle,
+            )
+        }
     }
 
-    Box(
-        modifier = Modifier
-            // 48dp = `IconButton` 的默认触达尺寸，和旁边的 `DownloadToggle` 对齐
-            .size(48.dp)
-            .clip(CircleShape)
-            .combinedClickable(
-                onClick = onToggle,
-                onLongClickLabel = onLongClick?.let { "选择分组" },
-                onLongClick = onLongClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            contentDescription = if (favorite) "取消收藏" else "收藏",
-            tint = if (favorite) active else idle,
+    if (confirming) {
+        RemoveFavoriteDialog(
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                onToggle()
+            },
         )
     }
 }

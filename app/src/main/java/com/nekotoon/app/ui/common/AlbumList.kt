@@ -210,6 +210,9 @@ fun AlbumRow(
     val flight = LocalMorphFlight.current
 
     var confirmBigDownload by remember { mutableStateOf(false) }
+    // 取消收藏要先确认 —— 它会连带丢掉分组归属，而那一条在这一行上看不见。
+    // 见 `RemoveFavoriteDialog`。开关那一路（`FavoriteToggle`）在它自己内部挡。
+    var confirmRemoveFavorite by remember { mutableStateOf(false) }
 
     // 行尾动作。**至多两项** —— 文字列只有约 239dp，三个按钮每个只剩 70dp，
     // 连两个字都放不下。
@@ -223,7 +226,7 @@ fun AlbumRow(
             // 收藏是**双向开关**：两个方向都可点 —— 点「已收藏」就取消收藏，标签回到「收藏」。
             // ⚠️ 右边的下载**不是**：它只能加不能减，见参数说明。
             favorite && onRemoveFavorite != null ->
-                RowAction("已收藏", onClick = onRemoveFavorite)
+                RowAction("已收藏", onClick = { confirmRemoveFavorite = true })
 
             !favorite && onAddFavorite != null ->
                 RowAction(label = "收藏", onClick = onAddFavorite)
@@ -387,6 +390,16 @@ fun AlbumRow(
 
     // 超过阈值的作品加入队列前先报体积。对话框放在这一层（而不是 `RowActionBar` 里），
     // 因为它属于**一次动作**，不是按钮的常态。
+    if (confirmRemoveFavorite) {
+        RemoveFavoriteDialog(
+            onDismiss = { confirmRemoveFavorite = false },
+            onConfirm = {
+                confirmRemoveFavorite = false
+                onRemoveFavorite?.invoke()
+            },
+        )
+    }
+
     if (confirmBigDownload) {
         ConfirmAddDownload(
             pageCount = album.pages,
