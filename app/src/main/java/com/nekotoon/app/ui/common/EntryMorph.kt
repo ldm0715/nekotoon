@@ -456,17 +456,16 @@ fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifi
         )
     }
     .graphicsLayer {
-        // ⚠️ **这里只早退，不要「顺手」把三个属性归零。** 图层属性是持久的，提前返回
-        //    等于保持上一帧的值 —— 而这**正是这里要的**：收起跑完、腿被弹掉之后
-        //    `flight.key` 就成了 null，那一刻页面恰好停在「缩回那一行」的位置上，
-        //    接着淡出正好收在那里。归零会让它跳回全屏再消失。
+        // ⚠️ **这里只早退，不要「顺手」把属性归零。** 图层属性是持久的，提前返回等于保持
+        //    上一帧的值 —— 而这**正是这里要的**：收起跑完、腿被弹掉之后 `flight.key`
+        //    就成了 null，那一刻页面恰好停在「缩回那一行」的大小上，接着淡出正好收在那里。
+        //    归零会让它跳回全屏再消失。
         if (flight.key != key) return@graphicsLayer
-        val r = flight.rectNow()
-        translationX = r.left
-        translationY = r.top
-        // ⚠️ **页面本身不缩放** —— 参照实现 FlClash 里被放大的是**来源**（那个卡片），
-        //    页面只是被裁剪着露出来。早先我把缩放加在页面上，方向是反的。
-        //    这一档乘在路由那条 `fadeIn` 上（两层 alpha 相乘），同向叠加、不会打架。
+        // ⚠️ **页面不位移、不缩放。** 参照实现 FlClash 里被放大的是**来源**（那一行），
+        //    页面只是被裁剪着露出来。
+        //    ⚠️ 这里曾经把整页 `translationX/Y` 平移到窗口位置 —— 读起来是「整页从行的
+        //    左上角飞进来」，而不是「那一行拉开露出这一页」。去掉平移之后，页面**原地不动**，
+        //    动的只有下面那个裁剪框。
         alpha = flight.pageAlphaNow()
     }
     .drawWithContent {
@@ -474,9 +473,14 @@ fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifi
             drawContent()
             return@drawWithContent
         }
+        // 裁剪框用**页面的绝对坐标**（`rectNow` 本来就是屏幕坐标，而页面铺满屏幕）。
+        // ⚠️ 这里必须是 `r.left/top` 而不是 `0f/0f` —— 配上「不平移」之后，窗口才是
+        //    真的长在那一行的位置上（向上、向下各拉开一段），而不是从左上角展开。
         val r = flight.rectNow()
         val path = Path().apply {
-            addRoundRect(RoundRect(left = 0f, top = 0f, right = r.width, bottom = r.height))
+            addRoundRect(
+                RoundRect(left = r.left, top = r.top, right = r.right, bottom = r.bottom),
+            )
         }
         clipPath(path) { this@drawWithContent.drawContent() }
     }
