@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -65,9 +66,9 @@ import kotlin.math.roundToInt
  * 栏宽 80dp、条目高 64dp、图标 24dp、标签 `labelMedium` —— 不自己编数字。其中后三样与
  * 底部胶囊**逐值相同**，所以两种形态天然是一家人。
  *
- * ⚠️ **选中指示器不用 M3 的 56×32**：那是「只包住图标」的扁条，而本项目底部胶囊那颗是
- * **整格**（格高 − 四周 `Spacing.xs`）。两种导航形态共用同一个选中反馈，rail 不能自己
- * 长成一个扁椭圆。
+ * ⚠️ **条目是竖的、指示器铺满整格** —— 这两条是一件事的两面，不能拆开改：
+ * 选中胶囊要同时做到「铺满格子」和「竖长条」，只有格子本身竖向（宽 < 高）才可能。
+ * M3 的 rail 是 80×64 的横格子、指示器是 56×32 的扁条，那套在这里不适用。
  *
  * ⚠️ 栏在 `Scaffold` **之外**（`AppNav` 里它浮在左侧），所以系统栏内边距要自己吃。
  */
@@ -107,7 +108,13 @@ internal fun NavRail(
                 BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
             ),
         ) {
-            Box(Modifier.padding(vertical = Spacing.sm)) {
+            // ⚠️ `contentAlignment` 不能省：`Surface` 的内容是**左上对齐**的，而这个 `Box`
+            //    只有 `NavRailItemWidth`（64dp）宽、栏宽是 `NavRailWidth`（80dp）——
+            //    不居中的话整摞条目会贴在左壁上，偏 8dp。
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 // 高亮胶囊。位移 = `条目高 × 选中下标`；动的是 0..n 的比例再乘像素，
                 // 因为 `Motion.tabIndicator` 是 `SpringSpec<Float>`，而 `offset` 的 lambda
                 // 要的是整数像素。
@@ -124,10 +131,12 @@ internal fun NavRail(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .offset { IntOffset(0, (itemPx * progress).roundToInt()) }
-                        .width(Sizes.NavRailWidth)
+                        // ⚠️ 与条目**同尺寸**（铺满整格）。条目是竖的（64×80），所以这颗
+                        //    胶囊是竖长条、两端各自完整的半圆 —— 上下左右都不留缝。
+                        //    留 4dp 边距的话就是「圆角填不满」，去掉边距但格子仍是横的话
+                        //    又会变回横胶囊，两个都试过，都不对。
+                        .width(Sizes.NavRailItemWidth)
                         .height(Sizes.NavRailItemHeight)
-                        // 四周比格子小一圈，胶囊才不会顶到容器边
-                        .padding(Spacing.xs)
                         // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在圆角外面
                         .clip(RoundedCornerShape(percent = 50))
                         .background(MaterialTheme.colorScheme.secondaryContainer),
@@ -159,7 +168,9 @@ private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
 
     Column(
         modifier = Modifier
-            .width(Sizes.NavRailWidth)
+            // 条目是**竖的**（宽 < 高）—— 选中胶囊要同时做到「铺满整格」和「竖长条」，
+            // 横格子里两件事做不到一起。
+            .width(Sizes.NavRailItemWidth)
             .height(Sizes.NavRailItemHeight)
             .clip(RoundedCornerShape(percent = 50))
             .clickable(role = Role.Tab, onClick = onClick),

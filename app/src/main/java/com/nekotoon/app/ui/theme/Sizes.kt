@@ -365,15 +365,21 @@ object Sizes {
     val NavRailWidth = 80.dp
 
     /**
-     * 64dp：导航栏里**一个条目**的高度。
+     * 80dp：导航栏里**一个条目**的高度。
      *
-     * 出处 M3 `NavigationRailBaselineItemTokens.ContainerHeight`。
-     *
-     * ⚠️ 与 [NavBarHeight] 同值但**不是同一个东西** —— 那个是浮动胶囊的高度（设计选择），
-     * 这个是 M3 的规格值。两者可以合法地各自变化，所以不合并。
-     * ⚠️ 指示器的竖向位移按它算（`条目高 × 选中下标`），改它要连带核一遍指示器的居中量。
+     * ⚠️ **不是 M3 的 64dp**（`NavigationRailBaselineItemTokens.ContainerHeight`）。
+     * 条目在这条栏里是**竖的**（宽 < 高，见 [NavRailItemWidth]），这样选中胶囊才能
+     * 既铺满整格又是竖长条 —— M3 那个 80×64 的横格子里两件事做不到一起。
+     * ⚠️ 指示器的竖向位移按它算（`条目高 × 选中下标`）。
      */
-    val NavRailItemHeight = 64.dp
+    val NavRailItemHeight = 80.dp
+
+    /**
+     * 64dp：导航栏里**一个条目**的宽度。栏宽 [NavRailWidth] 80dp，所以左右各留 8dp。
+     *
+     * ⚠️ 选中胶囊与它**同尺寸**（铺满整格）—— 不再单独给指示器一个宽度。
+     */
+    val NavRailItemWidth = 64.dp
 
     /**
      * 165dp：**网格卡片的最小宽度** —— `GridCells.Adaptive` 的阈值。
