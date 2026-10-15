@@ -21,26 +21,47 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.abs
 import kotlinx.coroutines.flow.drop
 
 /**
- * 两侧各露出的宽度，占轮播这一行可用宽度的比例。
+ * **窄屏**（行宽 < [Sizes.CarouselWideMin]）两侧各露出的宽度，占轮播这一行可用宽度的比例。
  *
  * ⚠️ **窥视量和卡片宽度是锁死的**（卡片要居中且两侧等宽露边）：
  * `卡片宽 = 行宽 - 2 × 窥视量`。这个值调**小**卡片会变**大**，方向是反的。
  *
- * 0.285 落在「行宽 395dp → 卡片约 170 × 291dp」——和网格卡（165~178dp）同档，
+ * 0.285 落在「行宽 331dp → 卡片约 142dp」——和网格卡（165dp 上下）同档，
  * 两侧露得多一些。改之前先把目标卡片宽度反推出来核对一遍：
  * 这里出过一次「照着 15% 写、结果卡片被顶到 433dp 高」的事。
  *
  * ⚠️ **不要给它加绝对宽度上限**。试过让卡片在宽屏下不跟着行宽长胖，结果窥视区反过来
  * 比卡片还宽，「两侧的空隙大过中间那本」—— 见 [AlbumCarousel] 里那段说明。
+ * 宽屏那一档因此不是「加个上限」，而是**改张数**（[WIDE_CARD_COUNT]）。
  */
 private const val PEEK_FRACTION = 0.285f
 
-/** 侧卡缩放：`1 - 0.15`，即退到最边上时缩到 0.85。 */
+/**
+ * 宽屏（行宽 ≥ [Sizes.CarouselWideMin]）一屏摆几张。
+ *
+ * 手机竖屏一屏 3 张（正中 + 两侧各露一角）时卡片 = 行宽 × 0.43，行宽一到平板就是 290dp 上下 ——
+ * 一屏只扫得到两本半，卡片还比网格卡大出一倍。宽屏改摆 5 张均分，卡片回到 130dp 上下。
+ *
+ * ⚠️ 张数一变，卡间距占的宽度要跟着重算（`卡片宽 = (行宽 − (张数−1) × 卡间距) / 张数`）——
+ * 别只改这个数而让窥视量还按比例算，那样最外侧那张会压不进行宽。
+ */
+private const val WIDE_CARD_COUNT = 5
+
+/**
+ * **窄屏**侧卡缩放：`1 - 0.15`，即退到最边上时缩到 0.85。
+ *
+ * ⚠️ **宽屏不用它**（[WIDE_CARD_COUNT] 那一档）。缩放是绕**内缘**收的，收缩量
+ * （0.15 × 卡宽 ≈ 20dp）全落在卡片**外侧** —— 窄屏每侧只有一层邻卡，看不出来；
+ * 宽屏一摆 5 张，「邻卡 → 第二张侧卡」的缝就变成 `8 + 20 = 28dp`，比
+ * 「中央卡 → 邻卡」的 8dp 宽出一大截，5 张之间看着疏密不匀。
+ * 宽屏那一档因此**只留遮罩**：5 张等大、间距一律 [Spacing.sm]。
+ */
 private const val SIDE_SCALE_DROP = 0.15f
 
 /** 侧卡遮罩的最大不透明度（退到最边上时）。 */
@@ -61,10 +82,11 @@ private const val SNAP_POSITIONAL_THRESHOLD = 0.25f
 private const val LOOP_SETS = 1000
 
 /**
- * 一组作品的 3D 轮播。首页推荐流每一行都是它。
+ * 一组作品的 3D 轮播。首页推荐流每一行都是它，详情页的「热门推荐」也是。
  *
- * 屏幕正中一张完整卡片，左右各露出邻卡 [PEEK_FRACTION] 的边缘；侧卡缩到 0.85 并压一层
- * 暗色遮罩。松手吸附回正中（回弹走 [Motion.Spatial]），每次**吸附到位**震一下，
+ * 屏幕正中一张完整卡片，左右各露出邻卡一角（窄屏 3 张、宽屏 5 张，见 [PEEK_FRACTION] /
+ * [WIDE_CARD_COUNT]）；侧卡压一层暗色遮罩，**窄屏**再缩到 0.85（宽屏不缩，见
+ * [SIDE_SCALE_DROP]）。松手吸附回正中（回弹走 [Motion.Spatial]），每次**吸附到位**震一下，
  * 首尾无限循环。
  *
  * ## 为什么不用实时高斯模糊
@@ -110,13 +132,25 @@ fun AlbumCarousel(
         // KDoc 与那条「绝不改成每帧无条件 consume」的警告见 [isolateHorizontalScroll]。
         modifier = modifier.fillMaxWidth().isolateHorizontalScroll(),
     ) {
-        // 卡片宽 = 行宽 − 2 × peek，**任何档位下都按同一个比例**。
+        // 卡片宽 = 行宽 − 2 × peek。**窄屏按比例、宽屏按张数** —— 两档的算法不同。
         //
         // ⚠️ 曾经试过给卡片加一个绝对宽度上限（宽屏下不让它跟着行宽长胖）。**退回来了**：
         // 上限一旦小于「比例算出来的卡宽」，窥视区就会反过来比卡片还宽 —— 表现是
         // 「中央那本两边的空隙大得离谱」，卡片与两侧的关系失去比例感。
         // 这个组件卖的是一张主视觉 + 两侧**可预期**的露出，比例一破就不成立。
-        val peek = maxWidth * PEEK_FRACTION
+        //
+        // ⚠️ 宽屏这一档量的是**这一行的可用宽度**，不是窗口宽度分档（`LocalWindowWidth`）——
+        // 同 `AlbumGrid` 的列数、列表视图的分列，卡片尺寸跟着可用宽度走。
+        // 平板竖持（约 711dp）落在 COMPACT 那一档，但它早就该摆 5 张了。
+        val wide = maxWidth >= Sizes.CarouselWideMin
+        val peek = if (wide) {
+            // 5 张均分。卡间距是**固定值**，所以这里不能用「行宽的比例」：
+            // 纯比例会让最外侧那张的边压不进行宽，边上多出一条第 6 张的缝。
+            val card = (maxWidth - Spacing.sm * (WIDE_CARD_COUNT - 1)) / WIDE_CARD_COUNT
+            (maxWidth - card) / 2
+        } else {
+            maxWidth * PEEK_FRACTION
+        }
         HorizontalPager(
             state = pagerState,
             // 窥视页本来就在视口内、会被组合；多留一页是为了快滑时下一张封面的请求已经发出，
@@ -151,6 +185,8 @@ fun AlbumCarousel(
                 imgDomains = imgDomains,
                 pagerState = pagerState,
                 page = page,
+                // 宽屏不缩（见 [SIDE_SCALE_DROP]）—— 5 张之间的缝才一样宽
+                sideScaleDrop = if (wide) 0f else SIDE_SCALE_DROP,
                 onClick = { onAlbumClick(album) },
             )
         }
@@ -163,6 +199,7 @@ private fun CarouselCard(
     imgDomains: List<String>,
     pagerState: PagerState,
     page: Int,
+    sideScaleDrop: Float,
     onClick: () -> Unit,
 ) {
     // ⚠️ 遮罩取**页面底色**，不是固定黑（`ui-design.md` §二 那条「封面叠加物用固定黑白」
@@ -181,7 +218,7 @@ private fun CarouselCard(
                 // —— 两处都调 `pageOffsetOf` 也行，但那样两次读之间理论上可能跨帧。
                 val off = pageOffsetOf(pagerState, page)
                 val d = abs(off).coerceIn(0f, 1f)
-                val scale = 1f - SIDE_SCALE_DROP * d
+                val scale = 1f - sideScaleDrop * d
                 scaleX = scale
                 scaleY = scale
 
