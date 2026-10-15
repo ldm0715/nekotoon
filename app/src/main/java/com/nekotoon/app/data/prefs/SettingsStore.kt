@@ -306,6 +306,7 @@ class SettingsStore(
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val SEARCH_HISTORY_LIMIT = stringPreferencesKey("search_history_limit")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
+        val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
         val BUNDLED_FONT = booleanPreferencesKey("bundled_font")
         val CHROME_AUTO_HIDE = booleanPreferencesKey("chrome_auto_hide")
@@ -644,6 +645,7 @@ class SettingsStore(
         glassHighlight: GlassHighlight? = null,
         glassDispersion: Boolean? = null,
         bundledFont: Boolean? = null,
+        blockScreenshots: Boolean? = null,
     ) {
         themeMirror.edit().apply {
             mode?.let { putString(MIRROR_MODE, it) }
@@ -657,6 +659,7 @@ class SettingsStore(
             glassHighlight?.let { putString(MIRROR_GLASS_HIGHLIGHT, it.name) }
             glassDispersion?.let { putBoolean(MIRROR_GLASS_DISPERSION, it) }
             bundledFont?.let { putBoolean(MIRROR_BUNDLED_FONT, it) }
+            blockScreenshots?.let { putBoolean(MIRROR_BLOCK_SCREENSHOTS, it) }
         }.apply()
     }
 
@@ -729,6 +732,13 @@ class SettingsStore(
      */
     fun mirroredBundledFont(): Boolean = themeMirror.getBoolean(MIRROR_BUNDLED_FONT, true)
 
+    /**
+     * 同步读回「禁止截图」。与 [mirroredBundledFont] 同一角色，但理由更硬：`FLAG_SECURE`
+     * 必须在窗口画出来**之前**挂上，而异步读会留下「起来后到 DataStore 发出值」这一小段
+     * 不设防的窗口。镜像为空时就是默认值（关）。
+     */
+    fun mirroredBlockScreenshots(): Boolean = themeMirror.getBoolean(MIRROR_BLOCK_SCREENSHOTS, false)
+
     private companion object {
         const val MIRROR_MODE = "mode"
         const val MIRROR_SOURCE = "source"
@@ -741,6 +751,7 @@ class SettingsStore(
         const val MIRROR_GLASS_HIGHLIGHT = "glass_highlight"
         const val MIRROR_GLASS_DISPERSION = "glass_dispersion"
         const val MIRROR_BUNDLED_FONT = "bundled_font"
+        const val MIRROR_BLOCK_SCREENSHOTS = "block_screenshots"
 
         /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */
         const val MIRROR_LEGACY_PALETTE = "palette"
@@ -806,6 +817,24 @@ class SettingsStore(
         context.dataStore.data.map { it[Keys.HIDE_RECENTS] ?: true }
 
     suspend fun setHideRecents(enabled: Boolean) = edit { it[Keys.HIDE_RECENTS] = enabled }
+
+    /**
+     * 禁止截图。开启后挂上 `FLAG_SECURE`，系统截屏、录屏与投屏一律拿到黑屏。
+     *
+     * ⚠️ **读不到时默认 `false`**，与 [hideRecents] 默认 `true` 相反 —— 这一项是**代价项**：
+     * 开启后连用户自己按截屏键也拍不到画面（本应用的「保存图片 / 分享」不受影响，
+     * 那是应用自己写文件，不走系统截屏）。同 [proxyGuard]，不替用户默认接受这份代价。
+     *
+     * ⚠️ 没有 API 门槛，全版本生效；Android 13 以下顺带把「最近任务」快照也变空白
+     * （见 [hideRecents] 那条为什么刻意不做这个兜底）。实现见 `MainActivity`。
+     */
+    val blockScreenshots: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.BLOCK_SCREENSHOTS] ?: false }
+
+    suspend fun setBlockScreenshots(enabled: Boolean) {
+        mirror(blockScreenshots = enabled)
+        edit { it[Keys.BLOCK_SCREENSHOTS] = enabled }
+    }
 
     /**
      * 启动时检查系统有没有开代理 / VPN，没开就拦一道提醒。

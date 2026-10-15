@@ -117,6 +117,7 @@ fun SettingsDetailScreen(
             SettingsSection.READER -> ReaderSection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
+            SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
             SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
             SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)

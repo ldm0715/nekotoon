@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -56,6 +57,12 @@ class MainActivity : FragmentActivity() {
         val mirrored = container.settings.mirroredTheme()
         val mirroredGlass = container.settings.mirroredGlass()
         val mirroredFont = container.settings.mirroredBundledFont()
+        // ⚠️ 同步挂上，必须在 `setContent` 之前：窗口画出来之后再挂，中间那一帧
+        // 系统已经能截了。与下面 `hideRecents` 的初值同一角色，只是它没有安全侧默认值
+        // 可退，只能靠镜像。
+        val mirroredBlockScreenshots = container.settings.mirroredBlockScreenshots()
+        applyBlockScreenshots(mirroredBlockScreenshots)
+
         val initialDark = resolveDark(mirrored.mode, isSystemDark(resources.configuration))
         window.setBackgroundDrawable(
             ColorDrawable(
@@ -143,6 +150,14 @@ class MainActivity : FragmentActivity() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     setRecentsScreenshotEnabled(!hideRecents)
                 }
+            }
+
+            // 禁止截图。初值取自同步镜像（同 `mirroredFont`），所以这一条只在用户
+            // 在设置里拨动开关时才真的改窗口 —— 首次组合那次是重复设置同一个值。
+            val blockScreenshots by container.settings.blockScreenshots
+                .collectAsStateWithLifecycle(initialValue = mirroredBlockScreenshots)
+            LaunchedEffect(blockScreenshots) {
+                applyBlockScreenshots(blockScreenshots)
             }
 
             // 应用内配色覆盖会盖掉系统设置，所以系统栏图标和窗口底色都得手动翻 ——
@@ -252,6 +267,20 @@ class MainActivity : FragmentActivity() {
         if (intent?.getBooleanExtra(UpdateNotifier.EXTRA_UPDATE_SHEET, false) != true) return
         intent.removeExtra(UpdateNotifier.EXTRA_UPDATE_SHEET)
         (application as App).container.requestUpdateSheet()
+    }
+
+    /**
+     * 「禁止截图」的唯一落点。
+     *
+     * `FLAG_SECURE` 一挂上，系统截屏、录屏、投屏全部拿不到画面；Android 13 以下它还顺带
+     * 把「最近任务」快照变空白，也就是 [setRecentsScreenshotEnabled] 的替代品。
+     */
+    private fun applyBlockScreenshots(blocked: Boolean) {
+        if (blocked) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
 }

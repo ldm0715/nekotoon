@@ -30,6 +30,14 @@ enum class SettingsSection(val id: String, val title: String) {
      */
     PROXY_GUARD("proxy-guard", "代理检测"),
 
+    /**
+     * 内容从本应用漏出去的那两条路：最近任务快照、系统截屏。
+     *
+     * ⚠️ 两项都是**开关**，仍然开二级页：禁止截图有一项必须交代的代价
+     * （连用户自己按截屏键也拍不到），判据同 [PROXY_GUARD]。
+     */
+    PRIVACY("privacy", "隐私保护"),
+
     /** 接口线路与图片线路合并为一页。 */
     LINES("lines", "切换线路"),
 

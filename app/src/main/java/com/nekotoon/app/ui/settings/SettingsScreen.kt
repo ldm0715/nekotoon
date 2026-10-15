@@ -1,7 +1,6 @@
 package com.nekotoon.app.ui.settings
 
 import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -118,7 +117,6 @@ fun SettingsScreen(
     val bundledFont by viewModel.bundledFont.collectAsStateWithLifecycle()
     val readerMode by viewModel.readerMode.collectAsStateWithLifecycle()
     val searchHistoryLimit by viewModel.searchHistoryLimit.collectAsStateWithLifecycle()
-    val hideRecents by viewModel.hideRecents.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
@@ -160,8 +158,6 @@ fun SettingsScreen(
     var workModeSheet by remember { mutableStateOf(false) }
     var dohSheet by remember { mutableStateOf(false) }
     var historyLimitSheet by remember { mutableStateOf(false) }
-
-    val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     Column(modifier.fillMaxSize()) {
         // ⚠️ **没有页面标题**（曾经有一条 `AppTopBar(title = "设置")`）。
@@ -287,19 +283,13 @@ fun SettingsScreen(
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsSwitchRow(
-                            title = "最近任务隐藏内容",
+                        // 两项（最近任务隐藏 / 禁止截图）合并进一张二级页，本行只留入口。
+                        SettingsRow(
+                            title = "隐私保护",
                             icon = Icons.Outlined.Lock,
-                            // 开关本身已表达状态。不可用时改说原因 —— 那时最需要知道的
-                            // 是「为什么开不了」，而不是「它本来能干什么」。
-                            subtitle = if (recentsAvailable) {
-                                "不显示 App 内的画面"
-                            } else {
-                                "需要 Android 13"
-                            },
-                            checked = hideRecents,
-                            onCheckedChange = viewModel::setHideRecents,
-                            enabled = recentsAvailable,
+                            subtitle = "最近任务隐藏与禁止截图",
+                            onClick = { onOpenSection(SettingsSection.PRIVACY) },
+                            morphKey = sectionMorphKey(SettingsSection.PRIVACY.id),
                         )
                     }
                 }

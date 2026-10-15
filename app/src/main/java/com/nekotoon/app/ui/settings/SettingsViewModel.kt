@@ -83,6 +83,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
+     * 禁止截图（`FLAG_SECURE`）。
+     *
+     * ⚠️ 初值取 `false`，与 [hideRecents] 的「安全侧」约定**相反**：它同时挡掉用户自己
+     * 按截屏键，属显式 opt-in，见 `SettingsStore.blockScreenshots`。
+     */
+    val blockScreenshots: StateFlow<Boolean> = container.settings.blockScreenshots
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
      * 启动时检查代理。
      *
      * ⚠️ 初值取 `false`，与 [hideRecents] 的「安全侧」约定**相反**：该功能为显式 opt-in，
@@ -317,6 +326,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setHideRecents(enabled: Boolean) {
         viewModelScope.launch { container.settings.setHideRecents(enabled) }
+    }
+
+    /**
+     * 修改「禁止截图」。同 [setHideRecents]，无需显式回灌：`MainActivity` 订阅了该 Flow。
+     */
+    fun setBlockScreenshots(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setBlockScreenshots(enabled) }
     }
 
     /**
