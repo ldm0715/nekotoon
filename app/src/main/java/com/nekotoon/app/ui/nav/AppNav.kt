@@ -1092,6 +1092,10 @@ fun AppNavHost(
                 notify = notifier,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    // ⚠️ 宽屏下让开左侧导航栏：`align(BottomCenter)` 是相对**根 Box**
+                    //    （整屏）居中的，不加这一条，提示条会比它下面的内容区偏左半个栏宽。
+                    //    与弹层的 `Modifier.sheetAlign()` 是同一件事。
+                    .padding(start = LocalContentStartInset.current)
                     .navigationBarsPadding()
                     .padding(Spacing.lg)
                     .padding(bottom = LocalBottomBarOverlap.current),
