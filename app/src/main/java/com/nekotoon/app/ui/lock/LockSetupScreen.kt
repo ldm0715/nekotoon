@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.lock
 
 import androidx.activity.compose.BackHandler
+import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -68,12 +69,18 @@ private enum class Stage {
 /**
  * 启动密码的设置流程。整页自成一级（`SettingsSection.APP_LOCK`），自带顶栏。
  *
- * 页面 = 顶上一个总开关 + 三种解锁方式（数字 / 手势 / 指纹），关掉总开关时后三行整块置灰。
+ * 页面 = **三组**：顶上一个总开关 / 主凭据（数字 / 手势）/ 生物识别快捷开关。
+ * 关掉总开关时后两组整块置灰。
  * 总开关代表「有没有锁」，所以在真正存下凭据之前它只是一段临时状态（[pendingEnable]）。
+ *
+ * 生物识别那一行**总是显示**：设备不支持时置灰并写明原因，而不是整行撤掉 ——
+ * 撤掉的话用户只会觉得「我这台机器好像少了点什么」。
+ * ⚠️ 它是**一个开关**，不是指纹 / 人脸两个：系统弹窗不接受模态筛选（见 [BiometricKind]），
+ * 称呼（指纹 / 人脸）由设备硬件决定，写在那行的小字里。
  *
  * ⚠️ **已设置过时必须先验证原凭据** —— 否则持有已解锁设备者可直接进入设置关闭该锁；
  * 连续失败 5 次退出本页。整个流程仅在最后一步落盘。
- * **保存成功后停在本页**（退回「选择解锁方式」）—— 紧接着常要做的是开指纹，
+ * **保存成功后停在本页**（退回「选择解锁方式」）—— 紧接着常要做的是开生物识别，
  * 弹回设置首页会逼用户重进一次、再验一遍旧凭据。
  * 返回键（顶栏箭头与系统键同源）先把流程往回退一步，退到「选择方式」再按才离开本页。
  *
@@ -225,6 +232,14 @@ fun LockSetupScreen(
         accept(encodePattern(dots))
     }
 
+    // ⚠️ 这一处**不记忆化**：`availability()` 要能跟着系统设置里新录的人脸 / 指纹刷新 ——
+    // 用户很可能正是看到「不可用」才去录的，记死了得退出本页再进来才会变。
+    // （锁屏那边恰好相反，那边记死是为了不让 `mode` 跟着抖 —— 见 `LockScreen`。）
+    // `kind` 是构造期算好的普通字段，不产生调用。
+    val biometricCode = biometric?.availability() ?: BIOMETRIC_NO_HOST
+    val biometricAvailable = biometricCode == BiometricManager.BIOMETRIC_SUCCESS
+    val biometricKind = biometric?.kind
+
     Column(modifier.fillMaxSize()) {
         AppTopBar(onBack = { back() }, title = "启动密码")
 
@@ -241,7 +256,9 @@ fun LockSetupScreen(
                     }
                 },
                 biometricEnabled = biometricEnabled,
-                biometricAvailable = biometric?.isAvailable() == true,
+                biometricAvailable = biometricAvailable,
+                biometricUnavailable = biometricUnavailableText(biometricCode),
+                biometricKind = biometricKind,
                 onPick = { picked ->
                     method = picked
                     clearInput()
@@ -342,7 +359,7 @@ fun LockSetupScreen(
         AlertDialog(
             onDismissRequest = { confirmDisable = false },
             title = { Text("关闭启动密码？") },
-            text = { Text("关掉之后，打开应用不再需要验证。指纹解锁的开关也一起清掉。") },
+            text = { Text("关掉之后，打开应用不再需要验证。生物识别解锁的开关也一起清掉。") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDisable = false
@@ -359,10 +376,13 @@ fun LockSetupScreen(
 /**
  * 选择解锁方式。版式同 `ThemeSection`：**一行一张卡，卡间 2dp**。
  *
- * **分为两组**：总开关一组，三种解锁方式一组。开关是「这一页要不要锁」，
- * 下面三行是「用什么解锁」—— 同一组里放这两件事，四行会被读成平级的四个选项。
+ * **分为三组**：总开关 / 主凭据 / 生物识别。开关是「这一页要不要锁」，
+ * 数字与手势是「用什么解锁」，生物识别是「进门能不能走捷径」—— 三件事塞进一组会被
+ * 读成平级的几个选项。
  *
- * @param lockEnabled 总开关。传 `false` 时下面三行整块置灰不可点。
+ * @param lockEnabled 总开关。传 `false` 时后两行整块置灰不可点。
+ * @param biometricUnavailable 不可用时写进小字的原因，见 [biometricUnavailableText]。
+ * @param biometricKind 设备的生物识别称呼（指纹 / 人脸），只写进小字。
  */
 @Composable
 private fun ChooseStage(
@@ -371,6 +391,8 @@ private fun ChooseStage(
     onToggleEnabled: (Boolean) -> Unit,
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
+    biometricUnavailable: String,
+    biometricKind: BiometricKind?,
     onPick: (LockMethod) -> Unit,
     onBiometricChange: (Boolean) -> Unit,
 ) {
@@ -394,10 +416,8 @@ private fun ChooseStage(
             }
         }
 
-        // 指纹那一行只在设备录了指纹时出现，故行数在运行期确定
-        val rowCount = if (biometricAvailable) 3 else 2
         SettingsGroup {
-            SettingsCard(settingsCardPosition(0, rowCount)) {
+            SettingsCard(settingsCardPosition(0, 2)) {
                 SettingsOptionRow(
                     title = "数字密码",
                     description = "六位数字。不能是全同或连号。",
@@ -406,7 +426,7 @@ private fun ChooseStage(
                     onClick = { onPick(LockMethod.PIN) },
                 )
             }
-            SettingsCard(settingsCardPosition(1, rowCount)) {
+            SettingsCard(settingsCardPosition(1, 2)) {
                 SettingsOptionRow(
                     title = "手势密码",
                     description = "九宫格，至少连 $PATTERN_MIN_DOTS 个点。",
@@ -415,24 +435,31 @@ private fun ChooseStage(
                     onClick = { onPick(LockMethod.PATTERN) },
                 )
             }
-            if (biometricAvailable) {
-                SettingsCard(settingsCardPosition(2, rowCount)) {
-                    SettingsSwitchRow(
-                        title = "指纹解锁",
-                        // 指纹只是快捷方式，**主凭据不能省**（见 `app-lock.md`）。
-                        // ⚠️ 所以开关的启用条件是「真的存了凭据」，不是「总开关开着」——
-                        // 后者在「刚打开总开关、还没挑方式」时也成立，会做出
-                        // 「开着指纹却没有密码」这种说不通的状态。
-                        subtitle = if (current != null) {
-                            "使用设备录入的指纹"
-                        } else {
-                            "先设置数字密码或手势密码"
-                        },
-                        checked = biometricEnabled,
-                        onCheckedChange = onBiometricChange,
-                        enabled = current != null,
-                    )
-                }
+        }
+
+        // 生物识别自成一组：它是**进门能不能走捷径**，与上面那两种主凭据不是一回事。
+        // ⚠️ **总是显示**：设备不支持时置灰并写明原因（见 `LockSetupScreen` 类头）。
+        SettingsGroup {
+            SettingsCard(SettingsCardPosition.SINGLE) {
+                SettingsSwitchRow(
+                    title = "生物识别解锁",
+                    // 生物识别只是快捷方式，**主凭据不能省**。
+                    // ⚠️ 所以开关的启用条件是「真的存了凭据」，不是「总开关开着」——
+                    // 后者在「刚打开总开关、还没挑方式」时也成立，会做出
+                    // 「开着生物识别却没有密码」这种说不通的状态。
+                    // ⚠️ 文案顺序：**不可用最优先** —— 那时说「先设置密码」是误导，
+                    // 设了也没用。
+                    subtitle = when {
+                        !biometricAvailable -> biometricUnavailable
+                        current == null -> "先设置数字密码或手势密码"
+                        else -> "使用设备录入的${(biometricKind ?: BiometricKind.OTHER).noun}"
+                    },
+                    // 不可用时不显示成开着：锁屏那边已经回落成主凭据（见 `LockScreen` 的
+                    // `canUseBiometric`），显示成开着会与行为不符。
+                    checked = biometricEnabled && biometricAvailable,
+                    onCheckedChange = onBiometricChange,
+                    enabled = current != null && biometricAvailable,
+                )
             }
         }
     }

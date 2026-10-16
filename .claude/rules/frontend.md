@@ -91,7 +91,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `AppTopBar` | 全部二级页顶栏 |
 | `ListToolbar` | 全部列表工具条（分类 / 排行 / 搜索 / 书架四处共用），**也是取值 chip 的唯一实现** —— `FilterChipButton` 是 internal 的，要加用法（如主题页「配色风格」那颗）就给它加参数，不许在页面里另画一颗 chip。左侧那排取值 chip 是**一串** `filters: List<ToolbarFilter>`：搜索页传两枚（类型 / 语言，条件相乘），其余各一枚 |
 | `Modifier.appGlass` | **全部液态玻璃面**（`ui/theme/Glass.kt` 是唯一入口，配 `glassSolidColor` / `glassSolidBorder`） |
-| `LockDisc` | **全部锁屏圆盘**（数字键盘的键 / 九宫格的九点 / 那枚「重试指纹」，`ui/lock/PinPad.kt`）。玻璃开着时它就是玻璃壳，关着时是不透明那一档 —— 三处不许各画一个圆 |
+| `LockDisc` | **全部锁屏圆盘**（数字键盘的键 / 九宫格的九点 / 那枚「重试圆盘」，`ui/lock/PinPad.kt`）。玻璃开着时它就是玻璃壳，关着时是不透明那一档 —— 三处不许各画一个圆 |
 | `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
 | `WindowSize` / `LocalWindowWidth` | **窗口宽度分档**的唯一来源（`ui/theme/WindowSize.kt`，两档：< 840 / ≥ 840）。页面不许自己写宽度比较 —— `LayoutGuardTest` 扫源码守着这条。⚠️ 分档只管**形态**（导航、阅读器对开、详情页两栏）；网格列数 / 列表分列 / 轮播张数按**可用宽度**自适应，别拿 `LocalWindowWidth` 去定尺寸 |

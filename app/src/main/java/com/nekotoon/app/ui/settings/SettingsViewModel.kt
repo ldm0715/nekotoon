@@ -113,7 +113,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val lockState: StateFlow<AppLockState> = container.lockStore.state
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLockState.Unknown)
 
-    /** 指纹快捷解锁的开关。 */
+    /** 生物识别快捷解锁的开关。 */
     val lockBiometric: StateFlow<Boolean> = container.lockStore.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -545,7 +545,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * 关闭启动密码。指纹开关一并清除（见 `LockStore.setCredential`）。
+     * 关闭启动密码。生物识别开关一并清除（见 `LockStore.setCredential`）。
      *
      * 不发提示：关掉之后本页的开关会翻回关闭态，那本身就是可见反馈。
      */

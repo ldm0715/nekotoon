@@ -31,7 +31,7 @@ import com.nekotoon.app.ui.theme.windowBackgroundArgb
 /**
  * ⚠️ 继承的是 `FragmentActivity` 而**不是** `ComponentActivity`，也不是 `AppCompatActivity`。
  *
- * 唯一的理由是启动密码的指纹解锁：`androidx.biometric.BiometricPrompt` 的构造函数
+ * 唯一的理由是启动密码的生物识别解锁：`androidx.biometric.BiometricPrompt` 的构造函数
  * 只接受 `FragmentActivity`，没有别的绕法。`FragmentActivity` 是 `ComponentActivity`
  * 的子类，所以 `setContent` / `enableEdgeToEdge` / `setRecentsScreenshotEnabled`
  * 全都照常；而 **appcompat 依旧没有引入**（`themes.xml` 那句「纯 Compose，

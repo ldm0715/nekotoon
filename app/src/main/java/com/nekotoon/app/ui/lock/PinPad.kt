@@ -98,7 +98,7 @@ private fun PinDotSlot(on: Boolean, color: Color) {
  * 圆点指示挤出去；而且各家 ROM 的「数字密码」键盘长相差别很大（有的带完成键、
  * 有的是九宫格），锁屏这种要求一眼认出的界面不该交给它。
  *
- * 键位是标准的 `1-9 / [空] 0 ⌫`，每个键是一枚 [LockDiscButton] —— 与那枚「重试指纹」
+ * 键位是标准的 `1-9 / [空] 0 ⌫`，每个键是一枚 [LockDiscButton] —— 与那枚「重试生物识别」
  * 同一个形态。
  *
  * ## 格**按两个方向里更紧的那个**平分，圆盘在格里居中
@@ -241,7 +241,7 @@ internal fun LockDisc(
     )
 }
 
-/** 圆盘上的按钮：数字键、以及那枚「重试指纹」。 */
+/** 圆盘上的按钮：数字键、以及那枚「重试生物识别」。 */
 @Composable
 internal fun LockDiscButton(
     onClick: () -> Unit,

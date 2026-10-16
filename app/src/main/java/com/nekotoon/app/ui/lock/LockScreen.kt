@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Lock
@@ -61,18 +63,21 @@ private enum class UnlockMode { BIOMETRIC, CREDENTIAL }
  * 这一屏本来就是「整屏居中一块内容」。宽度上限 [Sizes.LockContentWidth] 由分段控件、
  * 数字键盘、九宫格三处共用，它们不会各宽一截。
  *
- * ## 指纹和主凭据是**平级的两个选项**，可随时切换
+ * ## 生物识别和主凭据是**平级的两个选项**，可随时切换
  *
- * 同时设了指纹和密码时，顶上给一个分段控件让用户自己选走哪条 —— 不是
- * 「先弹指纹、失败了再退回密码」那种隐式顺序。两条路**任一通过就进**，
+ * 同时开了生物识别和密码时，顶上给一个分段控件让用户自己选走哪条 —— 不是
+ * 「先弹生物识别、失败了再退回密码」那种隐式顺序。两条路**任一通过就进**，
  * 不做两步验证：这是个「锁」，不是「二次确认」。
  *
  * 分段控件走全 App 唯一那条实现（`ui/common/SegmentedButton.kt` 的
  * `CapsuleSegmentedButton`），同设置页那几行。
  *
- * **默认停在指纹那一侧**（开了指纹时），用户点了分段控件才改。
+ * **默认停在生物识别那一侧**（开了它时），用户点了分段控件才改。
  *
- * 没有开指纹时这个控件整个不出现，只剩主凭据那一条路。
+ * 没有开生物识别时这个控件整个不出现，只剩主凭据那一条路。
+ *
+ * ⚠️ 称呼（指纹 / 人脸）取自 [BiometricUnlock.kind]，即**硬件特征**，
+ * 不代表实际用哪一种 —— 见那个枚举的说明。
  *
  * ## 没有「取消」出口
  *
@@ -98,17 +103,20 @@ fun LockScreen(
     val usePattern = credential.lockMethod == LockMethod.PATTERN
     val credentialLabel = if (usePattern) "手势" else "密码"
     // 记忆化：这里每次重组都会走到，而 `isAvailable()` 是一次到 BIOSERVICE 的 binder 调用。
-    // 让它跟着抖动的话，下面 `mode` 会跟着翻，指纹被反复弹出来。
+    // 让它跟着抖动的话，下面 `mode` 会跟着翻，生物识别弹窗被反复弹出来。
     // ⚠️ 两个 `val` 分开写 —— 塞进 `&&` 会变成**有条件调用 `remember`**。
     val biometricAvailable = remember(biometric) { biometric?.isAvailable() == true }
+    val biometricKind = remember(biometric) { biometric?.kind }
+    // 只在 `canUseBiometric` 时显示；那时 `kind` 必然非空，兜底只是为了让类型简单
+    val bioNoun = (biometricKind ?: BiometricKind.OTHER).noun
     val canUseBiometric = biometricEnabled && biometricAvailable
 
-    // 默认停在指纹那一边：开了指纹的人就是不想每次打字。
-    // 没开指纹时只能是主凭据，分段控件也随之隐藏。
+    // 默认停在生物识别那一边：开了它的人就是不想每次打字。
+    // 没开时只能是主凭据，分段控件也随之隐藏。
     //
     // ⚠️ `picked` 只记**用户显式**的点击，默认值靠上面两行派生出来，不落进 state。
     // 一次性采样（`remember { mutableStateOf(if (canUseBiometric) ...) }`）会把
-    // 「指纹开关还没读回来」的那一帧永久定死成密码，之后再也不会弹指纹。
+    // 「开关还没读回来」的那一帧永久定死成密码，之后再也不会弹。
     var picked by remember { mutableStateOf<UnlockMode?>(null) }
     val mode =
         if (picked == UnlockMode.CREDENTIAL || !canUseBiometric) UnlockMode.CREDENTIAL
@@ -122,7 +130,7 @@ fun LockScreen(
     // `content()` **之后**组合，因此这条回调比内容里那些后注册、优先级更高。
     BackHandler { onExit() }
 
-    /** 弹指纹。**必须等 Activity 到 RESUMED** —— 见下面那段注释。 */
+    /** 弹生物识别。**必须等 Activity 到 RESUMED** —— 见下面那段注释。 */
     suspend fun promptOrFail() {
         // `BiometricPrompt` 内部是个 Fragment：在冷启动那一帧（还在 onStart）
         // 就调 `authenticate` 会抛 `IllegalStateException`。
@@ -134,7 +142,7 @@ fun LockScreen(
         }
     }
 
-    // 进锁屏、或者切到指纹那一栏，就弹一次。
+    // 进锁屏、或者切到生物识别那一栏，就弹一次。
     LaunchedEffect(mode, canUseBiometric) {
         if (mode != UnlockMode.BIOMETRIC || !canUseBiometric) return@LaunchedEffect
         promptOrFail()
@@ -173,7 +181,7 @@ fun LockScreen(
             Spacer(Modifier.height(Spacing.md))
             Text(
                 text = when {
-                    mode == UnlockMode.BIOMETRIC -> "验证指纹以进入"
+                    mode == UnlockMode.BIOMETRIC -> "验证${bioNoun}以进入"
                     usePattern -> "绘制解锁手势"
                     else -> "输入启动密码"
                 },
@@ -187,7 +195,16 @@ fun LockScreen(
             if (canUseBiometric) {
                 CapsuleSegmentedButton(
                     options = listOf(
-                        SegmentOption("指纹", UnlockMode.BIOMETRIC, icon = Icons.Outlined.Fingerprint),
+                        SegmentOption(
+                            label = bioNoun,
+                            value = UnlockMode.BIOMETRIC,
+                            // 只有人脸硬件时才换图标；认不出的那种沿用指纹图形
+                            icon = if (biometricKind == BiometricKind.FACE) {
+                                Icons.Outlined.Face
+                            } else {
+                                Icons.Outlined.Fingerprint
+                            },
+                        ),
                         // 主凭据的文案有三种可能（密码 / 手势），图标跟着文案走 ——
                         // 「手势」对应九宫格连线，是个划过的弧线。
                         SegmentOption(
@@ -198,7 +215,7 @@ fun LockScreen(
                     ),
                     selectedValue = mode,
                     onOptionSelected = { next ->
-                        // 提示属于指纹那一路：切走就把它清掉，免得回头还挂着上一次的报错
+                        // 提示属于生物识别那一路：切走就把它清掉，免得回头还挂着上一次的报错
                         biometricHint = null
                         picked = next
                     },
@@ -222,7 +239,7 @@ fun LockScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
-                // 剩余次数只在主凭据那一边显示 —— 指纹失败是系统自己管的，
+                // 剩余次数只在主凭据那一边显示 —— 生物识别失败是系统自己管的，
                 // 和「密码错了几次」不是同一个计数器
                 if (mode == UnlockMode.CREDENTIAL && viewModel.attemptsLeft < MAX_ATTEMPTS) {
                     Text(
@@ -243,8 +260,12 @@ fun LockScreen(
                     scope.launch { promptOrFail() }
                 }) {
                     Icon(
-                        imageVector = Icons.Filled.Fingerprint,
-                        contentDescription = "重试指纹",
+                        imageVector = if (biometricKind == BiometricKind.FACE) {
+                            Icons.Filled.Face
+                        } else {
+                            Icons.Filled.Fingerprint
+                        },
+                        contentDescription = "重试$bioNoun",
                         tint = MaterialTheme.colorScheme.primary,
                         // 四档图标里最大的一档；这枚图形是那一格的唯一内容，24dp 撑不住
                         modifier = Modifier.size(Sizes.IconEmpty),

@@ -865,7 +865,7 @@ private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             current = (lockState as? AppLockState.On)?.credential,
             biometricEnabled = lockBiometric,
             biometric = biometric,
-            // ⚠️ 保存 / 关闭后**不弹回设置首页**：本页还有可做的事（设好密码接着开指纹、
+            // ⚠️ 保存 / 关闭后**不弹回设置首页**：本页还有可做的事（设好密码接着开生物识别、
             // 关掉之后重新开），要离开由用户按返回。落盘是异步的，画面由 `lockState` 回流刷新。
             onSave = { method, secret -> viewModel.setAppLock(method, secret) },
             onDisable = { viewModel.clearAppLock() },

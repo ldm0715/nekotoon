@@ -37,7 +37,7 @@ private const val LOCK_AFTER_MS = 60_000L
  *
  * ⚠️ 但**解锁过一次之后，重新上锁不许再把内容拆掉**。`AppNavHost` 一旦离开组合，
  * 它里面的 `rememberNavController` / `rememberPagerState` 和四个 tab 的滚动位置
- * 全部销毁 —— 表现就是「切出去超过 1 分钟回来，验完指纹发现自己回到了首页」，
+ * 全部销毁 —— 表现就是「切出去超过 1 分钟回来，验完生物识别发现自己回到了首页」，
  * 阅读进度、导航栈全没了。1 分钟宽限本来只是个防旁人的措施，不该有这种代价。
  *
  * 判据是 [LockViewModel.unlockedOnce]（本次进程解锁过），不是 `unlocked`：
@@ -108,12 +108,12 @@ fun AppLockGate(
                 // ⚠️ 盖住只是画面上的事，两个后果都得自己兜：
                 // 1. 下面那层还在画，而 `LockScreen` 自己不铺底 —— 不铺就会漏出来；
                 // 2. 命中测试照旧会落到底下那些按钮上 —— 必须消费掉 DOWN
-                //    （`LockScreen` 停在指纹那一栏时整屏几乎没有可点区域，尤其明显）。
+                //    （`LockScreen` 停在生物识别那一栏时整屏几乎没有可点区域，尤其明显）。
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.background)
                     .blockTouches(),
                 // ⚠️ 取快照里的那一份，**不要**另订阅 `lockStore.biometricEnabled`：
-                // 两条独立的异步读会让锁屏在指纹开关还没落地时先组合一次，
+                // 两条独立的异步读会让锁屏在生物识别开关还没落地时先组合一次，
                 // 那次采样会把默认解锁方式定死成密码。
                 biometric = biometric,
                 biometricEnabled = lockedOn.biometricEnabled,
