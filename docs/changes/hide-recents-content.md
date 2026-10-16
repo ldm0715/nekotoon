@@ -52,6 +52,10 @@ binder `IActivityClientController` → system server。
 这个 App 的用户有正当的截屏需求（分享、留档），为一张后台卡片付出「完全不能截图」的代价
 不划算。`setRecentsScreenshotEnabled` 只影响概览界面那一处，其余截图场景全部照常。
 
+> **2026-10-15 补充**：「不用」说的是**这一项**，仍然成立。后来另开了一个**默认关**的
+> 「禁止截屏」开关（`1e5a06b`，`SettingsStore.blockScreenshots`），`FLAG_SECURE` 只在那里用。
+> 下面 C / F 两组验收项按**默认态**读（开关关着）。
+
 ### API 33 以下**不做兜底**
 
 就上面那条：唯一的兜底手段是 `FLAG_SECURE`，副作用远大于收益。
