@@ -625,6 +625,19 @@
   所以退出不用拦返回键；代价是转场时长全压在那一头上，**动它之前先真机确认动画还在跑**。
   ⚠️ 浮层里必须走 `AlbumCover`（工作场合模式的门禁在里面），且要 `provides null` 包一层，
   否则那张会按「key 命中」把自己藏掉。
+- **设置行 → 二级页的形变**（`MorphContent.Page`，只挂在 `settings/{section}` 这一个目的地）：
+  那一行**原地撑大**成整页、页面同时淡入（`Motion.sectionExpand`）。⚠️ 与上面那条**形态不同** ——
+  飞的是**页面自己**：`Modifier.sectionMorph` 把页面**裁剪**进一个逐帧长大的窗口里；
+  封面 / 标签两条是在浮层里另画一个替身飞过去，**不碰目的地**。
+  - ⚠️⚠️ **读 `MorphFlight.rectNow()` 之前一律先看 `settled`。** 那条腿落定后**不出栈**
+    （返回时要用它的 `from` 把窗口缩回去），所以 `flight.key != null` 在整个停留期间都成立 ——
+    判据只有 `settled`。`MorphFlightOverlay` 一直有这条早退，`sectionMorph` 漏了：症状是
+    **旋转之后二级页被裁进旧方向那块矩形**（横竖来回切，页面只剩一角可见、其余露底色）。
+  - ⚠️ **窗口尺寸一变（旋转 / 自由窗口缩放），在飞的形变整个作废**（`AppNavHost` 里
+    `onSizeChanged` → `morphFlight.clear()`）：两端都是**屏幕绝对坐标的快照**，换了方向
+    就没有意义。⚠️ 判据别用 `LocalConfiguration` —— 屏幕宽只有 `WindowSize.kt` /
+    `ReaderPrefetch.kt` 能读（`LayoutGuardTest` 钉着），而且 `Configuration` 是原地改的，
+    拿它当 `LaunchedEffect` 的 key 未必认得出变化。
 - **其余二级页与阅读器共用同一套**：左滑进入、右滑退出，四个方向两两相反，
   位移 **1/4 屏**，曲线取 `MaterialTheme.motionScheme` 的
   `defaultSpatialSpec`（位移）/ `defaultEffectsSpec`（透明度）。

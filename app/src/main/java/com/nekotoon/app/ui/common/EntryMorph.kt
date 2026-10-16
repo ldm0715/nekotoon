@@ -447,7 +447,8 @@ fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifi
     //    下边缘收没收回根本看不出来，读起来是「上面有收回、下面没有」。
     //    参照实现 FlClash 也是先 `canvas.drawRect(rect, color)` 铺一层底再画孩子。
     .drawBehind {
-        if (flight.key != key) return@drawBehind
+        // ⚠️ `settled` 也要早退 —— 理由见下面 `drawWithContent` 里那段（同一个判据）。
+        if (flight.key != key || flight.settled) return@drawBehind
         val r = flight.rectNow()
         drawRect(
             color = fill,
@@ -469,7 +470,13 @@ fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifi
         alpha = flight.pageAlphaNow()
     }
     .drawWithContent {
-        if (flight.key != key) {
+        // ⚠️⚠️ **落定之后不再裁。** 落定意味着窗口已经长到整屏，再裁等于没裁；而 `rectNow()`
+        //    给的是**进页面那一刻**量下的整屏矩形 —— 屏幕一转（横竖切换）它就过期了，
+        //    页面会被整块裁进**旧方向**的那块矩形里，表现是二级页只剩一角可见、其余露底色
+        //    （真机报障：横竖来回切，设置页的二级页整个「画面隔离」）。
+        //    ⚠️ `MorphFlightOverlay` 早就有这条 `settled` 早退（落定后不再画替身），
+        //    **这一处漏了同一条** —— 两处本来就是同一个判据，别只留一处。
+        if (flight.key != key || flight.settled) {
             drawContent()
             return@drawWithContent
         }

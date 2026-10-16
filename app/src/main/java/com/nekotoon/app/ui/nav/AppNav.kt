@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
@@ -516,6 +517,18 @@ fun AppNavHost(
      */
     val morphFlight = remember { MorphFlight() }
 
+    // ⚠️ **窗口尺寸一变（旋转 / 自由窗口缩放），在飞的形变整个作废。**
+    //    形变的两端都是**屏幕绝对坐标的快照**（来源那一行的 `boundsInWindow`、落点的整屏矩形），
+    //    换了方向之后它们指向的位置已经不存在了 —— 留着会让返回时朝一个错的矩形收缩。
+    //    （落定之后**还继续被裁**那条更严重的症状，已在 `Modifier.sectionMorph` 里单独修掉。）
+    //
+    //    ⚠️ 量的是**布局出来的实际尺寸**，不是 `LocalConfiguration` 的屏幕宽：
+    //    后者是分档专用的（`LayoutGuardTest` 钉着），而且 `Configuration` 是原地改的，
+    //    拿它当 `LaunchedEffect` 的 key 未必认得出变化。
+    //    ⚠️ 上一次的尺寸存在**普通数组**里，不放 `mutableStateOf` —— 那会让每次布局都
+    //    多一趟重组；这里唯一该触发重组的写是 `clear()` 里那个 `token`。
+    val lastWindowSize = remember { intArrayOf(0, 0) }
+
     /**
      * 返回键。
      *
@@ -648,7 +661,16 @@ fun AppNavHost(
         //      内容才会从胶囊底下滚过去；那是液态玻璃的前提，见 `TabBar` 的 KDoc
         //   ③ NavHost（二级页）盖住底栏 —— 这样底栏是"沉到详情页下面"，
         //      而不是"从详情页上面滑过去"（后者会看到一条栏横穿详情页）
-        Box(modifier.fillMaxSize()) {
+        Box(
+            modifier.fillMaxSize().onSizeChanged { size ->
+                // 首次布局不算「变了」（上一笔是 0）—— 那时形变栈本来就空，判了也只是白 `clear()`。
+                val resized = lastWindowSize[0] != 0 &&
+                    (lastWindowSize[0] != size.width || lastWindowSize[1] != size.height)
+                lastWindowSize[0] = size.width
+                lastWindowSize[1] = size.height
+                if (resized) morphFlight.clear()
+            },
+        ) {
 
             Scaffold(
                 // ⚠️ **不在这里给导航栏让位。** 导航栏是**浮层**（与底栏一样，二级页压上来时
