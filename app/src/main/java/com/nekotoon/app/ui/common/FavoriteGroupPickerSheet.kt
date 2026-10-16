@@ -145,7 +145,6 @@ fun FavoriteGroupPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
     ) {
         Column(Modifier.fillMaxWidth()) {

@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.PrimaryButton
-import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -69,7 +68,6 @@ fun ThemeColorPickerSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
         // 与 SettingsOptionSheet 同一套：面板取页面底，卡片/色块才用更亮的表面
         containerColor = MaterialTheme.colorScheme.background,

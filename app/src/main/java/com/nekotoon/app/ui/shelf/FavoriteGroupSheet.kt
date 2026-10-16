@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.GroupFilter
-import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.common.GROUP_SEARCH_THRESHOLD
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupNameDialog
@@ -111,7 +110,6 @@ fun FavoriteGroupSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
     ) {
         Column(Modifier.fillMaxWidth()) {

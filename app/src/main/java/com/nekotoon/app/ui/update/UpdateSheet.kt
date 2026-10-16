@@ -33,7 +33,6 @@ import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.SHEET_PADDING
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.formatDate
-import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
@@ -84,7 +83,6 @@ fun UpdateSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
         // 同 SettingsOptionSheet：面板走页面底色，避免和卡片色撞在一起
         containerColor = MaterialTheme.colorScheme.background,

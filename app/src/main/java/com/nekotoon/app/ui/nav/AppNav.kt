@@ -608,17 +608,17 @@ fun AppNavHost(
         // 而底栏被滚动藏起来时它**纹丝不动**（列表底部仍留 76dp，只有滚到底才看得见）。
         // `currentState || targetState` 读作「因导航在场，或者正在离场」。
         // ⚠️ 宽屏走左侧导航栏、**没有底部浮层**，所以底部让位是 0（阅读器那 104dp 除外）。
-        // 导航栏的让位由内容区自己的 `padding(start = railSpace)` 完成，**不经这个
-        // CompositionLocal** —— 它是「浮层压在内容上的高度」，而导航栏是**布局占位**。
+        // 导航栏占的是**宽度**，走 `LocalContentStartInset`，**不经这个 CompositionLocal**
+        // —— 这个只管「浮层压在内容上的高度」。
         LocalBottomBarOverlap provides when {
             wide -> if (currentRoute == Routes.READER) Sizes.ReaderChromeOverlap else 0.dp
             tabBarNavState.currentState || tabBarNavState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
             else -> 0.dp
         },
-        // 宽屏下左侧导航栏占掉的宽度。`Scaffold`（tab 层）与 `NavHost`（二级页）各自加一条
-        // `padding(start = railSpace)`，两边的内容区才对得齐；`SettingsRowShell` 也读它
-        // 来算整页形变的落点。
+        // 宽屏下左侧导航栏占掉的宽度。⚠️ 它是 `contentFrame` 的**下限**，不是居中基准 ——
+        // 内容居中于**整屏**，只在窗口窄到「居中会钻进导航栏底下」时才被它顶开。
+        // 理由见 `contentFrame` 的说明（按剩余区居中会让内容整体右偏半个栏宽）。
         LocalContentStartInset provides railSpace,
         // 空态里那颗「去首页逛逛」。**两件事都要做，缺一不可**，同 `onBackToHome`：
         //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
@@ -651,10 +651,12 @@ fun AppNavHost(
         Box(modifier.fillMaxSize()) {
 
             Scaffold(
-                // 宽屏下内容区整体右移，给左侧导航栏让位。⚠️ 用 `padding` 而不是把
-                // 导航栏放进 `Row`：导航栏是**浮层**（与底栏一样），二级页压上来时
-                // 由 `NavHost` 一并盖住 —— 两者行为才一致。
-                modifier = Modifier.fillMaxSize().padding(start = railSpace),
+                // ⚠️ **不在这里给导航栏让位。** 导航栏是**浮层**（与底栏一样，二级页压上来时
+                // 由 `NavHost` 一并盖住），不是与内容平级的布局列 —— 让位改由下面 pager 上
+                // 那条 `contentFrame(startInset = …)` 完成：它只把内容推开，**不动居中基准**
+                // （基准永远是整屏，见 `contentFrame`）。原先在这加 `padding` 会把整块内容
+                // 连同居中基准一起右移半个栏宽。
+                modifier = Modifier.fillMaxSize(),
                 // ⚠️ `bottomBar` 槽**故意留空**：底栏改成了下面那个浮层。
                 // 槽里放东西的话 `Scaffold` 会把 pager 顶上来，内容就滚不到胶囊底下了。
                 // 留空之后 `inner.bottom` = 导航栏 inset，页面再各自加 `LocalBottomBarOverlap`。
@@ -684,9 +686,9 @@ fun AppNavHost(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(inner)
-                            // 宽屏下内容限宽居中；窄屏无操作。包在**这一层**，
-                            // 四个 tab 页一次覆盖 —— 各页自己不用管。
-                            .contentFrame()
+                            // 宽屏下内容限宽、居中于**整屏**并让开左侧导航栏；窄屏无操作。
+                            // 包在**这一层**，四个 tab 页一次覆盖 —— 各页自己不用管。
+                            .contentFrame(startInset = LocalContentStartInset.current)
                             // 底栏「随滚动收起」的采样点。挂**这一层**是因为四个 tab 页的
                             // 纵向滚动容器全是它的后代，挂一次收全，不必挨个页面接。
                             // ⚠️ 条件性地**加修饰符**（`ui-design.md` §五第 2 条）：开关关着时
@@ -1096,10 +1098,9 @@ fun AppNavHost(
                 notify = notifier,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    // ⚠️ 宽屏下让开左侧导航栏：`align(BottomCenter)` 是相对**根 Box**
-                    //    （整屏）居中的，不加这一条，提示条会比它下面的内容区偏左半个栏宽。
-                    //    与弹层的 `Modifier.sheetAlign()` 是同一件事。
-                    .padding(start = LocalContentStartInset.current)
+                    // ⚠️ **不给导航栏留让位。** `align(BottomCenter)` 是相对**根 Box**
+                    //    （整屏）居中的，而内容现在也居中于整屏（见 `contentFrame`）——
+                    //    两者天然对齐。再补一条左内边距反而会把提示条推得比内容偏右半个栏宽。
                     .navigationBarsPadding()
                     .padding(Spacing.lg)
                     .padding(bottom = LocalBottomBarOverlap.current),

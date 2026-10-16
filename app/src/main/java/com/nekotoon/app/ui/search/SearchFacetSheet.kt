@@ -7,7 +7,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.GroupSelectRow
@@ -47,7 +46,6 @@ fun SearchFacetSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
     ) {
         Column(Modifier.fillMaxWidth()) {

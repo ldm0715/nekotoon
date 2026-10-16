@@ -20,7 +20,6 @@ import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsRowShell
 import com.nekotoon.app.ui.common.settingsCardPosition
-import com.nekotoon.app.ui.common.sheetAlign
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -56,7 +55,6 @@ internal fun ShareSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = Modifier.sheetAlign(),
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
