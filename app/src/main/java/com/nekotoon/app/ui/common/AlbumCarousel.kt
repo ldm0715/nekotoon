@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.common
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -89,6 +90,16 @@ private const val LOOP_SETS = 1000
  * [SIDE_SCALE_DROP]）。松手吸附回正中（回弹走 [Motion.Spatial]），每次**吸附到位**震一下，
  * 首尾无限循环。
  *
+ * ## 行宽 = 内容宽 − 2 × 页边距 ★
+ *
+ * ⚠️ 轮播**自己收进页面边距**（[Spacing.lg]），**不通栏**。调用方不要再左右留边 ——
+ * 组件内部已经加了，外面再加就是两份。
+ *
+ * 通栏那套是为了让窥视露到**屏幕**边缘。但宽屏下内容列被限宽居中、两侧本来就有留白，
+ * 行缘根本不是屏幕边缘 —— 通栏在那里只是让它比同页其他块宽出两个页边距
+ * （真机报障：首页那条比搜索框还宽、详情页「热门推荐」也顶出去）。
+ * 收进之后两端卡片切在那条 16dp 竖线上，与搜索框逐像素对齐。
+ *
  * ## 为什么不用实时高斯模糊
  *
  * 侧卡的「后退感」靠缩放 + 遮罩表达，不叠 `blur`。模糊要离屏缓冲，滚动时每帧重建，
@@ -130,7 +141,14 @@ fun AlbumCarousel(
         // 我们这一层只吃它没吃掉的（滚到边界、或落在没有可滚子节点的位置）。
         // 挂在父节点上「子级先」这件事才是结构上成立的，不靠修饰符顺序推断。
         // KDoc 与那条「绝不改成每帧无条件 consume」的警告见 [isolateHorizontalScroll]。
-        modifier = modifier.fillMaxWidth().isolateHorizontalScroll(),
+        // ⚠️ 顺序：`isolateHorizontalScroll` 在 `padding` **之前** —— 手势区域要盖住整行
+        //    （含两侧那条页边距），否则在页边距上横滑会落到页面自己的 tab 切换上。
+        // ⚠️ `padding` 在**这一层**：`maxWidth` 因此已经扣掉了页边距，下面那两档算式
+        //    量到的就是「卡片真正能用的行宽」。理由见类头「行宽」那节。
+        modifier = modifier
+            .fillMaxWidth()
+            .isolateHorizontalScroll()
+            .padding(horizontal = Spacing.lg),
     ) {
         // 卡片宽 = 行宽 − 2 × peek。**窄屏按比例、宽屏按张数** —— 两档的算法不同。
         //
