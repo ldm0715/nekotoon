@@ -1,6 +1,15 @@
 package com.nekotoon.app.data.api.dto
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * 所有接口的统一信封。
@@ -52,11 +61,40 @@ data class AlbumListData(
      * ⚠️ 线上字段就是 camelCase `nextCursor`，不要按本文件其余字段的习惯改成 snake_case。
      */
     val nextCursor: Long = 0,
-    /** `user_albums` 是否已到末页。 */
+    /**
+     * 是否已到末页。
+     *
+     * ⚠️ **同一个字段在不同接口里形状不同**：`ranking` 的推荐位给整数 `"ended":1`，
+     * `user_albums` 给布尔 `"ended":false`。按单一类型建模会让整个响应解析失败。
+     * 用 [FlexibleBooleanSerializer] 两种都吃。
+     */
+    @Serializable(with = FlexibleBooleanSerializer::class)
     val ended: Boolean = false,
     /** `user_albums` 的投稿者信息；其余接口不返回。 */
     val user: UserBrief? = null,
 )
+
+/**
+ * 接受 `true` / `false` 与 `1` / `0` 两种写法的布尔。
+ *
+ * 只服务 [AlbumListData.ended] —— 那个字段在不同 action 里形状不一致。
+ */
+internal object FlexibleBooleanSerializer : KSerializer<Boolean> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("FlexibleBoolean", PrimitiveKind.BOOLEAN)
+
+    override fun deserialize(decoder: Decoder): Boolean {
+        val json = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        return when (val element = json.decodeJsonElement()) {
+            is JsonPrimitive ->
+                element.booleanOrNull ?: (element.intOrNull?.let { it != 0 } ?: false)
+
+            else -> false
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Boolean) = encoder.encodeBoolean(value)
+}
 
 @Serializable
 data class SuggestData(

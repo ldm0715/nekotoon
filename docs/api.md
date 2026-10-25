@@ -769,13 +769,13 @@ act=ranking&pool=200&limit=12&rand={随机值}       ← 注意：不带 type
 | `limit` | `12` | 抽样条数 |
 | `rand` | 变量 | 随机化。**语义未确证**：种子 / 偏移 / 开关真值都有可能 |
 
-> ⚠️ **这一条没有实测过**（其余内容都有实盘验证）。来源是官方 APK 反编译产物里
-> `api('ranking', {rand, pool: 200, limit: 12})` 这一处调用形态；`pool` 和 `rand`
-> **在全包里各自只出现这一次**，不是通用排行榜代码，所以判定它是给某个「推荐位」专用的。
-> 详情页那条轨道具体传什么值没能追到（要在寄存器分配过的产物里做数据流分析）。
+> **2026-10-25 真机验证**：详情页「热门推荐」可以匿名拉取，`rand` / `pool=200` /
+> `limit=12` / `cate_id` 均被接受。响应里额外带 `"nextCursor":0,"ended":1` ——
+> ⚠️ 这里的 `ended` 是**整数 0/1**，而 `user_albums` 那边是布尔 `false`，两处形状不同。
 >
-> 按 `cate_id` / `kw` 两次前科，服务端**静默忽略未知参数** —— 最坏情况是退化成一份普通榜单，
-> 不报错也不返回空。
+> `rand` 的真实语义仍**未确证**（种子 / 偏移 / 开关真值都有可能）。来源是官方 APK
+> 反编译产物里 `api('ranking', {rand, pool: 200, limit: 12})` 这一处调用形态；
+> `pool` 和 `rand` **在全包里各自只出现这一次**，不是通用排行榜代码。
 
 **`act=category_tree`** — 分类树：
 
@@ -824,8 +824,32 @@ api('user_albums', params);
 | `limit` | 条数 |
 | `cursor` | **翻页游标**。⚠️ 这个接口**不是 `page` 翻页**，是 cursor —— 首页不传 |
 
-响应与 `albums` 同族（`{code, data: {list, …}}`）。分页字段里应有 `cursor` / `has_more`，
-本项目没用到，未建模。
+响应（**2026-10-25 真机验证**，匿名可调）：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "user": {
+      "id": 3,
+      "name": "飞鸟",
+      "avatar": "userpic/b0794f25422e2034d981c0b05f6956a1.jpg",
+      "tougao": 164286          // 投稿总数
+    },
+    "list": [ /* 作品卡，字段同 §2.10.5 的 albums；额外带 is_series / series_status / sort_time */ ],
+    "nextCursor": 398645,       // 数字；首页为 0
+    "ended": false              // ⚠️ 本接口是布尔，ranking 那边是整数 0/1，见下
+  }
+}
+```
+
+实测要点：
+
+- `limit=24` 可显式传；首页**不带** `cursor`，之后传上一条的 `nextCursor`，直到 `ended`。
+- `avatar` 是**相对路径**，官方 detail 映射器的规则是拼在当前 **API base** 后面
+  （`http…` 原样、`//` 补 `https:`、`/` 开头直接拼），**不走 `domains.img`**。
+- ⚠️ **`ended` 跨接口形状不一致**：本接口给 `false`，`ranking` 的推荐位给 `1`。
+  客户端必须两种都吃，按单一类型建模会让整个响应解码失败。
 
 > ⚠️ **这个接口不要用来做「同作者作品」，两个原因：**
 >
@@ -1040,9 +1064,12 @@ http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-
 
 > **来源**：官方 OTA 下发的 JS bundle（manifest `id=c7b01dbb-b050-4096-8bf2-3aa22a16ed85`，
 > `createdAt` 2026-10-23T15:32:42Z）。**APK 内置的 1.2.4 bundle 里没有这些 action / 字段** ——
-> 它们是近期通过 OTA 下发的。以下契约全部来自反编译，**未发请求验证**。
+> 它们是近期通过 OTA 下发的。
+>
+> **2026-10-25 真机验证**：`also_read` / `tag_rec` / `user_albums` 已通（匿名可调）。
+> 其余（`chapters` / `read_mark` / `paged` / 搜索 facets）**仍未发请求验证**。
 
-#### 2.12.1 `act=also_read` / `act=tag_rec` — 详情页两个新推荐
+#### 2.12.1 `act=also_read` / `act=tag_rec` — 详情页两个新推荐（2026-10-25 已验证）
 
 ```
 GET {base}/?ctl=api&act=also_read&aid=<aid>&limit=<n>
