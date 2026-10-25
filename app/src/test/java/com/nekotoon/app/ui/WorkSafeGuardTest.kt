@@ -35,11 +35,14 @@ class WorkSafeGuardTest {
      * - `ReaderPageImage.kt` —— **整页图**的唯一入口（阅读器的 `PageImage` 和
      *   详情页预览九宫格都走它）。它不是封面（页图本来就没有标题），
      *   但带域名降级链，和封面不是一回事
+     * - `UserAvatar.kt` —— 用户头像。不是作品封面（没有 3:4 / 角标 / 标题），
+     *   但它**照样走 `workSafeImageModel`**：头像本身可能就是一张作品图，
+     *   隐蔽 / 不出图两档不能在头像这里开一个口子
      *
      * 新增展示图片的组件时**不要往这里加名字** —— 先想清楚能不能复用上面两个。
      * 这个白名单每次变长都应该是一次经过思考的例外。
      */
-    private val asyncImageAllowed = setOf("AlbumCover.kt", "ReaderPageImage.kt")
+    private val asyncImageAllowed = setOf("AlbumCover.kt", "ReaderPageImage.kt", "UserAvatar.kt")
 
     /**
      * 会被当成「作品实体」的接收者名。标题规则和简介规则共用这一张名单。

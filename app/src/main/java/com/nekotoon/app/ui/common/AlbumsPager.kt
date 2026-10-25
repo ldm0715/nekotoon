@@ -40,10 +40,80 @@ data class AlbumsPageState(
 )
 
 /**
- * 相册列表分页。首页 / 分类 / 搜索 / 排行榜共用，区别只在 [loader]。
+ * 一页数据从哪来。页码分页（`albums` / `search` / `ranking`）与 cursor 分页
+ * （`user_albums`）只在「下一页怎么取」和「还有没有」两处不同 ——
+ * 状态机、去重、换条件作废旧请求这些仍然是同一份，由 [AlbumsPager] 管。
+ */
+interface AlbumsSource {
+    /** 取下一页。[page] 只对页码分页有意义。 */
+    suspend fun load(page: Int): AlbumListData
+
+    /** 这一页之后还有没有下一页。 */
+    fun hasMore(data: AlbumListData, page: Int): Boolean
+
+    /** 从头再来（换条件 / 下拉刷新）时重置内部游标。 */
+    fun reset() = Unit
+}
+
+/** 页码分页。 */
+private class PageAlbumsSource(
+    private val loader: suspend (page: Int) -> AlbumListData,
+) : AlbumsSource {
+
+    override suspend fun load(page: Int): AlbumListData = loader(page)
+
+    /**
+     * 不同 action 给的「还有没有下一页」线索不一样：
+     * - `albums` 给 `pages`（总页数）
+     * - `search` 给 `count`（总条数），没有 `pages`
+     * - `ranking` 两者都不给，只能看这页是不是非空
+     */
+    override fun hasMore(data: AlbumListData, page: Int): Boolean = when {
+        data.pages != null -> page < data.pages
+        data.count != null -> data.list.isNotEmpty() && data.list.size * page < data.count
+        else -> data.list.isNotEmpty()
+    }
+}
+
+/**
+ * cursor 分页（`act=user_albums`）。游标在内部滚动，不接受页码。
+ *
+ * 到底的判据是 `ended` 或游标归零 —— 只认其中一个的话，服务端少给一个字段就会
+ * 一直用同一个游标重复拉同一页。
+ *
+ * ⚠️ 重置要带版本号：换条件时那次还在飞的旧请求回来后，**不能再把游标写回去**，
+ * 否则新条件下的第一页会从旧游标之后开始。
+ */
+class CursorAlbumsSource(
+    private val loader: suspend (cursor: Long?) -> AlbumListData,
+) : AlbumsSource {
+
+    private var cursor: Long? = null
+    private var generation = 0
+
+    override suspend fun load(page: Int): AlbumListData {
+        val gen = generation
+        val data = loader(cursor)
+        if (gen == generation) {
+            cursor = data.nextCursor.takeIf { !data.ended && it > 0 }
+        }
+        return data
+    }
+
+    override fun hasMore(data: AlbumListData, page: Int): Boolean =
+        !data.ended && data.nextCursor > 0 && data.list.isNotEmpty()
+
+    override fun reset() {
+        generation++
+        cursor = null
+    }
+}
+
+/**
+ * 相册列表分页。首页 / 分类 / 搜索 / 排行榜共用，区别只在 [AlbumsSource]。
  *
  * 故意**不是 ViewModel** —— 它被各个页面的 ViewModel 持有并复用其 `viewModelScope`。
- * [loader] 内部直接读当前条件（分类 id / 关键词），所以换条件后下一次加载自然是新条件。
+ * [AlbumsSource] 内部直接读当前条件（分类 id / 关键词），所以换条件后下一次加载自然是新条件。
  *
  * ## ⚠️ 换条件用「版本号作废旧请求」，不能用「有请求在飞就 return」
  *
@@ -59,8 +129,12 @@ data class AlbumsPageState(
  */
 class AlbumsPager(
     private val scope: CoroutineScope,
-    private val loader: suspend (page: Int) -> AlbumListData,
+    private val source: AlbumsSource,
 ) {
+
+    /** 页码分页的写法。四个老调用点都用这个，不必知道 [AlbumsSource] 的存在。 */
+    constructor(scope: CoroutineScope, loader: suspend (page: Int) -> AlbumListData) :
+        this(scope, PageAlbumsSource(loader))
 
     private val _state = MutableStateFlow(AlbumsPageState())
     val state: StateFlow<AlbumsPageState> = _state.asStateFlow()
@@ -70,18 +144,6 @@ class AlbumsPager(
 
     /** 首页面的请求任务，换条件时取消掉，省掉一次没意义的请求。 */
     private var firstPageJob: Job? = null
-
-    /**
-     * 不同 action 给的「还有没有下一页」线索不一样：
-     * - `albums` 给 `pages`（总页数）
-     * - `search` 给 `count`（总条数），没有 `pages`
-     * - `ranking` 两者都不给，只能看这页是不是非空
-     */
-    private fun computeHasMore(data: AlbumListData, page: Int): Boolean = when {
-        data.pages != null -> page < data.pages
-        data.count != null -> data.list.isNotEmpty() && data.list.size * page < data.count
-        else -> data.list.isNotEmpty()
-    }
 
     /**
      * 合并两段结果，**按 id 去重**。
@@ -104,7 +166,7 @@ class AlbumsPager(
     private fun load(page: Int, gen: Int) {
         val job = scope.launch {
             try {
-                val data = loader(page)
+                val data = source.load(page)
                 if (gen != generation) return@launch
                 _state.update { prev ->
                     prev.copy(
@@ -114,7 +176,7 @@ class AlbumsPager(
                             data.list,
                         ),
                         page = page,
-                        hasMore = computeHasMore(data, page),
+                        hasMore = source.hasMore(data, page),
                         loading = false,
                         loadedOnce = true,
                     )
@@ -136,6 +198,7 @@ class AlbumsPager(
     fun refresh() {
         firstPageJob?.cancel()
         generation++
+        source.reset()
         _state.value = AlbumsPageState(loading = true, entryBatch = _state.value.entryBatch + 1)
         load(1, generation)
     }
@@ -152,17 +215,18 @@ class AlbumsPager(
         if (s.loading || s.refreshing) return
         firstPageJob?.cancel()
         generation++
+        source.reset()
         val gen = generation
         _state.update { it.copy(refreshing = true, error = null) }
         firstPageJob = scope.launch {
             try {
-                val data = loader(1)
+                val data = source.load(1)
                 if (gen != generation) return@launch
                 // 整个换掉：refreshing 顺便归位，页码回到 1
                 _state.value = AlbumsPageState(
                     albums = mergeDistinct(emptyList(), data.list),
                     page = 1,
-                    hasMore = computeHasMore(data, 1),
+                    hasMore = source.hasMore(data, 1),
                     loadedOnce = true,
                     entryBatch = s.entryBatch + 1,
                 )

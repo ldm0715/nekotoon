@@ -40,6 +40,17 @@ data class AlbumBrief(
     val rank: Int? = null,
 )
 
+/** `user_albums` 响应里的投稿者信息。 */
+@Serializable
+data class UserBrief(
+    val id: Long = 0,
+    val name: String = "",
+    /** 相对路径（`userpic/…`），展示前要经 `resolveApiAsset` 补成绝对 URL。 */
+    val avatar: String = "",
+    /** 投稿总数。 */
+    val tougao: Int = 0,
+)
+
 /** `act=detail&aid=` 的 `data`。 */
 @Serializable
 data class AlbumDetail(

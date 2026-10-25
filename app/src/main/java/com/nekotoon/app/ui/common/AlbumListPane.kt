@@ -15,6 +15,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 
 /**
  * 分页相册列表的统一三态（加载中 / 出错 / 有内容）+ **下拉刷新**，
@@ -146,8 +147,25 @@ fun AlbumListPane(
         if (topConnection == null) Modifier else Modifier.nestedScroll(topConnection.nestedScroll)
     // 位置上报：**只有当前生效的那个 state 算数**（网格 / 列表各有一套，另一个没在用、
     // 永远停在 0，读了会把「不在顶部」误报成「在顶部」）。
+    //
+    // ⚠️ **换视图时，新流的第一条可能是假的「在顶部」**：刚切过去的那一刻，
+    // 新用的那个 state 还没被下面的对齐 effect 挪到目标位置，读出来是 0 ——
+    // 照发的话就是一次假的「到顶」，收起态的表头会突然展开（首页与投稿者页都踩过）。
+    //
+    // 判据不能只看「是不是重新启动」：原来那个 state 本来就在顶部时，
+    // 这一声是对的（列表确实在顶），不该丢。所以只有「换之前不在顶部」才丢第一条。
+    val topSettled = remember { mutableStateOf(false) }
     LaunchedEffect(topConnection, viewMode) {
         if (topConnection == null) return@LaunchedEffect
+        val oldAtTop = when (viewMode) {
+            AlbumViewMode.GRID ->
+                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+
+            AlbumViewMode.LIST ->
+                gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+        }
+        val dropFirst = topSettled.value && !oldAtTop
+        topSettled.value = true
         snapshotFlow {
             when (viewMode) {
                 AlbumViewMode.GRID ->
@@ -156,7 +174,9 @@ fun AlbumListPane(
                 AlbumViewMode.LIST ->
                     listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             }
-        }.distinctUntilChanged().collect(topConnection.onAtTop)
+        }.distinctUntilChanged()
+            .let { flow -> if (dropFirst) flow.drop(1) else flow }
+            .collect(topConnection.onAtTop)
     }
 
     // index 近似对齐，不是像素级还原 —— 理由见文件头。
@@ -225,6 +245,8 @@ fun AlbumListPane(
                 state = listState,
                 modifier = listModifier,
                 onLoadMore = onLoadMore,
+                // 每加载完一页再评估一次「是不是还在底部」—— 见 AlbumGrid 的 loadMoreKey
+                loadMoreKey = page.page,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 metaOf = metaOf,
                 onAddDownload = onAddDownload,
@@ -240,6 +262,8 @@ fun AlbumListPane(
                 state = gridState,
                 modifier = listModifier,
                 onLoadMore = onLoadMore,
+                // 每加载完一页再评估一次「是不是还在底部」—— 见 AlbumGrid 的 loadMoreKey
+                loadMoreKey = page.page,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 entryBatch = page.entryBatch,
             )

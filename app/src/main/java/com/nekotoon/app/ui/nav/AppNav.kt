@@ -125,6 +125,8 @@ import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.update.UpdateSheet
 import com.nekotoon.app.ui.update.UpdateUiState
 import com.nekotoon.app.ui.update.UpdateViewModel
+import com.nekotoon.app.ui.uploader.UploaderScreen
+import com.nekotoon.app.ui.uploader.UploaderViewModel
 import com.nekotoon.app.ui.shelf.SHELF_CACHED_TAB
 import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
@@ -155,8 +157,8 @@ object Routes {
      */
     const val SHELL = "shell"
 
-    // 二级页 —— 带返回，不显示底栏。⚠️ 以下三个都是 **pattern**，不能直接
-    // 交给 `navigate()`，一律走 [detail] / [reader] / [search] 那几个 builder。
+    // 二级页 —— 带返回，不显示底栏。⚠️ 以下几条都是 **pattern**，不能直接
+    // 交给 `navigate()`，一律走 [detail] / [reader] / [search] / [uploader] 那几个 builder。
     /**
      * ⚠️ 它的 `{kw}` 是占位符。直接 `navigate(SEARCH)` 会让 kw 取到字面量 `"{kw}"`，
      * 覆盖掉下面 `navArgument` 的空串默认值，搜索页于是带着这个词自动搜一把。
@@ -165,6 +167,7 @@ object Routes {
     const val SEARCH = "search?kw={kw}"
     const val DETAIL = "detail/{aid}"
     const val READER = "reader/{aid}?page={page}"
+    const val UPLOADER = "uploader/{uid}?name={name}"
 
     /**
      * 设置的二级页。`{section}` 是 [com.nekotoon.app.ui.settings.SettingsSection.id]。
@@ -211,10 +214,21 @@ object Routes {
     fun search(kw: String? = null) =
         if (kw.isNullOrBlank()) "search" else "search?kw=${Uri.encode(kw)}"
 
+    /**
+     * 投稿者的作品页。
+     *
+     * [name] 只为了顶栏**第一帧**就能显示 —— 接口要等第一页回来才知道是谁。
+     * 与控制符 / `/` 同名的名字必须编码，理由同 [search]。
+     */
+    fun uploader(uid: Long, name: String) =
+        if (name.isBlank()) "uploader/$uid" else "uploader/$uid?name=${Uri.encode(name)}"
+
     const val ARG_AID = "aid"
     const val ARG_PAGE = "page"
     const val ARG_SECTION = "section"
     const val ARG_KW = "kw"
+    const val ARG_UID = "uid"
+    const val ARG_NAME = "name"
 
     /** [ARG_PAGE] 的默认值，表示「没有指定起始页」。页下标从 0 起，所以负数可以当哨兵。 */
     const val NO_START_PAGE = -1
@@ -921,6 +935,31 @@ fun AppNavHost(
                         // 点「热门推荐」= 进那本的详情页。同样 push 而不是 popUpTo ——
                         // 系统返回键应该回到刚才那本，而不是直接弹回列表。
                         // 会一路叠上去，但每层都是用户主动点的，返回键逐层退正好。
+                        onAlbumClick = { album -> navController.navigate(Routes.detail(album.id)) },
+                        onUploaderClick = { uid, name ->
+                            navController.navigate(Routes.uploader(uid, name))
+                        },
+                    )
+                }
+
+                composable(
+                    route = Routes.UPLOADER,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_UID) { type = NavType.LongType },
+                        navArgument(Routes.ARG_NAME) {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val uid = entry.arguments?.getLong(Routes.ARG_UID) ?: return@composable
+                    UploaderScreen(
+                        viewModel = viewModel(factory = UploaderViewModel.factory(container, uid)),
+                        name = entry.arguments?.getString(Routes.ARG_NAME).orEmpty(),
+                        imgDomains = imgDomains,
+                        modifier = Modifier.pageChrome(),
+                        onBack = { navController.popBackStack() },
+                        // 普通 push：返回键回到投稿者页，再退一步才是详情。
                         onAlbumClick = { album -> navController.navigate(Routes.detail(album.id)) },
                     )
                 }

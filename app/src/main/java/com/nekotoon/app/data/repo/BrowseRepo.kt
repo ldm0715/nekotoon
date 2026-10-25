@@ -16,6 +16,9 @@ import kotlin.random.Random
 /** 官方包里「热门推荐」的池子大小。**取值来自反编译产物，未经真机实锤**，见 [BrowseRepo.recommend]。 */
 private const val RECOMMEND_POOL = 200
 
+/** `user_albums` 每页条数。官方客户端不传时默认 24（反编译产物），这里显式传同一个值。 */
+internal const val USER_ALBUMS_LIMIT = 24
+
 /**
  * 详情页每块推荐**最多**画几张。三块（看过这本的人也看了 / 相似标签推荐 / 热门推荐）
  * 共用这一个值 —— 新接口的客户端默认值也是 12。
@@ -167,6 +170,41 @@ class BrowseRepo(
     suspend fun tagRec(aid: Long): List<AlbumBrief> = lines.withLine { base ->
         service.tagRec(apiUrl(base, "tag_rec", relatedRecommendQuery(aid))).unwrap().list
     }
+
+    /**
+     * 某个投稿者的作品。**cursor 分页**：首页传 `null`，之后传上一页响应的
+     * [AlbumListData.nextCursor]。
+     *
+     * ⚠️ `uid` 是**投稿者**（常是汉化组 / 搬运号），不是原作者 —— 本站没有原作者维度。
+     * 匿名能否调用**未实测**：只验证过这个 action 存在（用不存在的 action 做对照时不返回 404）。
+     */
+    suspend fun userAlbums(uid: Long, cursor: Long?): AlbumListData = lines.withLine { base ->
+        service.userAlbums(apiUrl(base, "user_albums", userAlbumsQuery(uid, cursor))).unwrap()
+            .let { data ->
+                // 头像和封面不是一回事：它是 API 域名下的相对路径（`userpic/…`），
+                // 不走 `domains.img`。规则照官方 detail 映射器，见 resolveApiAsset。
+                data.copy(user = data.user?.let { user ->
+                    user.copy(avatar = resolveApiAsset(base, user.avatar))
+                })
+            }
+    }
+}
+
+/**
+ * 把 API 返回的相对资源路径补成绝对 URL。规则照官方 detail 映射器：
+ * `http…` 原样、`//` 补 `https:`、`/` 开头直接拼 base、其余 `base + "/" + path`。
+ *
+ * 目前只用于投稿者头像（`userpic/…`）—— 封面走的是另一套 `ImageHostMapper`。
+ */
+internal fun resolveApiAsset(base: String, path: String): String {
+    if (path.isBlank()) return ""
+    val root = base.trimEnd('/')
+    return when {
+        path.startsWith("http://") || path.startsWith("https://") -> path
+        path.startsWith("//") -> "https:$path"
+        path.startsWith("/") -> root + path
+        else -> "$root/$path"
+    }
 }
 
 /**
@@ -192,6 +230,17 @@ internal fun relatedRecommendQuery(aid: Long): Map<String, String> = mapOf(
     "aid" to aid.toString(),
     "limit" to RECOMMEND_LIMIT.toString(),
 )
+
+/**
+ * [BrowseRepo.userAlbums] 的查询参数。`cursor` 为 null / 0 时不带 —— 首页本来就不带。
+ *
+ * 独立成函数为了 `ApiUrlsTest` 能钉住真实的那个 map，理由同 [recommendQuery]。
+ */
+internal fun userAlbumsQuery(uid: Long, cursor: Long?): Map<String, String> = buildMap {
+    put("uid", uid.toString())
+    if (cursor != null && cursor > 0) put("cursor", cursor.toString())
+    put("limit", USER_ALBUMS_LIMIT.toString())
+}
 
 /** 详情。 */
 class DetailRepo(

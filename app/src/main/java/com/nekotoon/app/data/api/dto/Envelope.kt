@@ -47,6 +47,15 @@ data class AlbumListData(
     val has_more: Int? = null,
     /** ⚠️ 误导性字段：`search` 恒返回空串，**不代表查询词**。查询词在请求参数 `kw` 里。 */
     val q: String? = null,
+    /**
+     * `user_albums` 的下一页游标；其余接口不返回。
+     * ⚠️ 线上字段就是 camelCase `nextCursor`，不要按本文件其余字段的习惯改成 snake_case。
+     */
+    val nextCursor: Long = 0,
+    /** `user_albums` 是否已到末页。 */
+    val ended: Boolean = false,
+    /** `user_albums` 的投稿者信息；其余接口不返回。 */
+    val user: UserBrief? = null,
 )
 
 @Serializable

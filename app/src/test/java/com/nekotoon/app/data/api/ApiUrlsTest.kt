@@ -2,6 +2,7 @@ package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.repo.recommendQuery
 import com.nekotoon.app.data.repo.relatedRecommendQuery
+import com.nekotoon.app.data.repo.userAlbumsQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,6 +71,27 @@ class ApiUrlsTest {
         assertTrue("必须带 aid", url.contains("aid=385414"))
         assertTrue("必须带 limit=12", url.contains("limit=12"))
         assertFalse("不能带 cate_id", url.contains("cate_id"))
+    }
+
+    @Test
+    fun `投稿者列表首页带 uid 和 limit 不带 cursor`() {
+        val url = apiUrl(base, "user_albums", userAlbumsQuery(uid = 3, cursor = null))
+
+        assertTrue("必须带 act=user_albums", url.contains("act=user_albums"))
+        assertTrue("必须带 uid", url.contains("uid=3"))
+        assertTrue("必须带 limit=24", url.contains("limit=24"))
+        // 首页不带游标 —— 这个接口不是 page 翻页
+        assertFalse("首页不能带 cursor", url.contains("cursor"))
+        assertFalse("不能用 page 翻页", url.contains("page="))
+    }
+
+    @Test
+    fun `投稿者列表翻页带 cursor`() {
+        val url = apiUrl(base, "user_albums", userAlbumsQuery(uid = 3, cursor = 120))
+
+        assertTrue(url.contains("uid=3"))
+        assertTrue(url.contains("cursor=120"))
+        assertTrue(url.contains("limit=24"))
     }
 
     @Test

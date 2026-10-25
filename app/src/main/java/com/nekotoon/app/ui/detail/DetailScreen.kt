@@ -68,6 +68,7 @@ import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PrimaryButton
+import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
@@ -131,6 +132,8 @@ fun DetailScreen(
     onTagClick: (String) -> Unit,
     /** 点「热门推荐」里的一本 = 进那本的详情页。 */
     onAlbumClick: (AlbumBrief) -> Unit,
+    /** 点信息栏的上传者 = 查看这个投稿者的全部作品。 */
+    onUploaderClick: (uid: Long, name: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -260,6 +263,7 @@ fun DetailScreen(
                 onRead = onRead,
                 onTagClick = onTagClick,
                 onAlbumClick = onAlbumClick,
+                onUploaderClick = onUploaderClick,
             )
         }
     }
@@ -358,6 +362,7 @@ private fun DetailContent(
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
+    onUploaderClick: (uid: Long, name: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 封面形变用：把「该落到哪儿」报回去。不在飞行中时这里是 null，一行逻辑都不变。
@@ -459,11 +464,16 @@ private fun DetailContent(
                         // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
                         //
                         // 紧跟在标题下面（而不是甩到封面行下方占满整宽）：四个标签等宽（都是
-                        // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」，
-                        // 不需要再加图标（`ui-design.md` §三 对元信息也明写「无图标」）。
+                        // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」。
+                        // 元信息本身不加图标（`ui-design.md` §三「无图标」）；唯一的例外是
+                        // 上传者行尾那枚尖括号 —— 它标的是「点了会去别处」，不是字段图标。
                         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            detailMeta(detail).forEach { (label, value) ->
-                                MetaRow(label = label, value = value)
+                            detailMeta(detail, onUploaderClick).forEach { item ->
+                                MetaRow(
+                                    label = item.label,
+                                    value = item.value,
+                                    onClick = item.onClick,
+                                )
                             }
                         }
                     }
@@ -659,25 +669,62 @@ private fun InlineRetryRow(
  * 顺带说明 `time`：接口文档没写明它是上传时间还是更新时间（样本值是当天日期），
  * 这里按站内的通用语义标成「上传」。若哪天确认是别的含义，改这一个字符串即可。
  */
-private fun detailMeta(detail: AlbumDetail): List<Pair<String, String>> = buildList {
-    add("类型" to detail.category.ifBlank { "未分类" })
+private fun detailMeta(
+    detail: AlbumDetail,
+    onUploaderClick: (uid: Long, name: String) -> Unit,
+): List<MetaItem> = buildList {
+    add(MetaItem("类型", detail.category.ifBlank { "未分类" }))
     // 与 `maskedTitle` 里 `albumId <= 0` 的守卫同一套：id 拿不到就不显示，
     // 不摆一行「编号 0」。复制入口在顶栏的分享面板里，这一行只负责显示。
-    if (detail.id > 0L) add("编号" to detail.id.toString())
-    if (detail.pages > 0) add("页数" to "${detail.pages}P")
-    if (detail.author.isNotBlank()) add("作者" to detail.author)
-    if (detail.time.isNotBlank()) add("上传" to detail.time)
+    if (detail.id > 0L) add(MetaItem("编号", detail.id.toString()))
+    if (detail.pages > 0) add(MetaItem("页数", "${detail.pages}P"))
+    // `author` / `uid` 是**投稿者**（常是汉化组 / 搬运号），不是原作者。
+    // `uid = 0` 表示服务端没给，点进去只会是一页空白 —— 那种情况不挂跳转。
+    if (detail.author.isNotBlank()) {
+        add(
+            MetaItem(
+                label = "上传者",
+                value = detail.author,
+                onClick = if (detail.uid > 0L) {
+                    { onUploaderClick(detail.uid, detail.author) }
+                } else {
+                    null
+                },
+            ),
+        )
+    }
+    if (detail.time.isNotBlank()) add(MetaItem("上传", detail.time))
 }
+
+/** 元信息的一行。只有「点了会去别处」的行才带 [onClick]。 */
+private data class MetaItem(
+    val label: String,
+    val value: String,
+    val onClick: (() -> Unit)? = null,
+)
 
 /**
  * 一行元信息：标签弱、值正常。
  *
  * 标签不设固定宽度 —— 五个标签都是两个汉字，字宽天然一致，
  * 写死 dp 宽度反而会在系统大字体下被撑破。
+ *
+ * 可点的行（上传者）整行挂手势，行尾补一枚 `ChevronRight` ——
+ * 尖括号只画在「点了会去别处」的地方，这是全 App 的约定。
  */
 @Composable
-private fun MetaRow(label: String, value: String) {
-    Row {
+private fun MetaRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Row(
+        modifier = if (onClick == null) {
+            Modifier
+        } else {
+            // 先裁再挂手势，水波纹才不会露出圆角外
+            Modifier
+                .clip(AppShapes.Chip)
+                .clickable(onClick = onClick)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
@@ -691,5 +738,8 @@ private fun MetaRow(label: String, value: String) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = Spacing.sm),
         )
+        if (onClick != null) {
+            RowChevron(modifier = Modifier.size(Sizes.IconInline))
+        }
     }
 }

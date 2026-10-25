@@ -245,10 +245,11 @@ internal fun SettingsValueBadge(text: String, modifier: Modifier = Modifier) {
  * ⚠️ 不设 `size` 与 `padding`，与 AVBox 一致，用 Material 图标的默认边长。
  */
 @Composable
-internal fun RowChevron(enabled: Boolean = true) {
+internal fun RowChevron(enabled: Boolean = true, modifier: Modifier = Modifier) {
     Icon(
         imageVector = Icons.Filled.ChevronRight,
         contentDescription = null,
         tint = disabledAware(MaterialTheme.colorScheme.onSurfaceVariant, enabled),
+        modifier = modifier,
     )
 }

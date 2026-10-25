@@ -3,7 +3,8 @@ package com.nekotoon.app.ui.search
 import com.nekotoon.app.data.api.dto.AlbumBrief
 
 /**
- * 搜索结果的**客户端**筛选：按类型 / 语言两维收窄已加载的那批结果。
+ * 列表的**客户端**筛选：按类型 / 语言两维收窄已加载的那批结果。
+ * 搜索页与投稿者页共用 —— 两处的服务端接口都不支持筛选参数。
  *
  * 之所以是客户端的：`act=search` 只接 `kw` + `page`，服务端**静默忽略**未知参数
  * （见 `docs/reader-api.md` §3.4 与 `docs/api.md` §2.10）。所以维度只能从列表项

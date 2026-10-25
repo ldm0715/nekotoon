@@ -254,6 +254,15 @@ fun AlbumGrid(
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /**
+     * 「到底了」布尔量之外，让加载触发**重新评估一次**的信号。
+     *
+     * ⚠️ 那个触发是**边沿触发**：到底 → 加载一页 → 用户还停在底部、布尔量仍是 true，
+     * 于是不再发 —— 卡在那一页。筛选后一页只补进几条命中时必现（分页列表通用）。
+     * 传「已加载到第几页」这类每次请求都会变的 key，追加完成后再评估一次即可。
+     * 默认 `null` 不影响书架。
+     */
+    loadMoreKey: Any? = null,
+    /**
      * 每张卡片的阅读进度 0f..1f。默认 null → 不画条（槽位照样占）。
      *
      * 只有书架传它 —— 「读到哪儿了」是书架才有的信息。
@@ -309,7 +318,7 @@ fun AlbumGrid(
                 last >= gridState.layoutInfo.totalItemsCount - 6
             }
         }
-        LaunchedEffect(gridState) {
+        LaunchedEffect(gridState, loadMoreKey) {
             snapshotFlow { shouldLoadMore }.collect { if (it) onLoadMore() }
         }
     }

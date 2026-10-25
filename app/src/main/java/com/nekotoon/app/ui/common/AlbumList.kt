@@ -450,6 +450,15 @@ fun AlbumList(
     footer: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     /**
+     * 「到底了」布尔量之外，让加载触发**重新评估一次**的信号。
+     *
+     * ⚠️ 那个触发是**边沿触发**：到底 → 加载一页 → 用户还停在底部、布尔量仍是 true，
+     * 于是不再发 —— 卡在那一页。筛选后一页只补进几条命中时必现（分页列表通用）。
+     * 传「已加载到第几页」这类每次请求都会变的 key，追加完成后再评估一次即可。
+     * 默认 `null` 不影响书架。
+     */
+    loadMoreKey: Any? = null,
+    /**
      * 每行元信息的取法。
      *
      * **契约：返回 `null` 或空列表都表示「我不提供」**，由 [AlbumRow] 回落到
@@ -508,7 +517,7 @@ fun AlbumList(
                 last >= state.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
             }
         }
-        LaunchedEffect(state) {
+        LaunchedEffect(state, loadMoreKey) {
             snapshotFlow { shouldLoadMore }.collect { if (it) onLoadMore() }
         }
     }

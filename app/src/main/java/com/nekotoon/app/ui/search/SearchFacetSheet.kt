@@ -16,7 +16,10 @@ import com.nekotoon.app.ui.common.GroupSheetEmpty
 import com.nekotoon.app.ui.common.GroupSheetHint
 import com.nekotoon.app.ui.common.GroupSheetTitle
 
-/** 搜索页的两个筛选维度。取值是站点原字符串（`同人誌` / `漢化`…），不在这里枚举。 */
+/**
+ * 列表页（搜索 / 投稿者）的两个筛选维度。取值是站点原字符串（`同人誌` / `漢化`…），
+ * 不在这里枚举。
+ */
 enum class FacetKind(val title: String) {
     TYPE("类型"),
     VARIANT("语言"),

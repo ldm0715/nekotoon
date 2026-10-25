@@ -61,6 +61,13 @@ interface WnacgService {
     @GET
     suspend fun tagRec(@Url url: String): ApiEnvelope<AlbumListData>
 
+    /**
+     * `act=user_albums&uid=&limit=&cursor=` —— 某个投稿者的作品。
+     * ⚠️ 不是 `page` 翻页，是 cursor；首页不带 `cursor`。
+     */
+    @GET
+    suspend fun userAlbums(@Url url: String): ApiEnvelope<AlbumListData>
+
     /** `act=detail&aid=` */
     @GET
     suspend fun detail(@Url url: String): ApiEnvelope<AlbumDetail>

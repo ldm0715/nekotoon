@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.Sizes
@@ -50,6 +51,11 @@ fun AppTopBar(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     title: String? = null,
+    /**
+     * 标题透明度。目前只有投稿者页用：滚动收起后名字才淡入顶栏，
+     * 展开态的名字在页面头部，顶栏不必重复。其余页面保持默认 1。
+     */
+    titleAlpha: Float = 1f,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
@@ -82,7 +88,8 @@ fun AppTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = if (onBack == null) 0.dp else Spacing.xs),
+                    .padding(start = if (onBack == null) 0.dp else Spacing.xs)
+                    .alpha(titleAlpha),
             )
         }
 

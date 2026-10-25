@@ -304,6 +304,7 @@ class SettingsStore(
         val RANKING_VIEW_MODE = stringPreferencesKey("ranking_view_mode")
         val SEARCH_VIEW_MODE = stringPreferencesKey("search_view_mode")
         val SHELF_VIEW_MODE = stringPreferencesKey("shelf_view_mode")
+        val UPLOADER_VIEW_MODE = stringPreferencesKey("uploader_view_mode")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
         val SEARCH_HISTORY_LIMIT = stringPreferencesKey("search_history_limit")
         val HIDE_RECENTS = booleanPreferencesKey("hide_recents")
@@ -1049,15 +1050,16 @@ class SettingsStore(
 
     // ---------- 列表视图模式 ----------
     //
-    // **四个页面各记各的**，不是一个全局开关 —— 粒度对齐参考实现逆向出的
+    // **各页面各记各的**，不是一个全局开关 —— 前四个的粒度对齐参考实现逆向出的
     // `cate_view_v1` / `rank_view_v1` / `search_view_v1` / `shelf_view_v1`
-    // （见 `docs/api.md` §4）。分类页的列表模式下切到排行页，排行页仍按它自己
-    // 记住的模式渲染。
+    // （见 `docs/api.md` §4）；投稿者页是本项目新增，沿用同一条粒度。
+    // 分类页的列表模式下切到排行页，排行页仍按它自己记住的模式渲染。
 
     val browseViewMode: Flow<AlbumViewMode> = viewMode(Keys.BROWSE_VIEW_MODE)
     val rankingViewMode: Flow<AlbumViewMode> = viewMode(Keys.RANKING_VIEW_MODE)
     val searchViewMode: Flow<AlbumViewMode> = viewMode(Keys.SEARCH_VIEW_MODE)
     val shelfViewMode: Flow<AlbumViewMode> = viewMode(Keys.SHELF_VIEW_MODE)
+    val uploaderViewMode: Flow<AlbumViewMode> = viewMode(Keys.UPLOADER_VIEW_MODE)
 
     suspend fun setBrowseViewMode(mode: AlbumViewMode) =
         edit { it[Keys.BROWSE_VIEW_MODE] = mode.name }
@@ -1070,6 +1072,9 @@ class SettingsStore(
 
     suspend fun setShelfViewMode(mode: AlbumViewMode) =
         edit { it[Keys.SHELF_VIEW_MODE] = mode.name }
+
+    suspend fun setUploaderViewMode(mode: AlbumViewMode) =
+        edit { it[Keys.UPLOADER_VIEW_MODE] = mode.name }
 
     /** 读不到时回落 [AlbumViewMode.GRID] —— 网格是改造前唯一存在过的形态。 */
     private fun viewMode(key: Preferences.Key<String>): Flow<AlbumViewMode> =
