@@ -11,7 +11,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 /**
  * 拼 `{base}/?ctl=api&act={action}&…`。
  *
- * 全部接口都是 `GET`，无签名、无登录。
+ * 全部接口都是 `GET`、无登录。签名头（`X-Token` / `X-Ts` / `X-Sign`）由
+ * [com.nekotoon.app.data.net.ApiSigningInterceptor] 统一加，这里只负责拼 URL。
  *
  * @param base 线路 base，如 `https://api.wnacgapp1.date`（服务端下发时**带** `https://` 前缀）
  */

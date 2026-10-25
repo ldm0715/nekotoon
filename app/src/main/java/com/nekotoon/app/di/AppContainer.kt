@@ -18,6 +18,8 @@ import com.nekotoon.app.data.download.DownloadNotifier
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.download.PrivateStore
 import com.nekotoon.app.data.log.ErrorLog
+import com.nekotoon.app.data.net.ApiSigner
+import com.nekotoon.app.data.net.ApiSigningInterceptor
 import com.nekotoon.app.data.net.DohDns
 import com.nekotoon.app.data.net.HttpClients
 import com.nekotoon.app.data.net.ImageDomainProbe
@@ -153,7 +155,22 @@ class AppContainer(
 
     val dohDns = DohDns(bootstrapClient)
 
-    val apiClient: OkHttpClient = HttpClients.api(dohDns, debugLogging = true)
+    /** 签名握手专用：**不挂** [ApiSigningInterceptor]，否则握手自己会再触发握手。 */
+    private val authClient: OkHttpClient = HttpClients.auth(dohDns)
+
+    /**
+     * 接口签名用的设备号。第一次发请求时生成并落盘 ——
+     * 每次冷启动都换一个的话，服务端看到的是一台新设备，token 也没法复用。
+     */
+    private val apiDeviceId: String by lazy {
+        runBlocking { settings.apiDeviceId.first() }?.takeIf { it.isNotBlank() }
+            ?: ApiSigner.newDeviceId().also { id -> runBlocking { settings.setApiDeviceId(id) } }
+    }
+
+    val apiSigner = ApiSigner(client = authClient, deviceId = { apiDeviceId }, json = json)
+
+    val apiClient: OkHttpClient =
+        HttpClients.api(dohDns, debugLogging = true, signing = ApiSigningInterceptor(apiSigner))
 
     val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
 
@@ -247,7 +264,8 @@ class AppContainer(
     val downloadClient: OkHttpClient = HttpClients.download(dohDns)
 
     /** 探测专用：无限速、不复用连接。见 `HttpClients.probe` 的说明。 */
-    private val probeClient: OkHttpClient = HttpClients.probe(dohDns)
+    private val probeClient: OkHttpClient =
+        HttpClients.probe(dohDns, signing = ApiSigningInterceptor(apiSigner))
 
     /**
      * 用户自己的 WebDAV 服务器（收藏备份）。
@@ -274,6 +292,7 @@ class AppContainer(
         settings = settings,
         // 这个 lambda 只在用户点「测速」时才执行，那时容器早就构造完了 —— 不是循环依赖
         imgProbe = ImageDomainProbe(probeClient, settings) { browseRepo.firstCoverSample() },
+        signer = apiSigner,
     )
 
     val browseRepo = BrowseRepo(service, lineManager)

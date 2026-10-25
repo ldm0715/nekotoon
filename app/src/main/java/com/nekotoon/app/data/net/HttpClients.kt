@@ -72,18 +72,29 @@ object HttpClients {
      *    RTT 明显偏低且横向不可比。
      * 3. 超时收到 5s —— 探测要的是快速失败，等 10s 没有意义。
      */
-    fun probe(dns: okhttp3.Dns): OkHttpClient =
+    fun probe(dns: okhttp3.Dns, signing: Interceptor): OkHttpClient =
         base(dns, connectSeconds = 5, readSeconds = 5)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
             .addInterceptor(RequestCounter.interceptor("probe"))
+            .addInterceptor(signing)
             .build()
 
-    /** API 客户端：走 [dns]，带全局限速。 */
-    fun api(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
+    /** API 客户端：走 [dns]，带全局限速与接口签名（[signing]）。 */
+    fun api(dns: okhttp3.Dns, debugLogging: Boolean, signing: Interceptor): OkHttpClient =
         base(dns, connectSeconds = 10, readSeconds = 20)
             .addInterceptor(RequestCounter.interceptor("api"))
+            .addInterceptor(signing)
             .addInterceptor(ThrottleInterceptor(API_MIN_INTERVAL_MILLIS, API_MAX_CONCURRENT))
             .apply { if (debugLogging) addInterceptor(logger()) }
+            .build()
+
+    /**
+     * 签名握手专用。**不能挂 [ApiSigningInterceptor]** —— 握手自己要签名的是 body，
+     * 挂上就是无限递归。只发一次，也不需要限速器。
+     */
+    fun auth(dns: okhttp3.Dns): OkHttpClient =
+        base(dns, connectSeconds = 10, readSeconds = 15)
+            .addInterceptor(RequestCounter.interceptor("auth"))
             .build()
 
     /**

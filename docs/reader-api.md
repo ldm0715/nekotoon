@@ -3,9 +3,11 @@
 > **面向实现**。只包含一个无广告阅读器所需的接口，不涉及账号系统、不涉及网页抓取。
 >
 > 逆向来源与完整考古见 [`api.md`](./api.md)。
-> 所有接口均于 **2026-09-17 实盘验证**。
+> 接口契约于 **2026-09-17 实盘验证**；**2026-10-25** 按官方 1.2.4 的 Hermes bundle
+> 补入签名协议（见 §1.5），并已在本项目真机上验证通过。
 >
-> **核心结论：全部走私有 API，不需要 HTML 解析，不需要任何签名。**
+> **核心结论：全部走私有 API，不需要 HTML 解析。** 官方 **1.2.4** 起所有 `ctl=api`
+> 请求都需要签名，未签名返回 body `code=403` / `簽名校驗失敗` —— 见 [§1.5](#15-接口签名官方-124-起)。
 
 ---
 
@@ -14,22 +16,23 @@
 ### 1.1 架构
 
 ```
+⓪ POST {base}/?ctl=api&act=handshake      → token + session_key（1.2.4 起，见 §1.5）
 ① GET  {base}/?ctl=api&act=app_config     → 线路列表 + 图片域名池
 ② GET  {base}/?ctl=api&act=home           → 首页内容
 ③ GET  {base}/?ctl=api&act=detail&aid=    → 相册元数据
-④ GET  {base}/?ctl=api&act=pages&aid=     → 页图列表（含签名 token）
-⑤ 并行下载图片（域名需替换，见 §5）
+④ GET  {base}/?ctl=api&act=pages&aid=     → 页图列表（含 verify 签名）
+⑤ 并行下载图片（域名需替换，见 §5；图片 CDN 不验请求签名）
 ```
 
-**不需要签名 / 不需要登录 / 不需要解析 HTML。**
+**需要请求签名（1.2.4 起，见 §1.5）/ 不需要登录 / 不需要解析 HTML。**
 
 ### 1.2 请求约定
 
 | 项 | 值 |
 |---|---|
-| 方法 | 全部 `GET` |
+| 方法 | 除 `handshake` 为 `POST` 外，全部 `GET` |
 | 路径 | `/?ctl=api&act={action}` |
-| 认证 | **无**（阅读器所有接口均匿名可调） |
+| 认证 | **签名头 `X-Token` / `X-Ts` / `X-Sign`**（1.2.4 起，见 §1.5）；无需登录 |
 | 编码 | UTF-8；query 参数需 URL 编码 |
 | 响应 | JSON |
 
@@ -76,6 +79,61 @@ https://api.wnapi5.cfd      ← 仅服务端下发
 > **客户端应内置 DoH 解析**（如 `https://1.1.1.1/dns-query`）绕开本地 DNS 污染。
 > 这是「线路不需要代理」能成立的前提。
 
+### 1.5 接口签名（官方 1.2.4 起）
+
+> 来源：官方 1.2.4 的 Hermes bundle（`handshake` / `ensureToken` / `signHeaders`），
+> ✅ **2026-10-25 已真机验证**（按此协议实现后首页正常加载）。实现见
+> `data/net/ApiSigner.kt`，决策与坑见 [`changes/api-signing.md`](./changes/api-signing.md)。
+
+未签名请求仍是 HTTP 200，但 body 是 `{"code":403,"msg":"簽名校驗失敗"}`。
+
+#### 1.5.1 握手
+
+```
+POST {origin}/?ctl=api&act=handshake
+Content-Type: application/x-www-form-urlencoded
+
+device=<设备号>&ts=<秒>&nonce=<10位36进制随机>&sign=<HMAC>
+```
+
+```
+sign = HMAC-SHA256("wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60",
+                   device + "|" + ts + "|" + nonce)
+```
+
+⚠️ HMAC 里的 `device` 是**原始值**，body 里的才 `encodeURIComponent`；`ts` 是**秒**。
+固定密钥就是官方包里那个早先只记为「疑似密钥」的 `wnacg_b7e2…3e60`。
+
+响应：
+
+```jsonc
+{ "code": 0, "data": { "token": "…", "session_key": "…", "expires": 7200 } }
+```
+
+`expires` 单位是**秒**，缺省 7200。token **只放内存**（官方也不持久化）。
+
+#### 1.5.2 每个请求的头
+
+```
+X-Token: <token>
+X-Ts:    <秒级时间戳>
+X-Sign:  HMAC-SHA256(session_key, act + "|" + ts + "|" + token)
+```
+
+⚠️ **只签 `act`，不签参数、不签完整 URL。** 同一秒内 `detail&aid=1` 与
+`detail&aid=2` 的签名完全相同。
+
+#### 1.5.3 设备号与生命周期
+
+| 项 | 规则 |
+|---|---|
+| 设备号 | 持久化（官方 key `api_device_id_v1`），形如 `d` + 时间戳36进制 + 10 位随机 |
+| 刷新 | token 提前 **60 秒**更换（同官方 `ensureToken`） |
+| 缓存粒度 | 按**线路 origin**；换线路要重新握手（官方换线路时 `resetToken()`） |
+| 失败处理 | 握手失败时该次请求不带签名照发；收到 `code=403` 作废 token 重签**一次** |
+
+⚠️ 签名带秒级时间戳，**设备时钟偏差会直接导致 403**。
+
 ---
 
 ## 2. 启动接口
@@ -86,7 +144,8 @@ https://api.wnapi5.cfd      ← 仅服务端下发
 GET {base}/?ctl=api&act=app_config
 ```
 
-无参数。响应：
+无业务参数。⚠️ **1.2.4 起同样需要签名头（§1.5）** —— 它不再是匿名开放接口，
+线路探测也必须先握手。响应：
 
 ```jsonc
 {
@@ -608,6 +667,7 @@ data class Paged<T>(
 | `0` | — | 成功 |
 | `1` | `參數錯誤` | 参数错误 |
 | `401` | `未登入` / `請先登入` | 需要登录（阅读器接口不会出现） |
+| `403` | `簽名校驗失敗` | **请求签名不对**（1.2.4 起）：token 过期 / 未握手 / 时钟偏差 |
 | `404` | `作品不存在` | 相册 ID 不存在 |
 
 **HTTP 层的错误**：
@@ -623,11 +683,11 @@ data class Paged<T>(
 
 | 项 | 说明 |
 |---|---|
-| **签名计算** | 阅读器全部接口匿名可调，无 `sign` / `handshake` 需求 |
+| **签名计算** | ⚠️ **1.2.4 起必须做**，见 §1.5（固定密钥 + 一次握手，不需要还原服务端算法） |
 | **HTML 解析** | 完全不解析网页。全部数据来自 JSON API |
 | **Ad 接口** | **不要调用 `act=app_ads`**。广告完全由服务端下发，不调就没有 |
 | **响应验签** | `app_config` 的 `sig` 可忽略（HTTPS 已足够） |
-| **账号系统** | 第一版不需要 `handshake` / `sign` / `login` |
+| **账号系统** | 第一版不需要 `login`（`handshake` 现在只用于接口签名，不是登录） |
 | **「同作者推荐」** | ⛔ **这套 API 做不出来，别试。** 接口里没有「原作者」这个维度 —— `detail` 只给 `uid`（**投稿者**，往往是汉化组/搬运号）和一个纯展示用的 `author` 字符串。`act=user_albums`（参数 `uid`/`limit`/`cursor`，已从反编译读出）拉的是**同一个上传者**的作品，不是同一个画师。用 `act=search&kw={author}` 绕也不行 —— 那是标题/关键词的模糊匹配。详见 [`api.md` §2.10.5](./api.md) |
 
 ---
@@ -635,6 +695,9 @@ data class Paged<T>(
 ## 9. 核实结果
 
 > 2026-09-17 逐条实测。**以下是结论，不是待办。**
+>
+> ✅ **§1.5 的签名协议**同样已核实：协议来自 2026-10-25 对官方 1.2.4 的反编译，
+> 并在同一天用本项目真机跑通（首页正常加载）。
 
 ### 9.1 `ranking` 的 `type` ✅ 已核实
 

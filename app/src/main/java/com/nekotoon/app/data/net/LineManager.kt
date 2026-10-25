@@ -2,6 +2,7 @@ package com.nekotoon.app.data.net
 
 import android.os.SystemClock
 import android.util.Log
+import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.apiBodyCode
 import com.nekotoon.app.data.api.apiUrl
 import com.nekotoon.app.data.api.dto.ApiEnvelope
@@ -127,6 +128,8 @@ class LineManager(
     private val json: Json,
     private val settings: SettingsStore,
     private val imgProbe: ImageDomainProbe,
+    /** 接口签名。测速前先预热 token，403 时作废重签。 */
+    private val signer: ApiSigner,
 ) {
 
     private val _state = MutableStateFlow(LinesUiState(imgDomains = DEFAULT_IMG_DOMAINS))
@@ -479,7 +482,18 @@ class LineManager(
      *
      * 换线路的唯一入口是设置页的「重新探测」。
      */
-    suspend fun <T> withLine(block: suspend (base: String) -> T): T = block(currentBase())
+    suspend fun <T> withLine(block: suspend (base: String) -> T): T {
+        val base = currentBase()
+        return try {
+            block(base)
+        } catch (e: ApiException) {
+            // 403 = 签名校验失败。token 提前失效时重签一次就能过；
+            // 第二次还 403 就是真的被拒，原样抛给界面。
+            if (e.code != SIGNATURE_REJECTED_CODE) throw e
+            signer.invalidate(base)
+            block(base)
+        }
+    }
 
     /** 当前线路。状态还没恢复出来时回落到种子第一条，保证任何时候都有得用。 */
     private fun currentBase(): String =
@@ -510,6 +524,8 @@ class LineManager(
     )
 
     private suspend fun probe(base: String): ProbeResult = withContext(Dispatchers.IO) {
+        // 先握手再计时：token 的有效期是小时级，那一次额外往返不该算进线路 RTT
+        signer.warmUp(base)
         val start = System.nanoTime()
         try {
             client.newCall(Request.Builder().url(apiUrl(base, "app_config")).build())
@@ -529,9 +545,16 @@ class LineManager(
                     // 不判它的话，限速回复会被当成探测成功，而且**限速回复通常比正常响应还快**
                     // （服务端直接拒掉、没走后面的逻辑），于是它会排到最前面被选成最快线路。
                     // 结果就是：被限速的机器上，所有线路都显示「很快」，但什么都拉不到。
-                    if (apiBodyCode(body) == RATE_LIMITED_CODE) {
+                    val code = apiBodyCode(body)
+                    if (code == RATE_LIMITED_CODE) {
                         Log.d(TAG, "探测 $base 被限速（code=$RATE_LIMITED_CODE），结果作废")
                         return@use ProbeResult(Line(base), null, throttled = true)
+                    }
+                    // 签名被拒 = 这条线路现在用不了，别报成一个「很快」的可用线路
+                    if (code == SIGNATURE_REJECTED_CODE) {
+                        Log.d(TAG, "探测 $base 签名被拒（code=$SIGNATURE_REJECTED_CODE），token 作废")
+                        signer.invalidate(base)
+                        return@use ProbeResult(Line(base), null)
                     }
 
                     ProbeResult(Line(base, took), parsePayload(body))
@@ -567,6 +590,9 @@ class LineManager(
 
         /** 接口自己的限速码。它写在 body 的 `code` 里，HTTP 状态码仍是 200。 */
         private const val RATE_LIMITED_CODE = 429
+
+        /** 签名校验失败（`msg` = 簽名校驗失敗）。同样写在 body 的 `code` 里。 */
+        private const val SIGNATURE_REJECTED_CODE = 403
 
         /**
          * 被限速时的提示。

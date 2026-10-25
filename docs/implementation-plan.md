@@ -8,8 +8,11 @@
 > **状态：Phase 0–6 + UI 统一化改造全部落地**（工程骨架 / 网络层 / 浏览详情 / 阅读器 /
 > 书架进度 / 线路设置 UI / 下载离线 / 设计 token 与页面重排）。
 > `./gradlew assembleDebug` 与 `./gradlew testDebugUnitTest`
-> 均通过（501 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
+> 均通过（603 个 JVM 单测），真机跑通：浏览、搜索、阅读、进度恢复、
 > 整本下载（67 页样本实测 10.7MB）与断网离线阅读。
+> **2026-10-25**：官方 1.2.4 给全部 `ctl=api` 请求加了签名，网络层新增
+> `ApiSigner`（握手 + `X-Token` / `X-Ts` / `X-Sign`），见
+> [`changes/api-signing.md`](./changes/api-signing.md)。签名已真机验证通过。
 > UI 那两轮见 [`changes/design-tokens-and-work-safe-guard.md`](./changes/design-tokens-and-work-safe-guard.md)
 > 与 [`changes/settings-ia-and-screen-polish.md`](./changes/settings-ia-and-screen-polish.md)；
 > 刷新策略与线路模型见 [`changes/refresh-strategy-pull-to-refresh.md`](./changes/refresh-strategy-pull-to-refresh.md)
@@ -31,7 +34,7 @@
 
 | 事实 | 影响 |
 |---|---|
-| 阅读器所需内容 **100% 由私有 API 覆盖** | 不需要 HTML 解析、不需要签名、不需要登录 |
+| 阅读器所需内容 **100% 由私有 API 覆盖** | 不需要 HTML 解析、不需要登录；**1.2.4 起需要请求签名**（固定密钥 + 一次握手，见 `changes/api-signing.md`） |
 | API 返回图片域名 `*.wnacg.download` **被 DNS 污染** | 必须换成 `app_config.domains.img` 里的域名 |
 | `api.wnacg*.date` / `wnapi*.cfd` / `qy0.ru` **可直连**，`www.wnacg.com` 需代理 | 必须内置 DoH 才能稳定可用 |
 | API 恒返回 HTTP 200，错误在 body 的 `code` | 错误处理不能依赖 HTTP 状态码 |
@@ -704,10 +707,13 @@ class DohDns(
 
 ## 接口层
 
-严格对齐 [`reader-api.md`](./reader-api.md)。全部 `GET`，无签名、无登录。
+严格对齐 [`reader-api.md`](./reader-api.md)。除握手为 `POST` 外全部 `GET`，无登录。
+**1.2.4 起每个请求都要带签名头**（`X-Token` / `X-Ts` / `X-Sign`，见
+[`changes/api-signing.md`](./changes/api-signing.md)），由 `ApiSigningInterceptor` 统一加。
 
 ```
-GET {base}/?ctl=api&act={action}
+POST {base}/?ctl=api&act=handshake              ← 换 token（每线路一次，约 2 小时）
+GET  {base}/?ctl=api&act={action}
 ```
 
 | 界面 | action | 参数 |
@@ -757,6 +763,8 @@ GET {base}/?ctl=api&act={action}
 - `DohDns`（系统 DNS 优先 + DoH 兜底）、`LineManager`（线路池 + 持久化）
 - `ImageHostMapper`
 - Retrofit + DTO + 统一错误处理（读 `code` 而非 HTTP 状态）
+- **`ApiSigner`**（2026-10-25 追加）：握手换 token、`X-Token` / `X-Ts` / `X-Sign`；
+  设备号持久化在 `api_device_id_v1`
 - `AppContainer` 接线
 
 **产出**：一个调试界面，能拉到 `app_config` 并显示线路列表与探测延迟。**界面已好，待真机验。**
@@ -1066,7 +1074,8 @@ WebDAV 的地址规范化 / PROPFIND 解析 / 备份编解码 / 合并计划 / �
 ## 明确不做的事
 
 - ❌ **不安装任何构建环境** —— JDK / Android SDK / Android Studio 全部由作者手动安装
-- ❌ 不实现账号系统（登录、收藏同步、评论发布）—— 需要逆向签名，第一版不做
+- ❌ 不实现账号系统（登录、收藏同步、评论发布）—— 需要登录凭据与账号态接口，
+  与「请求签名」（1.2.4 起已实现）是两回事，第一版不做
   > 但「收藏不因卸载而丢」这件事由**用户自己的 WebDAV 服务器**兜住了（手动备份 / 恢复），
   > 见 [`changes/webdav-backup.md`](./changes/webdav-backup.md)。它和官方账号无关。
 - ❌ **不做自动备份、不做双向同步** —— 只手动 + 状态行提醒。真要做得单独处理

@@ -5,9 +5,16 @@
 > 👉 **要动手实现阅读器，请直接看 [`reader-api.md`](./reader-api.md)** ——
 > 那是从中提取的、实现所需的精简接口文档。
 
-> 逆向对象：`office/wnacg.apk` — `com.wnacg.app` v1.2.2 (versionCode 122)
+> 逆向对象：`office/wnacg.apk` — `com.wnacg.app` **v1.2.2** (versionCode 122)；
+> 签名协议取自 `office/紳士漫畫_1.2.4.apk` (2026-10-25)
 > 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
-> 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；账号类接口的签名算法仍待还原（第一版不需要）
+> 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；
+> **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)
+>
+> **⚠️ 2026-10-25 重要变更**：官方 **1.2.4** 给所有 `ctl=api` 请求加了签名校验，
+> 未签名一律返回 body `code=403` / `簽名校驗失敗`。本文 2026-09 记录的
+> 「签名不是全局强制」「`app_config` 匿名可调」等结论**只对 1.2.2 成立，已作废**。
+> 实现与坑见 [`changes/api-signing.md`](./changes/api-signing.md)。
 >
 > **⚠️ 重要更正（2026-09-17）**：本文档早期版本断言「内容浏览不走私有 API、需抓取网站」。
 > **该结论错误**，已更正。私有 API **提供完整的内容接口**（`detail` / `pages` /
@@ -79,18 +86,18 @@ X-Ts            时间戳
 X-Request-URL
 ```
 
-**✅ 实测结论：并非所有接口都需要签名。**
+**⚠️ 2026-09-17 实测（1.2.2）：并非所有接口都需要签名。**
 
-| 接口 | 无签名请求结果 |
-|---|---|
-| `act=app_config` | **HTTP 200，正常返回数据** —— 开放 |
-| `act=app_ads` | **HTTP 200，正常返回数据** —— 开放 |
-| `act=handshake` | HTTP 200，`{"code":1,"msg":"參數錯誤"}` —— 开放但需要参数 |
-| `act=me` | HTTP 200，`{"code":401,"msg":"未登入"}` —— 需要登录态 |
+| 接口 | 无签名请求结果（1.2.2） | 1.2.4 |
+|---|---|---|
+| `act=app_config` | HTTP 200，正常返回数据 —— 开放 | **需要签名**（官方 `bootstrapConfig` 带签名头） |
+| `act=app_ads` | HTTP 200，正常返回数据 —— 开放 | **需要签名**（官方 `refresh()` 带签名头） |
+| `act=handshake` | HTTP 200，`{"code":1,"msg":"參數錯誤"}` —— 开放但需要参数 | 仍开放（它本身不带签名头） |
+| `act=me` | HTTP 200，`{"code":401,"msg":"未登入"}` —— 需要登录态 | 仍需登录 |
 
-> 即：**签名不是全局强制的**。`app_config` / `app_ads` / `handshake` 三个接口匿名可调。
-> 需要签名/登录态的是账号类接口。这对客户端很重要 —— 启动流程（拉配置、拉广告、握手）
-> 完全不需要预置密钥。
+> **2026-10-25 更正**：1.2.2 的结论「签名不是全局强制的」**已作废**。
+> 官方 **1.2.4** 起**所有 `ctl=api` 请求**都要带签名头，未签名一律 body `code=403` /
+> `簽名校驗失敗`。协议见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)。
 
 ### 0.4 响应信封与错误码 ✅ 已实盘确证
 
@@ -246,10 +253,12 @@ https://api.wnapi5.cfd         ← 服务端下发
 > ⚠️ 服务端列表会随版本轮换。历史先例：`lanyeeee/wnacg-downloader` 曾报过
 > 「网址从 03 改到 05」导致客户端失效。**必须以 `app_config` 的返回值为准。**
 
-### 1.2.1 `app_config` 不需签名 ✅
+### 1.2.1 `app_config` 的签名 ⚠️ 1.2.2 开放，1.2.4 起必须签
 
-本次请求**未带任何 `sign` / `ts` / `nonce`**，直接拿到 HTTP 200。说明 `app_config`
-是开放接口 —— 客户端启动时可以无条件拉取线路列表。
+2026-09-17 在 1.2.2 上实测：请求**未带任何 `sign` / `ts` / `nonce`**，直接拿到 HTTP 200。
+**该结论已作废** —— 1.2.4 起 `app_config` 同样要求 `X-Token` / `X-Ts` / `X-Sign`
+（官方自己的 `bootstrapConfig` 也调 `signHeaders('app_config')`）。
+客户端启动流程因此变成「**先握手拿 token，再拉配置**」，线路探测也不例外。
 
 ### 1.3 选路算法 ✅（函数名确证）
 
@@ -432,7 +441,7 @@ val imgBase = "https://" + pickImgLine()   // 对应 getImgBase / getImgPool
 GET {base}/?ctl=api&act=app_config
 ```
 
-**无需签名 / 登录。** 返回应用配置 + 线路列表 + 版本信息。
+**1.2.4 起需要请求签名**（§3.2），不需要登录。返回应用配置 + 线路列表 + 版本信息。
 
 响应结构（`payload` 是 **JSON 字符串**，需二次解析）：
 
@@ -479,7 +488,7 @@ GET {base}/?ctl=api&act=app_config
 GET {base}/?ctl=api&act=app_ads
 ```
 
-**无需签名 / 登录。** 返回广告位配置。
+**1.2.4 起需要请求签名**（§3.2），不需要登录。返回广告位配置。
 
 响应结构（实测片段）：
 
@@ -832,15 +841,16 @@ api('user_albums', params);
 #### 2.10.6 阅读器的完整调用链
 
 ```
-① act=app_config                    → 线路列表 + 图片域名池（无需签名）
+⓪ act=handshake                     → 换 token + session_key（1.2.4 起）
+① act=app_config                    → 线路列表 + 图片域名池（要签名）
 ② act=home / albums / search / ranking / category_tree   → 找漫画
 ③ act=detail&aid={aid}              → 相册元数据
 ④ act=pages&aid={aid}               → 67 张页图（url + lq + w/h）
    ↓ 把 host 换成 domains.img 里可用的域名
-⑤ 并行下载（原图或 lq，取决于清晰度设置）
+⑤ 并行下载（原图或 lq，取决于清晰度设置）—— 图片 CDN 仍不验签
 ```
 
-**全程不需要签名，也不需要抓网页。**
+**1.2.4 起 ⓪①~④ 都要签名（§3.2）；网页抓取仍然不需要。图片 CDN 与 `verify` 不变。**
 
 ### 2.11 网站接口（⚠️ 备用方案，非首选）
 
@@ -1043,48 +1053,81 @@ http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-
 
 常量表齐全（`crypto_box_PUBLICKEYBYTES` 等全套），说明用的是完整实现而非裁剪版。
 
-### 3.2 `handshake` 流程 ⚠️ 未还原
+### 3.2 `handshake` 与请求签名 ✅ 已还原（2026-10-25）
 
-`crypto_box_beforenm` / `crypto_box_afternm` 的组合是 NaCl 的典型**预计算共享密钥**模式：
+> **来源**：官方 1.2.4 的 Hermes bundle（函数 `handshake` / `ensureToken` / `signHeaders`/
+> `actFromUrl`）。实现见 `data/net/ApiSigner.kt`，决策与坑见
+> [`changes/api-signing.md`](./changes/api-signing.md)。
+> ✅ **2026-10-25 已真机验证**（本项目按此协议实现后首页正常加载）。
+> 1.2.4 之前的确切行为见 §0.3（已作废）。
+
+**① 握手（每个线路 origin 一次）**
 
 ```
-beforenm(peer_public_key, my_secret_key) -> shared_key   # 只算一次
-afternm(nonce, message, shared_key)      -> ciphertext   # 后续复用
+POST {origin}/?ctl=api&act=handshake
+Content-Type: application/x-www-form-urlencoded
+
+device=<设备号>&ts=<秒>&nonce=<10位36进制随机>&sign=<HMAC>
 ```
 
-**推测流程**：
-
 ```
-1. 客户端本地生成密钥对 crypto_box_keypair()（持久化在 auth_cred_v1？）
-2. POST /?ctl=api&act=handshake  携带客户端公钥
-3. 服务端返回自己的公钥
-4. 双方各自 crypto_box_beforenm() 得到相同的共享密钥
-5. 后续请求用 crypto_secretbox()/afternm() 加密，配 nonce + sign
+sign = HMAC-SHA256("wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60",
+                   device + "|" + ts + "|" + nonce)
 ```
 
-❓ **未还原**：请求/响应的具体字段名、密钥是否持久化、共享密钥的有效期。
+- HMAC 里的 `device` 是**原始值**，body 里的才 `encodeURIComponent`
+- `ts` = `floor(Date.now()/1000)`，**秒**
+- `nonce` = `Math.random().toString(36).slice(2, 12)`
+- 设备号：`d` + `Date.now().toString(36)` + 10 位随机，持久化在 `api_device_id_v1`
 
-### 3.3 `sign` 算法 ❓ 未知
+**响应**
 
-已知 `&sign=` 是 query 参数，与 `&ts=`、`&nonce=`、`&size=`、`&args[]=` 并列。但**签名的输入拼接顺序、用的 key、哈希算法均未还原**。
+```jsonc
+{ "code": 0, "data": { "token": "…", "session_key": "…", "expires": 7200 } }
+```
 
-⚠️ **存在无法离线还原的风险**：若 `sign` 依赖 `handshake` 协商出的**动态共享密钥**，则必须动态抓包才能还原。这也是下面验证方案优先做动态抓包的原因。
+`expires` 单位**秒**，缺省 7200；`ensureToken` 提前 **60 秒**更换。
+token **只在内存里**（官方不持久化），换线路时 `resetToken()`。
+
+**② 后续每个 `ctl=api` 请求**
+
+```
+X-Token: <token>
+X-Ts:    <秒>
+X-Sign:  HMAC-SHA256(session_key, act + "|" + ts + "|" + token)
+```
+
+⚠️ **只签 `act`**，不签参数、不签完整 URL。
+未签名 / 签名不对时服务端返回 **HTTP 200 + body `{"code":403,"msg":"簽名校驗失敗"}`**。
+
+> 早先关于「`crypto_box_beforenm` 预计算共享密钥」的推测（§3.1）**与本路径无关**：
+> 请求签名就是 HMAC-SHA256，固定密钥 + 一次握手即可，不需要 NaCl。
+
+### 3.3 `sign` 算法 ✅ 已还原
+
+`signHeaders(act)` 输出的是**请求头**而不是 query 参数：
+
+```
+X-Sign = HMAC-SHA256(session_key, act | ts | token)
+```
+
+拼接顺序是 `act + "|" + ts + "|" + token`（字符串），key 是握手返回的 `session_key`，
+输出小写十六进制。`&ts=` / `&nonce=` / `&sign=` 那几个字符串属于**握手 body**，
+不是普通接口的 query。
 
 ### 3.4 相关持久化键 ✅
 
 ```
 auth_cred_v1        # 登录凭证
 wnacg_cred_x9       # 凭证加密键（字符串表确证）
-api_device_id_v1    # 设备 ID（可能参与签名）
+api_device_id_v1    # 设备 ID，参与握手签名（§3.2）
 ```
 
-字符串表中还存在一个 32 位十六进制串，形态像密钥/盐：
+字符串表里那个 32 位十六进制串**用途已确定**：
 
 ```
-wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60
+wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60   # handshake body 的 HMAC 固定密钥
 ```
-
-❓ 具体用途未知，可能是 `wnacg_cred_x9` 的加密密钥或签名盐。
 
 ### 3.5 响应签名 ✅ 已实盘确证
 
@@ -1180,7 +1223,7 @@ upload_view_v1      # 上传页视图模式
 | 页图列表接口 | `act=pages&aid=`，返回 `url` + `lq` + `w`/`h`，见 §2.10.3 |
 | 缩略图 URL 拼接规则 | `//t{N}./data/t/{aid}/{n}/{ts}.webp`，见 §1.4 |
 | 图片域名为何可配置 | API 返回 `*.wnacg.download`（部分网络被污染），客户端需换成 `domains.img` 里的域名，见 §2.10.4 |
-| 是否所有接口都需要签名 | **不是**，内容接口匿名可调，见 §0.3 |
+| 是否所有接口都需要签名 | ~~不是~~ → **1.2.4 起全部 `ctl=api` 都要**，见 §0.3 / §3.2 |
 | 响应信封 | HTTP 恒 200，错误在 body 的 `code`，见 §0.4 |
 | 线路是否可直连 | **是**，7 条全部解析到真实 Cloudflare IP，见 §0.5 |
 | 全图签名是否强制 | **强制**（无 verify → 403），但**无需自行计算**，由 API 下发 |
@@ -1204,14 +1247,16 @@ upload_view_v1      # 上传页视图模式
 | # | 项 | 优先级 | 方法 |
 |---|---|---|---|
 | 1 | ~~`user_albums` 的参数格式~~ ✅ **已解决**（2026-09-19）—— 静态读出来了，`uid` / `limit` / `cursor`，见 §2.10.5。**但这个 action 没有使用价值**：`uid` 是投稿者不是原作者，接口里也没有原作者这个维度 | — | — |
-| 2 | `sign` / `handshake` 算法（账号类接口） | 低（第一版不需要） | 反汇编 / 抓包 |
+| 2 | ~~`sign` / `handshake` 算法~~ ✅ **已解决**（2026-10-25）—— 1.2.4 起它是**全局必需**的请求签名，见 §3.2 | — | — |
 | 3 | API 速率限制 | 中 | 观察，**勿压测** |
 | 4 | `pages.seamless > 0` 的样本 | 低 | 继续找 |
 
 ### 5.3 下一步
 
-**第一版（阅读器）已具备全部必要信息**，不需要逆向任何签名算法，
-也不需要 HTML 解析（网站接口 §2.11 降为备用）。
+**第一版（阅读器）已具备全部必要信息**，不需要 HTML 解析（网站接口 §2.11 降为备用）。
+
+2026-10-25 补记：**请求签名已还原**（§3.2），所以 1.2.4 之后客户端仍不需要逆向
+任何「加密算法」—— 只有固定密钥 + HMAC + 一次握手，已实现于 `data/net/ApiSigner.kt`。
 
 剩余只有几个小参数待补（上表 1~3），各自 1~2 个请求即可。
 

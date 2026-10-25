@@ -275,6 +275,7 @@ class SettingsStore(
         val IMG_DOMAINS = stringPreferencesKey("img_domains")
         val PINNED_IMG_DOMAIN = stringPreferencesKey("pinned_img_domain")
         val LAST_COVER_SAMPLE = stringPreferencesKey("last_cover_sample")
+        val API_DEVICE_ID = stringPreferencesKey("api_device_id_v1")
         val DOH_ENDPOINTS = stringPreferencesKey("doh_endpoints")
         val DOH_PROVIDER = stringPreferencesKey("doh_provider")
         val READER_MODE = stringPreferencesKey("reader_mode")
@@ -356,6 +357,17 @@ class SettingsStore(
      */
     val lastCoverSample: Flow<String?> =
         context.dataStore.data.map { it[Keys.LAST_COVER_SAMPLE] }
+
+    /**
+     * 接口签名用的设备号（沿用官方存储 key `api_device_id_v1`）。
+     *
+     * 握手签名里必须带它，换了它 token 就换一套。**只由 [com.nekotoon.app.data.net.ApiSigner]
+     * 在首次请求时生成并读取一次**，界面上没有入口。
+     */
+    val apiDeviceId: Flow<String?> =
+        context.dataStore.data.map { it[Keys.API_DEVICE_ID] }
+
+    suspend fun setApiDeviceId(id: String) = edit { it[Keys.API_DEVICE_ID] = id }
 
     /**
      * DoH 服务商。五项固定单选，见 [DohProvider]。
