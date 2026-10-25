@@ -743,6 +743,11 @@ GET  {base}/?ctl=api&act={action}
    ⚠️ **取自官方 APK 反编译，未经真机验证**，见 [`reader-api.md` §3.7.1](./reader-api.md)。
    被忽略时的下限是退化成默认榜（周榜），不会坏
 
+> **新客户端（OTA 2026-10-23）新增**：`also_read` / `tag_rec`（详情页两个推荐）、
+> `chapters`（章节）、`read_mark`（登录用户的阅读进度）、以及 `albums` / `ranking` /
+> `favorites` 的 `paged=1` 分页模式、`search` 的 `sort` + 筛选参数 / `facets`。
+> 契约见 [`reader-api.md` §3.8 / §4.4 / §4.5](./reader-api.md)，**均未实盘验证**。
+
 ---
 
 ## 分阶段实施

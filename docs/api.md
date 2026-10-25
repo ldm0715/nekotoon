@@ -6,10 +6,12 @@
 > 那是从中提取的、实现所需的精简接口文档。
 
 > 逆向对象：`office/wnacg.apk` — `com.wnacg.app` **v1.2.2** (versionCode 122)；
-> 签名协议取自 `office/紳士漫畫_1.2.4.apk` (2026-10-25)
+> 签名协议取自 `office/紳士漫畫_1.2.4.apk` (2026-10-25)；
+> **新接口**取自官方 OTA 下发的更新 bundle（2026-10-23 构建，见 [§2.12](#212-新客户端新增接口ota-2026-10-23尚未实盘验证)）
 > 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
 > 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；
-> **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)
+> **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)；
+> **新客户端新增的接口已还原**，见 [§2.12](#212-新客户端新增接口ota-2026-10-23尚未实盘验证)
 >
 > **⚠️ 2026-10-25 重要变更**：官方 **1.2.4** 给所有 `ctl=api` 请求加了签名校验，
 > 未签名一律返回 body `code=403` / `簽名校驗失敗`。本文 2026-09 记录的
@@ -608,8 +610,8 @@ act=search                  → HTTP 200 {"code":0,"data":{...}}           ← �
 |---|---|---|
 | `detail` | ✅ | 相册详情（参数 `aid`） |
 | `pages` | ✅ | **页图列表（参数 `aid`）★ 阅读器核心** |
-| `albums` | ✅ | 相册列表（参数 `cate` / `page`） |
-| `search` | ✅ | 搜索（参数 **`kw`** / `page`） |
+| `albums` | ✅ | 相册列表（参数 **`cate_id`** / `page`；新版另有 `paged=1`，见 §2.12.3） |
+| `search` | ✅ | 搜索（参数 **`kw`** / `page`；新版另有 `sort` + 筛选参数，见 §2.12.3） |
 | `suggest` | ✅ | 搜索词补全（参数 **`kw`**） |
 | `ranking` | ✅ | 排行榜（参数 `type` / `page`） |
 | `category_tree` | ✅ | 分类树 |
@@ -618,7 +620,8 @@ act=search                  → HTTP 200 {"code":0,"data":{...}}           ← �
 | `user_albums` | ✅ | 某用户的投稿（参数 `uid` / `limit` / `cursor`，见 §2.10.5） |
 | `dl_check` | ✅ | 下载许可检查（需登录） |
 | `favorites` `history` `block_get` | ✅ | 需登录 |
-| `albums_paged` `ranking_paged` `tag` `tag_paged` `category` `banner` | ❌ | 404，不存在 |
+| `albums_paged` `ranking_paged` `tag` `tag_paged` `category` `banner` | ❌ | action 名不存在（分页靠 `paged=1`，见 §2.12.3） |
+| `also_read` `tag_rec` `chapters` `read_mark` | ✅ 新版 | 新客户端（OTA 2026-10-23）新增，见 §2.12 |
 
 > **注意参数名是 `kw` 不是 `q`**。用 `q=` 会返回 openresty 404。
 > 但 `search` 的响应体里有个误导性的 `"q":""` 字段 —— 别被它带偏。
@@ -1033,6 +1036,141 @@ http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-
 | 7 | `GET img5.qy0.ru/…0001.webp?verify=…` | 200，246,900 字节 webp ✅ |
 | 8 | `GET img5.qy0.ru/…0001.webp`（无 verify） | **403** ❌ |
 
+### 2.12 新客户端新增接口（OTA 2026-10-23，尚未实盘验证）
+
+> **来源**：官方 OTA 下发的 JS bundle（manifest `id=c7b01dbb-b050-4096-8bf2-3aa22a16ed85`，
+> `createdAt` 2026-10-23T15:32:42Z）。**APK 内置的 1.2.4 bundle 里没有这些 action / 字段** ——
+> 它们是近期通过 OTA 下发的。以下契约全部来自反编译，**未发请求验证**。
+
+#### 2.12.1 `act=also_read` / `act=tag_rec` — 详情页两个新推荐
+
+```
+GET {base}/?ctl=api&act=also_read&aid=<aid>&limit=<n>
+GET {base}/?ctl=api&act=tag_rec&aid=<aid>&limit=<n>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `aid` | 当前作品 id |
+| `limit` | 条数；客户端默认 **12**，详情页显式传 **12** |
+
+响应：
+
+```jsonc
+{ "code": 0, "data": { "list": [ /* 作品卡，字段同 §2.10.5 的 albums */ ] } }
+```
+
+客户端行为：
+
+- 标题分别是「看過這本的人也看了」「相似標籤推薦」
+- 返回 **少于 3 条**时整块不渲染（客户端把结果置空）
+- 两个区块的渲染位置在**熱門推薦之前**（评论之后）—— 代码顺序如此，不是「热门推荐下方」
+
+#### 2.12.2 `act=chapters` — 章节列表
+
+```
+GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `sid` | — | 当前作品 id（详情页直接传当前 `aid`） |
+| `page` | 1 | 页码 |
+| `limit` | 100 | 条数；详情页首屏传 **12** |
+| `order` | `asc` | `asc` / `desc` |
+
+响应：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "list": [
+      { "id": "…", "title": "…", "cover": "…", "idx": 1, "pages": 32, "time": "…" }
+    ],
+    "total": 12
+  }
+}
+```
+
+> ⚠️ 这**推翻**了旧结论「API 没有章节概念」（§5.2.1）—— 那是 1.2.2 时期。
+> 新客户端只在 `detail.is_series` 为真时拉这个接口。
+
+#### 2.12.3 分页模式 —— 同一个 action 加 `paged=1`
+
+| Action | 参数 | 响应 |
+|---|---|---|
+| `albums` | `cate_id`, `page`, `limit`（默认 24）, `paged=1` | `{list, pages}` |
+| `albums` | `tag`, `page`, `limit`（默认 24）, `paged=1` | `{list, pages}` |
+| `ranking` | `type`, `page`, `paged=1`（可带 `cate_id`） | `{list, pages}`，列表项多 `favs` / `rank` |
+| `favorites` | `page`, `favcid`（需登录） | `{list, pages}` |
+
+- `pages` 服务端没给时，客户端按 `ceil(total / limit)` 算（`total` 来自响应）。
+- ⚠️ **不是** `act=albums_paged` / `ranking_paged` / `tag_paged` —— 那些 action 名依然不存在。
+
+#### 2.12.4 `act=search` 的新参数与响应
+
+```
+GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
+    &cate=&xcate=&u=&xu=&tag=&xtag=
+```
+
+| 参数 | 说明 |
+|---|---|
+| `sort` | `new`（最新）/ `hot`（最热）；筛选面板另有 `heat_day` / `heat_week` / `heat_month` / `heat_year` |
+| `cate` / `xcate` | 分类 id，包含 / 排除；数组用**逗号**连接 |
+| `u` / `xu` | 投稿者 uid，包含 / 排除 |
+| `tag` / `xtag` | 标签，包含 / 排除 |
+
+响应新增字段：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "list": [ … ],
+    "next": "<游标>",        // 下一页游标
+    "ended": false,          // 是否到底
+    "count": 1234,           // 命中总数
+    "facets": { "tags": [ … ], "uploaders": [ … ] }
+  }
+}
+```
+
+- 每页 **24** 条（`ended` 缺省时按 `list.length < 24` 推断）。
+- `facets` 给筛选面板用；本项目目前是客户端本地切分，未使用服务端 facet。
+
+#### 2.12.5 `act=detail` 新增字段
+
+```jsonc
+{
+  "is_series": 1,                    // 0/1
+  "series_status": 0,
+  "chapters_total": 12,
+  "series": {
+    "id": "…",
+    "title": "…",
+    "idx": 3,                        // 当前是第几章
+    "total": 12,
+    "prev_aid": "…",                 // 上一章，可空
+    "next_aid": "…"                  // 下一章，可空
+  }
+}
+```
+
+#### 2.12.6 `act=read_mark` — 服务端阅读进度（需登录）
+
+```
+POST {base}/?ctl=api&act=read_mark
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&page=<page>
+```
+
+- **只有登录用户**才会调用（客户端先查 `getUser()`）。
+- 触发时机：首次打开（`page=0`）、阅读中页码变化 **≥10 页或间隔 ≥30 秒**、切到后台时补发。
+- 响应不参与任何映射。
+
 ---
 
 ## 3. 鉴权与加密
@@ -1237,7 +1375,7 @@ upload_view_v1      # 上传页视图模式
 |---|---|
 | `ranking` 的 `type` | `day` / `week` / `month` / `year` / `all` **全部有效**；未知值**静默回退**不报错 |
 | `albums` 排序 | **不支持** —— 8 个参数名（`sort` / `s` / `order` / `sortby`）全部无效，固定最新优先 |
-| 多章节作品 | **API 无章节概念** —— 495 页样本也是平铺返回；`chapters` / `series` / `volume` 全 404 |
+| 多章节作品 | **1.2.2 时无章节概念**（495 页样本平铺返回，`chapters` / `series` / `volume` 全 404）。⚠️ **已被新客户端推翻**：OTA 2026-10-23 起有 `act=chapters` 与 `detail.series`，见 §2.12.2 / §2.12.5 |
 | `verify` 绑定维度 | **仅时效** —— 换 UA、换出口 IP（直连）均 200，字节数一致 |
 | 页号位数 | **不固定**（`0001.webp` vs `001.webp`）—— 不要用正则从 URL 提页号 |
 | `pages.seamless` | 实测 67 / 269 / 495 页样本**均为 0**，含义仍未知，可忽略 |
@@ -1250,6 +1388,7 @@ upload_view_v1      # 上传页视图模式
 | 2 | ~~`sign` / `handshake` 算法~~ ✅ **已解决**（2026-10-25）—— 1.2.4 起它是**全局必需**的请求签名，见 §3.2 | — | — |
 | 3 | API 速率限制 | 中 | 观察，**勿压测** |
 | 4 | `pages.seamless > 0` 的样本 | 低 | 继续找 |
+| 5 | §2.12 的新接口（`also_read` / `tag_rec` / `chapters` / `read_mark` / `paged=1` / 搜索 facets）全部**只从 OTA bundle 读出、未实盘验证** | 中 | 真机跑通后回来改标注 |
 
 ### 5.3 下一步
 
@@ -1258,7 +1397,7 @@ upload_view_v1      # 上传页视图模式
 2026-10-25 补记：**请求签名已还原**（§3.2），所以 1.2.4 之后客户端仍不需要逆向
 任何「加密算法」—— 只有固定密钥 + HMAC + 一次握手，已实现于 `data/net/ApiSigner.kt`。
 
-剩余只有几个小参数待补（上表 1~3），各自 1~2 个请求即可。
+剩余只有几个小参数待补（上表 3~5），各自 1~2 个请求即可。
 
 **静态补充方案**：写一个 HBC v98 反汇编器（header 布局与函数头布局已完全解析清楚，见附录 A），可直接读字节码里的字符串引用，把 `fetch*` / `r*` 函数与 action 名的拼接逻辑对上 —— 这样不必再靠探测猜参数。
 

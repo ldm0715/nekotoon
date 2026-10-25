@@ -6,6 +6,10 @@
 > 接口契约于 **2026-09-17 实盘验证**；**2026-10-25** 按官方 1.2.4 的 Hermes bundle
 > 补入签名协议（见 §1.5），并已在本项目真机上验证通过。
 >
+> **新接口**（推荐 / 章节 / 分页 / 搜索筛选）取自官方 OTA 下发的更新 bundle
+> （2026-10-23 构建），**APK 内置 bundle 里没有，且尚未实盘验证** ——
+> 见 [§3.8](#38-分页模式新客户端)、[§4.4](#44-actchapters--章节列表新客户端)、[§4.5](#45-推荐接口新客户端)。
+>
 > **核心结论：全部走私有 API，不需要 HTML 解析。** 官方 **1.2.4** 起所有 `ctl=api`
 > 请求都需要签名，未签名返回 body `code=403` / `簽名校驗失敗` —— 见 [§1.5](#15-接口签名官方-124-起)。
 
@@ -256,6 +260,8 @@ GET {base}/?ctl=api&act=albums&cate_id={cid}&page={n}
 |---|---|---|---|
 | `cate_id` | int | 否 | 分类 ID，`0` 或省略 = 全部。**顶级与子类 id 都有效** |
 | `page` | int | 否 | 页码，从 `1` 开始 |
+| `limit` | int | 否 | 每页条数；分页模式默认 24 |
+| `paged` | int | 否 | **新客户端**传 `1` 启用分页模式，见 §3.8 |
 
 > ⚠️ **参数名是 `cate_id`，不是 `cate`**（2026-09-18 实测更正）。
 > 服务端静默忽略未知参数：`cate=5` 与 `cate=0` 返回同一份全量列表，不报错。
@@ -287,6 +293,10 @@ GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
 |---|---|---|
 | `kw` | 是 | 关键词（URL 编码） |
 | `page` | 否 | 页码 |
+| `sort` | 否 | **新客户端**：`new`（最新）/ `hot`（最热）；筛选面板另有 `heat_day` / `heat_week` / `heat_month` / `heat_year` |
+| `cate` / `xcate` | 否 | 分类 id，包含 / 排除；数组用**逗号**连接 |
+| `u` / `xu` | 否 | 投稿者 uid，包含 / 排除 |
+| `tag` / `xtag` | 否 | 标签，包含 / 排除 |
 
 > ⚠️⚠️ **参数名是 `kw`，不是 `q`。**
 > 用 `q=` 会返回 openresty 的 HTTP 404。
@@ -294,6 +304,18 @@ GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
 
 ```jsonc
 { "code": 0, "data": { "list": [ /* §3.6 */ ], "count": 0, "page": 1, "q": "" } }
+```
+
+**新客户端**的响应还带游标与 facet（每页 24 条）：
+
+```jsonc
+{ "code": 0, "data": {
+  "list": [ … ],
+  "next": "<游标>",
+  "ended": false,
+  "count": 1234,
+  "facets": { "tags": [ … ], "uploaders": [ … ] }
+}}
 ```
 
 ### 3.5 `act=suggest` — 搜索词补全
@@ -346,6 +368,7 @@ GET {base}/?ctl=api&act=ranking&type=week&page={n}
 |---|---|
 | `type` | `day` / `week` / `month` / `year` / `all` —— **全部有效**（✅ 已核实）。传错值会**静默回退**到默认榜 |
 | `page` | 页码 |
+| `paged` | **新客户端**传 `1` 启用分页模式，见 §3.8 |
 
 每页 20 条，结构比 `list[]` 多 `favs` 和 `rank` 两个字段，见 [§3.6](#36-相册条目结构list-元素)。
 
@@ -363,15 +386,31 @@ GET {base}/?ctl=api&act=ranking&pool=200&limit=12&rand={n}&cate_id={id}
 | 参数 | 官方取值 | 说明 |
 |---|---|---|
 | `pool` | `200` | 候选池大小，「从 200 本的热门池里抽」 |
-| `limit` | `12` | 抽样条数（本项目详情页固定显示 3 张，所以传 `3`） |
-| `rand` | 变量 | 随机化用。**语义未确证**：可能是随机种子 / 抽样偏移 / 开关真值 |
-| `cate_id` | 未确证 | 带上当前作品的分类，推荐就会按分类变化 |
+| `limit` | `12` | 抽样条数。官方传 12，过滤掉当前作品后 `slice(0, 12)` 显示 —— **最多 12 张** |
+| `rand` | `1` | 随机化用。官方传 `rand=1`；**语义未确证**：可能是随机种子 / 抽样偏移 / 开关真值 |
+| `cate_id` | 当前分类 | 官方带上当前作品的分类 |
+
+> ⚠️ 本项目当前 `RECOMMEND_LIMIT = 6`，与官方（12）不一致，待对齐。
 
 佐证：全包的字符串表里 `pool` / `rand` 各自**只出现在这一处调用**，不是通用排行榜代码。
 
 按本项目已有的两次实证（`cate` vs `cate_id`、`q` vs `kw`），**服务端静默忽略未知参数** ——
 不报错、也不返回空，只是照常给一份普通榜单。所以这里最坏的下限是「退化成默认榜（周榜）」，
 不会坏。判据：两本不同分类的作品拿到的推荐是不是两组不同作品。
+
+### 3.8 分页模式（新客户端）
+
+> 取自 OTA 2026-10-23 的 bundle，**未实盘验证**。不是新 action —— 都是原 action 加 `paged=1`。
+
+| Action | 参数 | 响应 |
+|---|---|---|
+| `albums` | `cate_id`, `page`, `limit`（默认 24）, `paged=1` | `{list, pages}` |
+| `albums` | `tag`, `page`, `limit`（默认 24）, `paged=1` | `{list, pages}` |
+| `ranking` | `type`, `page`, `paged=1`（可带 `cate_id`） | `{list, pages}`，条目多 `favs` / `rank` |
+| `favorites` | `page`, `favcid`（需登录） | `{list, pages}` |
+
+- `pages` 缺省时客户端按 `ceil(total / limit)` 计算。
+- ⚠️ **不是** `act=albums_paged` / `ranking_paged` / `tag_paged`（那些 action 名不存在）。
 
 ---
 
@@ -402,7 +441,15 @@ GET {base}/?ctl=api&act=detail&aid=385414
     "author_tougao": 159575,      // 作者投稿数
     "uid": 3,
     "faved": 0,                   // 当前用户是否已收藏（匿名恒 0）
-    "following": 0                // 是否已关注作者（匿名恒 0）
+    "following": 0,               // 是否已关注作者（匿名恒 0）
+    // ↓ 新客户端（OTA 2026-10-23）新增，未实盘验证
+    "is_series": 1,               // 0/1
+    "series_status": 0,
+    "chapters_total": 12,
+    "series": {
+      "id": "…", "title": "…", "idx": 3, "total": 12,
+      "prev_aid": "…", "next_aid": "…"   // 可空
+    }
   }
 }
 ```
@@ -467,12 +514,9 @@ GET {base}/?ctl=api&act=pages&aid=385414
 >
 > 需要页号时用**数组下标**（`index + 1`），URL 用 API 原样返回的值。
 
-> **多章节作品 ✅ 已核实：API 无章节概念。**
-> 用 495 页的真实样本（`aid=384990`）验证 —— 495 页也是**一次性平铺返回**，
-> 无任何分组；`detail` 也无章节字段；`chapters` / `series` / `volume` 等 action 全部 404。
->
-> **实现建议**：按单章节做。页数很大时可自行做**客户端虚拟分章**（纯 UI 行为）。
-> 详见 [§9.3](#93-多章节作品--已核实--api-无章节概念)。
+> **多章节作品：1.2.2 时 API 无章节概念，已被新客户端推翻。**
+> 当时用 495 页样本（`aid=384990`）验证过：495 页一次性平铺、`detail` 无章节字段、
+> `chapters` 404。官方 OTA 2026-10-23 起新增了 `act=chapters` 与 `detail.series`，见 [§4.4](#44-actchapters--章节列表新客户端)。
 
 ### 4.3 `act=comments&aid={aid}&page={n}` — 评论（可选）
 
@@ -485,6 +529,51 @@ GET {base}/?ctl=api&act=comments&aid=385414&page=1
 ```
 
 `has_more` 用于判断是否还有下一页。
+
+### 4.4 `act=chapters` — 章节列表（新客户端）
+
+> 取自 OTA 2026-10-23 的 bundle，**未实盘验证**。
+
+```
+GET {base}/?ctl=api&act=chapters&sid={aid}&page={n}&limit={n}&order=asc
+```
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `sid` | — | 当前作品 id（详情页直接传当前 `aid`） |
+| `page` | 1 | 页码 |
+| `limit` | 100 | 条数；详情页首屏传 12 |
+| `order` | `asc` | `asc` / `desc` |
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "list": [ { "id": "…", "title": "…", "cover": "…", "idx": 1, "pages": 32, "time": "…" } ],
+    "total": 12
+  }
+}
+```
+
+只有 `detail.is_series` 为真时才有意义；`series.prev_aid` / `next_aid` 可直接做上一章 / 下一章。
+
+### 4.5 推荐接口（新客户端）
+
+> 取自 OTA 2026-10-23 的 bundle，**未实盘验证**。详情页的两个新推荐区块。
+
+```
+GET {base}/?ctl=api&act=also_read&aid={aid}&limit=12
+GET {base}/?ctl=api&act=tag_rec&aid={aid}&limit=12
+```
+
+| Action | 标题 | 响应 |
+|---|---|---|
+| `also_read` | 看過這本的人也看了 | `{ "list": [ /* §3.6 */ ] }` |
+| `tag_rec` | 相似標籤推薦 | 同上 |
+
+- 客户端默认 / 详情页实际都传 `limit=12`，最多显示 12 张。
+- 返回**少于 3 条**时整块不显示。
+- 渲染位置在**熱門推薦之前**（评论之后）。
 
 ---
 
@@ -627,6 +716,37 @@ data class AlbumDetail(
     val uid: Long = 0,
     val faved: Int = 0,
     val following: Int = 0,
+    // 新客户端（OTA 2026-10-23）新增
+    val is_series: Int = 0,
+    val series_status: Int = 0,
+    val chapters_total: Int = 0,
+    val series: SeriesInfo? = null,
+)
+
+@Serializable
+data class SeriesInfo(
+    val id: String = "",
+    val title: String = "",
+    val idx: Int = 0,
+    val total: Int = 0,
+    val prev_aid: String? = null,
+    val next_aid: String? = null,
+)
+
+@Serializable
+data class Chapter(
+    val id: String = "",
+    val title: String = "",
+    val cover: String = "",
+    val idx: Int = 0,
+    val pages: Int = 0,
+    val time: String = "",
+)
+
+@Serializable
+data class ChaptersData(
+    val list: List<Chapter> = emptyList(),
+    val total: Int = 0,
 )
 
 @Serializable
@@ -688,6 +808,8 @@ data class Paged<T>(
 | **Ad 接口** | **不要调用 `act=app_ads`**。广告完全由服务端下发，不调就没有 |
 | **响应验签** | `app_config` 的 `sig` 可忽略（HTTPS 已足够） |
 | **账号系统** | 第一版不需要 `login`（`handshake` 现在只用于接口签名，不是登录） |
+| **`read_mark`** | 服务端阅读进度，**仅登录用户**会调用（POST `aid` / `page`）；匿名客户端不需要 |
+| **章节** | 不做章节也能读；要做就按 §4.4 读 `detail.is_series` + `act=chapters` |
 | **「同作者推荐」** | ⛔ **这套 API 做不出来，别试。** 接口里没有「原作者」这个维度 —— `detail` 只给 `uid`（**投稿者**，往往是汉化组/搬运号）和一个纯展示用的 `author` 字符串。`act=user_albums`（参数 `uid`/`limit`/`cursor`，已从反编译读出）拉的是**同一个上传者**的作品，不是同一个画师。用 `act=search&kw={author}` 绕也不行 —— 那是标题/关键词的模糊匹配。详见 [`api.md` §2.10.5](./api.md) |
 
 ---
@@ -698,6 +820,9 @@ data class Paged<T>(
 >
 > ✅ **§1.5 的签名协议**同样已核实：协议来自 2026-10-25 对官方 1.2.4 的反编译，
 > 并在同一天用本项目真机跑通（首页正常加载）。
+>
+> ⚠️ **§3.8 / §4.4 / §4.5 的新接口除外**：它们取自官方 OTA 2026-10-23 的 bundle，
+> 尚未用真实请求验证；APK 内置的 1.2.4 bundle 里也没有。
 
 ### 9.1 `ranking` 的 `type` ✅ 已核实
 
@@ -729,9 +854,13 @@ order=p_desc / sortby=p_desc        → 全部无效
 > 网站侧的排序（`ct_asc` / `ut_desc` / `p_desc`）是**前端行为**，API 没有对应能力。
 > **客户端无法实现「按图片数排序」这类功能** —— 如果产品需要，只能自行拉多页后本地排序。
 
-### 9.3 章节概念 ✅ 已核实 —— **网站根本没有**
+### 9.3 章节概念 ⚠️ 1.2.2 时没有，新客户端已新增
 
-> 结论直接来自站点认知 + 双向验证：**官方没有章节模型**，一个作品 = 一个平铺的图片列表。
+> **2026-10-25 更正**：本节结论（API 没有章节模型）**只对 1.2.2 成立**。
+> 官方 OTA 2026-10-23 起新增了 `act=chapters` 与 `detail.series`，见 [§4.4](#44-actchapters--章节列表新客户端)。
+> 下面是当时（1.2.2）的验证记录，保留作历史。
+
+> 当时的结论：**官方没有章节模型**，一个作品 = 一个平铺的图片列表。
 
 **验证一：API 侧**
 
@@ -758,12 +887,15 @@ order=p_desc / sortby=p_desc        → 全部无效
 
 → **这些字段从不变化，是遗留字段**，不构成章节模型。
 
-**佐证**：官方 App 里有「超長漫畫自動分章」文案 ——
-**正因为服务端没有章节，客户端才需要自己分**。如果服务端有章节，客户端根本不用生成。
+**佐证**（1.2.2 时期）：官方 App 里有「超長漫畫自動分章」文案 ——
+当时正因为服务端没有章节，客户端才需要自己分。⚠️ 新客户端已有 `act=chapters`，
+这段不再适用于系列作品；「自动分章」只对**单篇章内页数过多**的情况还有意义。
 
-> **实现建议**：
-> - 按**单章节**实现，`act=pages` 返回什么就顺序显示什么
-> - 页数很大时（如 > 200）可自行做**客户端虚拟分章**，纯 UI 行为，不涉及任何接口
+> **实现建议**（2026-10-25 更新）：
+> - 可以先按**单章节**实现，`act=pages` 返回什么就顺序显示什么
+> - 要做真章节：读 `detail.is_series`，为真时拉 `act=chapters`（§4.4），
+>   用 `series.prev_aid` / `next_aid` 做上下章
+> - 页数很大时（如 > 200）仍可做**客户端虚拟分章**，纯 UI 行为，不涉及任何接口
 
 ### 9.4 `pages.seamless` ⚠️ 仍未知
 
