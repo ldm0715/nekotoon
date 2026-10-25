@@ -4,17 +4,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.common.AlbumCarousel
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.theme.Spacing
 
 /**
- * 详情页底部的「热门推荐」：一条**轮播**的作品行，点了进那本的详情页。
+ * 详情页的一块推荐：标题 + 一条**轮播**的作品行，点了进那本的详情页。
+ * 三块共用：看过这本的人也看了 / 相似标签推荐 / 热门推荐。
  *
  * 和 `PreviewGrid` 一样，它是**增值信息** —— 拿不到就整块不出现。这块显不显示由调用方决定，
  * 这里只管画。
@@ -41,6 +41,8 @@ import com.nekotoon.app.ui.theme.Spacing
  */
 @Composable
 fun RecommendRow(
+    title: String,
+    icon: ImageVector,
     albums: List<AlbumBrief>,
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
@@ -52,8 +54,8 @@ fun RecommendRow(
     ) {
         // 这一段自己带回页面边距 —— 通栏的是下面那条轮播，标题仍要对齐页面的 16dp 竖线
         SectionTitle(
-            icon = Icons.Outlined.Whatshot,
-            text = "热门推荐",
+            icon = icon,
+            text = title,
             modifier = Modifier.padding(horizontal = Spacing.lg),
         )
 

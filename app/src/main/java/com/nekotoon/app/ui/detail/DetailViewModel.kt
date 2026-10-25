@@ -32,6 +32,9 @@ import kotlinx.coroutines.launch
 /** 详情页预览九宫格要几张。8 张 + 1 个「查看全部」正好是 3×3。 */
 private const val PREVIEW_COUNT = 8
 
+/** 两个新推荐区块少于这个条数就整块不出现（官方客户端的行为）。 */
+private const val RELATED_MIN = 3
+
 data class DetailUiState(
     val detail: AlbumDetail? = null,
     val loading: Boolean = false,
@@ -54,6 +57,11 @@ data class DetailUiState(
      */
     val recommend: List<AlbumBrief> = emptyList(),
     val recommendFailed: Boolean = false,
+    /** 「看过这本的人也看了」与「相似标签推荐」。待遇同 [recommend]。 */
+    val alsoRead: List<AlbumBrief> = emptyList(),
+    val alsoReadFailed: Boolean = false,
+    val tagRec: List<AlbumBrief> = emptyList(),
+    val tagRecFailed: Boolean = false,
     /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画勾选框，不显示计数。 */
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
@@ -116,7 +124,10 @@ class DetailViewModel(
                     runCatching { library.recordViewed(detail) }
                     // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
                     // 推荐要按当前作品的分类去抽，而 cate_id 只有详情回来之后才知道。
+                    // 两个新推荐只要 aid，但同样等详情成功：作品不存在时没必要再发三次请求。
                     loadRecommend(detail.cate_id)
+                    loadAlsoRead()
+                    loadTagRec()
                 }
                 .onFailure { e ->
                     _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
@@ -163,7 +174,7 @@ class DetailViewModel(
     fun retryPreview() = loadPreview()
 
     /**
-     * 拉「热门推荐」（[RECOMMEND_LIMIT] 本）。
+     * 拉「热门推荐」（[RECOMMEND_LIMIT] 本，现为 12）。
      *
      * 和 [loadPreview] 同一套待遇：**失败不影响详情页本身**，只在它那一块显示一句错误。
      *
@@ -191,6 +202,34 @@ class DetailViewModel(
         val cateId = _state.value.detail?.cate_id ?: return
         loadRecommend(cateId)
     }
+
+    /** 「看过这本的人也看了」。不足 [RELATED_MIN] 条时由 [relatedAlbums] 置空，整块不出现。 */
+    private fun loadAlsoRead() {
+        _state.update { it.copy(alsoReadFailed = false) }
+        viewModelScope.launch {
+            runCatching { browse.alsoRead(aid) }
+                .onSuccess { albums ->
+                    _state.update { it.copy(alsoRead = relatedAlbums(albums, aid)) }
+                }
+                .onFailure { _state.update { it.copy(alsoReadFailed = true) } }
+        }
+    }
+
+    /** 「相似标签推荐」。 */
+    private fun loadTagRec() {
+        _state.update { it.copy(tagRecFailed = false) }
+        viewModelScope.launch {
+            runCatching { browse.tagRec(aid) }
+                .onSuccess { albums ->
+                    _state.update { it.copy(tagRec = relatedAlbums(albums, aid)) }
+                }
+                .onFailure { _state.update { it.copy(tagRecFailed = true) } }
+        }
+    }
+
+    fun retryAlsoRead() = loadAlsoRead()
+
+    fun retryTagRec() = loadTagRec()
 
     fun toggleFavorite() {
         val detail = _state.value.detail ?: return
@@ -260,3 +299,15 @@ class DetailViewModel(
         }
     }
 }
+
+/**
+ * 新推荐区块的裁剪：滤掉自己、截到 [RECOMMEND_LIMIT]，少于 [RELATED_MIN] 条视作没有。
+ *
+ * 服务端未必排除当前这本，也未必认 `limit`；「推荐你自己」和「只推得出一两本」
+ * 在详情页上都是坏掉的形态，不如整块不出现。
+ */
+internal fun relatedAlbums(albums: List<AlbumBrief>, aid: Long): List<AlbumBrief> =
+    albums.filterNot { it.id == aid }
+        .take(RECOMMEND_LIMIT)
+        .takeIf { it.size >= RELATED_MIN }
+        .orEmpty()

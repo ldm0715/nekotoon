@@ -17,16 +17,14 @@ import kotlin.random.Random
 private const val RECOMMEND_POOL = 200
 
 /**
- * 抽样条数 = 详情页那一行**最多**画几张。
- *
- * 那条横向行现在能横滑，一屏只放得下 2 张卡（卡片宽度 = 网格卡宽度）—— 所以这个值
- * 不再等于「一屏看到的张数」，取 6 是为了让第一屏之外还有得划。
+ * 详情页每块推荐**最多**画几张。三块（看过这本的人也看了 / 相似标签推荐 / 热门推荐）
+ * 共用这一个值 —— 新接口的客户端默认值也是 12。
  *
  * ⚠️ **`internal` 是有意的**：详情页渲染时还要拿它再 `take()` 一次兜底
  * （服务端不认 `limit` 就会返回自己的默认条数）。两处各写一个数字迟早会漂 ——
- * 请求 6 张却渲染 8 张这种事不该靠人对齐。
+ * 请求 12 张却渲染 20 张这种事不该靠人对齐。
  */
-internal const val RECOMMEND_LIMIT = 6
+internal const val RECOMMEND_LIMIT = 12
 
 /**
  * 浏览相关的全部接口。
@@ -154,6 +152,21 @@ class BrowseRepo(
             ),
         ).unwrap().list
     }
+
+    /**
+     * 详情页「看过这本的人也看了」。
+     *
+     * ⚠️ 接口取自官方 OTA bundle（2026-10-23），**未经真机验证**。服务端若不认这个
+     * action，会返回 openresty 的 404 HTML，由调用方按失败处理。
+     */
+    suspend fun alsoRead(aid: Long): List<AlbumBrief> = lines.withLine { base ->
+        service.alsoRead(apiUrl(base, "also_read", relatedRecommendQuery(aid))).unwrap().list
+    }
+
+    /** 详情页「相似标签推荐」，来源与验证状态同 [alsoRead]。 */
+    suspend fun tagRec(aid: Long): List<AlbumBrief> = lines.withLine { base ->
+        service.tagRec(apiUrl(base, "tag_rec", relatedRecommendQuery(aid))).unwrap().list
+    }
 }
 
 /**
@@ -167,6 +180,17 @@ internal fun recommendQuery(cateId: Int, rand: Int): Map<String, String?> = mapO
     "limit" to RECOMMEND_LIMIT.toString(),
     // cateId = 0 是「未分类」，传 0 等于把池子抽空 —— 这种情况不传
     "cate_id" to cateId.takeIf { it > 0 }?.toString(),
+)
+
+/**
+ * 新推荐区块（`also_read` / `tag_rec`）的查询参数。
+ *
+ * 独立成函数是为了让 `ApiUrlsTest` 能钉住真实的那个 map —— 理由同 [recommendQuery]：
+ * 服务端对未知参数是**静默忽略**，写错名字不会有任何报错。
+ */
+internal fun relatedRecommendQuery(aid: Long): Map<String, String> = mapOf(
+    "aid" to aid.toString(),
+    "limit" to RECOMMEND_LIMIT.toString(),
 )
 
 /** 详情。 */

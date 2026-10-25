@@ -53,6 +53,14 @@ interface WnacgService {
     @GET
     suspend fun ranking(@Url url: String): ApiEnvelope<AlbumListData>
 
+    /** `act=also_read&aid=&limit=` —— 详情页「看过这本的人也看了」。新版客户端新增，未真机验证。 */
+    @GET
+    suspend fun alsoRead(@Url url: String): ApiEnvelope<AlbumListData>
+
+    /** `act=tag_rec&aid=&limit=` —— 详情页「相似标签推荐」。新版客户端新增，未真机验证。 */
+    @GET
+    suspend fun tagRec(@Url url: String): ApiEnvelope<AlbumListData>
+
     /** `act=detail&aid=` */
     @GET
     suspend fun detail(@Url url: String): ApiEnvelope<AlbumDetail>

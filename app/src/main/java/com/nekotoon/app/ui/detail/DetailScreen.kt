@@ -20,8 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -230,9 +234,29 @@ fun DetailScreen(
                 previewPages = state.previewPages,
                 previewFailed = state.previewFailed,
                 onRetryPreview = viewModel::retryPreview,
-                recommend = state.recommend,
-                recommendFailed = state.recommendFailed,
-                onRetryRecommend = viewModel::retryRecommend,
+                recommends = listOf(
+                    RecommendSectionData(
+                        title = "看过这本的人也看了",
+                        icon = Icons.Outlined.Group,
+                        albums = state.alsoRead,
+                        failed = state.alsoReadFailed,
+                        onRetry = viewModel::retryAlsoRead,
+                    ),
+                    RecommendSectionData(
+                        title = "相似标签推荐",
+                        icon = Icons.Outlined.Tag,
+                        albums = state.tagRec,
+                        failed = state.tagRecFailed,
+                        onRetry = viewModel::retryTagRec,
+                    ),
+                    RecommendSectionData(
+                        title = "热门推荐",
+                        icon = Icons.Outlined.Whatshot,
+                        albums = state.recommend,
+                        failed = state.recommendFailed,
+                        onRetry = viewModel::retryRecommend,
+                    ),
+                ),
                 onRead = onRead,
                 onTagClick = onTagClick,
                 onAlbumClick = onAlbumClick,
@@ -330,9 +354,7 @@ private fun DetailContent(
     previewPages: List<ReaderPage>,
     previewFailed: Boolean,
     onRetryPreview: () -> Unit,
-    recommend: List<AlbumBrief>,
-    recommendFailed: Boolean,
-    onRetryRecommend: () -> Unit,
+    recommends: List<RecommendSectionData>,
     onRead: (startPage: Int?) -> Unit,
     onTagClick: (String) -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
@@ -548,30 +570,61 @@ private fun DetailContent(
             )
         }
 
-        // 热门推荐。和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，
-        // 不该在详情页上留个错误块），但**加载失败要给出重试** ——
-        // 静默消失会被读成「这本没有推荐」。
-        //
-        // ⚠️ 这里**不传边距** —— 它是一条横向行，得通栏，见 `RecommendRow` 的说明。
-        if (recommend.isNotEmpty()) {
-            RecommendRow(
-                albums = recommend,
+        // 三块推荐，顺序固定：两块新推荐（看过这本的人也看了 / 相似标签推荐）
+        // 在「热门推荐」之前 —— 官方客户端的调用顺序如此。
+        // 和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，不该留错误块），
+        // 但**加载失败要给出重试** —— 静默消失会被读成「这本没有推荐」。
+        recommends.forEach { section ->
+            RecommendSection(
+                section = section,
                 imgDomains = imgDomains,
                 onAlbumClick = onAlbumClick,
-            )
-        } else if (recommendFailed) {
-            InlineRetryRow(
-                text = "热门推荐没加载出来",
-                onRetry = onRetryRecommend,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
             )
         }
     }
 }
 
 /**
- * 「某某没加载出来 · 重试」那一行。详情页有两处增值信息用同一种失败形态
- * （内容预览、热门推荐），抄两份迟早只改一处。
+ * 详情页的一块推荐。三块共用同一套渲染：有内容画轮播，失败给一行重试，
+ * 两者都没有就整块不出现。
+ *
+ * 标题 / 图标由调用方给 —— 它们是这一块的身份，不该藏在渲染件里。
+ */
+private data class RecommendSectionData(
+    val title: String,
+    val icon: ImageVector,
+    val albums: List<AlbumBrief>,
+    val failed: Boolean,
+    val onRetry: () -> Unit,
+)
+
+@Composable
+private fun RecommendSection(
+    section: RecommendSectionData,
+    imgDomains: List<String>,
+    onAlbumClick: (AlbumBrief) -> Unit,
+) {
+    if (section.albums.isNotEmpty()) {
+        // ⚠️ **不传边距** —— 轮播自己收进页面边距，得通栏，见 `RecommendRow` 的说明。
+        RecommendRow(
+            title = section.title,
+            icon = section.icon,
+            albums = section.albums,
+            imgDomains = imgDomains,
+            onAlbumClick = onAlbumClick,
+        )
+    } else if (section.failed) {
+        InlineRetryRow(
+            text = "${section.title}没加载出来",
+            onRetry = section.onRetry,
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+        )
+    }
+}
+
+/**
+ * 「某某没加载出来 · 重试」那一行。详情页的增值信息（内容预览与三块推荐）
+ * 共用同一种失败形态，抄几份迟早只改一处。
  *
  * 用 `bodySmall` + `onSurfaceVariant`：这是一句解释，不是错误 ——
  * 出错的区块本身已经整块消失了，再给它上 `error` 红会和「详情加载失败」

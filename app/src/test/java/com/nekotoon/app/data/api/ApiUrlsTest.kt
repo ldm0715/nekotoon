@@ -1,6 +1,7 @@
 package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.repo.recommendQuery
+import com.nekotoon.app.data.repo.relatedRecommendQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,11 +55,21 @@ class ApiUrlsTest {
 
         assertTrue("必须带 rand", url.contains("rand=42"))
         assertTrue("必须带 pool=200", url.contains("pool=200"))
-        assertTrue("必须带 limit=6", url.contains("limit=6"))
+        assertTrue("必须带 limit=12", url.contains("limit=12"))
         assertTrue("必须带 cate_id", url.contains("cate_id=5"))
         // ⚠️ 官方那次调用没传 type。传了的话「参数被忽略就退化成默认榜」这条下限就不成立了 ——
         // 反而会明确锁死在某个榜上。
         assertFalse("不能带 type", url.contains("type="))
+    }
+
+    @Test
+    fun `新推荐区块参数必须是 aid 加 limit`() {
+        // also_read / tag_rec 共用同一份参数；服务端对未知参数静默忽略，名字错了不会报错
+        val url = apiUrl(base, "also_read", relatedRecommendQuery(aid = 385414))
+
+        assertTrue("必须带 aid", url.contains("aid=385414"))
+        assertTrue("必须带 limit=12", url.contains("limit=12"))
+        assertFalse("不能带 cate_id", url.contains("cate_id"))
     }
 
     @Test
