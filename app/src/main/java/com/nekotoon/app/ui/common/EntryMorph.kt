@@ -40,10 +40,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.CleanChipCorner
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.isClean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -526,8 +529,8 @@ private fun CoverFlight(content: MorphContent.Cover, from: Rect, flight: MorphFl
  * 标签：**跟着矩形实时变形**（宽 / 高 / 圆角一起插值），不是缩放。
  *
  * 蓝本是被点的那个 `TagChip`（`AppShapes.Button` 胶囊 + `cardContainer` + `outlineVariant`），
- * 落点是搜索页的 `OutlinedTextField`（6dp 直角、无底）。所以：
- * - 圆角从**来源高度的一半**（胶囊）插值到 `AppShapes.ChipCorner`（6dp）
+ * 落点是搜索页的 `OutlinedTextField`（Material 6dp / 简洁 10dp、无底）。所以：
+ * - 圆角从**来源高度的一半**（胶囊）插值到当前风格的 chip 圆角
  * - 底与描边在最后四分之一**淡掉** —— 输入框自己没有底，硬切会闪一下
  *
  * ⚠️ **尺寸是每帧变的**，所以尺寸走 `Modifier.layout`、底与描边走 `drawBehind`，
@@ -541,7 +544,8 @@ private fun CoverFlight(content: MorphContent.Cover, from: Rect, flight: MorphFl
 private fun TagFlight(text: String, from: Rect, flight: MorphFlight) {
     val density = LocalDensity.current
     val pillRadiusPx = from.height / 2f
-    val chipCornerPx = with(density) { AppShapes.ChipCorner.toPx() }
+    val chipCornerDp = if (LocalUiStyle.current.isClean) CleanChipCorner else AppShapes.ChipCorner
+    val chipCornerPx = with(density) { chipCornerDp.toPx() }
     val strokePx = with(density) { Sizes.Stroke.toPx() }
     // 主题色在组合期取一次就够 —— 它们不逐帧变
     val bodyColor = MaterialTheme.colorScheme.cardContainer

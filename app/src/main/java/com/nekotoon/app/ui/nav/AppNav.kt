@@ -132,6 +132,7 @@ import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
 import com.nekotoon.app.ui.theme.LocalGlass
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -140,6 +141,7 @@ import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.glassSolidColor
 import kotlinx.coroutines.launch
 
@@ -1333,6 +1335,9 @@ private fun TabBar(
     backdrop: Backdrop? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
+    // 简洁档：选中胶囊改中性（比底栏亮 / 暗一档），强调色只落在图标与文字上。
+    // ⚠️ 不要全局改 `secondaryContainer` —— 那个 token 还喂给 TonalButton 与 Caution。
+    val clean = LocalUiStyle.current.isClean
 
     // 外面这层留白就是「浮起」的全部：左右 16dp、离底边 12dp。
     Box(
@@ -1388,7 +1393,16 @@ private fun TabBar(
                         .padding(Spacing.xs)
                         // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在胶囊圆角外面
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                        .background(
+                            if (clean) {
+                                // 底栏本身是 cardContainer（浅色即白），选中块必须用
+                                // 更暗一档的灰才看得见 —— `surfaceContainerHigh` 在浅色下
+                                // 也是白，会和底栏融成一片（真机报过）。
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                        ),
                 )
 
                 Row(Modifier.fillMaxSize()) {
@@ -1410,35 +1424,47 @@ private fun RowScope.TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
     // 选中态**同时**靠颜色和字重表达。颜色已经由上面那块胶囊给了，
     // 但四个 tab 只靠色块时「选中了哪一个」要逐个数才看得出来；
     // 加一档字重是 AVBox 的做法，代价为零、扫一眼就能定位。
-    val tint = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val clean = LocalUiStyle.current.isClean
+    val tint = when {
+        // 简洁档的中性胶囊上不再压得住 `onSecondaryContainer` 的色相 —— 直接用主色，
+        // 选中态才跟强调色走。
+        selected && clean -> MaterialTheme.colorScheme.primary
+        selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(percent = 50))
-            .clickable(role = Role.Tab, onClick = onClick),
-        // 图标与标签之间留 2dp：24dp 图标 + 16dp 行高在 56dp 的内高里本来就紧，
-        // 紧贴着会糊成一坨。用 `Spacing.hairline`（2dp）—— `Spacing` 里最细的一档。
-        verticalArrangement = Arrangement.spacedBy(Spacing.hairline, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .fillMaxHeight(),
     ) {
-        Icon(
-            imageVector = if (selected) tab.iconSelected else tab.icon,
-            contentDescription = null,      // 标签紧跟着，读屏不必念两遍
-            tint = tint,
-            modifier = Modifier.size(Sizes.IconBar),
-        )
-        Text(
-            text = tab.label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = tint,
-            maxLines = 1,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // ⚠️ 与上面那颗选中胶囊**同尺寸**（四周各收 `Spacing.xs`）。
+                //    按压反馈 / 水波纹画在 `clickable` 的节点范围内，节点铺满整格时
+                //    会和选中的胶囊差一圈 —— 表现为「按下去一大一小两枚胶囊」。
+                .padding(Spacing.xs)
+                .clip(RoundedCornerShape(percent = 50))
+                .clickable(role = Role.Tab, onClick = onClick),
+            // 图标与标签之间留 2dp：24dp 图标 + 16dp 行高在 56dp 的内高里本来就紧，
+            // 紧贴着会糊成一坨。用 `Spacing.hairline`（2dp）—— `Spacing` 里最细的一档。
+            verticalArrangement = Arrangement.spacedBy(Spacing.hairline, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = if (selected) tab.iconSelected else tab.icon,
+                contentDescription = null,      // 标签紧跟着，读屏不必念两遍
+                tint = tint,
+                modifier = Modifier.size(Sizes.IconBar),
+            )
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = tint,
+                maxLines = 1,
+            )
+        }
     }
 }

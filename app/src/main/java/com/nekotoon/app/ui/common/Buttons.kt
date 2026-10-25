@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.common
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,12 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.CleanRippleScope
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+import com.nekotoon.app.ui.theme.pressScale
 
 /**
  * 按钮包装件。
@@ -66,14 +70,18 @@ fun PrimaryButton(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        shape = AppShapes.Button,
-        contentPadding = contentPadding,
-        content = content,
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    CleanRippleScope {
+        Button(
+            onClick = onClick,
+            modifier = modifier.pressScale(interactionSource),
+            enabled = enabled,
+            shape = AppShapes.Button,
+            contentPadding = contentPadding,
+            interactionSource = interactionSource,
+            content = content,
+        )
+    }
 }
 
 /**
@@ -93,15 +101,19 @@ fun SecondaryButton(
     border: BorderStroke = ButtonDefaults.outlinedButtonBorder(enabled),
     content: @Composable RowScope.() -> Unit,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        shape = AppShapes.Button,
-        contentPadding = contentPadding,
-        border = border,
-        content = content,
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    CleanRippleScope {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.pressScale(interactionSource),
+            enabled = enabled,
+            shape = AppShapes.Button,
+            contentPadding = contentPadding,
+            border = border,
+            interactionSource = interactionSource,
+            content = content,
+        )
+    }
 }
 
 /**
@@ -195,14 +207,18 @@ fun TonalButton(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        shape = AppShapes.Button,
-        contentPadding = contentPadding,
-        content = content,
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    CleanRippleScope {
+        FilledTonalButton(
+            onClick = onClick,
+            modifier = modifier.pressScale(interactionSource),
+            enabled = enabled,
+            shape = AppShapes.Button,
+            contentPadding = contentPadding,
+            interactionSource = interactionSource,
+            content = content,
+        )
+    }
 }
 
 /**
@@ -221,14 +237,18 @@ fun AppTextButton(
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        shape = AppShapes.Button,
-        contentPadding = contentPadding,
-        content = content,
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    CleanRippleScope {
+        TextButton(
+            onClick = onClick,
+            modifier = modifier.pressScale(interactionSource),
+            enabled = enabled,
+            shape = AppShapes.Button,
+            contentPadding = contentPadding,
+            interactionSource = interactionSource,
+            content = content,
+        )
+    }
 }
 
 /**

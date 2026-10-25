@@ -18,10 +18,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -46,11 +44,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.ui.common.AppTabRow
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.icon
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.common.next
-import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -132,16 +130,16 @@ fun rememberHeaderTopConnection(behavior: TopAppBarScrollBehavior): NestedScroll
  *
  * ## ⚠️ 只在**布局期**读 `heightOffset`
  *
- * 表头里有 `PrimaryTabRow`（`SubcomposeLayout` + 3 个 tab）。在组合期读
- * `state.heightOffset` 算尺寸 = **滚动每一帧都重组整条表头**。所以随收缩变化的量
+ * 表头里有 `AppTabRow`（Material 档内部是 `PrimaryTabRow` 的 `SubcomposeLayout` + 3 个 tab）。
+ * 在组合期读 `state.heightOffset` 算尺寸 = **滚动每一帧都重组整条表头**。所以随收缩变化的量
  * 一律走 `Modifier.layout { }` / `Modifier.offset { }` 的 lambda；只有「收没收起」
  * 这一个**量化过**的布尔量进组合（`derivedStateOf` 只在跨阈值时通知）。
  *
  * ## ⚠️ 节点身份全程稳定
  *
- * 展开态与收起态**不是两棵子树**：一个 `PrimaryTabRow` 节点、一条胶囊、一枚显示级别键，
+ * 展开态与收起态**不是两棵子树**：一个 `AppTabRow` 节点、一条胶囊、一枚显示级别键，
  * 从头用到尾。用 `if (collapsed) A else B` 或 `AnimatedContent` 换分支会重建
- * `PrimaryTabRow`，指示器与 SubcomposeLayout 跟着重来。
+ * `AppTabRow`（Material 档内部的指示器与 SubcomposeLayout 跟着重来）。
  *
  * ## 收缩距离取搜索带的**实测高**
  *
@@ -245,28 +243,14 @@ fun HomeHeader(
                     .padding(horizontal = Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 与 ShelfScreen 逐字一致（同样的 divider = {} + containerColor + clip）：见 HomeScreen 里的说明。
-                PrimaryTabRow(
-                    selectedTabIndex = selectedIndex,
-                    divider = {},
-                    containerColor = MaterialTheme.colorScheme.background,
-                    // ⚠️ 三段合起来**像一颗胶囊**：`clip` 让最左（推荐）与最右（排行）那两格
-                    //    的按压水波纹跟着圆角收，而不是一直铺到直角。中间两段之间仍是直角。
-                    //    整条没有底、也没有描边，所以这个形状平时看不见，只有按下去才读得出来。
-                    //    ⚠️ `clip` 必须在 `clickable` 之前 —— 它挂在外层，`Tab` 自己的手势在里层。
-                    modifier = Modifier.weight(1f).clip(AppShapes.Button),
-                ) {
-                    labels.forEachIndexed { index, label ->
-                        Tab(
-                            selected = selectedIndex == index,
-                            onClick = { onSelectTab(index) },
-                            text = { Text(label) },
-                            // 这两个必须显式传，否则未选中项也是主色、分不出选中的是哪个
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                // 与 ShelfScreen 共用同一个组件：Material 档是下划线 tab，
+                // 简洁档是浅底胶囊 + 更亮的选中块。
+                AppTabRow(
+                    labels = labels,
+                    selectedIndex = selectedIndex,
+                    onSelect = onSelectTab,
+                    modifier = Modifier.weight(1f),
+                )
 
                 Spacer(
                     Modifier.layout { _, _ ->

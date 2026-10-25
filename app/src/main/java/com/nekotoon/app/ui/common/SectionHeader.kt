@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.decorationAccent
 
 /**
  * 区块标题行：左边标题，右边可选动作（「更多」这类）。
@@ -62,7 +63,8 @@ fun SectionHeader(
                     .width(BAR_WIDTH)
                     .height(BAR_HEIGHT)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    // 简洁档不上强调色（「最新更新」前面那条竖线也在内）。
+                    .background(decorationAccent()),
             )
         }
         Text(

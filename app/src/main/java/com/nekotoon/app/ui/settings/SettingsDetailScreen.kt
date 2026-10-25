@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,6 +63,7 @@ import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
+import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.FilterChipButton
@@ -86,11 +87,16 @@ import com.nekotoon.app.ui.update.UpdateViewModel
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.PaletteStyles
 import com.nekotoon.app.ui.theme.appColorScheme
+import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.forUiStyle
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.paletteStyleOf
 import com.nekotoon.app.ui.theme.rawColorSchemeFor
+import com.nekotoon.app.ui.theme.styleRoundedShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -156,6 +162,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val seedArgb by viewModel.themeSeed.collectAsStateWithLifecycle()
     val styleName by viewModel.themeStyle.collectAsStateWithLifecycle()
     val style = paletteStyleOf(styleName)
+    val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
     val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
 
     val isCustom = source == ThemeSource.CUSTOM
@@ -169,13 +176,14 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         ThemeMode.DARK -> true
     }
 
-    // 顶部那张缩略图按**实际生效**的整套配色画。取色走 `appColorScheme` ——
-    // 全项目唯一的分支点，`NekoToonTheme` 与窗口底色都走它，所以缩略图和
-    // 切过去的界面不可能对不上（系统取色那条分支也一并覆盖）。重算只在
-    // 这四个值变化时发生，不是每帧。
+    // 两张风格缩略图**各自按自己的风格**取色，不能跟着当前选中项走：
+    // 否则切回 Material 3 后，简洁那张会拿到 Material 的种子色中性族，两张图长得一样。
     val context = LocalContext.current
-    val previewScheme = remember(source, seedArgb, style, dark) {
+    val materialScheme = remember(source, seedArgb, style, dark) {
         appColorScheme(context, source, seedArgb, style, dark)
+    }
+    val cleanScheme = remember(materialScheme, dark) {
+        materialScheme.forUiStyle(UiStyle.CLEAN, dark)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -190,10 +198,16 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            // 样式缩略图。单独一组放在最上面：它是「看着配色决定改什么」的那块，
-            // 与下面那些**行**不是同一类东西。
+            // 界面风格。两块选项各带一张手机缩略图，选中项描边 + 勾选。
             SettingsGroup {
-                ThemePreviewCard(previewScheme)
+                ThemeCard(SettingsCardPosition.SINGLE) {
+                    StyleSelectorBlock(
+                        materialScheme = materialScheme,
+                        cleanScheme = cleanScheme,
+                        current = uiStyle,
+                        onSelect = viewModel::setUiStyle,
+                    )
+                }
             }
 
             SettingsGroup {
@@ -402,6 +416,144 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             selectedIndex = StartTab.entries.indexOf(startTab),
             onSelect = { viewModel.setStartTab(StartTab.entries[it]) },
             onDismiss = { startSheet = false },
+        )
+    }
+}
+
+/** 界面风格：两块带手机缩略图的选项，选中项描边 + 右上角勾选。 */
+@Composable
+private fun StyleSelectorBlock(
+    materialScheme: ColorScheme,
+    cleanScheme: ColorScheme,
+    current: UiStyle,
+    onSelect: (UiStyle) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "界面风格",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        RowSubtitle(text = "在 Material 3 与简洁风格之间切换", enabled = true)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            UiStyle.entries.forEach { style ->
+                StyleTile(
+                    style = style,
+                    scheme = if (style == UiStyle.CLEAN) cleanScheme else materialScheme,
+                    selected = style == current,
+                    onClick = { onSelect(style) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleTile(
+    style: UiStyle,
+    scheme: ColorScheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = styleRoundedShape(
+        topStart = Sizes.StyleTileRadius,
+        topEnd = Sizes.StyleTileRadius,
+        bottomEnd = Sizes.StyleTileRadius,
+        bottomStart = Sizes.StyleTileRadius,
+    )
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.cardContainer,
+        border = BorderStroke(
+            if (selected) 2.dp else Sizes.Stroke,
+            if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
+    ) {
+        Column(Modifier.padding(Spacing.sm)) {
+            Box {
+                StyleThumbnail(
+                    scheme = scheme,
+                    uiStyle = style,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(Sizes.StyleThumbAspect),
+                )
+                if (selected) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(Spacing.xs)
+                            .size(Sizes.BadgeGrid),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(Spacing.hairline),
+                        )
+                    }
+                }
+            }
+            Row(
+                // 标题（和「预览」小胶囊）在缩略图下方居中；说明文字仍左对齐。
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(
+                    Spacing.xs,
+                    Alignment.CenterHorizontally,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = style.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (style == UiStyle.CLEAN) StylePreviewBadge()
+            }
+            Text(
+                text = when (style) {
+                    UiStyle.MATERIAL -> "水波纹按压、圆弧圆角；可跟随壁纸取色。"
+                    UiStyle.CLEAN -> "按下下沉、连续曲率圆角；大面积保持中性。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StylePreviewBadge() {
+    Surface(
+        shape = AppShapes.Button,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = "预览",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.hairline),
         )
     }
 }
@@ -741,8 +893,10 @@ private val PRESET_CARD_RADIUS = 16.dp
 /**
  * 一张预设色卡：方形缩略图，里面用该配色的 primary / secondary / tertiary 画三条色带。
  *
- * ⚠️ 底色取 [rawColorSchemeFor] 的 `surfaceContainer`（原始配色，未被 remap 钉成白/灰），
- * 理由见该函数的 KDoc。
+ * ⚠️ **Material 档**底色取 [rawColorSchemeFor] 的 `surfaceContainer`（原始配色，
+ * 未被 remap 钉成白/灰），理由见该函数的 KDoc。
+ * **简洁档**底色改回中性 `cardContainer`，颜色只留在三条色带上 —— 八张整色卡就是
+ * 「背景被大幅渲染」的来源，简洁档不这么做。
  *
  * ⚠️ 选中态用**主色描边 + 右上角勾**，不靠色块本身的深浅：色卡本来就五颜六色，
  * 明度方案在这里必然失效。
@@ -762,19 +916,27 @@ private fun PresetSeedCard(
     val preview by produceState(initialValue = fallback, seedArgb, style, dark) {
         value = withContext(Dispatchers.Default) { rawColorSchemeFor(seedArgb, style, dark) }
     }
+    val clean = LocalUiStyle.current.isClean
 
-    val shape = RoundedCornerShape(PRESET_CARD_RADIUS)
+    val shape = styleRoundedShape(
+        topStart = PRESET_CARD_RADIUS,
+        topEnd = PRESET_CARD_RADIUS,
+        bottomEnd = PRESET_CARD_RADIUS,
+        bottomStart = PRESET_CARD_RADIUS,
+    )
     Surface(
         modifier = modifier
             .aspectRatio(1f)
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick),
         shape = shape,
-        color = preview.surfaceContainer,
-        border = BorderStroke(
-            2.dp,
-            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        ),
+        color = if (clean) MaterialTheme.colorScheme.cardContainer else preview.surfaceContainer,
+        border = when {
+            selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            // 简洁档的卡底与外面那张主题卡同色，不描边就看不见边界。
+            clean -> BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant)
+            else -> BorderStroke(2.dp, Color.Transparent)
+        },
     ) {
         Box(
             modifier = Modifier
@@ -829,7 +991,11 @@ private fun PresetSeedCard(
                 Text(
                     text = name,
                     style = MaterialTheme.typography.labelSmall,
-                    color = preview.onSurface,
+                    color = if (clean) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        preview.onSurface
+                    },
                     maxLines = 1,
                     modifier = Modifier.fillMaxWidth(),
                 )

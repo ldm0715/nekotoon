@@ -72,6 +72,7 @@ class MainActivity : FragmentActivity() {
                     mirrored.seedArgb,
                     paletteStyleOf(mirrored.styleName),
                     initialDark,
+                    mirrored.uiStyle,
                 ),
             ),
         )
@@ -88,6 +89,9 @@ class MainActivity : FragmentActivity() {
             val styleName by container.settings.themeStyle
                 .collectAsStateWithLifecycle(initialValue = mirrored.styleName)
             val paletteStyle = paletteStyleOf(styleName)
+            // 界面风格。首帧也要对 —— 圆角形态异步读会先按圆弧画一帧再跳成连续曲率。
+            val uiStyle by container.settings.uiStyle
+                .collectAsStateWithLifecycle(initialValue = mirrored.uiStyle)
 
             // ⚠️ 初值必须是 `true`（隐藏），不能图省事写 `false` 或直接取默认 ——
             // 这是「读盘回来之前那一小段」的状态。写 false 的话，冷启动瞬间把 App
@@ -165,7 +169,7 @@ class MainActivity : FragmentActivity() {
             //
             // ⚠️ 依赖里**必须带上配色三元组**：换配色会改页面底色，窗口底色不跟上的话
             // 下拉通知栏、多任务切换时会露出旧配色的一层。
-            LaunchedEffect(dark, themeSource, seedArgb, paletteStyle) {
+            LaunchedEffect(dark, themeSource, seedArgb, paletteStyle, uiStyle) {
                 enableEdgeToEdge(
                     statusBarStyle = systemBarStyle(dark),
                     navigationBarStyle = systemBarStyle(dark),
@@ -178,6 +182,7 @@ class MainActivity : FragmentActivity() {
                             seedArgb,
                             paletteStyle,
                             dark,
+                            uiStyle,
                         ),
                     ),
                 )
@@ -190,6 +195,7 @@ class MainActivity : FragmentActivity() {
                 style = paletteStyle,
                 glass = glass,
                 bundledFont = bundledFont,
+                uiStyle = uiStyle,
             ) {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。

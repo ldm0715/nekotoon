@@ -170,6 +170,18 @@
 **改任何「整块东西移过去」的动效，从「低刚度 + 高阻尼」起步**（软、慢、收尾极轻回落）。
 ⚠️ `Spatial`(0.9 / MediumLow) 是**默认档，不是最优档**；`Medium` 及以上基本都偏硬。
 
+### 按压反馈（简洁档）
+
+- 唯一来源 `ui/theme/PressFeedback.kt` 的 `PressIndication`（`IndicationNodeFactory`）：
+  draw 阶段把内容按短边最多缩 6%（每边 3dp 封顶）+ 7% `onSurface` 高光；
+  按下 `Motion.pressIn`（1.0 / 1400），松手 `Motion.pressOut`（0.62 / 420）。
+  参数取自 NeriPlayer 的 `CleanPressIndication`，全部在绘制期完成，不重组 / 不重新布局。
+- 裸 `clickable` / `combinedClickable` 由 `LocalIndication` 自动接管。M3 的 `Button` /
+  `FilterChip` / `ToggleButton` 内部**显式调 `ripple()`**，`LocalIndication` 够不着 ——
+  它们只能由包装件自己接 `MutableInteractionSource` + `Modifier.pressScale`，并用
+  `CleanRippleScope` / `cleanRippleConfiguration()` 把水波纹设成透明。
+- ⚠️ 不要用 `pointerInput` 实现按压反馈：IndicationNode 只负责画，不参与命中。
+
 页面转场用 `MaterialTheme.motionScheme`，页内小元素用 `Motion` 手写 spec — **两套并存，不要统一**。
 
 ---
@@ -179,7 +191,7 @@
 - 整套配色由**种子色派生**（MaterialKolor），明暗各一套。来源二选一：
   `CUSTOM`（自选种子色 + 九种风格）/ `SYSTEM`（系统动态取色，Android 12 以下回落默认种子色）。
   默认 `CUSTOM` + `#528AD2` + `TonalSpot`。
-- **任何来源的中性族都必须过 `remapNeutrals`**，彩度固定 6，明度固定档位：
+- **Material 档的任何来源中性族都必须过 `remapNeutrals`**，彩度固定 6，明度固定档位：
 
 | 语义 | 槽位 | 浅色 tone | 深色 tone |
 |---|---|---|---|
@@ -187,6 +199,19 @@
 | 卡片 | `surfaceVariant` · `surfaceContainerLow` · `surfaceContainer` | 100 | 12 |
 | 抬升面 | `surfaceContainerHigh` · `surfaceContainerHighest` | 97 | 17 |
 | 设置卡 | `surfaceBright`（扩展属性 `cardContainer`） | 100 | 24 |
+
+- ⚠️ **简洁档不走 `remapNeutrals` 的「种子色相 + 彩度 6」**。整套中性族换成固定灰
+  （NeriPlayer `CleanTheme.kt` 的值），只向 `primary` 偏 **1%（深色 1.6%）**。
+  否则选一张暖色卡，页面底 / 卡片 / 胶囊会整屏泛米黄（真机报过）。
+  页面底在任何预设色下都是中性，强调色只落在可交互元素上。见
+  `ui/theme/CleanPalette.kt` 的 `forUiStyle`。
+  浮起面（`surfaceBright` = `cardContainer`）取 `containerLow`：底栏、胶囊、图标键
+  与内容卡同档，层次交给页面底与描边。
+  ⚠️ **`surfaceTint` 必须置空**：玻璃的染层读它。留着强调色的话，搜索框、图标键、
+  标签、顶栏按钮这些玻璃面全会被色卡点缀成暖色（「部分简洁、部分 Material」）。
+  简洁档只有**选中**的前景与描边用强调色，未选中的控件一律中性。
+  装饰性的强调色（区块标题竖线 `SectionHeader`、`SectionTitle` 的行首图标、
+  「查看全部」入口）走 `decorationAccent()`：简洁档返回 `onSurfaceVariant`。
 
 - **M3 组件的默认容器色不能直接抄。** `surfaceContainerHigh` / `surfaceContainerHighest`
   是 M3 给「带 elevation 的面」用的 —— 它靠 `tonalElevation` 在上面叠 `surfaceTint` 才抬得起来，
@@ -303,6 +328,14 @@
   **选中 / 生效**才上 `secondaryContainer` + `onSecondaryContainer`（取值标记、列表工具条、
   分组胶囊、Caution 横幅）。禁止 `surfaceVariant`（已让给卡片色）与任何中性族的**选中**槽位
   （被 `remapNeutrals` 钉死，不随配色风格变）。
+  ⚠️ **简洁档不要全局改 `secondaryContainer` / `onSecondaryContainer`。** 那个 token
+  同时喂给 `TonalButton`、Caution 横幅、多选卡片和底栏；上一轮把它改成淡染后，底栏选中的
+  图标文字退成了墨色（「选中跟配色无关」），大面积选中卡片却仍是一整块色。
+  简洁档的规则是**大面积中性、强调色只落在前景 / 描边上**，逐个组件处理：
+  - 底栏 / 侧栏选中：中性 `surfaceContainerHigh` 胶囊 + `primary` 图标与文字；
+  - 取值 chip（`FilterChipButton`）：中性体 + `primary` 描边 + `primary` 标签；
+  - 预设色卡：中性 `cardContainer` 底 + 三条色带，不再整块铺色；
+  - `TonalButton` / Caution 横幅保持 M3 的 `secondaryContainer`，不能被淡染带走。
   **列表行尾的动作按钮不算药丸** —— 一屏十几行各挂两个实心药丸会把强调色摊薄，见第四节。
   ⚠️ **取值 chip 只有一条实现路径**：`ListToolbar.kt` 里的 `FilterChipButton`（internal）——
     形状、玻璃壳、48dp 触达槽、12sp 标签、选中那圈细边全在它里面。页面里**不许再写裸
@@ -332,14 +365,54 @@
   `res/values*/colors.xml` 的 `window_background` 只是进程起来那几帧的兜底。
 - `LocalContentColor` 的唯一来源是 `Theme.kt` 根部那层 `Surface`，必须包住全部 content。
 
+### 界面风格（Material 3 / 简洁）
+
+- 持久化键 `ui_style`，默认 `MATERIAL`。只改**按压反馈、圆角档位与曲率、选中态 / 浮起面明度、
+  按钮字重**，不改布局，也不写第二套页面分支。
+- 下发：`LocalUiStyle`（`ui/theme/UiStyleLocal.kt`）、`LocalAppShapes`（`Shape.kt`）、
+  `LocalIndication`（`PressFeedback.kt`）；页面只读 token，不写 `if (isClean)`。
+- 参数来源是 NeriPlayer 的 `CleanTheme.kt` / `NeriDesign.kt` / `CleanPressIndication.kt`，
+  不自己拍数字。新增「按风格不同」的尺寸时优先扩展 `AppShapes` / `Sizes` /
+  `styleRoundedShape`，不要在页面里写两套。
+- 选中态**按组件处理**（底栏 / 侧栏、取值 chip、预设色卡），不改 `secondaryContainer`
+  这类共享 token；规则见 §二「药丸的底色与选中色」。大面积保持中性，强调色只落在
+  前景与描边上。
+- 简洁档的专属形态（Material 档保持原样，**不要删**）：
+  - 顶部三段切页走 `AppTabRow` 的分段胶囊：轨道 `surfaceContainerHighest` + 选中块
+    `surfaceContainerHigh`（浅色下即白），文字 `labelMedium` / 手选用 `onSurface`，
+    不用强调色。左右必须跟页面边距走，胶囊不能通栏；
+  - 设置页行首图标底用固定彩色（`ui/theme/SettingsIconColors.kt`）+ 白字形，
+    与种子色无关；Material 档仍是 `primaryContainer`；
+  - 设置页顶部 `AppInfoCard` 中性化：`cardContainer` + 描边，不铺
+    `primaryContainer` / `tertiaryContainer` 渐变；
+  - 「界面风格」两张缩略图**各自固定取自己的方案**（Material = 种子色派生，
+    简洁 = 固定中性灰），不跟当前选中项走，否则切回 Material 后两张会一样；
+    标题（含「预览」胶囊）居中，说明文字左对齐。
+
 ---
 
 ## 三、卡片组件规范
 
 ### 圆角 `AppShapes`
 
-`Chip` 6 · `Cover` 8 · **`Button`（胶囊，percent 50）** · `Card` 12 · `GroupCard` 28 · `Sheet` 20。
+| 令牌 | Material 3 | 简洁 | 用途 |
+|---|---|---|---|
+| `Chip` | 6 | 10 | 不带手势的小矩形底 |
+| `Cover` | 8 | 18 | 封面图 |
+| `Button` | 胶囊（percent 50） | 胶囊 | 所有可点小件 |
+| `Card` | 12 | 20 | 内容卡 |
+| `GroupCard` | 28 | 22 | 设置分组卡 |
+| `Sheet` | 20 | 30 | 弹层 / 对话框 |
+
 映射到 M3：`extraSmall`=Chip、`small`=Chip、`medium`=Card、`large`=Button、`extraLarge`=Sheet。
+
+⚠️ `AppShapes` 的形状属性是 `@Composable @ReadOnlyComposable get()`，从 `LocalAppShapes` 取，
+数值由 `UiStyle` 决定。**只能在组合函数里读** —— `graphicsLayer` / `drawBehind` / `remember`
+这类非 composable 的 lambda 里要先在组合期取出来（`AlbumCarousel` 踩过）。
+
+⚠️ 简洁档的数值取自 NeriPlayer（`CleanTheme.kt` / `NeriDesign.kt`），不是自己拍的；
+曲率走 `ContinuousRoundedCornerShape`（`ui/theme/ContinuousShape.kt`），API < 30 回落圆弧
+（命中测试兜底）。
 
 **`Button` 是「能被点的东西」唯一的形状**：全部按钮包装件（`PrimaryButton` / `SecondaryButton` /
 `TonalButton` / `AppTextButton` / `PageActionButton`）、列表行尾按钮、工具条筛选 chip、
@@ -349,15 +422,16 @@
 那条理由现在由**尺寸**承担（行尾 32dp 高、标签 12sp），形状上不该再分两套 ——
 一屏里方角按钮与半圆胶囊混着，读起来是两种语言。
 
-⚠️ `Chip`(6dp) **不是给 chip 用的**，它只画不带手势的矩形底：提示条、`Markdown` 代码块底、
-存储占用条、主题色板预览块、设置行取值药丸、以及 `M3Shapes.extraSmall` 那一档
-（`OutlinedTextField` —— 输入框是「能往里打字的矩形」，不跟按钮走胶囊）。
-**内容卡 12dp 与设置分组卡 28dp 故意不同值，不要统一。**
+⚠️ `Chip`（Material 6dp / 简洁 10dp）**不是给 chip 用的**，它只画不带手势的矩形底：提示条、
+`Markdown` 代码块底、存储占用条、主题色板预览块、设置行取值药丸、以及
+`appM3Shapes(uiStyle)` 的 `extraSmall` 槽位（`OutlinedTextField` —— 输入框是「能往里打字的矩形」，
+不跟按钮走胶囊）。
+**内容卡（Material 12 / 简洁 20）与设置分组卡（28 / 22）故意不同值，不要统一。**
 
 ### 作品网格卡 `AlbumCard`
 
-- 圆角 12dp，底 `surfaceContainerLow`；多选选中态换 `secondaryContainer`（画在**卡片底面**，
-  封面不再盖住它）。
+- 圆角取 `AppShapes.Card`（Material 12 / 简洁 20），底 `surfaceContainerLow`；
+  多选选中态换 `secondaryContainer`（画在**卡片底面**，封面不再盖住它）。
 - 结构 = **3:4 出血封面** + 卡片底面的文字区（标题 `bodyMedium` SemiBold，固定两行）。
 - **高度恒定**：标题 `minLines = maxLines = 2`，文字区末尾那条进度条的槽位**无条件占位**。
 - 默认 2 列（阈值 `Sizes.GridCardMin`，⚠️ 它是**卡宽**不是下限，含义与踩过的坑见
@@ -390,7 +464,8 @@
 
 ### 列表行
 
-- **每行一张独立卡**：圆角 `AppShapes.Card`(12dp) 四角，行间 `Spacing.sm`(8dp)，页面边距 16dp。
+- **每行一张独立卡**：圆角 `AppShapes.Card`（Material 12 / 简洁 20）四角，
+  行间 `Spacing.sm`(8dp)，页面边距 16dp。
   （不是「整列一张大卡 + 2dp 缝」—— 那个形状已废弃，一屏排下来像一堵墙。）
 - 缩略图 100dp × 133dp，**出血贴死卡片左上角**：行内没有四周内边距，
   左 / 上 / 下的圆角由卡片的 `clip` 提供，缩略图**不再自己 `clip`**。
@@ -414,7 +489,8 @@
 
 ### 设置卡 `SettingsCard`
 
-- 底色 `cardContainer`（= `surfaceBright`），外角 28dp、内角 4dp。
+- 底色 `cardContainer`，外角 Material 28dp / 简洁 22dp，内角 4dp。
+  ⚠️ 简洁档 `cardContainer` 已被 `forUiStyle` 收回 `surfaceContainerLow`，分组卡与内容卡同档。
 - 位置枚举 `SINGLE` / `FIRST` / `MIDDLE` / `LAST` 决定圆角；动态列表用 `settingsCardPosition()`。
 - 组内行间 `hairline` 2dp，**组间 `xxl` 28dp**。
 - **行组件不画底色、不设圆角**，底色与裁剪唯一来源是 `SettingsCard` 的 `Surface`。
@@ -564,9 +640,14 @@
   高 64dp，左右 16dp、离底 12dp，`RoundedCornerShape(percent = 50)`，
   底 `cardContainer` + 1dp `outlineVariant` 描边，自带 `navigationBarsPadding()`，
   **无 elevation**。
-- 选中态：`secondaryContainer` 高亮小胶囊 + `onSecondaryContainer` 图标与文字 + SemiBold；
+- 选中态：Material 档 = `secondaryContainer` 高亮小胶囊 + `onSecondaryContainer` 图标与文字；
+  简洁档 = `surfaceContainerHighest` 胶囊 + `primary` 图标与文字。两档都加 SemiBold。
+  ⚠️ 简洁档不能取 `surfaceContainerHigh`：浅色下它是白色，和白色底栏融成一片。
   未选中 `onSurfaceVariant` + Normal。图标未选描边 / 选中填充，24dp，
-  标签 `labelMedium`，图标与标签间距 2dp，指示器动画 `Motion.Snappy`。
+  标签 `labelMedium`，图标与标签间距 2dp，指示器动画 `Motion.tabIndicator`（**不是** `Snappy`）。
+- ⚠️ **每个 tab 的手势节点必须与选中胶囊同尺寸**：外层 `Box` 铺满格子，内层四周收
+  `Spacing.xs` 再 `clip` + `clickable`。按压反馈 / 水波纹画在 `clickable` 节点范围内，
+  节点铺满整格时会和选中胶囊差一圈，表现为「按下去一大一小两枚胶囊」。
 - 有二级页压上来时底栏**从下缘滑出**（不是瞬消），弹簧走 `Motion.settleOffset`，同进同出。
   ⚠️ 它的可见态与 `LocalBottomBarOverlap` 必须同相，否则列表底部 padding 会在转场途中跳一下。
 

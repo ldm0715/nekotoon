@@ -22,8 +22,6 @@ import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +45,7 @@ import com.nekotoon.app.data.repo.groupLabelOf
 import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toBrief
 import com.nekotoon.app.ui.common.AlbumGrid
+import com.nekotoon.app.ui.common.AppTabRow
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
@@ -65,7 +64,6 @@ import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.rememberTabPager
-import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Spacing
 import java.time.ZoneId
 
@@ -131,13 +129,10 @@ private data class PendingGroups(val aids: List<Long>, val addFavorites: Boolean
  *
  * ## 顶部没有标题
  *
- * 大标题和说明句都去掉了：底部导航的胶囊已经写着「书架」，顶上这条 `PrimaryTabRow`
+ * 大标题和说明句都去掉了：底部导航的胶囊已经写着「书架」，顶上这条 `AppTabRow`
  * 已经足够撑住页头。原来标题块占掉的 76dp 直接还给列表 —— 首页同理（它上面是搜索框，
- * 本来就没有大标题）。两页的 tab 行仍然逐字同款，见 `HomeScreen`。
- *
- * ⚠️ `PrimaryTabRow` **必须**显式传 `containerColor` —— 它的默认值是 `surface`，
- * 不传就和页面底色不同源（两者恰好同档是巧合，不是保证）；
- * `divider = {}` 则是去掉它默认那条通栏分割线。
+ * 本来就没有大标题）。两页共用 `AppTabRow`：Material 档是下划线 tab，简洁档是
+ * 浅底胶囊 + 更亮的选中块。
  *
  * ## tab 下面那条才是工具条
  *
@@ -356,28 +351,15 @@ fun ShelfScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        PrimaryTabRow(
-            selectedTabIndex = tabPager.index,
-            // 页面第一件东西就是它了，离状态栏取页面边距 `lg` —— 和左右边距同值，
-            // 除底边之外三边一致。原来标题块占掉的 16+32+4+16+8 = 76dp 全还给内容。
-            // `clip` 与首页那条同源：三段合起来像一颗胶囊，两端两格的按压水波纹跟着圆角收。
-            modifier = Modifier.padding(top = Spacing.lg).clip(AppShapes.Button),
-            divider = {},
-            // 显式传 `background`：不传的话默认 `surface`（同为页面底色，但那是巧合），
-            // 而且首页那条 tab 行是显式传的，两边必须同源。
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            SHELF_TABS.forEachIndexed { index, label ->
-                Tab(
-                    selected = tabPager.index == index,
-                    onClick = { tabPager.select(index) },
-                    text = { Text(label) },
-                    // 同 HomeScreen：不显式传的话三个标签全是主色
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        // 与首页共用：Material 档下划线 tab，简洁档浅底胶囊 + 更亮的选中块。
+        // 离状态栏取页面边距 `lg`，与左右边距同值。
+        AppTabRow(
+            labels = SHELF_TABS,
+            selectedIndex = tabPager.index,
+            onSelect = tabPager::select,
+            // 左右必须跟页面边距走：`AppTabRow` 的胶囊自带底，通栏会顶到屏幕边缘。
+            modifier = Modifier.padding(top = Spacing.lg, start = Spacing.lg, end = Spacing.lg),
+        )
 
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
         // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。

@@ -1,9 +1,15 @@
 package com.nekotoon.app.ui.theme
 
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.data.prefs.UiStyle
 
 /**
  * 圆角尺度。**收紧过一轮** —— 之前 `extraSmall` 和 `small` 都是 12dp、
@@ -11,6 +17,10 @@ import androidx.compose.ui.unit.dp
  * 所有东西看起来都是同一个圆润度的胶囊，界面没有结构层次。
  *
  * 现在按**元素尺寸**拉开：越小越方（标签 6dp），越大越圆（弹层 20dp）。
+ *
+ * ⚠️ 「简洁」档换**两样**：曲率换成连续曲率，档位也比 Material 大一档
+ * （卡 12→20、分组卡 28→22、弹层 20→30、封面 8→18、小矩形 6→10）。
+ * 数值取自 NeriPlayer 的 `CleanTheme.kt` / `NeriDesign.kt`，不是自己拍的。
  */
 object AppShapes {
 
@@ -27,10 +37,16 @@ object AppShapes {
      *
      * ⚠️ 按钮与小胶囊**不取它**，那些走 [Button]（胶囊形）。
      */
-    val Chip = RoundedCornerShape(ChipCorner)
+    val Chip: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.chip
 
     /** 封面图。比卡片圆角小一点，免得出血后在卡片内显得"圆得不一样"。 */
-    val Cover = RoundedCornerShape(8.dp)
+    val Cover: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.cover
 
     /**
      * 按钮 / 小胶囊。**胶囊形**（两端各半圆）。
@@ -43,10 +59,16 @@ object AppShapes {
      * 那条理由现在由**尺寸**承担（行尾按钮 32dp 高、标签 12sp），形状上就不该再分两套 ——
      * 一屏里方角的按钮和半圆的胶囊混着，读起来是两种语言。
      */
-    val Button = RoundedCornerShape(percent = 50)
+    val Button: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.button
 
     /** 卡片。原来是 20dp。 */
-    val Card = RoundedCornerShape(12.dp)
+    val Card: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.card
 
     /**
      * **设置分组卡**。**直接取自 AVBox 的 `SettingsCard`**（`RoundedCornerShape(28.dp)`）。
@@ -59,10 +81,16 @@ object AppShapes {
      * 一起缩，比例没变所以什么都没解决。「看起来偏大」的真正原因是系统字号
      * （`font_scale`），见 `docs/changes/ui-refresh.md`。
      */
-    val GroupCard = RoundedCornerShape(28.dp)
+    val GroupCard: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.groupCard
 
     /** 底部弹层 / 对话框。原来是 24dp —— 与 Button(10) / Card(12) 差距过大，收到 20。 */
-    val Sheet = RoundedCornerShape(20.dp)
+    val Sheet: Shape
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.sheet
 
     /**
      * 按**短边**取一档圆角，照搬 FlClash 0.9.0 的 `AppCorner.fit`（`lib/common/shape.dart`）：
@@ -86,6 +114,68 @@ object AppShapes {
     }
 }
 
+/** 同一组半径的两套曲率。按钮在两档里都是胶囊 —— 半圆上换曲率看不出来。 */
+internal data class AppShapeSet(
+    val chip: CornerBasedShape,
+    val cover: CornerBasedShape,
+    val button: CornerBasedShape,
+    val card: CornerBasedShape,
+    val groupCard: CornerBasedShape,
+    val sheet: CornerBasedShape,
+)
+
+private val CoverCorner = 8.dp
+private val CardCorner = 12.dp
+private val GroupCardCorner = 28.dp
+private val SheetCorner = 20.dp
+
+/** 简洁档档位，取自 NeriPlayer `CleanTheme.kt` / `NeriDesign.kt`。 */
+internal val CleanChipCorner = 10.dp
+internal val CleanCoverCorner = 18.dp
+internal val CleanCardCorner = 20.dp
+internal val CleanGroupCardCorner = 22.dp
+internal val CleanSheetCorner = 30.dp
+
+private val MaterialShapeSet = AppShapeSet(
+    chip = RoundedCornerShape(AppShapes.ChipCorner),
+    cover = RoundedCornerShape(CoverCorner),
+    button = RoundedCornerShape(percent = 50),
+    card = RoundedCornerShape(CardCorner),
+    groupCard = RoundedCornerShape(GroupCardCorner),
+    sheet = RoundedCornerShape(SheetCorner),
+)
+
+private val CleanShapeSet = AppShapeSet(
+    chip = ContinuousRoundedCornerShape(CleanChipCorner),
+    cover = ContinuousRoundedCornerShape(CleanCoverCorner),
+    button = RoundedCornerShape(percent = 50),
+    card = ContinuousRoundedCornerShape(CleanCardCorner),
+    groupCard = ContinuousRoundedCornerShape(CleanGroupCardCorner),
+    sheet = ContinuousRoundedCornerShape(CleanSheetCorner),
+)
+
+internal val LocalAppShapes = staticCompositionLocalOf { MaterialShapeSet }
+
+internal fun appShapeSet(style: UiStyle): AppShapeSet =
+    if (style.isClean) CleanShapeSet else MaterialShapeSet
+
+/**
+ * 按当前风格给一组半径选曲率。给 **`AppShapes` 之外**、但仍要跟随风格的形状用
+ * （目前只有 `SettingsCard` 的分组卡 —— 它是唯一一处自己算四角圆角的地方）。
+ */
+@Composable
+@ReadOnlyComposable
+internal fun styleRoundedShape(
+    topStart: Dp = 0.dp,
+    topEnd: Dp = 0.dp,
+    bottomEnd: Dp = 0.dp,
+    bottomStart: Dp = 0.dp,
+): CornerBasedShape = if (LocalUiStyle.current.isClean) {
+    ContinuousRoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+} else {
+    RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
+}
+
 /**
  * 映射到 Material3 的 `Shapes` 槽位，让**用默认形状的 M3 组件**自动跟上：
  * `OutlinedTextField` 取 `extraSmall`，`Chip` 取 `small`，`Card` 取 `medium`，
@@ -99,10 +189,13 @@ object AppShapes {
  * ⚠️ `extraSmall` 单独留在 [AppShapes.Chip]（6dp）：它那一档是 `OutlinedTextField`
  * （搜索框 / 分组搜索框）—— 输入框是「一块能往里打字的矩形」，不跟着按钮走胶囊。
  */
-internal val M3Shapes = Shapes(
-    extraSmall = AppShapes.Chip,
-    small = AppShapes.Chip,
-    medium = AppShapes.Card,
-    large = AppShapes.Button,
-    extraLarge = AppShapes.Sheet,
-)
+internal fun appM3Shapes(style: UiStyle): Shapes {
+    val set = appShapeSet(style)
+    return Shapes(
+        extraSmall = set.chip,
+        small = set.chip,
+        medium = set.card,
+        large = set.button,
+        extraLarge = set.sheet,
+    )
+}

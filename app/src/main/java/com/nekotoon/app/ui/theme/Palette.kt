@@ -15,6 +15,7 @@ import com.materialkolor.hct.Hct
 import com.materialkolor.palettes.TonalPalette
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_SEED_ARGB
 import com.nekotoon.app.data.prefs.ThemeSource
+import com.nekotoon.app.data.prefs.UiStyle
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -266,4 +267,8 @@ internal fun windowBackgroundArgb(
     seedArgb: Int,
     style: PaletteStyle,
     dark: Boolean,
-): Int = appColorScheme(context, source, seedArgb, style, dark).background.toArgb()
+    uiStyle: UiStyle,
+): Int = appColorScheme(context, source, seedArgb, style, dark)
+    .forUiStyle(uiStyle, dark)
+    .background
+    .toArgb()

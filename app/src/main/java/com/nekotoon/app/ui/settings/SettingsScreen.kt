@@ -3,8 +3,10 @@ package com.nekotoon.app.ui.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,8 +82,11 @@ import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.isLightScheme
 import com.nekotoon.app.ui.update.UpdateUiState
 import com.nekotoon.app.ui.update.UpdateViewModel
@@ -487,19 +492,30 @@ private fun AppInfoCard(
     awaitInstall: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val clean = LocalUiStyle.current.isClean
     val artwork = painterResource(
         if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
     )
+    val cardShape = AppShapes.GroupCard
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             // 左右 16dp 已由页面提供，此处不自带。
-            .clip(AppShapes.GroupCard)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(scheme.primaryContainer, scheme.tertiaryContainer),
-                ),
+            .clip(cardShape)
+            .then(
+                if (clean) {
+                    // 简洁档不铺色卡渐变：中性卡片 + 一圈描边，同设置分组卡。
+                    Modifier
+                        .background(scheme.cardContainer)
+                        .border(Sizes.Stroke, scheme.outlineVariant, cardShape)
+                } else {
+                    Modifier.background(
+                        Brush.linearGradient(
+                            colors = listOf(scheme.primaryContainer, scheme.tertiaryContainer),
+                        ),
+                    )
+                },
             )
             .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
@@ -509,23 +525,31 @@ private fun AppInfoCard(
                     text = "NekoToon",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = scheme.onPrimaryContainer,
+                    color = if (clean) scheme.onSurface else scheme.onPrimaryContainer,
                 )
                 Text(
                     text = "使用Material3重新设计的无广告的第三方阅读器",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    color = if (clean) {
+                        scheme.onSurfaceVariant
+                    } else {
+                        scheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    },
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 if (version.isNotBlank()) {
-                    // 版本药丸：**不可点**的读数。底与字取 `onPrimaryContainer` / `primaryContainer`
-                    // 这对反色（压在渐变卡上，同 `AppInfoCard` 的文字口径）—— 不走 `CountPill`：
-                    // 那个是中性玻璃壳 + `cardContainer` 底，是给页面底色上的胶囊用的。
+                    // 版本药丸：**不可点**的读数。Material 档反色压在渐变卡上；
+                    // 简洁档回到中性胶囊 + 描边。
                     Surface(
                         modifier = Modifier.padding(top = Spacing.sm),
                         shape = CircleShape,
-                        color = scheme.onPrimaryContainer,
-                        contentColor = scheme.primaryContainer,
+                        color = if (clean) scheme.cardContainer else scheme.onPrimaryContainer,
+                        contentColor = if (clean) scheme.onSurface else scheme.primaryContainer,
+                        border = if (clean) {
+                            BorderStroke(Sizes.Stroke, scheme.outlineVariant)
+                        } else {
+                            null
+                        },
                     ) {
                         Text(
                             text = pillText(version, checking, downloadProgress, awaitInstall),

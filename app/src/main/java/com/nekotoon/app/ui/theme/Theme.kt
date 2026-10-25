@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -7,10 +8,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import com.materialkolor.PaletteStyle
 import com.nekotoon.app.data.prefs.ThemeSource
+import com.nekotoon.app.data.prefs.UiStyle
 
 /**
  * 应用主题。
@@ -42,20 +46,38 @@ fun NekoToonTheme(
     glass: GlassConfig = GlassConfig.Disabled,
     /** 用打包进来的字体。关掉即跟随系统字体 —— 两套的差别只在字体族，见 [Type.kt]。 */
     bundledFont: Boolean = true,
+    /** 界面风格。只影响按压反馈与圆角曲率，不动配色。 */
+    uiStyle: UiStyle = UiStyle.MATERIAL,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     // 窗口宽度档。读法收在 `WindowSize.rememberWindowWidth` 里 —— 全 App 只有那一处
     // 读窗口宽度（`LayoutGuardTest` 守着这条）。
     val windowWidth = rememberWindowWidth()
-    val colorScheme = remember(source, seedArgb, style, darkTheme, context) {
+    val baseColorScheme = remember(source, seedArgb, style, darkTheme, context) {
         appColorScheme(context, source, seedArgb, style, darkTheme)
+    }
+    val colorScheme = remember(baseColorScheme, uiStyle, darkTheme) {
+        baseColorScheme.forUiStyle(uiStyle, darkTheme)
+    }
+
+    // 「简洁」档的按压反馈。高光颜色随配色走，所以包一层 `rememberUpdatedState`
+    // —— 绘制期读状态，换配色时只失效绘制、不重组整棵树（同 `Glass.kt` 的做法）。
+    val pressHighlight = rememberUpdatedState(colorScheme.onSurface)
+    val pressIndication = remember { PressIndication(pressHighlight) }
+    val materialIndication = LocalIndication.current
+
+    // 简洁档把按钮字重加一档（Medium → SemiBold）。取自 Neri 的 `CleanTypography`，
+    // 只动 `labelLarge` —— 按钮 / 标签胶囊都读它，Material 档不变。
+    val typography = remember(bundledFont, uiStyle) {
+        val base = if (bundledFont) AppTypography else SystemTypography
+        if (uiStyle.isClean) base.copy(labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold)) else base
     }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        shapes = M3Shapes,
-        typography = if (bundledFont) AppTypography else SystemTypography,
+        shapes = appM3Shapes(uiStyle),
+        typography = typography,
     ) {
         // 语义状态色（测速快慢）。M3 的 ColorScheme 没有这类槽位，只能自己挂一个
         // CompositionLocal —— 见 SpeedColors 的说明。
@@ -65,6 +87,12 @@ fun NekoToonTheme(
             LocalGlass provides glass,
             // 窗口宽度档。全 App 唯一的分档来源，见 WindowSize.kt。
             LocalWindowWidth provides windowWidth,
+            // 界面风格。页面只读它来决定形状 / 按压反馈的参数，不写第二套布局。
+            LocalUiStyle provides uiStyle,
+            LocalAppShapes provides appShapeSet(uiStyle),
+            // 裸 `clickable` 的按压反馈。M3 组件内部显式调 `ripple()`，够不着它们，
+            // 那些走 `Buttons.kt` / `FilterChipButton` 里的 `pressScale`。
+            LocalIndication provides if (uiStyle.isClean) pressIndication else materialIndication,
         ) {
             // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
             //

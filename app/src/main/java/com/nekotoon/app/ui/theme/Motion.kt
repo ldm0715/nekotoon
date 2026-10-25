@@ -136,6 +136,13 @@ object Motion {
         spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)
 
     /**
+     * 「简洁」档按下 / 松手的缩放。参数取自 NeriPlayer 的 `CleanPressIndication`：
+     * 按下**不过冲**且收得很快，松手允许极轻的回落 —— 读起来像按在实体上。
+     */
+    val pressIn: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 1400f)
+    val pressOut: SpringSpec<Float> = spring(dampingRatio = 0.62f, stiffness = 420f)
+
+    /**
      * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。
      *
      * 两个极端都不对：

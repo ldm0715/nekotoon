@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,9 +18,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.ui.theme.CleanGroupCardCorner
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.isClean
+import com.nekotoon.app.ui.theme.styleRoundedShape
 
 /**
  * 一行在分组内的位置。取自 AVBox。
@@ -52,38 +55,42 @@ fun settingsCardPosition(index: Int, count: Int): SettingsCardPosition = when {
 
 /**
  * 按位置算圆角：外圈大、内部近直角。取自 AVBox 的设置分组卡尺度。
- *
- * ⚠️ **只给设置页的分组卡用。** 作品列表 / 下载 / 缓存那三处列表行以前也走这个
- * 位置模型（「整列一张大卡」），现在改成**每行各自一张 [AppShapes.Card] 圆角卡**了 ——
- * 一屏排下来不再连成一堵墙。所以这里是**参数化**的，别把 28/4 写死回调用点。
+ * 曲率跟随界面风格（`styleRoundedShape`），半径不变。
  */
-internal fun groupedCardShape(
-    position: SettingsCardPosition,
-    outerCorner: Dp,
-    innerCorner: Dp,
-): Shape = when (position) {
-    SettingsCardPosition.SINGLE -> RoundedCornerShape(outerCorner)
-    SettingsCardPosition.FIRST -> RoundedCornerShape(
-        topStart = outerCorner,
-        topEnd = outerCorner,
-        bottomEnd = innerCorner,
-        bottomStart = innerCorner,
-    )
+@Composable
+private fun shapeFor(position: SettingsCardPosition): Shape {
+    // 简洁档的分组卡外角与 `AppShapes.GroupCard` 同档（Neri 的 22dp）。
+    val outer = if (LocalUiStyle.current.isClean) CleanGroupCardCorner else SETTINGS_GROUP_CORNER
+    return when (position) {
+        SettingsCardPosition.SINGLE -> styleRoundedShape(
+            topStart = outer,
+            topEnd = outer,
+            bottomEnd = outer,
+            bottomStart = outer,
+        )
 
-    SettingsCardPosition.MIDDLE -> RoundedCornerShape(innerCorner)
-    SettingsCardPosition.LAST -> RoundedCornerShape(
-        topStart = innerCorner,
-        topEnd = innerCorner,
-        bottomEnd = outerCorner,
-        bottomStart = outerCorner,
-    )
+        SettingsCardPosition.FIRST -> styleRoundedShape(
+            topStart = outer,
+            topEnd = outer,
+            bottomEnd = SETTINGS_INNER_CORNER,
+            bottomStart = SETTINGS_INNER_CORNER,
+        )
+
+        SettingsCardPosition.MIDDLE -> styleRoundedShape(
+            topStart = SETTINGS_INNER_CORNER,
+            topEnd = SETTINGS_INNER_CORNER,
+            bottomEnd = SETTINGS_INNER_CORNER,
+            bottomStart = SETTINGS_INNER_CORNER,
+        )
+
+        SettingsCardPosition.LAST -> styleRoundedShape(
+            topStart = SETTINGS_INNER_CORNER,
+            topEnd = SETTINGS_INNER_CORNER,
+            bottomEnd = outer,
+            bottomStart = outer,
+        )
+    }
 }
-
-private fun shapeFor(position: SettingsCardPosition): Shape = groupedCardShape(
-    position = position,
-    outerCorner = SETTINGS_GROUP_CORNER,
-    innerCorner = SETTINGS_INNER_CORNER,
-)
 
 /** 设置分组卡的外圆角。取自 AVBox。 */
 private val SETTINGS_GROUP_CORNER = 28.dp

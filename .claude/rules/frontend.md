@@ -205,6 +205,8 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 - 封面角标数据源用**只读单表的轻量查询**（`observeFavoriteIds` / `observeDoneIds` /
   `observeQueuedIds`），不要接整行实体的 observe，否则每翻一页都触发全局重组。
 - 掉帧用 `JankMonitor`（logcat tag `JankMonitor`）；请求数用 `RequestCounter`（tag `ReqCount`）。
+- **简洁档的连续曲率走 `Outline.Generic`，每次 `createOutline` 新建 `Path`。** 新增使用它的面
+  前先在 release 包上看 `JankMonitor`；网格卡掉帧就退回 `RoundedCornerShape`。
 - **观测到「硬」不等于它是元凶** —— 一次只改一个变量，改前先取证据。
 
 ---

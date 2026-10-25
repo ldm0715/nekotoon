@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -19,11 +20,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,12 +37,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.cleanRippleConfiguration
 import com.nekotoon.app.ui.theme.glassActive
 import com.nekotoon.app.ui.theme.glassSolidBorder
+import com.nekotoon.app.ui.theme.isClean
+import com.nekotoon.app.ui.theme.pressScale
 
 /**
  * 工具条高度。同时也是筛选按钮触达热区的高度，见下面的说明。
@@ -296,13 +303,16 @@ internal fun FilterChipButton(
     // 所以下面两处只能引用同一个变量。
     val shape = AppShapes.Button
     val glassOn = glassActive()
-    // 体色：只有「**没开玻璃** + 选中」这一格用强调色容器（那正是改造前的样子）。
-    // 玻璃模式下**两个态都是中性玻璃体** —— 选中改由下面那圈边表达。理由见类注释。
-    val body = if (selected && !glassOn) {
+    val clean = LocalUiStyle.current.isClean
+    // 体色：只有「**Material + 没开玻璃** + 选中」这一格用强调色容器（改造前的样子）。
+    // 玻璃模式与简洁档两个态都是中性体，选中改由下面那圈边 + 主色标签表达。
+    val body = if (selected && !glassOn && !clean) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
         MaterialTheme.colorScheme.cardContainer
     }
+    val accentSelected = selected && (glassOn || clean)
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -310,14 +320,20 @@ internal fun FilterChipButton(
                 shape = shape,
                 bodyColor = body,
                 minDimension = Sizes.ChipHeight,
-            ),
+            )
+            // 缩放挂在玻璃**之外**，整颗药丸（含玻璃壳）一起下沉。
+            .pressScale(interactionSource),
     ) {
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides 0.dp,
+            LocalRippleConfiguration provides cleanRippleConfiguration(),
+        ) {
             FilterChip(
                 selected = selected,
                 onClick = onClick,
                 enabled = enabled,
                 shape = shape,
+                interactionSource = interactionSource,
                 // 底一律由上面那层玻璃画，所以 chip 自己**两个态都不画容器** ——
                 // 少一层不透明的底，底下那层玻璃才有意义。关着玻璃时回落的也是
                 // `body` 那一档实心色，与改造前逐像素一致。
@@ -326,8 +342,8 @@ internal fun FilterChipButton(
                     selectedContainerColor = Color.Transparent,
                 ),
                 border = when {
-                    // 玻璃模式：选中 = **一圈强调色的细边**。
-                    glassOn && selected -> BorderStroke(
+                    // 玻璃模式 / 简洁档：选中 = **一圈强调色的细边**。
+                    accentSelected -> BorderStroke(
                         Sizes.Stroke,
                         MaterialTheme.colorScheme.primary,
                     )
@@ -348,6 +364,12 @@ internal fun FilterChipButton(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        // 中性体上的选中态只剩描边与文字能承载强调色。
+                        color = if (accentSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Unspecified
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

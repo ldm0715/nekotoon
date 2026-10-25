@@ -148,6 +148,21 @@ enum class ThemeSource {
 }
 
 /**
+ * 界面风格。与配色正交 —— 它只管**按压反馈与圆角曲率**，不动颜色。
+ *
+ * [CLEAN] 取自 NeriPlayer 的「简洁」档：按下整体下沉 + 淡高光替代水波纹，
+ * 圆角改连续曲率。默认 [MATERIAL]，存量用户升级后观感不变。
+ */
+enum class UiStyle(val label: String) {
+    MATERIAL("Material 3"),
+    CLEAN("简洁"),
+}
+
+/** [UiStyle] 的字符串还原。读不回来一律落 [UiStyle.MATERIAL]。 */
+fun parseUiStyle(raw: String?): UiStyle =
+    UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.MATERIAL
+
+/**
  * 默认种子色 `#528AD2`。改造前那个固定强调色，保证「没动过设置」的观感不变。
  *
  * ⚠️ 全项目只此一份（`ui/theme/Palette.kt` 的 `DefaultSeedArgb` 引用它）。
@@ -289,6 +304,7 @@ class SettingsStore(
         val THEME_SOURCE = stringPreferencesKey("theme_source")
         val THEME_SEED = intPreferencesKey("theme_seed")
         val THEME_STYLE = stringPreferencesKey("theme_style")
+        val UI_STYLE = stringPreferencesKey("ui_style")
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
         val LIQUID_GLASS_DISTORTION = floatPreferencesKey("liquid_glass_distortion")
@@ -488,6 +504,17 @@ class SettingsStore(
         edit { it[Keys.THEME_STYLE] = name }
     }
 
+    /** 界面风格。默认 [UiStyle.MATERIAL]；写默认值时移除 key，与其它设置一致。 */
+    val uiStyle: Flow<UiStyle> =
+        context.dataStore.data.map { prefs -> parseUiStyle(prefs[Keys.UI_STYLE]) }
+
+    suspend fun setUiStyle(style: UiStyle) {
+        mirror(uiStyle = style.name)
+        edit {
+            if (style == UiStyle.MATERIAL) it.remove(Keys.UI_STYLE) else it[Keys.UI_STYLE] = style.name
+        }
+    }
+
     // ---------- 液态玻璃 ----------
 
     /**
@@ -651,6 +678,7 @@ class SettingsStore(
         source: String? = null,
         seed: Int? = null,
         style: String? = null,
+        uiStyle: String? = null,
         glass: Boolean? = null,
         glassBlur: Float? = null,
         glassDistortion: Float? = null,
@@ -665,6 +693,7 @@ class SettingsStore(
             source?.let { putString(MIRROR_SOURCE, it) }
             seed?.let { putInt(MIRROR_SEED, it) }
             style?.let { putString(MIRROR_STYLE, it) }
+            uiStyle?.let { putString(MIRROR_UI_STYLE, it) }
             glass?.let { putBoolean(MIRROR_GLASS, it) }
             glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
             glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
@@ -682,6 +711,7 @@ class SettingsStore(
         val source: ThemeSource,
         val seedArgb: Int,
         val styleName: String,
+        val uiStyle: UiStyle,
     )
 
     /**
@@ -707,7 +737,13 @@ class SettingsStore(
             .let { resolveThemeSeed(it, legacyId) }
         val style = resolveThemeStyle(themeMirror.getString(MIRROR_STYLE, null), legacyId)
 
-        return MirroredTheme(mode = mode, source = source, seedArgb = seed, styleName = style)
+        return MirroredTheme(
+            mode = mode,
+            source = source,
+            seedArgb = seed,
+            styleName = style,
+            uiStyle = parseUiStyle(themeMirror.getString(MIRROR_UI_STYLE, null)),
+        )
     }
 
     /** 冷启动时同步读回的液态玻璃六元组。理由见 [liquidGlass] 的说明。 */
@@ -757,6 +793,7 @@ class SettingsStore(
         const val MIRROR_SOURCE = "source"
         const val MIRROR_SEED = "seed"
         const val MIRROR_STYLE = "style"
+        const val MIRROR_UI_STYLE = "ui_style"
         const val MIRROR_GLASS = "glass"
         const val MIRROR_GLASS_BLUR = "glass_blur"
         const val MIRROR_GLASS_DISTORTION = "glass_distortion"

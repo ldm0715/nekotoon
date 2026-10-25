@@ -36,8 +36,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
+import com.nekotoon.app.ui.theme.settingsIconColor
 
 /**
  * 设置行共用的外壳：最小行高、点击、内边距与垂直居中。
@@ -110,26 +113,34 @@ internal fun SettingsRowShell(
 }
 
 /**
- * 行首的圆形彩色图标底：40dp 圆形与 22dp 图标。取自 AVBox。
+ * 行首的圆形图标底：40dp 圆形与 22dp 图标。取自 AVBox。
  *
- * 底色 `primaryContainer` 与图标色 `onPrimaryContainer` 为配套的语义色对，必须成对使用。
+ * Material 档用 `primaryContainer` / `onPrimaryContainer` 这对语义色；
+ * 简洁档换成固定的彩色底 + 白色字形（`settingsIconColor`），不跟种子色走。
  *
  * ⚠️ 仅用于设置主页的入口行。二级页的行组件一律不配置图标：同类选项逐行添加
  * 彩色圆形图标底会产生视觉噪声。参见 [SettingsRow] 的 `icon` 参数。
  */
 @Composable
 internal fun SettingsIconBadge(icon: ImageVector) {
+    val clean = LocalUiStyle.current.isClean
     Box(
         modifier = Modifier
             .size(Sizes.SettingsBadge)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(
+                if (clean) {
+                    settingsIconColor(icon.name)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            tint = if (clean) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.size(Sizes.SettingsBadgeGlyph),
         )
     }

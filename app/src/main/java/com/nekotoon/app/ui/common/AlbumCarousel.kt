@@ -225,6 +225,8 @@ private fun CarouselCard(
     // 包括下面那条 `surfaceContainerLow` 的标题区 —— 浅色下它接近白，拿黑去压会糊成灰的。
     // 取页面底色的效果是侧卡「褪进背景里」，深浅两套都成立，不用分主题写两个值。
     val scrim = MaterialTheme.colorScheme.background
+    // `graphicsLayer` 的 lambda 不是 composable，形状要在组合期取出来。
+    val cardShape = AppShapes.Card
 
     AlbumCard(
         album = album,
@@ -251,7 +253,7 @@ private fun CarouselCard(
 
                 // 圆角与缩放放同一层：`clip` 先于下面的 `drawWithContent`，
                 // 遮罩才会被圆角裁掉（顺序反了就是四个黑角露在外面）。
-                shape = AppShapes.Card
+                shape = cardShape
                 clip = true
             }
             .drawWithContent {

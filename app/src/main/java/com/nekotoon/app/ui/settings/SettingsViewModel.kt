@@ -35,6 +35,7 @@ import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
+import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.prefs.WebdavSettings
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.prefs.createCredential
@@ -73,6 +74,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** 配色风格名（`PaletteStyle.name`）。 */
     val themeStyle: StateFlow<String> = container.settings.themeStyle
         .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_THEME_STYLE)
+
+    /** 界面风格。默认 Material 3。 */
+    val uiStyle: StateFlow<UiStyle> = container.settings.uiStyle
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiStyle.MATERIAL)
 
     /** 工作场合模式。默认 MOSAIC。 */
     val workMode: StateFlow<WorkMode> = container.settings.workMode
@@ -173,6 +178,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemeStyle(name: String) {
         viewModelScope.launch { container.settings.setThemeStyle(name) }
+    }
+
+    fun setUiStyle(style: UiStyle) {
+        viewModelScope.launch { container.settings.setUiStyle(style) }
     }
 
     /** 液态玻璃总开关。`MainActivity` 订阅着这个 Flow，写入后下一帧自行生效。 */
