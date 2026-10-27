@@ -167,7 +167,7 @@ object Routes {
      * 覆盖掉下面 `navArgument` 的空串默认值，搜索页于是带着这个词自动搜一把。
      * 首页那条路径用 `[search]()`（裸 `"search"`）。
      */
-    const val SEARCH = "search?kw={kw}"
+    const val SEARCH = "search?kw={kw}&fill={fill}"
     const val DETAIL = "detail/{aid}"
     const val READER = "reader/{aid}?page={page}"
     const val UPLOADER = "uploader/{uid}?name={name}"
@@ -214,8 +214,12 @@ object Routes {
      * 不编码的话 `&` 会被当成参数分隔符、`/` 会被当成路径分隔符，
      * 导航要么匹配不上、要么把关键词截断。
      */
-    fun search(kw: String? = null) =
-        if (kw.isNullOrBlank()) "search" else "search?kw=${Uri.encode(kw)}"
+    fun search(kw: String? = null, fillOnly: Boolean = false) = when {
+        kw.isNullOrBlank() -> "search"
+        // `fill=true`：只把词填进输入框、不自动搜（详情页标题弹窗那条路）
+        fillOnly -> "search?kw=${Uri.encode(kw)}&fill=true"
+        else -> "search?kw=${Uri.encode(kw)}"
+    }
 
     /**
      * 投稿者的作品页。
@@ -230,6 +234,7 @@ object Routes {
     const val ARG_PAGE = "page"
     const val ARG_SECTION = "section"
     const val ARG_KW = "kw"
+    const val ARG_FILL = "fill"
     const val ARG_UID = "uid"
     const val ARG_NAME = "name"
 
@@ -954,6 +959,11 @@ fun AppNavHost(
                         onUploaderClick = { uid, name ->
                             navController.navigate(Routes.uploader(uid, name))
                         },
+                        // 标题弹窗的「搜索」：同点标签一样直接 push，返回回到这本详情。
+                        // 只填进输入框不搜（`fill`），长标题通常要先删掉一截。
+                        onSearchTitle = { title ->
+                            navController.navigate(Routes.search(title, fillOnly = true))
+                        },
                     )
                 }
 
@@ -987,6 +997,11 @@ fun AppNavHost(
                             type = NavType.StringType
                             defaultValue = ""
                         },
+                        // true = 只把 kw 填进输入框，不自动搜（详情页标题弹窗）
+                        navArgument(Routes.ARG_FILL) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
                     ),
                     // ⚠️ **这一页从「滑入」改成了「淡入」，两个原因缺一不可：**
                     //   ① 从详情页点标签进来时，飞的是那个标签胶囊，页面再滑一下是两层运动打架；
@@ -1014,6 +1029,7 @@ fun AppNavHost(
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
                         initialQuery = kw,
+                        fillOnly = entry.arguments?.getBoolean(Routes.ARG_FILL) ?: false,
                         onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
                         // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
                         // 返回键回到搜索页，输入框里那个编号还在。

@@ -752,6 +752,7 @@
 - 设置二级页是**同一个 destination**（`settings/{section}`），跳它**禁止 `launchSingleTop`**
   （会复用栈顶导致返回栈不长）。跳别的 destination 可以用。
 - 关键词进搜索页必须 `Uri.encode`（标签里有 `/` `&` `#` 和空格）。
+  `Routes.search(kw, fillOnly = true)` 只填输入框不搜（详情页标题弹窗用），默认仍是进页即搜。
 - 返回键：非首页 tab → 滑回首页；首页 → 2 秒内再按一次退出。
 
 ---

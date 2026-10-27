@@ -209,6 +209,21 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     fun applySuggestion(word: String) = search(word)
 
     /**
+     * 只把词填进输入框：不搜、不起联想、不记历史。详情页标题弹窗那条路用，
+     * 用户通常要先删掉一截再自己按搜索。
+     */
+    fun prefill(value: String) {
+        // 只填一次：从结果点进详情再返回时页面会重组，不能把用户改过（甚至清空）的输入框盖回去
+        if (prefilled) return
+        prefilled = true
+        suggestJob?.cancel()
+        _keyword.value = value
+        _suggestions.value = emptyList()
+    }
+
+    private var prefilled = false
+
+    /**
      * 长按胶囊直接删，没有确认框（界面负责弹一条 Snackbar 提示）。
      *
      * ⚠️ **不许碰** `_keyword` / `_submitted` / `pager`：删一条历史不该打断

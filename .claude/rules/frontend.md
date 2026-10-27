@@ -114,6 +114,9 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 ⚠️ **只包那一段 `Text`**，不要包整页：封面卡 / 按钮 / 标签胶囊 / 九宫格 / 推荐行都不进选区
 （长按缩略图不该选中旁边那行字）。
 
+**长按标题弹出的完整标题（`TitleDialog`，可复制 / 可搜索）同理**：只在 `WorkMode.OFF` 下打开，
+`DetailScreen` 里那处判断就是唯一门禁，`WorkSafeGuardTest` 覆盖不到。
+
 **`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定 —— 字体文件打包在 APK 里
 （`app/src/main/res/font/`，由 `artwork/build_font.py` 派生），系统的字体替换够不着它。
 ⚠️ 「请求系统字体族」那种做法（`FontFamily.SansSerif` 之类）**钉不住** —— OEM 的字体配置

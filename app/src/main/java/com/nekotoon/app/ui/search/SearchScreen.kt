@@ -92,6 +92,7 @@ import com.nekotoon.app.ui.theme.cardContainer
  * 输入框里 `#` 一旦去掉，原来的结果列表原样回来（`submitted` / pager 全程不碰）。
  *
  * @param initialQuery 进页时就要搜的词。空串 = 跟以前一样，停在空输入框。
+ * @param fillOnly `true` 时只把 [initialQuery] 填进输入框、不自动搜（详情页标题弹窗那条路）。
  * @param onOpenAlbumId 编号直达：直接进这本作品的详情页。
  */
 @Composable
@@ -102,6 +103,7 @@ fun SearchScreen(
     onOpenAlbumId: (Long) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
+    fillOnly: Boolean = false,
 ) {
     val keyword by viewModel.keyword.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
@@ -135,7 +137,12 @@ fun SearchScreen(
     // （比如改成 `launchSingleTop`），换词时至少 key 会变。那种情况下这个
     // `submitted` 判据要重新想 —— 它假定了「同一个 ViewModel 只会被进页搜一次」。
     LaunchedEffect(initialQuery) {
-        if (initialQuery.isNotBlank() && viewModel.submitted.value.isBlank()) {
+        if (initialQuery.isBlank()) return@LaunchedEffect
+        if (fillOnly) {
+            // 只填不搜，`prefill` 自己保证只填一次（返回重组时不覆盖用户的编辑）。
+            // 不走 `onKeywordChange`：那会起一次联想请求，而用户还没开始编辑。
+            viewModel.prefill(initialQuery)
+        } else if (viewModel.submitted.value.isBlank()) {
             viewModel.search(initialQuery)
         }
     }

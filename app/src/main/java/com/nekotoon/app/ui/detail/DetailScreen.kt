@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.detail
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,11 +135,15 @@ fun DetailScreen(
     onAlbumClick: (AlbumBrief) -> Unit,
     /** 点信息栏的上传者 = 查看这个投稿者的全部作品。 */
     onUploaderClick: (uid: Long, name: String) -> Unit,
+    /** 标题弹窗里的「搜索」：把标题填进搜索框（不自动搜）。 */
+    onSearchTitle: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
+    var titleDialogOpen by remember { mutableStateOf(false) }
+    val workMode = LocalWorkMode.current
 
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
@@ -264,6 +269,30 @@ fun DetailScreen(
                 onTagClick = onTagClick,
                 onAlbumClick = onAlbumClick,
                 onUploaderClick = onUploaderClick,
+                // 隐蔽 / 不出图档里标题是「作品 #id」，看全与拿去搜都没有意义，长按不响应。
+                onTitleLongPress = if (workMode == WorkMode.OFF) {
+                    { titleDialogOpen = true }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    state.detail?.let { detail ->
+        if (titleDialogOpen && workMode == WorkMode.OFF) {
+            val title = maskedTitle(detail.title, detail.id, workMode)
+            TitleDialog(
+                title = title,
+                onDismiss = { titleDialogOpen = false },
+                onCopy = {
+                    copy(title, "标题")
+                    titleDialogOpen = false
+                },
+                onSearch = {
+                    titleDialogOpen = false
+                    onSearchTitle(title)
+                },
             )
         }
     }
@@ -363,6 +392,8 @@ private fun DetailContent(
     onTagClick: (String) -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
     onUploaderClick: (uid: Long, name: String) -> Unit,
+    /** 长按标题。`null` = 不响应（隐蔽 / 不出图档）。 */
+    onTitleLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     // 封面形变用：把「该落到哪儿」报回去。不在飞行中时这里是 null，一行逻辑都不变。
@@ -458,6 +489,7 @@ private fun DetailContent(
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.titleLongPress(onTitleLongPress),
                         )
 
                         // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
@@ -702,6 +734,28 @@ private data class MetaItem(
     val value: String,
     val onClick: (() -> Unit)? = null,
 )
+
+/**
+ * 标题的长按手势。`null` 时不挂任何节点（条件性地加修饰符，不是条件性地生效）。
+ *
+ * 走 `combinedClickable` 是为了吃 `LocalIndication`：Material 档是水波纹、简洁档是
+ * `PressIndication` 的缩放，两档各自的按压反馈都不用在这里分支。长按自带震动。
+ * 单击不做事，标题本来就不是入口。
+ */
+@Composable
+private fun Modifier.titleLongPress(onLongPress: (() -> Unit)?): Modifier =
+    if (onLongPress == null) {
+        this
+    } else {
+        this
+            // 先裁再挂手势，水波纹才不会露出圆角外
+            .clip(AppShapes.Chip)
+            .combinedClickable(
+                onClick = {},
+                onLongClickLabel = "查看完整标题",
+                onLongClick = onLongPress,
+            )
+    }
 
 /**
  * 一行元信息：标签弱、值正常。
