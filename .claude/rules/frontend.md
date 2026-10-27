@@ -155,6 +155,9 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   否则那次联想在结果出来之后才落地，把结果列表盖掉。
   另：`onKeywordChange` 对「输入框内容 == 已提交的词」直接跳过，挡住输入法原值重复提交。
   两条管的是不同的缺口（在途 job / 原值重复提交），别只留一条。
+- **搜索框是 `TextFieldState` 版**（为拿 `ScrollState`，拖手柄到边缘自动滚，见
+  `search/FieldEdgeAutoScroll.kt`）。VM 的 `keyword` 仍是唯一对外的值，两边靠 `TextEcho` 同步：
+  输入框 → VM 遇到与 `echo` 相同的值必须跳过，否则建框那次空串会把进页时预填 / 带入的词盖掉。
 
 ---
 

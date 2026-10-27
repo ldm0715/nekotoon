@@ -3,6 +3,10 @@ package com.nekotoon.app.ui.search
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -32,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -176,6 +180,34 @@ fun SearchScreen(
         if (submitted.isNotBlank()) focusManager.clearFocus()
     }
 
+    // 输入框走 `TextFieldState` 版本：只有它能拿到 `ScrollState`，拖手柄到边缘时才滚得动。
+    // VM 的 `keyword` 仍是唯一给外部看的值，两边同步见下面两个 effect。
+    val fieldState = remember { TextFieldState(viewModel.keyword.value) }
+    val fieldScroll = rememberScrollState()
+    val echo = remember { TextEcho(fieldState.text.toString()) }
+    // 不进状态：onTextLayout 每次布局都会回调，写状态会引发多余的重组
+    val fieldLayout = remember { FieldLayoutRef() }
+
+    // 输入框 → VM。`echo` 记下输入框最后报出的值，用来认出 VM 那边的回声。
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            // ⚠️ 与 `echo` 相同就跳过：首帧那次发射是建框时的空串，而进页时 `prefill` / `search`
+            //    已经先把词写进 VM 了，不跳过就会用空串把它盖掉（标题预填、点标签都踩到过）。
+            if (text == echo.value) return@collect
+            echo.value = text
+            if (text != viewModel.keyword.value) viewModel.onKeywordChange(text)
+        }
+    }
+    // VM → 输入框：只接外部改动（搜索时去空格、联想词、历史、预填、高级查询）。
+    // ⚠️ 比的是 `echo` 不是输入框当前内容：快速连打时 VM 落后一拍，拿当前内容比会把刚打的字盖掉。
+    LaunchedEffect(keyword) {
+        if (keyword != echo.value) {
+            echo.value = keyword
+            fieldState.setTextAndPlaceCursorAtEnd(keyword)
+        }
+    }
+    FieldEdgeAutoScroll(fieldState, fieldScroll) { fieldLayout.get?.invoke() }
+
     val idMode = isIdQuery(keyword)
     val idHit = parseIdQuery(keyword)
 
@@ -183,7 +215,7 @@ fun SearchScreen(
      * 两个提交入口（放大镜与输入法的「搜索」）。`#` 模式下**不发搜索请求**：
      * 格式对就进详情页，格式不对什么都不做 —— 页面上已经写着格式是怎么回事。
      */
-    fun submit(query: String = keyword) {
+    fun submit(query: String = fieldState.text.toString()) {
         if (!isIdQuery(query)) {
             viewModel.search(query)
         } else {
@@ -217,8 +249,9 @@ fun SearchScreen(
     // 打字时键盘以下的历史 / 联想够不着，等收起键盘即可（同输入法聊天类 App 的惯例）。
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
-            value = keyword,
-            onValueChange = viewModel::onKeywordChange,
+            state = fieldState,
+            scrollState = fieldScroll,
+            onTextLayout = { getResult -> fieldLayout.get = getResult },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -234,7 +267,7 @@ fun SearchScreen(
                 // 标签还在飞的时候先把输入框藏起来 —— 浮层里那个正在变形的胶囊就是它。
                 // ⚠️ 只改透明度：**布局不能塌**，落点还得靠它量出来。
                 .alpha(if (fieldHidden) 0f else 1f),
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             placeholder = { Text("搜索作品或 #编号") },
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,7 +286,7 @@ fun SearchScreen(
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            onKeyboardAction = { submit() },
         )
 
         if (idMode) {
