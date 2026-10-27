@@ -727,6 +727,11 @@
     就没有意义。⚠️ 判据别用 `LocalConfiguration` —— 屏幕宽只有 `WindowSize.kt` /
     `ReaderPrefetch.kt` 能读（`LayoutGuardTest` 钉着），而且 `Configuration` 是原地改的，
     拿它当 `LaunchedEffect` 的 key 未必认得出变化。
+  - ⚠️ **只有从设置主页那一行点进去的才走形变。** 同一个目的地里，从二级页再点进去的
+    （错误日志 / 开源许可 / 选择备份 / 选择目录）没有来源行，走下面那套左滑右滑；
+    被它压住的上一页（关于 / WebDAV）成对滑走、滑回。判据是 `isUnmorphedSection`
+    （`AppNav.kt`）：形变当前的 key 不是这一页的就滑动。旋转清空形变之后，
+    主页那几行的返回也会退成右滑，可接受。**别把这几页改回淡入淡出**，那就是「闪入闪出」。
 - **其余二级页与阅读器共用同一套**：左滑进入、右滑退出，四个方向两两相反，
   位移 **1/4 屏**，曲线取 `MaterialTheme.motionScheme` 的
   `defaultSpatialSpec`（位移）/ `defaultEffectsSpec`（透明度）。

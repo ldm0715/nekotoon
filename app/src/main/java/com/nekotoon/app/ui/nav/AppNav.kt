@@ -78,6 +78,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -285,6 +286,18 @@ private fun pageTransitions(): PageTransitionSpec {
         popEnter = slideInHorizontally(spatial) { -quarter(it) } + fadeIn(effects),
         popExit = slideOutHorizontally(spatial) { quarter(it) } + fadeOut(effects),
     )
+}
+
+/**
+ * 这一条是设置二级页、但不是从设置主页那一行长出来的（错误日志 / 开源许可 / 选择备份 / 选择目录）。
+ *
+ * 判据是形变当前的 key：设置行在 `navigate` 之前 `takeOff`，落定后那条腿不出栈，
+ * 所以从关于 / WebDAV 再点进去时 key 仍是上一页的。旋转后形变被清空，此时一律按滑动处理。
+ */
+private fun NavBackStackEntry.isUnmorphedSection(flight: MorphFlight): Boolean {
+    if (destination.route != Routes.SETTINGS_SECTION) return false
+    val id = arguments?.getString(Routes.ARG_SECTION) ?: return false
+    return flight.key != sectionMorphKey(id)
 }
 
 /**
@@ -1016,16 +1029,42 @@ fun AppNavHost(
                     ),
                     // 从设置主页那些行进来时，飞的是**页面自己**（从那一行长出来，
                     // 见 `MorphContent.Page` / `Modifier.sectionMorph`），页面再滑一下就打架。
-                    // 从 WebDAV 页拐进来的那几个（恢复 / 选目录）没有来源行，同样走淡入。
+                    // 从二级页里再点进去的那几个（错误日志 / 开源许可 / 选择备份 / 选择目录）
+                    // 没有来源行，走与其余二级页同一套左滑进、右滑出；被它压住的上一页
+                    // （关于 / WebDAV）成对滑走、滑回。判据见 `isUnmorphedSection`。
                     //
-                    // ⚠️ 这一条走 `sectionExpand` 而不是另两条路由用的 `entryMorph`：
+                    // ⚠️ 形变那一路走 `sectionExpand` 而不是另两条路由用的 `entryMorph`：
                     // 它是**原地长大**，拿为跨大半屏定的软弹簧去跑只会显得慢（见那边的 KDoc）。
                     // ⚠️ 而且必须和 `MorphFlight` 驱动窗口那条**同一条** —— 窗口的长大与页面的
                     // 淡入要同步，两条错开就会读成「先长完再出现」或者反过来。
-                    enterTransition = { fadeIn(Motion.sectionExpand) },
-                    exitTransition = { fadeOut(Motion.sectionExpand) },
-                    popEnterTransition = { fadeIn(Motion.sectionExpand) },
-                    popExitTransition = { fadeOut(Motion.sectionExpand) },
+                    enterTransition = {
+                        if (targetState.isUnmorphedSection(morphFlight)) {
+                            pages.enter
+                        } else {
+                            fadeIn(Motion.sectionExpand)
+                        }
+                    },
+                    exitTransition = {
+                        if (targetState.isUnmorphedSection(morphFlight)) {
+                            pages.exit
+                        } else {
+                            fadeOut(Motion.sectionExpand)
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.isUnmorphedSection(morphFlight)) {
+                            pages.popEnter
+                        } else {
+                            fadeIn(Motion.sectionExpand)
+                        }
+                    },
+                    popExitTransition = {
+                        if (initialState.isUnmorphedSection(morphFlight)) {
+                            pages.popExit
+                        } else {
+                            fadeOut(Motion.sectionExpand)
+                        }
+                    },
                 ) { entry ->
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable
