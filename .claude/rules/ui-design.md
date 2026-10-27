@@ -380,7 +380,11 @@
 - 简洁档的专属形态（Material 档保持原样，**不要删**）：
   - 顶部三段切页走 `AppTabRow` 的分段胶囊：轨道 `surfaceContainerHighest` + 选中块
     `surfaceContainerHigh`（浅色下即白），文字 `labelMedium` / 手选用 `onSurface`，
-    不用强调色。左右必须跟页面边距走，胶囊不能通栏；
+    不用强调色。左右必须跟页面边距走，胶囊不能通栏。
+    选中块是**一颗滑动的胶囊**，弹簧走 `Motion.tabIndicator`（同底栏选中背景），
+    不要退回逐段淡入淡出（那样读起来没有切换动画）。
+    高度默认 48dp；首页表头经 `cleanHeight` 跟着图标键的 `keySize` 走，
+    收起后与搜索 / 显示级别两枚键同为 32dp；
   - 设置页行首图标底用固定彩色（`ui/theme/SettingsIconColors.kt`）+ 白字形，
     与种子色无关；Material 档仍是 `primaryContainer`；
   - 设置页顶部 `AppInfoCard` 中性化：`cardContainer` + 描边，不铺

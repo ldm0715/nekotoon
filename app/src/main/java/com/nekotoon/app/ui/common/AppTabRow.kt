@@ -1,14 +1,19 @@
 package com.nekotoon.app.ui.common
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -18,9 +23,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
@@ -34,6 +42,9 @@ import com.nekotoon.app.ui.theme.isClean
  * Material 档沿用 `PrimaryTabRow`（下划线指示器）；简洁档换成**分段胶囊**：
  * 整条是一枚浅色底胶囊，选中项是其中一块更亮的胶囊（浅色下即白色），
  * 文字用常规色而不是强调色 —— 选中反馈靠「块」而不是颜色。
+ *
+ * @param cleanHeight 简洁档胶囊的高度。首页表头收起时传图标键的尺寸，与右侧两枚键同高；
+ *   Material 档的 `PrimaryTabRow` 高度固定，不受它影响。
  */
 @Composable
 fun AppTabRow(
@@ -41,9 +52,10 @@ fun AppTabRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    cleanHeight: Dp = Sizes.ToolbarHeight,
 ) {
     if (LocalUiStyle.current.isClean) {
-        CleanTabRow(labels, selectedIndex, onSelect, modifier)
+        CleanTabRow(labels, selectedIndex, onSelect, cleanHeight, modifier)
     } else {
         PrimaryTabRow(
             selectedTabIndex = selectedIndex,
@@ -69,57 +81,83 @@ private fun CleanTabRow(
     labels: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    height: Dp,
     modifier: Modifier,
 ) {
     // 轨道要读得出来是「一条底」：浅色下 `surfaceContainer` 几乎与页面同色，
     // 用 `surfaceContainerHighest`（浅色 #EAEAEF / 深色 #2A2A2F）。
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    Row(
+    val segmentShape = AppShapes.Button
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(Sizes.ToolbarHeight)
-            .clip(AppShapes.Button)
+            .height(height)
+            .clip(segmentShape)
             .background(track)
             .padding(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        labels.forEachIndexed { index, label ->
-            val selected = selectedIndex == index
-            val background by animateColorAsState(
-                targetValue = if (selected) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                } else {
-                    Color.Transparent
-                },
-                animationSpec = Motion.fade(),
-                label = "tabSegment",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    // 分段之间留一点内缩，胶囊块才不贴边；文字也因此有左右余量。
-                    .padding(horizontal = Spacing.xs)
-                    .clip(AppShapes.Button)
-                    .background(background)
-                    .clickable { onSelect(index) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    // 中文标签比参照里的英文长（「浏览记录」四字），用 `labelMedium`(12sp)
-                    // 而不是 `titleSmall`(14sp)，三段平分宽度时才不会挤到省略号。
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        val segmentWidth = maxWidth / labels.size
+
+        // 选中块是一颗滑动的胶囊，与底栏选中背景同一档弹簧（`Motion.tabIndicator`）。
+        // 位移在 layout 阶段读，拖动中不触发重组。
+        val progress by animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
+            animationSpec = Motion.tabIndicator,
+            label = "tabSegment",
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((segmentWidth.toPx() * progress).roundToInt(), 0) }
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .padding(horizontal = Spacing.xs)
+                .clip(segmentShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        )
+
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            labels.forEachIndexed { index, label ->
+                SegmentLabel(
+                    label = label,
+                    selected = selectedIndex == index,
+                    shape = segmentShape,
+                    onClick = { onSelect(index) },
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.SegmentLabel(
+    label: String,
+    selected: Boolean,
+    shape: Shape,
+    onClick: () -> Unit,
+) {
+    // 手势节点与选中块同尺寸，按压反馈才不会和胶囊差一圈。
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .padding(horizontal = Spacing.xs)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            // 中文标签比参照里的英文长（「浏览记录」四字），用 `labelMedium`(12sp)
+            // 而不是 `titleSmall`(14sp)，三段平分宽度时才不会挤到省略号。
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

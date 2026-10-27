@@ -119,6 +119,7 @@ fun rememberHeaderTopConnection(behavior: TopAppBarScrollBehavior): NestedScroll
  *
  * 收起态那一行就是一条工具条，所以两个键走 `ui-design.md` 里「工具条上 32dp
  * 圆形图标键」那一档（`ListToolbar` 同款）。展开态那一枚跟搜索胶囊同高（48dp）。
+ * 简洁档的 tab 胶囊同样跟着 `keySize` 走，收起后与两枚键同高。
  *
  * ## 跟手由 M3 的记账驱动
  *
@@ -250,6 +251,8 @@ fun HomeHeader(
                     selectedIndex = selectedIndex,
                     onSelect = onSelectTab,
                     modifier = Modifier.weight(1f),
+                    // 简洁档胶囊跟两枚键同高：展开 48dp、收起 32dp。
+                    cleanHeight = keySize,
                 )
 
                 Spacer(
