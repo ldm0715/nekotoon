@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -135,12 +136,16 @@ internal fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
  * 调用方的 modifier 在链最外层，先于内部的可滚动节点测量，所以写在这儿正好。
  */
 @Composable
-internal fun GroupScroll(content: @Composable ColumnScope.() -> Unit) {
+internal fun GroupScroll(
+    /** 要在弹层关掉之后还记得滚到哪的，由调用方传自己保存的那份 */
+    state: ScrollState = rememberScrollState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = groupScrollMaxHeight())
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(state),
         content = content,
     )
 }

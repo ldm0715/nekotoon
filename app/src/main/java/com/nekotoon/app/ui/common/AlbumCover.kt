@@ -129,8 +129,10 @@ fun AlbumCover(
     queued: Boolean = false,
     badgeSize: Dp = Sizes.BadgeGrid,
     selected: Boolean? = null,
-    /** 左上角胶囊：**页码**（`67P`）。 */
+    /** 左上角胶囊：**页码**（`67P`），合集是话数（`5话`）。 */
     topStart: String? = null,
+    /** 左上角胶囊的行首图标。只有合集传（[seriesIconOf]），尺寸由胶囊定。 */
+    topStartIcon: ImageVector? = null,
     /** 右上角胶囊：**类别**。网格卡和列表行都传。 */
     topEnd: String? = null,
     /**
@@ -228,7 +230,7 @@ fun AlbumCover(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (topStart != null) {
-                        CoverCaption(topStart)
+                        CoverCaption(topStart, icon = topStartIcon)
                     }
                 }
                 if (topEnd != null) {
@@ -354,7 +356,7 @@ private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) 
  * 字贴着黑块的边，看着像底色没铺满。
  */
 @Composable
-private fun CoverCaption(text: String, modifier: Modifier = Modifier) {
+private fun CoverCaption(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Row(
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.55f), AppShapes.Chip)
@@ -362,6 +364,15 @@ private fun CoverCaption(text: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            // 语义由文字（「5话」）承担，图标只是一眼认出合集
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,

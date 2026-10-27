@@ -33,9 +33,11 @@ abstract class DownloadDao {
      */
     @Query(
         """
-        SELECT d.*, a.category AS category
+        SELECT d.*, COALESCE(a.category, s.category) AS category,
+               s.title AS seriesTitle, s.cover AS seriesCover, s.pages AS seriesTotal
         FROM downloads d
         LEFT JOIN albums a ON a.aid = d.aid
+        LEFT JOIN albums s ON s.aid = d.seriesId
         WHERE d.status != 'DONE'
         ORDER BY
             CASE d.status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 ELSE 3 END,
@@ -62,9 +64,11 @@ abstract class DownloadDao {
      */
     @Query(
         """
-        SELECT d.*, a.category AS category, p.pageIndex AS readPageIndex
+        SELECT d.*, COALESCE(a.category, s.category) AS category, p.pageIndex AS readPageIndex,
+               s.title AS seriesTitle, s.cover AS seriesCover, s.pages AS seriesTotal
         FROM downloads d
         LEFT JOIN albums a ON a.aid = d.aid
+        LEFT JOIN albums s ON s.aid = d.seriesId
         LEFT JOIN reading_progress p ON p.aid = d.aid
         WHERE d.status = 'DONE'
         ORDER BY d.updatedAt DESC, d.aid DESC
@@ -82,7 +86,15 @@ abstract class DownloadDao {
      * `doneCount`。调用方那层必须 `distinctUntilChanged()`（见 `DownloadRepo.observeDoneIds`），
      * 否则整个下载过程中，每一页都会让所有列表卡片的角标重组一次。
      */
-    @Query("SELECT aid FROM downloads WHERE status = 'DONE'")
+    // 合集：各话全部下完才算「已缓存」，否则算「队列中」—— 与 [observeQueuedIds] 保持互斥
+    @Query(
+        """
+        SELECT aid FROM downloads WHERE status = 'DONE'
+        UNION
+        SELECT seriesId FROM downloads WHERE seriesId IS NOT NULL
+        GROUP BY seriesId HAVING SUM(status != 'DONE') = 0
+        """,
+    )
     abstract fun observeDoneIds(): Flow<List<Long>>
 
     /**
@@ -99,8 +111,22 @@ abstract class DownloadDao {
      * ⚠️ 同样会跟着下载进度高频发射，调用方必须 `distinctUntilChanged()`
      * （见 `DownloadRepo.observeQueuedIds`）。
      */
-    @Query("SELECT aid FROM downloads WHERE status != 'DONE'")
+    @Query(
+        """
+        SELECT aid FROM downloads WHERE status != 'DONE'
+        UNION
+        SELECT seriesId FROM downloads WHERE seriesId IS NOT NULL AND status != 'DONE'
+        """,
+    )
     abstract fun observeQueuedIds(): Flow<List<Long>>
+
+    /** 某个合集已有的下载行（含已完成），给章节目录标状态。 */
+    @Query("SELECT * FROM downloads WHERE seriesId = :sid ORDER BY chapterIdx ASC")
+    abstract fun observeSeries(sid: Long): Flow<List<DownloadEntity>>
+
+    /** 同上，一次性读。阅读器离线时靠它推上一话 / 下一话。 */
+    @Query("SELECT * FROM downloads WHERE seriesId = :sid ORDER BY chapterIdx ASC")
+    abstract suspend fun seriesOnce(sid: Long): List<DownloadEntity>
 
     /**
      * 通知栏用：当前这一本（正在跑，或紧接着要跑的那一本）。队列空 → `null`。

@@ -38,6 +38,12 @@ data class AlbumBrief(
     val favs: Int? = null,
     /** 仅 `ranking` 返回 */
     val rank: Int? = null,
+    /** 合集。为真时 [pages] 是**话数**，不是页数。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val is_series: Boolean = false,
+    /** 1 连载中 / 2 完结 / 其余未知 */
+    @Serializable(with = FlexibleIntSerializer::class)
+    val series_status: Int = 0,
 )
 
 /** `user_albums` 响应里的投稿者信息。 */
@@ -75,4 +81,16 @@ data class AlbumDetail(
     val faved: Int = 0,
     /** 匿名恒为 0 */
     val following: Int = 0,
-)
+    /** 合集。为真时 [pages] 是**话数**，章节走 `act=chapters&sid=`。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val is_series: Boolean = false,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val series_status: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val chapters_total: Int = 0,
+    /** 这一本是某个合集的一话时才有（请求带 `sid` 时返回） */
+    val series: SeriesRef? = null,
+) {
+    /** 合集的话数：优先 `chapters_total`，没给就用 [pages]（官方卡片也是读 `pages`） */
+    val chapterCount: Int get() = if (chapters_total > 0) chapters_total else pages
+}

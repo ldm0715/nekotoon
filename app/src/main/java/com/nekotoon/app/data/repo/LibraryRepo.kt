@@ -9,6 +9,7 @@ import com.nekotoon.app.data.db.FavoriteGroupEntity
 import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
 import com.nekotoon.app.data.db.LibraryDao
 import com.nekotoon.app.data.db.ProgressEntity
+import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.db.ShelfRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -20,9 +21,11 @@ fun AlbumDetail.toEntity(now: Long) = AlbumEntity(
     title = title,
     cover = cover,
     category = category,
-    pages = pages,
+    pages = if (is_series) chapterCount else pages,
     author = author,
     updatedAt = now,
+    isSeries = is_series,
+    seriesStatus = series_status,
 )
 
 /** 落库实体 → 列表项，喂给 `AlbumGrid` / `AlbumCard`。 */
@@ -32,6 +35,8 @@ fun AlbumEntity.toBrief() = AlbumBrief(
     cover = cover,
     category = category,
     pages = pages,
+    is_series = isSeries,
+    series_status = seriesStatus,
 )
 
 /**
@@ -294,6 +299,34 @@ class LibraryRepo(
                 pageCount = pageCount,
                 updatedAt = at,
             ),
+        )
+    }
+
+    suspend fun seriesProgressOf(sid: Long): SeriesProgressEntity? = dao.seriesProgressOf(sid)
+
+    fun observeSeriesProgress(sid: Long): Flow<SeriesProgressEntity?> = dao.observeSeriesProgress(sid)
+
+    /**
+     * 打开合集的某一话时调一次，代替 [recordRead]：
+     * 浏览记录与「读到哪一话」都记在**合集**上，章节只补元数据与空进度行，不进浏览记录。
+     *
+     * [series] 为 `null`（合集元数据没进过库）时不写浏览记录，理由同 [recordRead]。
+     */
+    suspend fun recordSeriesRead(
+        sid: Long,
+        series: AlbumEntity?,
+        chapter: AlbumEntity?,
+        chapterAid: Long,
+        chapterIdx: Int,
+        pageCount: Int,
+    ) {
+        val at = now()
+        if (series != null) dao.recordViewed(series, at)
+        if (chapter != null) dao.upsertAlbum(chapter)
+        dao.upsertSeriesProgress(SeriesProgressEntity(sid, chapterAid, chapterIdx, at))
+        val existing = dao.progressOf(chapterAid)
+        dao.upsertProgress(
+            ProgressEntity(chapterAid, existing?.pageIndex ?: 0, pageCount, at),
         )
     }
 

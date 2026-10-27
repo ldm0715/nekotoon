@@ -84,6 +84,9 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `AlbumCarousel` | **所有作品轮播**（`ui/common/AlbumCarousel.kt`，含窥视量 / 侧卡缩放与遮罩 / 吸附 / 循环）。⚠️ 横向手势的隔离（`isolateHorizontalScroll()`）长在它里面 —— 换任何横向组件都得带上，别挪回调用点 |
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
 | `Buttons.kt` | 全部按钮（列表行尾那一对走 `RowActionButton`：胶囊 + 12sp，三处列表行共用） |
+| `AlbumPages.kt` | **页数 / 话数的唯一写法**（`pagesLabel`：`24P` / `5话`）、连载状态、「第 N 话」、章节副标题 |
+| `ChapterSheet` | **全部章节目录**（`ui/series/`，详情页「全部 N 话」/ 阅读器目录 / 下载多选三处共用） |
+| `groupBySeries` | 下载页 / 缓存页把同一合集的各话收成一张卡（`ui/common/SeriesGroups.kt`） |
 | `CountPill.kt` | **全部小胶囊**：`CountPill`（读数，不可点）/ `PillButton`（可点：区块标题行右侧的「更多 / 展开 / 清空 / 恢复默认」、许可页展开） |
 | `StateViews.kt` | **全部空态 / 错误态 / 加载态**（`EmptyBox` / `ErrorBox` / `LoadingBox`） |
 | `Errors.kt` | 异常 → 文案的唯一转换点（`toUiError()`，两层表述见 `ui-design.md` 第七节） |
@@ -149,6 +152,10 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   ⚠️ 但「双指缩放」与「画面调节」**仍然落盘**（那两处 KDoc 明写要落盘：一个是「不落盘就每次
   自己开回来」，一个是「调一次管很久」），弹层里那六行是**四行会话态 + 两行落盘**的混合体，
   这个不对称是有意的，别顺手「统一」掉。
+  合集里切话会换一个阅读器实例，那四项会话态由 `SeriesSession` 交接给下一话（只在切话时）。
+- **合集 = 若干独立 aid 的章节**：章节自己的 aid 走现成的 `act=pages` / 下载 / 进度，
+  合集（sid）只负责「读到哪一话」（`series_progress`）、浏览记录、收藏与封面角标。
+  对合集 aid **不调** `act=pages`（官方也不调）；合集的 `pages` 字段是话数。
 - **输入类请求的防抖 job 必须能被「提交」取消。** 搜索页的联想是 300ms 防抖的一次请求，
   而输入法按「搜索 / 回车」是**两步**：先提交 composing 文本（触发 `onKeywordChange`、起一个 job），
   紧接着才是 `onSearch` → `search()`。`search()` 里**必须** `suggestJob?.cancel()` ——
@@ -188,6 +195,9 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
    但 `pointerInput` 的 key 不变时**闭包不会刷新**：长按 / 点击回调只要捕获了下标、实体这类会变的东西，
    一律包一层 `rememberUpdatedState` —— 否则列表项复用之后，手势会作用在**上一个**元素上
    （长按第 8 页、结果操作了第 1 页）。
+9. **阅读器两端的切话拉伸走嵌套滚动，不走手势节点**（`ui/reader/ChapterPull.kt`）：
+   挂在三个 reader 的**外层**，只拿列表 / pager 自己吃不下的那部分位移
+   （`onPostScroll` + `NestedScrollSource.UserInput`），不碰 DOWN、不改第 1 条。
 
 ---
 

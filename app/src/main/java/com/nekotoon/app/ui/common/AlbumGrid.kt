@@ -125,6 +125,8 @@ fun AlbumCard(
      * 给每张封面挂一个 ⬇✓ 是纯噪声（同 [showFavoriteBadge] 的理由）。
      */
     showDownloadBadge: Boolean = true,
+    /** 封面左上角胶囊的文字。默认是页数 / 话数；缓存页的合集卡传「已缓存 3/5 话」。 */
+    topStart: String? = pagesLabel(album.pages, album.is_series),
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
@@ -181,7 +183,8 @@ fun AlbumCard(
                     queued = showDownloadBadge && album.id in ids.queued,
                     selected = selected,
                     // 页码左上、类别右上、分组名左下、状态角标右下 —— 照官方卡片的版面。
-                    topStart = "${album.pages}P".takeIf { album.pages > 0 },
+                    topStart = topStart,
+                    topStartIcon = seriesIconOf(album.is_series),
                     topEnd = category,
                     bottomStartText = groupLabel,
                     modifier = Modifier.fillMaxSize(),

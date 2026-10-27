@@ -1,5 +1,6 @@
 package com.nekotoon.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -79,6 +80,11 @@ data class DownloadEntity(
     /** 已落盘字节数，用于显示占用 */
     val bytes: Long = 0,
     val updatedAt: Long = 0,
+    /** 所属合集的 aid；`null` = 普通作品。缓存页 / 下载页按它把各话收成一张卡。 */
+    val seriesId: Long? = null,
+    /** 话序，从 1 开始；普通作品为 0 */
+    @ColumnInfo(defaultValue = "0")
+    val chapterIdx: Int = 0,
 ) {
     val progress: Float
         get() = if (pageCount <= 0) 0f else (doneCount.toFloat() / pageCount).coerceIn(0f, 1f)
@@ -100,6 +106,11 @@ data class QueueRow(
      * **不能**写「未分类」—— 那是在陈述一个我们并不掌握的字段。同 [DoneRow.category]。
      */
     val category: String? = null,
+    /** 所属合集的元数据（`LEFT JOIN albums ON seriesId`），普通作品为 `null`。 */
+    val seriesTitle: String? = null,
+    val seriesCover: String? = null,
+    /** 合集总话数（`albums.pages`） */
+    val seriesTotal: Int? = null,
 )
 
 /**
@@ -135,6 +146,10 @@ data class DoneRow(
      * 调用方要**整块不显示**，**不能**写「未分类」—— 那是在陈述一个我们并不掌握的字段。
      */
     val category: String? = null,
+    /** 同 [QueueRow.seriesTitle] */
+    val seriesTitle: String? = null,
+    val seriesCover: String? = null,
+    val seriesTotal: Int? = null,
 ) {
     /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事，同 `ShelfRow`。 */
     val hasProgress: Boolean get() = (readPageIndex ?: 0) > 0

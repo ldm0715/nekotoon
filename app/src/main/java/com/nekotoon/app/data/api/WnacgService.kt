@@ -5,6 +5,7 @@ import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
 import com.nekotoon.app.data.api.dto.AppConfigData
 import com.nekotoon.app.data.api.dto.CategoryTreeData
+import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.CommentsData
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.PagesData
@@ -68,9 +69,13 @@ interface WnacgService {
     @GET
     suspend fun userAlbums(@Url url: String): ApiEnvelope<AlbumListData>
 
-    /** `act=detail&aid=` */
+    /** `act=detail&aid=[&sid=]` —— 带 `sid` 时返回 `series`（所属合集与相邻两话）。 */
     @GET
     suspend fun detail(@Url url: String): ApiEnvelope<AlbumDetail>
+
+    /** `act=chapters&sid=&page=&limit=&order=` —— 合集的章节列表。取自官方 OTA bundle，未真机验证。 */
+    @GET
+    suspend fun chapters(@Url url: String): ApiEnvelope<ChaptersData>
 
     /** `act=pages&aid=` ★ 阅读器核心。每次进阅读器都要重拉，URL 不可长期缓存。 */
     @GET

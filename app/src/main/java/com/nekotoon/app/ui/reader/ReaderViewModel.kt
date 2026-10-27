@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.download.DownloadScheduler
@@ -47,6 +48,44 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * 合集一本共用的阅读会话态（方式 / 画质 / 方向 / 自动滚动）。
+ *
+ * 切话会换一个阅读器实例，这几项又是「只活在本次阅读里」的（不落盘），
+ * 不接力的话每切一话都回到设置页的默认值。
+ *
+ * 只有**切话**进来的新实例才接（[markHandoff] → [takeHandoff]）：从详情页 / 书架重新进来
+ * 仍按默认值开始，与普通作品一致 —— 只是不让切话打断这一次阅读。只在内存里记。
+ */
+internal data class SeriesSession(
+    val mode: ReaderMode,
+    val highSpeed: Boolean,
+    val direction: ReaderDirection,
+    val autoSpeed: AutoSpeed,
+    val autoScroll: Boolean,
+) {
+    companion object {
+        private val bySeries = HashMap<Long, SeriesSession>()
+        private val handoff = HashSet<Long>()
+
+        @Synchronized
+        fun put(sid: Long, session: SeriesSession) {
+            bySeries[sid] = session
+        }
+
+        /** 切话前调：下一个打开这个合集的阅读器接过会话态。 */
+        @Synchronized
+        fun markHandoff(sid: Long) {
+            handoff += sid
+        }
+
+        /** 新阅读器初始化时调。不是切话进来的返回 `null`，并丢掉旧记录。 */
+        @Synchronized
+        fun takeHandoff(sid: Long): SeriesSession? =
+            if (handoff.remove(sid)) bySeries[sid] else null.also { bySeries.remove(sid) }
+    }
+}
 
 /** 翻页后多久落盘。太短会疯狂写库，太长则退出时容易丢。配合 `flushProgress()` 兜底。 */
 private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
@@ -145,6 +184,12 @@ data class ReaderUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 合集里的位置；普通作品为 `null` */
+    val series: SeriesNav? = null,
+    /** 目录弹层用的全部章节。首次打开目录才拉，`null` = 没拉 / 拉不到 */
+    val chapters: List<ChapterBrief>? = null,
+    /** 这个合集已有的下载行，目录里标状态 */
+    val seriesDownloads: List<DownloadEntity> = emptyList(),
 )
 
 class ReaderViewModel(
@@ -160,6 +205,8 @@ class ReaderViewModel(
     /** 不随 VM 销毁的作用域，见 [flushProgress] */
     private val appScope: CoroutineScope,
     private val aid: Long,
+    /** 所属合集（打开的是合集的某一话时才有）。收藏 / 浏览记录记在它上面。 */
+    private val sid: Long? = null,
     /**
      * 目标页下标（从 0 起）。从详情页预览缩略图点进来时带 ——
      * 那时用户要看的就是这一页，不该被阅读进度拽回上次的位置。
@@ -169,6 +216,9 @@ class ReaderViewModel(
      */
     startPage: Int? = null,
 ) : ViewModel() {
+
+    /** 收藏开关作用的对象：合集的一话收藏的是整个合集。 */
+    private val favoriteAid: Long = sid ?: aid
 
     /** [startPage] 的一次性副本。初值用完之后置空。 */
     private var pendingStartPage: Int? = startPage
@@ -225,14 +275,17 @@ class ReaderViewModel(
         // 方式 / 画质 / 方向取自**设置页的默认值**，之后只活在 `_state` 里 ——
         // 见 [setMode] 的说明。
         viewModelScope.launch {
+            // 合集切话是换一个阅读器实例，这一本里刚调过的会话态要接着用，不回默认
+            val carried = sid?.let { SeriesSession.takeHandoff(it) }
             _state.update { it.copy(
-                mode = settings.readerMode.first(),
-                highSpeed = settings.highSpeed.first(),
-                direction = settings.readerDirection.first(),
+                mode = carried?.mode ?: settings.readerMode.first(),
+                highSpeed = carried?.highSpeed ?: settings.highSpeed.first(),
+                direction = carried?.direction ?: settings.readerDirection.first(),
                 zoomEnabled = settings.readerZoom.first(),
                 imageAdjust = settings.imageAdjust.first(),
                 brightness = settings.readerBrightness.first(),
-                autoSpeed = settings.readerAutoSpeed.first(),
+                autoSpeed = carried?.autoSpeed ?: settings.readerAutoSpeed.first(),
+                autoScroll = carried?.autoScroll ?: false,
                 volumeKeyPaging = settings.readerVolumeKey.first(),
             ) }
         }
@@ -257,7 +310,7 @@ class ReaderViewModel(
         }
         // 收藏与下载都是纯本地的订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
         viewModelScope.launch {
-            library.observeFavorite(aid).collect { faved ->
+            library.observeFavorite(favoriteAid).collect { faved ->
                 _state.update { it.copy(favorite = faved) }
             }
         }
@@ -271,8 +324,16 @@ class ReaderViewModel(
                 _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(GroupFilter.In(g.id), g.name) }) }
             }
         }
+        if (sid != null) {
+            viewModelScope.launch { loadSeriesNav(sid) }
+            viewModelScope.launch {
+                downloads.observeSeries(sid).collect { rows ->
+                    _state.update { it.copy(seriesDownloads = rows) }
+                }
+            }
+        }
         viewModelScope.launch {
-            library.observeGroupIdsOf(aid).collect { ids ->
+            library.observeGroupIdsOf(favoriteAid).collect { ids ->
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
@@ -374,6 +435,7 @@ class ReaderViewModel(
             // ⚠️ 必须在这里夹紧。VerticalReader 的 rememberLazyListState **不做越界纠正**，
             // 传一个 > lastIndex 的初值会得到一片空白（HorizontalPager 有 coerce，两者不一致）。
             // 作品被重新上传、页数变少时就会撞上这个。
+            // `LAST_PAGE` 是「进上一话」时的哨兵，夹紧后正好是最后一页
             val clamped = restored.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
 
             // 顺序要紧：pageIndex 先落，state 后落。两者在同一个 continuation 里同步写，
@@ -410,7 +472,16 @@ class ReaderViewModel(
 
             // 记一笔浏览 + 补一条进度行（「继续阅读」要 JOIN 它），不覆盖刚恢复出来的值。
             // 书架点一下是**直接进阅读器**的（不过详情页），浏览记录全靠这里补上。
-            runCatching { library.recordRead(aid, meta = meta, pageCount = pages.size) }
+            if (sid != null) {
+                // 合集：浏览记录与「读到哪一话」记在合集上，章节本身不进浏览记录
+                val seriesMeta = runCatching { library.albumOf(sid) }.getOrNull()
+                val idx = _state.value.series?.idx ?: downloads.get(aid)?.chapterIdx ?: 0
+                runCatching {
+                    library.recordSeriesRead(sid, seriesMeta, meta, aid, idx, pages.size)
+                }
+            } else {
+                runCatching { library.recordRead(aid, meta = meta, pageCount = pages.size) }
+            }
 
             meta?.let { m -> _state.update { it.copy(album = m) } }
         }
@@ -427,23 +498,35 @@ class ReaderViewModel(
      */
     fun setMode(mode: ReaderMode) {
         _state.update { it.copy(mode = mode) }
+        rememberSession()
     }
 
     fun setHighSpeed(enabled: Boolean) {
         _state.update { it.copy(highSpeed = enabled) }
+        rememberSession()
     }
 
     fun setDirection(direction: ReaderDirection) {
         _state.update { it.copy(direction = direction) }
+        rememberSession()
     }
 
     /** 自动滚动的开关与速度：同上面三个，**只改本次阅读**。 */
     fun setAutoScroll(enabled: Boolean) {
         _state.update { it.copy(autoScroll = enabled) }
+        rememberSession()
     }
 
     fun setAutoSpeed(speed: AutoSpeed) {
         _state.update { it.copy(autoSpeed = speed) }
+        rememberSession()
+    }
+
+    /** 合集：把这一本的会话态记下来，切到下一话时由新实例接过去。普通作品不记。 */
+    private fun rememberSession() {
+        val sid = sid ?: return
+        val s = _state.value
+        SeriesSession.put(sid, SeriesSession(s.mode, s.highSpeed, s.direction, s.autoSpeed, s.autoScroll))
     }
 
     /**
@@ -476,6 +559,40 @@ class ReaderViewModel(
     fun commitImageAdjust() {
         val adjust = _state.value.imageAdjust
         viewModelScope.launch { settings.setImageAdjust(adjust) }
+    }
+
+    /**
+     * 这一话在合集里的位置。先问 `detail&sid=`（它给相邻两话），拿不到就从已缓存的各话里推 ——
+     * 离线读缓存时也能上一话 / 下一话。
+     */
+    private suspend fun loadSeriesNav(sid: Long) {
+        val remote = runCatching { detailRepo.detail(aid, sid) }.getOrNull()
+        val ref = remote?.series
+        val nav = if (ref != null && (ref.prev_aid > 0 || ref.next_aid > 0 || ref.idx > 0)) {
+            SeriesNav(
+                sid = sid,
+                idx = ref.idx,
+                total = ref.total,
+                title = remote.title,
+                prevAid = ref.prev_aid.takeIf { it > 0 },
+                nextAid = ref.next_aid.takeIf { it > 0 },
+            )
+        } else {
+            val cached = runCatching { downloads.seriesOnce(sid) }.getOrDefault(emptyList())
+                .map { ChapterBrief(id = it.aid, title = it.title, idx = it.chapterIdx, pages = it.pageCount) }
+            seriesNavOf(sid, cached, aid)
+        }
+        if (nav != null) _state.update { it.copy(series = nav) }
+    }
+
+    /** 目录弹层打开时调。拉过就不再拉。 */
+    fun loadChapters() {
+        val sid = sid ?: return
+        if (_state.value.chapters != null) return
+        viewModelScope.launch {
+            val list = runCatching { detailRepo.allChapters(sid) }.getOrNull() ?: return@launch
+            _state.update { it.copy(chapters = list) }
+        }
     }
 
     fun onPageChanged(index: Int) {
@@ -525,7 +642,7 @@ class ReaderViewModel(
                 _state.update { it.copy(favorite = !next) }
                 return@launch
             }
-            runCatching { library.setFavorite(aid = aid, album = meta, favorite = next) }
+            runCatching { library.setFavorite(aid = favoriteAid, album = meta, favorite = next) }
         }
     }
 
@@ -543,7 +660,7 @@ class ReaderViewModel(
             val meta = albumMeta() ?: _state.value.album
             if (meta == null && (ids.isNotEmpty() || newNames.isNotEmpty())) return@launch
             runCatching {
-                library.setGroups(aid = aid, album = meta, ids = ids, newNames = newNames)
+                library.setGroups(aid = favoriteAid, album = meta, ids = ids, newNames = newNames)
             }
         }
     }
@@ -556,14 +673,24 @@ class ReaderViewModel(
         val pages = _state.value.pages
         if (pages.isEmpty()) return
         viewModelScope.launch {
-            val meta = albumMeta() ?: return@launch
+            val meta = localAlbum() ?: downloadAlbum() ?: albumMeta() ?: return@launch
+            val nav = _state.value.series
+            val title = if (sid != null) {
+                val seriesTitle = runCatching { library.albumOf(sid) }.getOrNull()?.title.orEmpty()
+                listOf(seriesTitle, listOf(com.nekotoon.app.ui.common.chapterLabel(nav?.idx ?: 0), meta.title)
+                    .filter { it.isNotBlank() }.joinToString(" ")).filter { it.isNotBlank() }.joinToString(" · ")
+            } else {
+                meta.title
+            }
             DownloadScheduler.addToQueue(
                 repo = downloads,
                 scope = appScope,
                 aid = aid,
-                title = meta.title,
+                title = title,
                 cover = meta.cover,
                 pageCount = pages.size,
+                seriesId = sid,
+                chapterIdx = _state.value.series?.idx ?: 0,
             )
         }
     }
@@ -610,6 +737,12 @@ class ReaderViewModel(
      * 在书架里根本看不见的收藏 —— 用户点了收藏、去书架找不到，还不报错。
      */
     private suspend fun albumMeta(): AlbumEntity? {
+        // 合集的一话：收藏与分组写的是合集，元数据也取合集那一行
+        val series = sid
+        if (series != null) {
+            runCatching { library.albumOf(series) }.getOrNull()?.let { return it }
+            return runCatching { detailRepo.detail(series) }.getOrNull()?.toEntity(System.currentTimeMillis())
+        }
         localAlbum()?.let { return it }
         val detail = runCatching { detailRepo.detail(aid) }.getOrNull() ?: return null
         return detail.toEntity(System.currentTimeMillis()).also { albumCache = it }
@@ -673,6 +806,7 @@ class ReaderViewModel(
             container: AppContainer,
             aid: Long,
             startPage: Int? = null,
+            sid: Long? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReaderViewModel(
@@ -685,6 +819,7 @@ class ReaderViewModel(
                     appContext = container.appContext,
                     appScope = container.appScope,
                     aid = aid,
+                    sid = sid,
                     startPage = startPage,
                 )
             }

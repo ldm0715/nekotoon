@@ -24,6 +24,12 @@ data class AlbumEntity(
     val author: String = "",
     /** 最后一次写入元数据的时间 */
     val updatedAt: Long = 0,
+    /** 合集。为真时 [pages] 是话数。`defaultValue` 与 `MIGRATION_4_5` 对齐，不能删。 */
+    @ColumnInfo(defaultValue = "0")
+    val isSeries: Boolean = false,
+    /** 1 连载中 / 2 完结 / 0 未知 */
+    @ColumnInfo(defaultValue = "0")
+    val seriesStatus: Int = 0,
 )
 
 /** 收藏。写入者只有详情页 / 阅读器的收藏按钮，以及 `setGroups` 的补写。 */
@@ -94,6 +100,19 @@ data class ProgressEntity(
     @PrimaryKey val aid: Long,
     val pageIndex: Int,
     val pageCount: Int,
+    val updatedAt: Long,
+)
+
+/**
+ * 合集读到哪一话，每个合集一行（对应官方的 `saveSeriesLast`）。
+ * 这一话里读到第几页仍在 [ProgressEntity]（按章节 aid）。
+ */
+@Entity(tableName = "series_progress")
+data class SeriesProgressEntity(
+    @PrimaryKey val sid: Long,
+    val chapterAid: Long,
+    /** 话序，从 1 开始 */
+    val chapterIdx: Int,
     val updatedAt: Long,
 )
 

@@ -84,4 +84,6 @@ private fun AlbumBrief.toEntity(now: Long = System.currentTimeMillis()) = AlbumE
     category = category,
     pages = pages,
     updatedAt = now,
+    isSeries = is_series,
+    seriesStatus = series_status,
 )

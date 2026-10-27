@@ -24,15 +24,19 @@ data class ShelfRow(
     val viewedAt: Long? = null,
     /** 收藏时间。**只有 [observeFavorites] 会取**，浏览记录那条查询给的是 `NULL`。 */
     val addedAt: Long? = null,
+    /** 合集读到的那一话（`series_progress`）；普通作品恒为 `null`。 */
+    val seriesChapterAid: Long? = null,
+    val seriesChapterIdx: Int? = null,
 ) {
-    /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事。 */
-    val hasProgress: Boolean get() = (pageIndex ?: 0) > 0
+    /** 读过至少一页（合集：读过至少一话）。「还没开始读」和「读到第 0 页」是两回事。 */
+    val hasProgress: Boolean
+        get() = if (album.isSeries) seriesChapterIdx != null else (pageIndex ?: 0) > 0
 
     /**
      * 「最后一次看这本是什么时候」。
      *
      * 读过的按进度更新时间，没读过的才回落到进详情页的时间 ——
-     * **和 [observeHistory] 的 `ORDER BY COALESCE(p.updatedAt, h.viewedAt)` 是同一个表达式**。
+     * **和 [observeHistory] 的 `ORDER BY COALESCE(sp.updatedAt, p.updatedAt, h.viewedAt)` 是同一个表达式**。
      * 不这么取的话，列表里显示的时间会和它自己的排序位置对不上
      * （排在第 1 位的那本写着三天前，排第 2 位的写着刚刚）。
      */
@@ -81,6 +85,18 @@ abstract class LibraryDao {
     @Query("SELECT * FROM reading_progress WHERE aid = :aid")
     abstract suspend fun progressOf(aid: Long): ProgressEntity?
 
+    @Upsert
+    abstract suspend fun upsertSeriesProgress(progress: SeriesProgressEntity)
+
+    @Query("SELECT * FROM series_progress WHERE sid = :sid")
+    abstract suspend fun seriesProgressOf(sid: Long): SeriesProgressEntity?
+
+    @Query("SELECT * FROM series_progress WHERE sid = :sid")
+    abstract fun observeSeriesProgress(sid: Long): Flow<SeriesProgressEntity?>
+
+    @Query("DELETE FROM series_progress WHERE sid IN (:sids)")
+    abstract suspend fun deleteSeriesProgress(sids: List<Long>)
+
     // ---- 批量遗忘（书架「浏览记录」的多选删除）----
 
     @Query("DELETE FROM browse_history WHERE aid IN (:aids)")
@@ -108,6 +124,8 @@ abstract class LibraryDao {
     open suspend fun forgetAlbums(aids: List<Long>) {
         deleteHistory(aids)
         deleteProgress(aids)
+        // 合集那一行记在 sid 上，读到哪一话一并忘掉
+        deleteSeriesProgress(aids)
     }
 
     // ---- 收藏 ----
@@ -379,12 +397,14 @@ abstract class LibraryDao {
     @Query(
         """
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
-               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
-               NULL AS addedAt
+               COALESCE(sp.updatedAt, p.updatedAt) AS readAt, h.viewedAt AS viewedAt,
+               NULL AS addedAt,
+               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx
         FROM browse_history h
         JOIN albums a ON a.aid = h.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
-        ORDER BY COALESCE(p.updatedAt, h.viewedAt) DESC
+        LEFT JOIN series_progress sp ON sp.sid = a.aid
+        ORDER BY COALESCE(sp.updatedAt, p.updatedAt, h.viewedAt) DESC
         """,
     )
     abstract fun observeHistory(): Flow<List<ShelfRow>>
@@ -404,12 +424,14 @@ abstract class LibraryDao {
     @Query(
         """
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
-               p.updatedAt AS readAt, h.viewedAt AS viewedAt,
-               f.addedAt AS addedAt
+               COALESCE(sp.updatedAt, p.updatedAt) AS readAt, h.viewedAt AS viewedAt,
+               f.addedAt AS addedAt,
+               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx
         FROM favorites f
         JOIN albums a ON a.aid = f.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
         LEFT JOIN browse_history h ON h.aid = a.aid
+        LEFT JOIN series_progress sp ON sp.sid = a.aid
         ORDER BY f.addedAt DESC, f.aid DESC
         """,
     )

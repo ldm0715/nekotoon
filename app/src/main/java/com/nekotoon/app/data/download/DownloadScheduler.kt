@@ -129,8 +129,12 @@ object DownloadScheduler {
         title: String,
         cover: String,
         pageCount: Int,
+        seriesId: Long? = null,
+        chapterIdx: Int = 0,
     ) {
-        scope.launch { runCatching { repo.addToQueue(aid, title, cover, pageCount) } }
+        scope.launch {
+            runCatching { repo.addToQueue(aid, title, cover, pageCount, seriesId, chapterIdx) }
+        }
     }
 
     /** 单本开始。`DONE` 的会被 `startFromQueue` 挡住，不会重下。 */

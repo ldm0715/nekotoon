@@ -97,6 +97,8 @@ data class BackupAlbum(
     val category: String = "",
     val pages: Int = 0,
     val author: String = "",
+    /** 合集（`pages` 是话数）。旧备份没有这一项，落 `false`。 */
+    val isSeries: Boolean = false,
 )
 
 /** 解码结果。**不抛异常** —— 调用方每次都要把它翻成一句给用户看的话。 */

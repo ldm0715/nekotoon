@@ -58,6 +58,8 @@ import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MetaLine
 import com.nekotoon.app.ui.common.RowActionButton
+import com.nekotoon.app.ui.common.SeriesGroup
+import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.maskedTitle
@@ -100,15 +102,17 @@ import com.nekotoon.app.ui.theme.Spacing
  */
 @Composable
 fun CachedTab(
-    /** **已经过滤好的**（搜索在 `ShelfScreen` 做）。这里只负责画。 */
-    items: List<DoneRow>,
+    /** **已经过滤好、按合集收好的**（见 `groupBySeries`）。这里只负责画。 */
+    groups: List<SeriesGroup<DoneRow>>,
     imgDomains: List<String>,
     viewMode: AlbumViewMode,
     /** 一条都没有时给谁看。搜索命中 0 和「一本都没下」不是同一句话，所以整块由调用方给。 */
     empty: @Composable () -> Unit,
-    onClick: (Long) -> Unit,
-    /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
-    selectedOf: (DoneRow) -> Boolean?,
+    onClick: (DoneRow) -> Unit,
+    /** 点合集卡（参数是 sid） */
+    onOpenSeries: (Long) -> Unit,
+    /** 多选态，参数是卡片 key。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
+    selectedOf: (Long) -> Boolean?,
     /**
      * 请求删除（单条或批量都走这里）。
      *
@@ -121,10 +125,22 @@ fun CachedTab(
     onOpenDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (items.isEmpty()) {
+    if (groups.isEmpty()) {
         empty()
         return
     }
+    // 合集卡借用这一话的行，换成合集的标题 / 封面 / 已缓存话数
+    val items: List<DoneRow> = groups.map { group ->
+        when (group) {
+            is SeriesGroup.Single -> group.row
+            is SeriesGroup.Series -> group.asCard()
+        }
+    }
+    val seriesKeys = groups.filterIsInstance<SeriesGroup.Series<DoneRow>>().mapTo(HashSet()) { it.key }
+    val open: (DoneRow) -> Unit = { row ->
+        if (row.download.aid in seriesKeys) onOpenSeries(row.download.aid) else onClick(row)
+    }
+    val deleteKey: (DoneRow) -> Unit = { row -> onRequestDelete(listOf(row.download.aid)) }
 
     if (viewMode == AlbumViewMode.LIST) {
         // 按可用宽度分列（见 `listColumns`）。
@@ -167,10 +183,10 @@ fun CachedTab(
                                 category = item.category,
                                 progress = item.progress,
                                 imgDomains = imgDomains,
-                                selected = selectedOf(item),
-                                onOpen = { onClick(item.download.aid) },
+                                selected = selectedOf(item.download.aid),
+                                onOpen = { open(item) },
                                 onOpenDetail = { onOpenDetail(item.download.aid) },
-                                onDelete = { onRequestDelete(listOf(item.download.aid)) },
+                                onDelete = { deleteKey(item) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -198,13 +214,14 @@ fun CachedTab(
             items(items, key = { it.download.aid }) { row ->
                 CachedCard(
                     item = row.download,
+                    caption = row.seriesCaption(),
                     category = row.category,
                     progress = row.progress,
                     imgDomains = imgDomains,
-                    selected = selectedOf(row),
-                    onOpen = { onClick(row.download.aid) },
+                    selected = selectedOf(row.download.aid),
+                    onOpen = { open(row) },
                     onOpenDetail = { onOpenDetail(row.download.aid) },
-                    onDelete = { onRequestDelete(listOf(row.download.aid)) },
+                    onDelete = { deleteKey(row) },
                 )
             }
         }
@@ -322,7 +339,7 @@ private fun CachedRow(
                     )
                     MetaLine(
                         listOf(
-                            "${item.pageCount} 页",
+                            if (item.seriesId == SERIES_CARD) "${item.pageCount} 话" else "${item.pageCount} 页",
                             // 体积不在这里了 —— 它压在封面左下角（见上面 `bottomStartText`），
                             // 就是这一行三段里最长的那段，摆在这儿会把「下载：日期」顶掉。
                             "下载：${formatDate(item.updatedAt)}",
@@ -386,6 +403,8 @@ private fun CachedRow(
 @Composable
 private fun CachedCard(
     item: DownloadEntity,
+    /** 合集卡左上角的读数；普通作品为 `null`（走默认页数） */
+    caption: String?,
     /** 作品类别，见 `DoneRow.category`。`null` = 库里没有，整块不显示。 */
     category: String?,
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
@@ -412,6 +431,7 @@ private fun CachedCard(
             // 那张表由详情页 / 阅读器写，理论上仍可能没有。
             category = category?.takeIf { it.isNotBlank() },
             showDownloadBadge = false,
+            topStart = caption ?: pagesLabel(item.pageCount, false),
         )
 
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -451,4 +471,34 @@ private fun DownloadEntity.toCardAlbum() = AlbumBrief(
     title = title,
     cover = cover,
     pages = pageCount,
+    is_series = seriesId == SERIES_CARD,
 )
+
+/** 合集卡的标记：借用 `seriesId` 这一格，真实数据里不会出现这个值。 */
+private const val SERIES_CARD = -1L
+
+/**
+ * 合集卡：aid 换成 sid，标题 / 封面取合集，`pageCount` 写成已缓存话数。
+ * 阅读进度取最近缓存的那一话没有意义，不画。
+ */
+private fun SeriesGroup.Series<DoneRow>.asCard(): DoneRow {
+    val first = rows.first()
+    return DoneRow(
+        download = first.download.copy(
+            aid = key,
+            title = first.seriesTitle ?: first.download.title,
+            cover = first.seriesCover ?: first.download.cover,
+            pageCount = rows.size,
+            bytes = rows.sumOf { it.download.bytes },
+            seriesId = SERIES_CARD,
+        ),
+        category = first.category,
+        seriesTotal = first.seriesTotal,
+    )
+}
+
+/** 合集卡左上角：「已缓存 3/5 话」，总话数不知道时只写已缓存几话。 */
+private fun DoneRow.seriesCaption(): String? =
+    if (download.seriesId != SERIES_CARD) null
+    else seriesTotal?.takeIf { it > 0 }?.let { "已缓存 ${download.pageCount}/$it 话" }
+        ?: "已缓存 ${download.pageCount} 话"

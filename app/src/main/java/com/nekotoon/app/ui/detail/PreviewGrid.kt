@@ -94,10 +94,16 @@ fun PreviewGrid(
     onOpenPage: (index: Int) -> Unit,
     onOpenAll: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * [pages] 还没到时先摆几个空格（合集切话那一下）。整块不撤，等页列表回来原地填图。
+     * 按这一话的页数算、封顶 [MAX_THUMBS]，页数不够八张就只摆那么多格。
+     */
+    placeholders: Int = 0,
 ) {
     val shown = pages.take(MAX_THUMBS)
-    // 缩略图 + 末尾那格「查看全部」
-    val cellCount = shown.size + 1
+    val pending = if (shown.isEmpty()) placeholders.coerceIn(0, MAX_THUMBS) else 0
+    // 缩略图（或占位格）+ 末尾那格「查看全部」
+    val cellCount = shown.size + pending + 1
     val rowCount = (cellCount + COLUMNS - 1) / COLUMNS
     val suppressed = imagesSuppressed(LocalWorkMode.current)
     val total = totalPages.takeIf { it > 0 } ?: pages.size
@@ -152,7 +158,9 @@ fun PreviewGrid(
                                     modifier = Modifier.weight(1f),
                                 )
 
-                                index == shown.size -> OpenAllCell(
+                                index < shown.size + pending -> PendingCell(Modifier.weight(1f))
+
+                                index == shown.size + pending -> OpenAllCell(
                                     totalPages = total,
                                     onClick = onOpenAll,
                                     modifier = Modifier.weight(1f),
@@ -207,6 +215,16 @@ private fun ThumbCell(
             )
         }
     }
+}
+
+/** 页列表还没到时的空格：与缩略图未加载时同一个底，不可点。 */
+@Composable
+private fun PendingCell(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.aspectRatio(Sizes.PageAspect),
+        shape = AppShapes.Card,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    ) {}
 }
 
 @Composable

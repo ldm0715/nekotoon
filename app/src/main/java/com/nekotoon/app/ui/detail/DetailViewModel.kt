@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.download.DownloadScheduler
@@ -23,6 +25,7 @@ import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +69,26 @@ data class DetailUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 合集的全部章节（正序）。`null` = 还没拉到；普通作品恒为 `null`。 */
+    val chapters: List<ChapterBrief>? = null,
+    val chaptersFailed: Boolean = false,
+    /** 预览当前展示的那一话 */
+    val selectedChapter: ChapterBrief? = null,
+    /** 合集读到哪一话 */
+    val seriesProgress: SeriesProgressEntity? = null,
+    /** 选中那一话的阅读进度（页索引） */
+    val chapterProgress: ProgressEntity? = null,
+    /** 这个合集已有的下载行 */
+    val seriesDownloads: List<DownloadEntity> = emptyList(),
 ) {
+    val isSeries: Boolean get() = detail?.is_series == true
+
+    /** 「继续阅读」那一话：有进度取进度那一话，否则第一话 */
+    val resumeChapter: ChapterBrief?
+        get() = chapters?.let { list ->
+            list.firstOrNull { it.id == seriesProgress?.chapterAid } ?: list.firstOrNull()
+        }
+
     /** 读过至少一页才算「继续阅读」。读到第 0 页和根本没读过是两回事。 */
     val resumePage: Int? get() = progress?.pageIndex?.takeIf { it > 0 }
 }
@@ -110,6 +132,16 @@ class DetailViewModel(
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
+        viewModelScope.launch {
+            library.observeSeriesProgress(aid).collect { sp ->
+                _state.update { it.copy(seriesProgress = sp) }
+            }
+        }
+        viewModelScope.launch {
+            downloads.observeSeries(aid).collect { rows ->
+                _state.update { it.copy(seriesDownloads = rows) }
+            }
+        }
         load()
     }
 
@@ -128,12 +160,40 @@ class DetailViewModel(
                     loadRecommend(detail.cate_id)
                     loadAlsoRead()
                     loadTagRec()
+                    // 合集的 `pages` 是话数，对它调 `act=pages` 没有意义（官方也不调）：
+                    // 先拉章节，预览改看选中的那一话
+                    if (detail.is_series) loadChapters() else loadPreview(aid)
                 }
                 .onFailure { e ->
                     _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
                 }
         }
-        loadPreview()
+    }
+
+    private fun loadChapters() {
+        _state.update { it.copy(chaptersFailed = false) }
+        viewModelScope.launch {
+            runCatching { repo.allChapters(aid) }
+                .onSuccess { list ->
+                    _state.update { it.copy(chapters = list) }
+                    val saved = runCatching { library.seriesProgressOf(aid) }.getOrNull()
+                    val first = list.firstOrNull { it.id == saved?.chapterAid } ?: list.firstOrNull()
+                    if (first != null) selectChapter(first)
+                }
+                .onFailure { _state.update { it.copy(chaptersFailed = true) } }
+        }
+    }
+
+    fun retryChapters() = loadChapters()
+
+    /** 切换预览的那一话。 */
+    fun selectChapter(chapter: ChapterBrief) {
+        _state.update { it.copy(selectedChapter = chapter, previewPages = emptyList(), chapterProgress = null) }
+        viewModelScope.launch {
+            val p = runCatching { library.progressOf(chapter.id) }.getOrNull()
+            _state.update { if (it.selectedChapter?.id == chapter.id) it.copy(chapterProgress = p) else it }
+        }
+        loadPreview(chapter.id)
     }
 
     /**
@@ -148,13 +208,17 @@ class DetailViewModel(
      *
      * 失败**不影响详情页本身** —— 预览是增值信息，只在它那一块显示一句错误。
      */
-    private fun loadPreview() {
+    private var previewJob: Job? = null
+
+    private fun loadPreview(target: Long) {
         _state.update { it.copy(previewLoading = true, previewFailed = false) }
-        viewModelScope.launch {
+        // 切话时上一话的预览可能还在路上，晚到会盖掉新的
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
             runCatching {
                 // ⚠️ 用 `localFirstPages` 而不是 `localPagesOrNull() ?: overlayLocal(…)` ——
                 // 后者在本地不完整时会**扫两遍目录**，SAF 下就是两次 ContentProvider 往返。
-                downloads.localFirstPages(aid, readerRepo.pages(aid))
+                downloads.localFirstPages(target, readerRepo.pages(target))
             }
                 .onSuccess { pages ->
                     _state.update {
@@ -171,7 +235,7 @@ class DetailViewModel(
     }
 
     /** 预览那一块的重试。不重拉详情本身 —— 详情已经拿到了。 */
-    fun retryPreview() = loadPreview()
+    fun retryPreview() = loadPreview(_state.value.selectedChapter?.id ?: aid)
 
     /**
      * 拉「热门推荐」（[RECOMMEND_LIMIT] 本，现为 12）。
@@ -293,6 +357,26 @@ class DetailViewModel(
     fun removeFromQueue() =
         DownloadScheduler.remove(container.appContext, downloads, container.appScope, aid)
 
+    /**
+     * 合集：把挑中的几话加入队列。每一话按普通作品入队，带上所属合集与话序，
+     * 标题写成「合集名 · 第 N 话」（通知栏直接可读）。
+     */
+    fun addChaptersToQueue(chosen: List<ChapterBrief>) {
+        val detail = _state.value.detail ?: return
+        chosen.forEach { chapter ->
+            DownloadScheduler.addToQueue(
+                repo = downloads,
+                scope = container.appScope,
+                aid = chapter.id,
+                title = chapterDownloadTitle(detail.title, chapter),
+                cover = chapter.cover.ifBlank { detail.cover },
+                pageCount = chapter.pages,
+                seriesId = aid,
+                chapterIdx = chapter.idx,
+            )
+        }
+    }
+
     companion object {
         fun factory(container: AppContainer, aid: Long): ViewModelProvider.Factory = viewModelFactory {
             initializer { DetailViewModel(container, aid) }
@@ -306,6 +390,13 @@ class DetailViewModel(
  * 服务端未必排除当前这本，也未必认 `limit`；「推荐你自己」和「只推得出一两本」
  * 在详情页上都是坏掉的形态，不如整块不出现。
  */
+/** 章节下载记录的标题：「合集名 · 第 N 话 标题」。 */
+internal fun chapterDownloadTitle(seriesTitle: String, chapter: ChapterBrief): String =
+    listOf(seriesTitle, listOf(com.nekotoon.app.ui.common.chapterLabel(chapter.idx), chapter.title)
+        .filter { it.isNotBlank() }.joinToString(" "))
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
 internal fun relatedAlbums(albums: List<AlbumBrief>, aid: Long): List<AlbumBrief> =
     albums.filterNot { it.id == aid }
         .take(RECOMMEND_LIMIT)

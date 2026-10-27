@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.detail
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +16,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
@@ -31,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +51,23 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.ui.common.PillButton
+import com.nekotoon.app.ui.common.SeriesIcon
+import com.nekotoon.app.ui.common.chapterLabel
+import com.nekotoon.app.ui.common.isolateHorizontalScroll
+import com.nekotoon.app.ui.common.pagesLabel
+import com.nekotoon.app.ui.common.seriesStatusLabel
+import com.nekotoon.app.ui.series.ChapterSheet
+import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.AlbumCover
@@ -127,8 +145,11 @@ fun DetailScreen(
      * 也可能从搜索/标签拐进来，连按返回键爬回首页要好几次。
      */
     onBackToHome: () -> Unit,
-    /** `startPage` 为 null 表示按保存的进度继续；给了值就落到那一页（从预览缩略图进来）。 */
-    onRead: (startPage: Int?) -> Unit,
+    /**
+     * 打开阅读器。[aid] 是要读的那一本（合集时是某一话），`sid` 是所属合集（普通作品为 `null`），
+     * `startPage` 为 null 表示按保存的进度继续。
+     */
+    onRead: (aid: Long, startPage: Int?, sid: Long?) -> Unit,
     /** 点标签 = 用这个词去搜。 */
     onTagClick: (String) -> Unit,
     /** 点「热门推荐」里的一本 = 进那本的详情页。 */
@@ -143,6 +164,7 @@ fun DetailScreen(
     var groupPickerOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var titleDialogOpen by remember { mutableStateOf(false) }
+    var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
     val workMode = LocalWorkMode.current
 
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
@@ -191,13 +213,22 @@ fun DetailScreen(
                         contentDescription = "分享",
                         onClick = { shareOpen = true },
                     )
-                    DownloadToggle(
-                        download = state.download,
-                        pageCount = detail.pages,
-                        onAdd = viewModel::addToQueue,
-                        onRemove = viewModel::removeFromQueue,
-                        container = true,
-                    )
+                    if (detail.is_series) {
+                        // 合集不能整本入队，下载键改为打开章节多选
+                        IconButtonSurface(
+                            icon = Icons.Outlined.Download,
+                            contentDescription = "下载章节",
+                            onClick = { chapterSheet = ChapterSheetMode.DOWNLOAD },
+                        )
+                    } else {
+                        DownloadToggle(
+                            download = state.download,
+                            pageCount = detail.pages,
+                            onAdd = viewModel::addToQueue,
+                            onRemove = viewModel::removeFromQueue,
+                            container = true,
+                        )
+                    }
                     FavoriteToggle(
                         favorite = state.favorite,
                         onToggle = viewModel::toggleFavorite,
@@ -239,7 +270,24 @@ fun DetailScreen(
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
+                series = if (state.isSeries) {
+                    SeriesBlockData(
+                        chapters = state.chapters,
+                        failed = state.chaptersFailed,
+                        selected = state.selectedChapter,
+                        resume = state.resumeChapter,
+                        resumePage = state.chapterProgress?.pageIndex?.takeIf {
+                            state.selectedChapter?.id == state.resumeChapter?.id && it > 0
+                        },
+                        onSelect = viewModel::selectChapter,
+                        onRetry = viewModel::retryChapters,
+                        onOpenAll = { chapterSheet = ChapterSheetMode.PICK },
+                    )
+                } else {
+                    null
+                },
                 previewPages = state.previewPages,
+                previewLoading = state.previewLoading,
                 previewFailed = state.previewFailed,
                 onRetryPreview = viewModel::retryPreview,
                 recommends = listOf(
@@ -295,6 +343,22 @@ fun DetailScreen(
                 },
             )
         }
+    }
+
+    chapterSheet?.let { mode ->
+        ChapterSheet(
+            mode = mode,
+            sid = state.detail?.id ?: 0L,
+            chapters = state.chapters,
+            downloads = state.seriesDownloads,
+            currentAid = state.selectedChapter?.id,
+            seriesTitle = state.detail?.title.orEmpty(),
+            seriesCover = state.detail?.cover.orEmpty(),
+            imgDomains = imgDomains,
+            onPick = viewModel::selectChapter,
+            onDownload = viewModel::addChaptersToQueue,
+            onDismiss = { chapterSheet = null },
+        )
     }
 
     if (groupPickerOpen) {
@@ -384,11 +448,14 @@ private fun DetailContent(
     detail: AlbumDetail,
     imgDomains: List<String>,
     resumePage: Int?,
+    /** 合集才有；普通作品为 `null` */
+    series: SeriesBlockData?,
     previewPages: List<ReaderPage>,
+    previewLoading: Boolean,
     previewFailed: Boolean,
     onRetryPreview: () -> Unit,
     recommends: List<RecommendSectionData>,
-    onRead: (startPage: Int?) -> Unit,
+    onRead: (aid: Long, startPage: Int?, sid: Long?) -> Unit,
     onTagClick: (String) -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
     onUploaderClick: (uid: Long, name: String) -> Unit,
@@ -512,11 +579,19 @@ private fun DetailContent(
                 }
             }
 
-            // 一本作品 = 一个平铺的图片列表，API 没有章节概念（用 495 页样本核实过）
             // 撑满**左列**（上面的卡片同宽）。宽屏下它因为左列变窄而自然比原来小，
             // 窄屏下左列就是整行 —— 与原来的通栏一致。
+            // 合集读的是「继续那一话」，章节没拉到之前按钮禁用
+            val resumeChapter = series?.resume
             PrimaryButton(
-                onClick = { onRead(null) },
+                onClick = {
+                    if (series == null) {
+                        onRead(detail.id, null, null)
+                    } else {
+                        resumeChapter?.let { onRead(it.id, null, detail.id) }
+                    }
+                },
+                enabled = series == null || resumeChapter != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(
@@ -527,10 +602,10 @@ private fun DetailContent(
                     modifier = Modifier.size(Sizes.IconRow),
                 )
                 Text(
-                    text = if (resumePage != null) {
-                        "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
-                    } else {
-                        "开始阅读（${detail.pages} 页）"
+                    text = when {
+                        series != null -> seriesReadLabel(series)
+                        resumePage != null -> "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
+                        else -> "开始阅读（${detail.pages} 页）"
                     },
                     modifier = Modifier.padding(start = Spacing.sm),
                 )
@@ -596,12 +671,31 @@ private fun DetailContent(
 
         // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
         // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。
-        if (previewPages.isNotEmpty()) {
+        // 合集的章节区块：一排可切换的话，预览跟着选中的那一话走
+        if (series != null) {
+            SeriesBlock(
+                series = series,
+                imgDomains = imgDomains,
+                seriesCover = detail.cover,
+                firstPage = previewPages.firstOrNull(),
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+            )
+        }
+        val previewAid = series?.selected?.id ?: detail.id
+        val previewSid = series?.let { detail.id }
+        // 合集切话时预览**不撤整块**：页列表还在路上就先摆出占位格，等图回来再填
+        val previewPlaceholders = if (series != null && previewPages.isEmpty() && previewLoading) {
+            series.selected?.pages ?: 0
+        } else {
+            0
+        }
+        if (previewPages.isNotEmpty() || previewPlaceholders > 0) {
             PreviewGrid(
                 pages = previewPages,
-                totalPages = detail.pages,
-                onOpenPage = { index -> onRead(index) },
-                onOpenAll = { onRead(null) },
+                placeholders = previewPlaceholders,
+                totalPages = series?.selected?.pages ?: detail.pages,
+                onOpenPage = { index -> onRead(previewAid, index, previewSid) },
+                onOpenAll = { onRead(previewAid, null, previewSid) },
                 modifier = Modifier.padding(horizontal = Spacing.lg),
             )
         } else if (previewFailed) {
@@ -709,7 +803,12 @@ private fun detailMeta(
     // 与 `maskedTitle` 里 `albumId <= 0` 的守卫同一套：id 拿不到就不显示，
     // 不摆一行「编号 0」。复制入口在顶栏的分享面板里，这一行只负责显示。
     if (detail.id > 0L) add(MetaItem("编号", detail.id.toString()))
-    if (detail.pages > 0) add(MetaItem("页数", "${detail.pages}P"))
+    if (detail.is_series) {
+        pagesLabel(detail.chapterCount, true)?.let { add(MetaItem("章节", it)) }
+        seriesStatusLabel(detail.series_status)?.let { add(MetaItem("状态", it)) }
+    } else if (detail.pages > 0) {
+        add(MetaItem("页数", "${detail.pages}P"))
+    }
     // `author` / `uid` 是**投稿者**（常是汉化组 / 搬运号），不是原作者。
     // `uid = 0` 表示服务端没给，点进去只会是一页空白 —— 那种情况不挂跳转。
     if (detail.author.isNotBlank()) {
@@ -794,6 +893,159 @@ private fun MetaRow(label: String, value: String, onClick: (() -> Unit)? = null)
         )
         if (onClick != null) {
             RowChevron(modifier = Modifier.size(Sizes.IconInline))
+        }
+    }
+}
+
+/**
+ * 一张小章节卡：3:4 封面 + 下面一行「第 N 话」。选中时封面描一圈强调色、文字转主色。
+ * 封面走 `AlbumCover`（工作场合模式的门禁在里面）。
+ */
+@Composable
+private fun ChapterCard(
+    chapter: ChapterBrief,
+    coverUrl: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = Modifier
+            .width(Sizes.ChapterCardWidth)
+            .clip(AppShapes.Chip)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        AlbumCover(
+            coverUrl = coverUrl,
+            albumId = chapter.id,
+            iconSize = Sizes.IconRow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(Sizes.CoverAspect)
+                .clip(AppShapes.Cover)
+                .then(
+                    if (selected) {
+                        Modifier.border(Sizes.Stroke * 2, accent, AppShapes.Cover)
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+        Text(
+            text = chapterLabel(chapter.idx),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** 详情页合集那一块要的数据与回调。 */
+private data class SeriesBlockData(
+    val chapters: List<ChapterBrief>?,
+    val failed: Boolean,
+    val selected: ChapterBrief?,
+    /** 「继续阅读」那一话 */
+    val resume: ChapterBrief?,
+    /** [resume] 那一话里读到的页（选中的正好是它时才有） */
+    val resumePage: Int?,
+    val onSelect: (ChapterBrief) -> Unit,
+    val onRetry: () -> Unit,
+    val onOpenAll: () -> Unit,
+)
+
+private fun seriesReadLabel(series: SeriesBlockData): String {
+    val chapter = series.resume ?: return "开始阅读"
+    val label = chapterLabel(chapter.idx)
+    return when {
+        series.resumePage != null -> "继续阅读 $label · 第 ${series.resumePage + 1} 页"
+        chapter.id == series.chapters?.firstOrNull()?.id -> "开始阅读 $label"
+        else -> "继续阅读 $label"
+    }
+}
+
+/**
+ * 合集的章节区块：标题行 +「全部 N 话」，下面一排横滑的小章节卡（封面 +「第 N 话」）。
+ *
+ * 封面取接口给的章节封面；没给时选中那一话用预览的第一张，其余退回合集封面 ——
+ * 为每一话单独拉一次页列表只为一张缩略图，代价太大。
+ */
+@Composable
+private fun SeriesBlock(
+    series: SeriesBlockData,
+    imgDomains: List<String>,
+    /** 合集自己的封面，章节没封面时兜底 */
+    seriesCover: String,
+    /** 选中那一话的第一张页图，章节没封面时优先用它 */
+    firstPage: ReaderPage?,
+    modifier: Modifier = Modifier,
+) {
+    val chapters = series.chapters
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        SectionTitle(
+            icon = SeriesIcon,
+            text = "章节",
+            action = if (!chapters.isNullOrEmpty()) {
+                {
+                    PillButton(
+                        text = "全部 ${chapters.size} 话",
+                        onClick = series.onOpenAll,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        height = Sizes.ChipSmall,
+                    )
+                }
+            } else {
+                null
+            },
+        )
+        when {
+            chapters == null && series.failed -> InlineRetryRow("章节没加载出来", series.onRetry)
+            chapters == null -> LoadingBox(Modifier.height(Sizes.TouchTarget))
+            chapters.isEmpty() -> Text(
+                text = "这个合集还没有章节",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> {
+                val listState = rememberLazyListState()
+                val selectedIndex = chapters.indexOfFirst { it.id == series.selected?.id }
+                // 只在选中那张**不在屏上**时才挪（首次进页、或从目录里选了远处的一话）。
+                // 点屏上看得见的卡片不动这一排 —— 原来无条件 `scrollToItem` 会把点的那张顶到最左
+                LaunchedEffect(selectedIndex) {
+                    if (selectedIndex < 0) return@LaunchedEffect
+                    val info = listState.layoutInfo
+                    val item = info.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+                    val fullyVisible = item != null &&
+                        item.offset >= info.viewportStartOffset &&
+                        item.offset + item.size <= info.viewportEndOffset
+                    if (!fullyVisible) listState.scrollToItem(selectedIndex)
+                }
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.isolateHorizontalScroll(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    items(chapters, key = { it.id }) { chapter ->
+                        val selected = chapter.id == series.selected?.id
+                        ChapterCard(
+                            chapter = chapter,
+                            coverUrl = when {
+                                chapter.cover.isNotBlank() -> coverUrl(chapter.cover, imgDomains)
+                                // 本地页没有 URL（`url` 为空），这时退回合集封面
+                                selected && !firstPage?.url.isNullOrBlank() -> firstPage!!.urlFor(highSpeed = true)
+                                else -> coverUrl(seriesCover, imgDomains)
+                            },
+                            selected = selected,
+                            onClick = { series.onSelect(chapter) },
+                        )
+                    }
+                }
+            }
         }
     }
 }

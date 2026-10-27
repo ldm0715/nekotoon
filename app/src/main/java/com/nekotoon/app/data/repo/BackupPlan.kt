@@ -83,6 +83,7 @@ fun buildBackupFile(
                             category = it.category,
                             pages = it.pages,
                             author = it.author,
+                            isSeries = it.isSeries,
                         )
                     },
                 )
@@ -223,6 +224,7 @@ fun planMerge(snapshot: BackupSnapshot, remote: BackupFile, at: Long): MergePlan
                     pages = album.pages,
                     author = album.author,
                     updatedAt = at,
+                    isSeries = album.isSeries,
                 )
             }
         }

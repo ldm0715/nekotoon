@@ -55,6 +55,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.QueueRow
+import com.nekotoon.app.ui.common.SeriesGroup
+import com.nekotoon.app.ui.common.groupBySeries
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.EmptyBox
@@ -112,9 +115,13 @@ fun DownloadsScreen(
     imgDomains: List<String>,
     /** 队列里点一下就是去看这本的详情 —— 下完的已经不在这一页了。 */
     onOpenDetail: (Long) -> Unit,
+    /** 点合集卡：进这个合集的下载管理 */
+    onOpenSeries: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // 同一合集的各话收成一张卡，点进去逐话管理；多选仍按单话走，合集卡不参与多选
+    val cards = remember(state.queue) { queueCards(state.queue) }
 
     // 空队列那一屏唯一的去处。二级页（「设置 → 存储 → 去下载页管理」压上来的那个）
     // 拿到的是 AppNav 覆写过的那一份，会先 pop 掉二级页再切 tab —— 见 `LocalGoHome`。
@@ -249,8 +256,8 @@ fun DownloadsScreen(
                 ) {
                     // 每 [columns] 条一行。`key` 取该行第一条的 aid —— 与网格一样按 id 记账。
                     items(
-                        count = (state.queue.size + columns - 1) / columns,
-                        key = { row -> state.queue[row * columns].download.aid },
+                        count = (cards.size + columns - 1) / columns,
+                        key = { row -> cards[row * columns].download.aid },
                     ) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -258,12 +265,13 @@ fun DownloadsScreen(
                         ) {
                             for (column in 0 until columns) {
                                 val index = row * columns + column
-                                if (index >= state.queue.size) {
+                                if (index >= cards.size) {
                                     // 末行只剩一条时补个空位，剩下那条才不会被拉成整行宽
                                     Spacer(Modifier.weight(1f))
                                     continue
                                 }
-                                val item = state.queue[index]
+                                val item = cards[index]
+                                val seriesCard = item.download.seriesId == SERIES_CARD
                                 // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列）。
                                 key(item.download.aid) {
                                     DownloadRow(
@@ -285,15 +293,16 @@ fun DownloadsScreen(
                                             menuOpen = false
                                             // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
                                             // 但下完的已经不在这一页了，所以这里统一去详情页
-                                            if (state.selecting) {
-                                                viewModel.toggleSelection(item.download.aid)
-                                            } else {
-                                                onOpenDetail(item.download.aid)
+                                            when {
+                                                seriesCard -> onOpenSeries(item.download.aid)
+                                                state.selecting -> viewModel.toggleSelection(item.download.aid)
+                                                else -> onOpenDetail(item.download.aid)
                                             }
                                         },
                                         onStart = { startDownload { viewModel.start(item.download.aid) } },
                                         onPause = { viewModel.pause(item.download.aid) },
                                         onDelete = { pendingDelete = listOf(item.download.aid) },
+                                        seriesCard = seriesCard,
                                     )
                                 }
                             }
@@ -348,6 +357,7 @@ fun DownloadsScreen(
     }
 
     pendingDelete?.let { aids ->
+        // 合集卡不进多选、没有删除键，这里拿到的都是单话
         DeleteDialog(
             aids = aids,
             items = state.queue.map { it.download },
@@ -407,6 +417,8 @@ private fun DownloadRow(
     onStart: () -> Unit,
     onPause: () -> Unit,
     onDelete: () -> Unit,
+    /** 合集卡：只显示汇总状态，操作进二级页做 */
+    seriesCard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 收藏角标。**下载 ≠ 收藏** —— 这个 ♥ 说的是「这本也在我的收藏里」，
@@ -517,7 +529,7 @@ private fun DownloadRow(
                         )
                         Text(
                             // 只剩状态。体积搬到封面左下角了（见上面的 `bottomStartText`）。
-                            text = item.statusText(),
+                            text = if (seriesCard) "${item.pageCount} 话在队列中" else item.statusText(),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (item.status == DownloadStatus.FAILED) {
                                 MaterialTheme.colorScheme.error
@@ -530,7 +542,7 @@ private fun DownloadRow(
                     }
 
                     // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
-                    if (!selecting) {
+                    if (!selecting && !seriesCard) {
                         // 左边是主动作（主色实心 + 跟随状态的 ▶/⏸），右边删除降权成浅描边。
                         // 形态见 `RowActionButton`。
                         val running = item.status == DownloadStatus.RUNNING ||
@@ -608,3 +620,31 @@ private fun DeleteDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
+
+/** 合集卡的标记：借用 `seriesId` 这一格，真实数据里不会出现这个值。 */
+private const val SERIES_CARD = -1L
+
+/**
+ * 队列 → 卡片：同一合集的各话收成一张，aid 换成 sid，标题 / 封面取合集，
+ * `pageCount` 写成这一组在队列里的话数（下完的已离开队列，不在这里）。
+ */
+private fun queueCards(queue: List<QueueRow>): List<QueueRow> =
+    groupBySeries(queue, { it.download.aid }, { it.download.seriesId }).map { group ->
+        when (group) {
+            is SeriesGroup.Single -> group.row
+            is SeriesGroup.Series -> {
+                val first = group.rows.first()
+                first.copy(
+                    download = first.download.copy(
+                        aid = group.key,
+                        title = first.seriesTitle ?: first.download.title,
+                        cover = first.seriesCover ?: first.download.cover,
+                        doneCount = 0,
+                        pageCount = group.rows.size,
+                        bytes = group.rows.sumOf { it.download.bytes },
+                        seriesId = SERIES_CARD,
+                    ),
+                )
+            }
+        }
+    }

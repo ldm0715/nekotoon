@@ -205,6 +205,18 @@ object Sizes {
      */
     val ThumbRowTall = 100.dp
 
+    /** 阅读器合集两端「拉一下切话」的最大拉伸量。过它的 65% 松手才切 */
+    val ChapterPullMax = 120.dp
+
+    /**
+     * 详情页章节卡的宽度（封面 3:4，约 85dp 高）。一屏能露出四五张，
+     * 整行比预览九宫格的一行还矮 —— 卡片只是选话的入口，不该和预览抢位置。
+     */
+    val ChapterCardWidth = 64.dp
+
+    /** 章节目录每一行的缩略图宽（3:4，96dp 高）。参考截图里缩略图约占行宽三成，竖图取这一档等高 */
+    val ChapterThumbWidth = 72.dp
+
     /** 126dp：详情页封面的宽度。 */
     val CoverDetail = 126.dp
 

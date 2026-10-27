@@ -35,6 +35,7 @@ import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
+import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -102,6 +103,8 @@ private const val SEEK_SETTLE_MS = 120L
  */
 @Composable
 fun ReaderTopBar(
+    /** 合集才有：打开章节目录 */
+    onOpenToc: (() -> Unit)?,
     favorite: Boolean,
     download: DownloadEntity?,
     pageCount: Int,
@@ -147,6 +150,11 @@ fun ReaderTopBar(
         }
         // 标题腾出来的那一段。四个动作键靠右，返回键钉在左边。
         Spacer(Modifier.weight(1f))
+        if (onOpenToc != null) {
+            IconButton(onClick = onOpenToc) {
+                Icon(SeriesIcon, contentDescription = "章节目录")
+            }
+        }
         AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
         FavoriteToggle(
             favorite = favorite,

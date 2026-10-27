@@ -386,6 +386,11 @@ class DownloadRepo(
 
     suspend fun get(aid: Long): DownloadEntity? = dao.get(aid)
 
+    /** 某个合集已有的下载行，章节目录标状态用。 */
+    fun observeSeries(sid: Long): Flow<List<DownloadEntity>> = dao.observeSeries(sid)
+
+    suspend fun seriesOnce(sid: Long): List<DownloadEntity> = dao.seriesOnce(sid)
+
     suspend fun queued(): List<DownloadEntity> = dao.queued()
 
     /**
@@ -396,7 +401,14 @@ class DownloadRepo(
      *
      * `localPageCount` 是磁盘扫描，所以整段必须待在 IO 上。
      */
-    suspend fun addToQueue(aid: Long, title: String, cover: String, pageCount: Int) =
+    suspend fun addToQueue(
+        aid: Long,
+        title: String,
+        cover: String,
+        pageCount: Int,
+        seriesId: Long? = null,
+        chapterIdx: Int = 0,
+    ) =
         withContext(Dispatchers.IO) {
             val at = now()
             dao.addToQueue(
@@ -408,6 +420,8 @@ class DownloadRepo(
                     doneCount = localPageCount(aid),
                     status = DownloadStatus.PAUSED,
                     updatedAt = at,
+                    seriesId = seriesId,
+                    chapterIdx = chapterIdx,
                 ),
                 at = at,
             )

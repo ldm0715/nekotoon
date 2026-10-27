@@ -23,8 +23,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProgressEntity::class,
         HistoryEntity::class,
         DownloadEntity::class,
+        SeriesProgressEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -109,6 +110,27 @@ abstract class LibraryDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE `favorite_groups` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 1",
+                )
+            }
+        }
+
+        /**
+         * v4 → v5：合集。`albums` 加合集标记与状态，`downloads` 加所属合集与话序，
+         * 新表 `series_progress`。SQL 对照 `5.json` 的 `createSql`，形状要求同上。
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `albums` ADD COLUMN `isSeries` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `albums` ADD COLUMN `seriesStatus` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `seriesId` INTEGER")
+                db.execSQL("ALTER TABLE `downloads` ADD COLUMN `chapterIdx` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_progress` (" +
+                        "`sid` INTEGER NOT NULL, " +
+                        "`chapterAid` INTEGER NOT NULL, " +
+                        "`chapterIdx` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`sid`))",
                 )
             }
         }

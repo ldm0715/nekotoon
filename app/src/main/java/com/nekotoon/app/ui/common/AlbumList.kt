@@ -240,7 +240,8 @@ fun AlbumRow(
         // `observeQueuedIds`）：`cached` = `status = 'DONE'`（文件在本机，能断网读），
         // `queued` = `status != 'DONE'`（含排队 / 下载中 / 暂停 / 失败，本机没有完整文件）。
         // 合并成「已加入」的话，用户分不出「这本我现在就能离线看」和「这本还在下」。
-        onAddDownload?.let {
+        // 合集不能整本入队（下的是各话），要去详情页的章节目录里挑
+        onAddDownload?.takeUnless { album.is_series }?.let {
             when {
                 album.id in ids.cached ->
                     RowAction("已下载", enabled = false)
@@ -634,7 +635,7 @@ fun AlbumList(
  * 哪天要加回来从 `AlbumRow` 的参数接，别顺手塞回这里。
  */
 private fun defaultAlbumMeta(album: AlbumBrief): List<String> = listOfNotNull(
-    "${album.pages}P".takeIf { album.pages > 0 },
+    pagesLabel(album.pages, album.is_series),
     album.favs?.let { "收藏：$it" },
     album.time.takeIf { it.isNotBlank() }?.let { "上传：$it" },
 )

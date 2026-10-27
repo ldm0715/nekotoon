@@ -70,6 +70,9 @@ import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
+import com.nekotoon.app.ui.common.chapterLabel
+import com.nekotoon.app.ui.series.ChapterSheet
+import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
@@ -122,7 +125,11 @@ private const val BEYOND_VIEWPORT_PAGES = 1
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
+    /** 章节目录的缩略图要换域名 */
+    imgDomains: List<String>,
     onBack: () -> Unit,
+    /** 切到同一合集的另一话。`page` 为 null 按进度继续，[LAST_PAGE] 落在最后一页。 */
+    onOpenChapter: (aid: Long, page: Int?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -130,6 +137,7 @@ fun ReaderScreen(
     val seek by viewModel.seek.collectAsStateWithLifecycle()
     val turn by viewModel.turn.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
+    var tocOpen by remember { mutableStateOf(false) }
 
     // ---- 长按页图 → 保存这一张原图到相册 ----
 
@@ -273,8 +281,30 @@ fun ReaderScreen(
                 // 重载是为了换一份新鲜签名，位置要保住
                 onReload = { viewModel.load(keepCurrentIndex = true) },
                 onBack = onBack,
+                onOpenChapter = onOpenChapter,
+                onOpenToc = {
+                    viewModel.loadChapters()
+                    tocOpen = true
+                },
             )
         }
+    }
+
+    if (tocOpen) {
+        ChapterSheet(
+            mode = ChapterSheetMode.PICK,
+            sid = state.series?.sid ?: 0L,
+            chapters = state.chapters,
+            downloads = state.seriesDownloads,
+            currentAid = state.album?.aid,
+            // 阅读器只有这一话的元数据：合集名靠章节标题的公共前缀去掉，封面用这一话自己的
+            seriesTitle = "",
+            seriesCover = state.album?.cover.orEmpty(),
+            imgDomains = imgDomains,
+            onPick = { chapter -> onOpenChapter(chapter.id, null) },
+            onDownload = {},
+            onDismiss = { tocOpen = false },
+        )
     }
 
     if (groupPickerOpen) {
@@ -325,9 +355,24 @@ private fun ReaderContent(
     onRemoveDownload: () -> Unit,
     onReload: () -> Unit,
     onBack: () -> Unit,
+    onOpenChapter: (aid: Long, page: Int?) -> Unit,
+    onOpenToc: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
+
+    // 合集：结尾页换成章节卡，两端到头后再拉切话（`ChapterPullBox`）
+    val nav = state.series
+    val goPrev = { nav?.prevAid?.let { onOpenChapter(it, LAST_PAGE) }; Unit }
+    val goNext = { nav?.nextAid?.let { onOpenChapter(it, 0) }; Unit }
+    val onEdge: (Boolean) -> Unit = { next -> if (next) goNext() else goPrev() }
+    val endPage: @Composable (Modifier) -> Unit = { m ->
+        if (nav != null) {
+            ChapterEndCard(nav = nav, onPrev = goPrev, onNext = goNext, onToc = onOpenToc, modifier = m)
+        } else {
+            ReaderEndPage(m)
+        }
+    }
     var showSettings by remember { mutableStateOf(false) }
 
     // 弹层上次停在哪一段。状态必须留在这里：弹层每次 `showSettings = true` 才进组合树，
@@ -491,9 +536,22 @@ private fun ReaderContent(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         ) {
+            // 合集两端的切话：列表到头后再拉，带阻尼，过线松手才切（见 `ChapterPullBox`）
+            ChapterPullBox(
+                axis = when {
+                    mode == ReaderMode.VERTICAL -> PullAxis.VERTICAL
+                    state.direction == ReaderDirection.RTL -> PullAxis.HORIZONTAL_RTL
+                    else -> PullAxis.HORIZONTAL
+                },
+                hasPrev = nav?.prevAid != null,
+                hasNext = nav?.nextAid != null,
+                onCommit = onEdge,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             when (mode) {
                 ReaderMode.VERTICAL -> VerticalReader(
                     pages = pages,
+                    endPage = endPage,
                     highSpeed = state.highSpeed,
                     initialIndex = pageIndex,
                     seek = seek,
@@ -514,6 +572,7 @@ private fun ReaderContent(
 
                 ReaderMode.SINGLE -> PagedReader(
                     pages = pages,
+                    endPage = endPage,
                     highSpeed = state.highSpeed,
                     direction = state.direction,
                     initialIndex = pageIndex,
@@ -535,6 +594,7 @@ private fun ReaderContent(
 
                 ReaderMode.DOUBLE -> DoubleReader(
                     pages = pages,
+                    endPage = endPage,
                     highSpeed = state.highSpeed,
                     direction = state.direction,
                     initialIndex = pageIndex,
@@ -553,6 +613,7 @@ private fun ReaderContent(
                     onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
                     onReload = onReload,
                 )
+            }
             }
         }
 
@@ -614,6 +675,7 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
+                onOpenToc = if (nav != null) onOpenToc else null,
                 favorite = state.favorite,
                 download = state.download,
                 pageCount = pages.size,
@@ -638,7 +700,8 @@ private fun ReaderContent(
             // 不另起一层 —— 分开写的话两条胶囊会各滑各的，读起来像两块东西在动。
             Column {
                 ReaderInfoBar(
-                    title = state.album?.title.orEmpty(),
+                    title = nav?.let { "${chapterLabel(it.idx)} · ${state.album?.title.orEmpty()}" }
+                        ?: state.album?.title.orEmpty(),
                     albumId = state.album?.aid ?: 0L,
                 )
                 Spacer(Modifier.height(Spacing.sm))
@@ -701,6 +764,8 @@ private fun ReaderContent(
 @Composable
 private fun VerticalReader(
     pages: List<ReaderPage>,
+    /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
+    endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
     initialIndex: Int,
     seek: SeekRequest?,
@@ -805,7 +870,7 @@ private fun VerticalReader(
             )
         }
         item(key = END_PAGE_KEY, contentType = "end") {
-            ReaderEndPage(Modifier.fillMaxWidth().height(endPageHeight))
+            endPage(Modifier.fillMaxWidth().height(endPageHeight))
         }
     }
 }
@@ -819,6 +884,8 @@ private fun VerticalReader(
 @Composable
 private fun PagedReader(
     pages: List<ReaderPage>,
+    /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
+    endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
     direction: ReaderDirection,
     initialIndex: Int,
@@ -902,7 +969,7 @@ private fun PagedReader(
             beyondViewportPageCount = BEYOND_VIEWPORT_PAGES,
         ) { index ->
             if (index == pages.size) {
-                ReaderEndPage(Modifier.fillMaxSize())
+                endPage(Modifier.fillMaxSize())
             } else {
                 val page = pages[index]
                 val zoom = remember { ZoomState() }
@@ -943,6 +1010,8 @@ private fun PagedReader(
 @Composable
 private fun DoubleReader(
     pages: List<ReaderPage>,
+    /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
+    endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
     direction: ReaderDirection,
     initialIndex: Int,
@@ -997,7 +1066,7 @@ private fun DoubleReader(
     // 页级 +1 经常落在同一个跨页上，等于按了没反应。
     LaunchedEffect(pagerState, turn?.id) {
         val delta = turn?.delta ?: return@LaunchedEffect
-        pagerState.step(scope, delta, realSpreads)
+        pagerState.step(scope, delta, totalSpreads - 1)
     }
 
     // 预热以当前跨页的**左半页**为窗口中心，前后各 2 页 —— 对双页来说正好覆盖
@@ -1034,7 +1103,7 @@ private fun DoubleReader(
         ) { spread ->
             if (spread >= realSpreads) {
                 // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
-                ReaderEndPage(Modifier.fillMaxSize())
+                endPage(Modifier.fillMaxSize())
             } else {
                 val first = pages[firstPageOfSpread(spread)]
                 val second = secondPageOfSpread(spread, pages.size)?.let { pages[it] }

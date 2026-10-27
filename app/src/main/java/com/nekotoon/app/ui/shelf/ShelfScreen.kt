@@ -48,6 +48,9 @@ import com.nekotoon.app.ui.common.AlbumGrid
 import com.nekotoon.app.ui.common.AppTabRow
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
+import com.nekotoon.app.ui.common.expandKeys
+import com.nekotoon.app.ui.common.groupBySeries
+import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.ListToolbar
@@ -156,6 +159,10 @@ fun ShelfScreen(
     imgDomains: List<String>,
     onOpenDetail: (Long) -> Unit,
     onContinueReading: (Long) -> Unit,
+    /** 合集：续读某一话（章节 aid, 合集 sid） */
+    onReadChapter: (aid: Long, sid: Long) -> Unit,
+    /** 缓存页的合集卡：进这个合集的下载管理 */
+    onOpenSeriesDownloads: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 内部三个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
@@ -244,6 +251,21 @@ fun ShelfScreen(
     val favoriteSource = if (idMode) allFavorites else favorites
     val favoritesShown = remember(favoriteSource, query) { filterFavorites(favoriteSource, query) }
     val cachedShown = remember(cached, query) { filterCached(cached, query) }
+    // 同一合集的各话收成一张卡；多选与删除都按卡片 key 走，删除时再展开成各话
+    val cachedGroups = remember(cachedShown) {
+        groupBySeries(cachedShown, { it.download.aid }, { it.download.seriesId })
+    }
+
+    // 书架两列点合集：读过就直接续读那一话，没读过进详情挑
+    fun openShelfItem(id: Long) {
+        val row = allFavorites.firstOrNull { it.album.aid == id } ?: history.firstOrNull { it.album.aid == id }
+        val chapter = row?.seriesChapterAid
+        when {
+            row?.album?.isSeries == true && chapter != null -> onReadChapter(chapter, id)
+            row?.album?.isSeries == true -> onOpenDetail(id)
+            else -> onContinueReading(id)
+        }
+    }
 
     // 时间分档的窗口锚在**选档那一刻**，不是每帧的 `now`：`System.currentTimeMillis()`
     // 每帧都在变，拿它当 `remember` 的 key 就是每帧把整个列表重筛一遍。
@@ -269,7 +291,7 @@ fun ShelfScreen(
     // 分支会让 remember 槽位错位，那是这套代码库里已经踩过的坑（见 `ShelfTab` 的注释）。
     val favoritesIds = remember(favoritesShown) { favoritesShown.mapTo(HashSet()) { it.album.aid } }
     val historyIds = remember(historyShown) { historyShown.mapTo(HashSet()) { it.album.aid } }
-    val cachedIds = remember(cachedShown) { cachedShown.mapTo(HashSet()) { it.download.aid } }
+    val cachedIds = remember(cachedGroups) { cachedGroups.mapTo(HashSet()) { it.key } }
     val visibleIds: Set<Long> = when (tabPager.index) {
         // 收藏那份是「当前分组 + 当前查询」的交集，所以「全选」选的正是当前分组
         // 里筛出来的那些 —— 用户要的「作用仅限当前分组」
@@ -499,7 +521,7 @@ fun ShelfScreen(
                         // ⚠️ 点按 = **接着读**，长按 = 看详情 —— 和「浏览记录」那一列完全一致。
                         // 2026-09-20 之前这里是「点按进详情」，两列行为不同；
                         // 统一之后「书架里的卡片」在用户眼里就只有一套操作。
-                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
+                        onClick = { id -> if (selecting) toggleSelect(id) else openShelfItem(id) },
                         selectedOf = { brief ->
                             if (selecting) brief.id in effectiveSelected else null
                         },
@@ -545,7 +567,7 @@ fun ShelfScreen(
                             }
                         },
                         // 多选态下点一下是**勾选**，不是接着读
-                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
+                        onClick = { id -> if (selecting) toggleSelect(id) else openShelfItem(id) },
                         selectedOf = { brief ->
                             if (selecting) brief.id in effectiveSelected else null
                         },
@@ -565,7 +587,7 @@ fun ShelfScreen(
                     )
 
                     else -> CachedTab(
-                        items = cachedShown,
+                        groups = cachedGroups,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
                         empty = {
@@ -580,10 +602,16 @@ fun ShelfScreen(
                                 )
                             }
                         },
-                        onClick = { id -> if (selecting) toggleSelect(id) else onContinueReading(id) },
-                        selectedOf = { row ->
-                            if (selecting) row.download.aid in effectiveSelected else null
+                        onClick = { row ->
+                            val sid = row.download.seriesId
+                            when {
+                                selecting -> toggleSelect(row.download.aid)
+                                sid != null -> onReadChapter(row.download.aid, sid)
+                                else -> onContinueReading(row.download.aid)
+                            }
                         },
+                        onOpenSeries = { sid -> if (selecting) toggleSelect(sid) else onOpenSeriesDownloads(sid) },
+                        selectedOf = { key -> if (selecting) key in effectiveSelected else null },
                         // 单条删除（行内按钮 / 网格长按菜单）和批量删除走**同一个确认框**，
                         // 所以这里只是把「要删哪几个」交给上面
                         onRequestDelete = { aids ->
@@ -730,7 +758,7 @@ fun ShelfScreen(
                     exitSelection()
                     when (kind) {
                         DeleteKind.CACHED -> {
-                            viewModel.deleteDownloads(aids)
+                            viewModel.deleteDownloads(cachedGroups.expandKeys(aids) { it.download.aid })
                             notify("已删除 ${aids.size} 本的本地文件")
                         }
 
@@ -937,7 +965,9 @@ private fun ShelfTab(
     // 「这本有多少页」才是他唯一想知道的事。
     val rowByAid = remember(rows) { rows.associateBy { it.album.aid } }
     val progressTextOf: (AlbumBrief) -> String? = { brief ->
-        rowByAid[brief.id]?.let { row ->
+        rowByAid[brief.id]?.takeIf { it.album.isSeries }?.let { row ->
+            row.seriesChapterIdx?.let { "读到第 $it 话" } ?: pagesLabel(row.album.pages, true)
+        } ?: rowByAid[brief.id]?.takeUnless { it.album.isSeries }?.let { row ->
             val total = row.pageCount ?: row.album.pages
             if (row.hasProgress) {
                 "读到 ${(row.pageIndex ?: 0) + 1} / $total"
@@ -954,6 +984,11 @@ private fun ShelfTab(
         rowByAid[brief.id]
             ?.takeIf { it.hasProgress }
             ?.let { row ->
+                if (row.album.isSeries) {
+                    val total = row.album.pages
+                    val idx = row.seriesChapterIdx ?: 0
+                    return@let if (total <= 0 || idx <= 0) null else (idx.toFloat() / total).coerceIn(0f, 1f)
+                }
                 val total = row.pageCount ?: row.album.pages
                 if (total <= 0) null else ((row.pageIndex ?: 0) + 1).toFloat() / total
             }

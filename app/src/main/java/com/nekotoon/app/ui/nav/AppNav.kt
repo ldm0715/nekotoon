@@ -117,6 +117,9 @@ import com.nekotoon.app.ui.downloads.DownloadsViewModel
 import com.nekotoon.app.ui.home.HomeScreen
 import com.nekotoon.app.ui.reader.ReaderScreen
 import com.nekotoon.app.ui.reader.ReaderViewModel
+import com.nekotoon.app.ui.reader.SeriesSession
+import com.nekotoon.app.ui.series.SeriesDownloadsScreen
+import com.nekotoon.app.ui.series.SeriesDownloadsViewModel
 import com.nekotoon.app.ui.search.SearchScreen
 import com.nekotoon.app.ui.search.SearchViewModel
 import com.nekotoon.app.ui.settings.SettingsDetailScreen
@@ -169,7 +172,7 @@ object Routes {
      */
     const val SEARCH = "search?kw={kw}&fill={fill}"
     const val DETAIL = "detail/{aid}"
-    const val READER = "reader/{aid}?page={page}"
+    const val READER = "reader/{aid}?page={page}&sid={sid}"
     const val UPLOADER = "uploader/{uid}?name={name}"
 
     /**
@@ -195,6 +198,11 @@ object Routes {
 
     fun detail(aid: Long) = "detail/$aid"
 
+    /** 一个合集的下载管理（下载页 / 缓存页的合集卡点进来） */
+    const val SERIES_DOWNLOADS = "downloads/series/{sid}"
+
+    fun seriesDownloads(sid: Long) = "downloads/series/$sid"
+
     fun settingsSection(section: SettingsSection) = "settings/${section.id}"
 
     /**
@@ -203,8 +211,10 @@ object Routes {
      * 从详情页的预览缩略图点进来时带它 —— 那时用户的意图是「我要看这一页」，
      * 不该被阅读进度拽回上次的位置。
      */
-    fun reader(aid: Long, page: Int? = null) =
-        if (page == null) "reader/$aid" else "reader/$aid?page=$page"
+    fun reader(aid: Long, page: Int? = null, sid: Long? = null): String {
+        val query = listOfNotNull(page?.let { "page=$it" }, sid?.let { "sid=$it" })
+        return if (query.isEmpty()) "reader/$aid" else "reader/$aid?" + query.joinToString("&")
+    }
 
     /**
      * 带关键词进搜索页。不传 [kw] 就是首页搜索框那条路径 —— 进去是空输入框。
@@ -232,6 +242,10 @@ object Routes {
 
     const val ARG_AID = "aid"
     const val ARG_PAGE = "page"
+    const val ARG_SID = "sid"
+
+    /** [ARG_SID] 的默认值：不是合集的一话。 */
+    const val NO_SERIES = -1L
     const val ARG_SECTION = "section"
     const val ARG_KW = "kw"
     const val ARG_FILL = "fill"
@@ -791,6 +805,8 @@ fun AppNavHost(
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
                                     // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
                                     onContinueReading = { navController.navigate(Routes.reader(it)) },
+                                    onReadChapter = { aid, sid -> navController.navigate(Routes.reader(aid, sid = sid)) },
+                                    onOpenSeriesDownloads = { navController.navigate(Routes.seriesDownloads(it)) },
                                 )
                             }
 
@@ -799,6 +815,7 @@ fun AppNavHost(
                                     viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
                                     imgDomains = imgDomains,
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                                    onOpenSeries = { navController.navigate(Routes.seriesDownloads(it)) },
                                 )
                             }
 
@@ -948,7 +965,9 @@ fun AppNavHost(
                             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
                             navController.popBackStack(Routes.SHELL, inclusive = false)
                         },
-                        onRead = { startPage -> navController.navigate(Routes.reader(aid, startPage)) },
+                        onRead = { target, startPage, sid ->
+                            navController.navigate(Routes.reader(target, startPage, sid))
+                        },
                         // 点标签 = 搜这个词。push 而不是 popUpTo ——
                         // 系统返回键应该回到这本作品的详情页。
                         onTagClick = { tag -> navController.navigate(Routes.search(tag)) },
@@ -1147,6 +1166,25 @@ fun AppNavHost(
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
                         onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                        onOpenSeries = { navController.navigate(Routes.seriesDownloads(it)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.SERIES_DOWNLOADS,
+                    arguments = listOf(navArgument(Routes.ARG_SID) { type = NavType.LongType }),
+                ) { entry ->
+                    val sid = entry.arguments?.getLong(Routes.ARG_SID) ?: return@composable
+                    SeriesDownloadsScreen(
+                        viewModel = viewModel(
+                            key = "series-downloads-$sid",
+                            factory = SeriesDownloadsViewModel.factory(container, sid),
+                        ),
+                        imgDomains = imgDomains,
+                        modifier = Modifier.pageChrome(),
+                        onBack = { navController.popBackStack() },
+                        onRead = { aid -> navController.navigate(Routes.reader(aid, sid = sid)) },
+                        onOpenDetail = { navController.navigate(Routes.detail(sid)) },
                     )
                 }
 
@@ -1158,24 +1196,45 @@ fun AppNavHost(
                             type = NavType.IntType
                             defaultValue = Routes.NO_START_PAGE
                         },
+                        navArgument(Routes.ARG_SID) {
+                            type = NavType.LongType
+                            defaultValue = Routes.NO_SERIES
+                        },
                     ),
                     // ⚠️ 阅读器**也走和别的二级页同一套转场**（2026-09-21 用户要求统一）。
                     // 原来是 `EnterTransition.None` —— 见上面那条 KDoc 里的取舍与风险。
-                    enterTransition = { pages.enter },
-                    exitTransition = { pages.exit },
+                    // 合集里切话是阅读器换阅读器，滑一下读起来像退出又进来，改淡入淡出
+                    enterTransition = {
+                        if (initialState.destination.route == Routes.READER) fadeIn(Motion.fade()) else pages.enter
+                    },
+                    exitTransition = {
+                        if (targetState.destination.route == Routes.READER) fadeOut(Motion.fade()) else pages.exit
+                    },
                     popEnterTransition = { pages.popEnter },
                     popExitTransition = { pages.popExit },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
+                    val sid = entry.arguments?.getLong(Routes.ARG_SID)?.takeIf { it != Routes.NO_SERIES }
                     val startPage = entry.arguments
                         ?.getInt(Routes.ARG_PAGE)
                         ?.takeIf { it != Routes.NO_START_PAGE }
                     // ⚠️ 不挂 pageChrome() —— 它自己铺纯黑、自己处理系统栏
                     ReaderScreen(
+                        // ⚠️ 显式 key：同一路由换章节时必须是新的 VM
                         viewModel = viewModel(
-                            factory = ReaderViewModel.factory(container, aid, startPage),
+                            key = "reader-$aid",
+                            factory = ReaderViewModel.factory(container, aid, startPage, sid),
                         ),
+                        imgDomains = imgDomains,
                         onBack = { navController.popBackStack() },
+                        // 切话 = 用新的一话替换当前阅读器，返回栈不越切越长。
+                        // 先标记交接：只有这条路进来的新实例才接过上一话的会话态
+                        onOpenChapter = { target, page ->
+                            sid?.let(SeriesSession::markHandoff)
+                            navController.navigate(Routes.reader(target, page, sid)) {
+                                popUpTo(entry.destination.id) { inclusive = true }
+                            }
+                        },
                     )
                 }
             }

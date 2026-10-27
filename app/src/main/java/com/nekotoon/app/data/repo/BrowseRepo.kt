@@ -6,6 +6,8 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.CategoryTreeData
+import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.data.api.dto.SuggestData
@@ -242,13 +244,53 @@ internal fun userAlbumsQuery(uid: Long, cursor: Long?): Map<String, String> = bu
     put("limit", USER_ALBUMS_LIMIT.toString())
 }
 
+/** 章节列表每页条数，同官方目录弹层。 */
+internal const val CHAPTERS_PAGE_LIMIT = 100
+
+/** 章节列表最多翻几页，同官方（100 × 20 = 2000 话）。 */
+internal const val CHAPTERS_MAX_PAGES = 20
+
 /** 详情。 */
 class DetailRepo(
     private val service: WnacgService,
     private val lines: LineManager,
 ) {
-    /** 相册不存在时服务端返回 `code=404`，[unwrap] 会抛 `ApiException` 且 `isNotFound` 为 true。 */
-    suspend fun detail(aid: Long): AlbumDetail = lines.withLine { base ->
-        service.detail(apiUrl(base, "detail", mapOf("aid" to aid.toString()))).unwrap()
+    /**
+     * 相册不存在时服务端返回 `code=404`，[unwrap] 会抛 `ApiException` 且 `isNotFound` 为 true。
+     * 打开合集的某一话时带上 [sid]，响应才有 `series`。
+     */
+    suspend fun detail(aid: Long, sid: Long? = null): AlbumDetail = lines.withLine { base ->
+        service.detail(apiUrl(base, "detail", detailQuery(aid, sid))).unwrap()
+    }
+
+    /** 合集的一页章节。 */
+    suspend fun chapters(sid: Long, page: Int, limit: Int = CHAPTERS_PAGE_LIMIT, desc: Boolean = false): ChaptersData =
+        lines.withLine { base ->
+            service.chapters(apiUrl(base, "chapters", chaptersQuery(sid, page, limit, desc))).unwrap()
+        }
+
+    /** 合集的全部章节（正序）。按 `total` 翻页，封顶 [CHAPTERS_MAX_PAGES] 页。 */
+    suspend fun allChapters(sid: Long): List<ChapterBrief> {
+        val all = mutableListOf<ChapterBrief>()
+        for (page in 1..CHAPTERS_MAX_PAGES) {
+            val data = chapters(sid, page)
+            all += data.list
+            if (data.list.isEmpty() || all.size >= data.total) break
+        }
+        return all.distinctBy { it.id }
     }
 }
+
+/** [DetailRepo.detail] 的查询参数，独立成函数理由同 [recommendQuery]。 */
+internal fun detailQuery(aid: Long, sid: Long?): Map<String, String?> = mapOf(
+    "aid" to aid.toString(),
+    "sid" to sid?.takeIf { it > 0 }?.toString(),
+)
+
+/** [DetailRepo.chapters] 的查询参数，独立成函数理由同 [recommendQuery]。 */
+internal fun chaptersQuery(sid: Long, page: Int, limit: Int, desc: Boolean): Map<String, String> = mapOf(
+    "sid" to sid.toString(),
+    "page" to page.toString(),
+    "limit" to limit.toString(),
+    "order" to if (desc) "desc" else "asc",
+)
