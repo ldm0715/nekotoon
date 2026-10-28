@@ -147,6 +147,8 @@ fun FavoriteGroupPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
+        // 阅读器里开这个弹层时系统栏是藏着的，弹层有自己的 window，得再藏一次
+        ImmersiveDialogWindow()
         Column(Modifier.fillMaxWidth()) {
             GroupSheetTitle(intent.title)
             GroupSheetDivider()

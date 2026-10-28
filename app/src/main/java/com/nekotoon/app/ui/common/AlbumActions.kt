@@ -265,6 +265,7 @@ internal fun ConfirmAddDownload(
         onDismissRequest = onDismiss,
         title = { Text("加入下载队列？") },
         text = {
+            ImmersiveDialogWindow()
             Text(
                 "这本有 $pageCount 页，按每页平均 0.5 MB 估算约 " +
                     "${formatBytes(estimatedBytes(pageCount))}，会存进应用私有目录。",
@@ -292,6 +293,7 @@ private fun ConfirmRemoveDownload(
         onDismissRequest = onDismiss,
         title = { Text(if (downloaded) "删除已下载的缓存？" else "从下载队列移除？") },
         text = {
+            ImmersiveDialogWindow()
             Text(
                 if (downloaded) {
                     "这本的 ${item.pageCount} 页会从本机删掉，删了要重新下。"

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.ViewTreeObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -64,12 +65,14 @@ import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.needsLegacyWritePermission
 import com.nekotoon.app.ui.common.ErrorBox
-import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
+import com.nekotoon.app.ui.common.LocalReaderImmersive
+import com.nekotoon.app.ui.common.ReaderImmersive
+import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.series.ChapterSheet
 import com.nekotoon.app.ui.series.ChapterSheetMode
@@ -194,29 +197,34 @@ fun ReaderScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 两条栏是**浮起胶囊**，状态栏和导航栏后面露出来的是纯黑阅读区 ——
-    // 而 `MainActivity` 的 `enableEdgeToEdge` 只跟**应用主题深浅**走。浅色主题下
-    // 系统栏图标是深色的，压在黑底上直接看不见。
+    // 阅读器**沉浸**：两条系统栏整段藏起来，边缘划一下才临时露出来。
     //
-    // 这里临时接管成浅色，退出时**还原进门前读到的旧值** —— 这样不需要知道主题是深是浅，
-    // `enableEdgeToEdge` 已经把正确值设好了。
+    // 只把图标设成浅色不够 —— 偏白的栏压在纯黑画面顶上，读起来始终隔着一层系统 UI。
+    // 记原值 / 藏 / 还原那套在 [ReaderImmersive]（合集切话时两个实例会重叠，得它来计数）。
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity()?.window }
     DisposableEffect(view) {
         val controller = window?.let { WindowInsetsControllerCompat(it, view) }
-        val prevStatus = controller?.isAppearanceLightStatusBars
-        val prevNav = controller?.isAppearanceLightNavigationBars
-        if (controller != null) {
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
+        if (controller != null) ReaderImmersive.enter(controller)
+
+        // 重新拿到焦点时再藏一次：从别的 App 回来，以及关掉阅读器里的弹层之后 ——
+        // `ModalBottomSheet` / `AlertDialog` 是独立 window，它们在前台时系统栏会露出来。
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused && controller != null) ReaderImmersive.hide(controller)
         }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+
         onDispose {
-            if (controller != null && prevStatus != null && prevNav != null) {
-                controller.isAppearanceLightStatusBars = prevStatus
-                controller.isAppearanceLightNavigationBars = prevNav
-            }
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+            if (controller != null) ReaderImmersive.exit(controller)
         }
     }
+
+    // 系统深浅色一切换，`MainActivity` 会重跑 `enableEdgeToEdge`、把图标明暗改回跟随主题，
+    // 而阅读器的黑底不跟着变 —— 临时唤出的那条栏就成了深色图标。这里跟着 uiMode 再钉一次。
+    // 挂在 `ReaderScreen`（阅读器根）上读 `LocalConfiguration` 是安全的，不是 lazy item 里的节点。
+    val uiMode = LocalConfiguration.current.uiMode
+    LaunchedEffect(uiMode) { window?.let { ReaderImmersive.reassert(it, view) } }
 
     // 记住的系统背光：进门时套上记忆值，离开时还原。
     //
@@ -248,76 +256,82 @@ fun ReaderScreen(
     //
     // 现在黑底无条件铺在最外面：第一帧就到位，`LoadingBox` 的转圈和错误态都坐在它
     // 上面，内容出来之后再在它上面做缩放 + 淡入。
-    Box(modifier.fillMaxSize().background(Color.Black)) {
-        when {
-            // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
-            // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
-            !state.ready && state.error == null -> LoadingBox()
-            state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() })
-            state.pages.isEmpty() ->
-                ErrorBox(UiError("没有取到任何页"), onRetry = { viewModel.load() })
-            else -> ReaderContent(
-                state = state,
-                pageIndex = pageIndex,
-                seek = seek,
-                turn = turn,
-                onPageChanged = viewModel::onPageChanged,
-                onSeek = viewModel::seekTo,
-                onModeChange = viewModel::setMode,
-                onHighSpeedChange = viewModel::setHighSpeed,
-                onDirectionChange = viewModel::setDirection,
-                onToggleZoom = viewModel::setZoomEnabled,
-                onPreviewAdjust = viewModel::previewImageAdjust,
-                onCommitAdjust = viewModel::commitImageAdjust,
-                onBrightnessChange = viewModel::setBrightness,
-                onToggleAutoScroll = { viewModel.setAutoScroll(!state.autoScroll) },
-                onAutoScrollStop = { viewModel.setAutoScroll(false) },
-                onAutoSpeedChange = viewModel::setAutoSpeed,
-                onSavePage = savePage,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onLongClickFavorite = { groupPickerOpen = true },
-                onAddDownload = viewModel::addToQueue,
-                onRemoveDownload = viewModel::removeFromQueue,
-                // 重载是为了换一份新鲜签名，位置要保住
-                onReload = { viewModel.load(keepCurrentIndex = true) },
-                onBack = onBack,
-                onOpenChapter = onOpenChapter,
-                onOpenToc = {
-                    viewModel.loadChapters()
-                    tocOpen = true
+    //
+    // `LocalReaderImmersive` 给这一层里的弹层用：它们是独立 window，得自己再藏一次
+    // 状态栏（见 `ImmersiveDialogWindow`）。套在这一层而不是只套在 `ReaderContent` 上，
+    // 是因为 `ChapterSheet` / `FavoriteGroupPickerSheet` 挂在**这个函数**里。
+    CompositionLocalProvider(LocalReaderImmersive provides true) {
+        Box(modifier.fillMaxSize().background(Color.Black)) {
+            when {
+                // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
+                // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
+                !state.ready && state.error == null -> LoadingBox()
+                state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() })
+                state.pages.isEmpty() ->
+                    ErrorBox(UiError("没有取到任何页"), onRetry = { viewModel.load() })
+                else -> ReaderContent(
+                    state = state,
+                    pageIndex = pageIndex,
+                    seek = seek,
+                    turn = turn,
+                    onPageChanged = viewModel::onPageChanged,
+                    onSeek = viewModel::seekTo,
+                    onModeChange = viewModel::setMode,
+                    onHighSpeedChange = viewModel::setHighSpeed,
+                    onDirectionChange = viewModel::setDirection,
+                    onToggleZoom = viewModel::setZoomEnabled,
+                    onPreviewAdjust = viewModel::previewImageAdjust,
+                    onCommitAdjust = viewModel::commitImageAdjust,
+                    onBrightnessChange = viewModel::setBrightness,
+                    onToggleAutoScroll = { viewModel.setAutoScroll(!state.autoScroll) },
+                    onAutoScrollStop = { viewModel.setAutoScroll(false) },
+                    onAutoSpeedChange = viewModel::setAutoSpeed,
+                    onSavePage = savePage,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onLongClickFavorite = { groupPickerOpen = true },
+                    onAddDownload = viewModel::addToQueue,
+                    onRemoveDownload = viewModel::removeFromQueue,
+                    // 重载是为了换一份新鲜签名，位置要保住
+                    onReload = { viewModel.load(keepCurrentIndex = true) },
+                    onBack = onBack,
+                    onOpenChapter = onOpenChapter,
+                    onOpenToc = {
+                        viewModel.loadChapters()
+                        tocOpen = true
+                    },
+                )
+            }
+        }
+
+        if (tocOpen) {
+            ChapterSheet(
+                mode = ChapterSheetMode.PICK,
+                sid = state.series?.sid ?: 0L,
+                chapters = state.chapters,
+                downloads = state.seriesDownloads,
+                currentAid = state.album?.aid,
+                // 阅读器只有这一话的元数据：合集名靠章节标题的公共前缀去掉，封面用这一话自己的
+                seriesTitle = "",
+                seriesCover = state.album?.cover.orEmpty(),
+                imgDomains = imgDomains,
+                onPick = { chapter -> onOpenChapter(chapter.id, null) },
+                onDownload = {},
+                onDismiss = { tocOpen = false },
+            )
+        }
+
+        if (groupPickerOpen) {
+            FavoriteGroupPickerSheet(
+                groups = state.groups,
+                checked = state.memberGroupIds,
+                intent = GroupPickerIntent.Single(favorited = state.favorite),
+                onDismiss = { groupPickerOpen = false },
+                onConfirm = { ids, newNames ->
+                    viewModel.setGroups(ids, newNames)
+                    groupPickerOpen = false
                 },
             )
         }
-    }
-
-    if (tocOpen) {
-        ChapterSheet(
-            mode = ChapterSheetMode.PICK,
-            sid = state.series?.sid ?: 0L,
-            chapters = state.chapters,
-            downloads = state.seriesDownloads,
-            currentAid = state.album?.aid,
-            // 阅读器只有这一话的元数据：合集名靠章节标题的公共前缀去掉，封面用这一话自己的
-            seriesTitle = "",
-            seriesCover = state.album?.cover.orEmpty(),
-            imgDomains = imgDomains,
-            onPick = { chapter -> onOpenChapter(chapter.id, null) },
-            onDownload = {},
-            onDismiss = { tocOpen = false },
-        )
-    }
-
-    if (groupPickerOpen) {
-        FavoriteGroupPickerSheet(
-            groups = state.groups,
-            checked = state.memberGroupIds,
-            intent = GroupPickerIntent.Single(favorited = state.favorite),
-            onDismiss = { groupPickerOpen = false },
-            onConfirm = { ids, newNames ->
-                viewModel.setGroups(ids, newNames)
-                groupPickerOpen = false
-            },
-        )
     }
 }
 

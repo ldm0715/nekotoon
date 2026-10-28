@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -61,6 +62,8 @@ fun PageActionSheet(
         sheetState = sheetState,
         scrimColor = Color.Transparent,
     ) {
+        // 阅读器里系统栏是藏着的，弹层有自己的 window，得再藏一次
+        ImmersiveDialogWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

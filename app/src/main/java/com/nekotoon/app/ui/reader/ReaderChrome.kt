@@ -2,14 +2,22 @@ package com.nekotoon.app.ui.reader
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Pause
@@ -73,7 +81,10 @@ import kotlin.math.roundToInt
  * ## insets
  *
  * 阅读器**不挂 `pageChrome()`**（`AppNavHost` 对这条路由不加 Scaffold 内边距），
- * 系统栏由这里自己吃。`statusBarsPadding()` / `navigationBarsPadding()` **写在胶囊外面**，
+ * 系统栏由这里自己吃、而且整段是**藏起来**的（见 `ReaderImmersive`）。
+ * inset 因此取 `*IgnoringVisibility` / `mandatorySystemGestures` 而不是
+ * `statusBarsPadding()` / `navigationBarsPadding()` —— 后者在系统栏隐藏后归零，
+ * 胶囊会钻进刘海 / 落进屏幕底缘的手势区。insets **写在胶囊外面**，
  * 这样黑底才能一直铺到屏幕边缘、胶囊浮在黑底上。
  *
  * ⚠️ 两条栏都是普通 `Row` + `Modifier.background`，**不能换成 `Surface`** ——
@@ -101,6 +112,7 @@ private const val SEEK_SETTLE_MS = 120L
  * [onLongClickFavorite] = 组织到分组。三个页面（详情 / 阅读器 / 书架）共用同一个弹层，
  * 也就是同一个 `FavoriteGroupPickerSheet`。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderTopBar(
     /** 合集才有：打开章节目录 */
@@ -131,9 +143,15 @@ fun ReaderTopBar(
         // ⚠️ 修饰符顺序：insets 和留白在外（黑底露出来、胶囊浮在黑上），
         // `appGlass` 在内 —— 它自带 `clip(shape).background(...)`，
         // 也就是原来那两行；玻璃开着时换成半透明底 + 高光边 + 模糊。
+        //
+        // ⚠️ 用 `IgnoringVisibility`，不是 `statusBarsPadding()`：阅读器整段把系统栏藏着
+        // （见 `ReaderScreen` 的沉浸段），而 `IgnoringVisibility` 无视显隐、恒定报出
+        // 「状态栏本该占的高度」—— 胶囊既不会钻进刘海，也不会在系统栏临时唤出时被压住或跳位。
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
+            )
             .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md)
             .height(Sizes.ToolbarHeight)
             .appGlass(
@@ -228,6 +246,7 @@ private fun AutoScrollToggle(active: Boolean, onToggle: () -> Unit) {
  *
  * @param offline 本地已下载完整，完全离线在读
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderBottomPanel(
     pageIndex: Int,
@@ -257,10 +276,21 @@ fun ReaderBottomPanel(
 
     // ⚠️ 同样用普通 `Row` + `background`，理由见 `ReaderTopBar` 上那段 ——
     // 这一条正是拇指歇着的位置，`Surface` 会把它整块变成拖动死区。
+    //
+    // ⚠️ 底距同顶栏那条：系统栏藏着，`navigationBarsPadding()` 会归零，胶囊就落进
+    // 屏幕底缘的手势区（从胶囊上起手向上划会被系统当成回桌面）。`IgnoringVisibility`
+    // 报出「导航栏本该占的高度」，再并上强制手势区兜底。
+    // ⚠️ 必须 `.only(Bottom)`：`mandatorySystemGestures` 是**四条边**的并集，顶部那条
+    // 是「下拉通知栏」的手势区（本机 40dp）。整圈当 padding 用会把胶囊从底部顶起一大截，
+    // 上方的信息行跟着飞走、和进度条断开。
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.navigationBarsIgnoringVisibility
+                    .union(WindowInsets.mandatorySystemGestures)
+                    .only(WindowInsetsSides.Bottom),
+            )
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md)
             .height(Sizes.ToolbarHeight)
             .appGlass(

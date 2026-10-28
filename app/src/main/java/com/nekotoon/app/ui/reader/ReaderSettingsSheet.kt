@@ -29,6 +29,7 @@ import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.GroupScroll
+import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
@@ -154,6 +155,8 @@ fun ReaderSettingsSheet(
         // 见上：透明遮罩，否则用户是「隔着黑纱」在调色
         scrimColor = Color.Transparent,
     ) {
+        // 阅读器里系统栏是藏着的，弹层有自己的 window，得再藏一次
+        ImmersiveDialogWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

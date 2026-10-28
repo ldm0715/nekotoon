@@ -59,6 +59,7 @@ import com.nekotoon.app.ui.common.GroupSheetActions
 import com.nekotoon.app.ui.common.GroupSheetBody
 import com.nekotoon.app.ui.common.GroupSheetDivider
 import com.nekotoon.app.ui.common.GroupSheetEmpty
+import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PillButton
@@ -162,6 +163,8 @@ fun ChapterSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        // 阅读器里开目录时系统栏是藏着的，弹层有自己的 window，得再藏一次
+        ImmersiveDialogWindow()
         Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
