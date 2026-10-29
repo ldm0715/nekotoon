@@ -11,7 +11,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
@@ -226,21 +228,19 @@ fun ReaderScreen(
     val uiMode = LocalConfiguration.current.uiMode
     LaunchedEffect(uiMode) { window?.let { ReaderImmersive.reassert(it, view) } }
 
-    // 记住的系统背光：进门时套上记忆值，离开时还原。
+    // 阅读器自己的窗口背光：进门套上本次会话记的值，离开还给系统。
     //
-    // 与上面那段同一套手法 —— **不去猜系统是怎么配的，只负责把进门前读到的原值放回去**。
-    // `remember` 在首帧求值，早于下面那个 effect 的任何写入。
+    // ⚠️ 用 `LaunchedEffect` 而不是在组合里直接写：`state.brightness` 是异步从
+    // 会话记忆里读回来的，第一帧还是默认的 `null`（= 跟随系统），直接写会把窗口先按 `-1f` 设一遍。
     //
-    // ⚠️ 用 `LaunchedEffect` 而不是在组合里直接写：`state.brightness` 是异步从 DataStore
-    // 读回来的，第一帧还是默认的 `null`（= 跟随系统），直接写会把窗口先按 `-1f` 设一遍。
-    val originalBrightness = remember(window) {
-        window?.attributes?.screenBrightness?.takeIf { it != FOLLOW_SYSTEM }
-    }
+    // ⚠️ 还原走 [ReaderBrightnessScope] 的计数：合集切话时新旧两个阅读器重叠，
+    // 旧实例晚于新实例销毁，无条件还原会把新一话的亮度抹掉。
     LaunchedEffect(window, state.brightness) {
         window?.applyScreenBrightness(state.brightness)
     }
     DisposableEffect(window) {
-        onDispose { window?.applyScreenBrightness(originalBrightness) }
+        ReaderBrightnessScope.enter()
+        onDispose { ReaderBrightnessScope.exit(window) }
     }
 
     // ⚠️ **黑底必须在门禁之外，这是「闪一下上一屏」的根治点。**
@@ -453,7 +453,7 @@ private fun ReaderContent(
     // ColorMatrixColorFilter 会让 Coil 认为绘制参数变了而反复失效重绘。
     val colorFilter = remember(state.imageAdjust) { state.imageAdjust.toColorFilter() }
 
-    // 系统背光的手势状态。**不进 `state`** —— 拖动时它每帧都变，进 UiState 会让这一整个
+    // 系统背光的滑轨状态。**不进 `state`** —— 拖动时它每帧都变，进 UiState 会让这一整个
     // 函数（连同底下三个 reader 的 inline lambda）每帧重组。见 `BrightnessController`。
     val view = LocalView.current
     val brightness = remember(view) {
@@ -462,9 +462,8 @@ private fun ReaderContent(
             systemBrightness = { systemScreenBrightness(view.context.contentResolver) },
         )
     }
-    // 用 `SideEffect` 而不是在组合里直接赋值：被丢弃的那一次组合不该把这两样写进去。
+    // 用 `SideEffect` 而不是在组合里直接赋值：被丢弃的那一次组合不该把它写进去。
     SideEffect {
-        brightness.remembered = state.brightness
         brightness.onCommit = onBrightnessChange
     }
 
@@ -573,7 +572,6 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
-                    brightness = brightness,
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
@@ -595,7 +593,6 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
-                    brightness = brightness,
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
@@ -617,7 +614,6 @@ private fun ReaderContent(
                     colorFilter = colorFilter,
                     scrollEnabled = !zoomed,
                     zoomEnabled = state.zoomEnabled,
-                    brightness = brightness,
                     autoScroll = state.autoScroll && !zoomed,
                     autoSpeed = state.autoSpeed,
                     onAutoScrollStop = onAutoScrollStop,
@@ -661,15 +657,20 @@ private fun ReaderContent(
             }
         }
 
-        // 亮度提示。**不受 `chromeVisible` 影响** —— 沉浸读图时同样要能调亮度。
-        // 贴左侧、垂直居中：拇指正在那条窄条上拖，别让手指盖住读数。
-        // 位置在两条栏**之前**，所以它是这三层里最靠下的一层（不会被栏压住）。
-        BrightnessHud(
-            controller = brightness,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = Spacing.lg),
-        )
+        // 亮度滑轨：**与上下两条控制栏同进同出**（同一个 `chromeVisible`）。
+        // 位置、让位与玻璃源层都在 `BrightnessRail` 里；这里只负责贴左边、跟栏一起滑走。
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = slideInHorizontally(Motion.pageOffset) { -it } + fadeIn(Motion.fade()),
+            exit = slideOutHorizontally(Motion.pageOffset) { -it } + fadeOut(Motion.fade()),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            BrightnessRail(
+                controller = brightness,
+                remembered = state.brightness,
+                backdrop = readerBackdrop.takeIf { glassOn },
+            )
+        }
 
         // 顶栏 / 底栏的进出。
         //
@@ -788,7 +789,6 @@ private fun VerticalReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
-    brightness: BrightnessController,
     /** 自动滚动。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
@@ -877,7 +877,6 @@ private fun VerticalReader(
                 onClickCenter = onToggleChrome,
                 onZoomChanged = { onZoomChanged(position, it) },
                 zoomEnabled = zoomEnabled,
-                brightness = brightness,
                 // 纵向模式一屏就是一页，按在哪都算这一页
                 onLongPress = { onLongPressPage(position) },
                 onReload = onReload,
@@ -909,7 +908,6 @@ private fun PagedReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
-    brightness: BrightnessController,
     /** 自动翻页。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
@@ -1002,7 +1000,6 @@ private fun PagedReader(
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
-                    brightness = brightness,
                     // 单页模式一屏就是一页
                     onLongPress = { onLongPressPage(index) },
                     onReload = onReload,
@@ -1035,7 +1032,6 @@ private fun DoubleReader(
     scrollEnabled: Boolean,
     /** 是否允许手势缩放。`false` 时 `ZoomablePage` 那层不挂手势，只剩滚动 / 翻页。 */
     zoomEnabled: Boolean,
-    brightness: BrightnessController,
     /** 自动翻页。已经与 `!zoomed` 合并过 —— 放大时不该继续自动往前跑。 */
     autoScroll: Boolean,
     autoSpeed: AutoSpeed,
@@ -1145,7 +1141,6 @@ private fun DoubleReader(
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
-                    brightness = brightness,
                     onLongPress = { fraction ->
                         val target = if (fraction < 0.5f) {
                             if (rtl) secondIndex else firstIndex

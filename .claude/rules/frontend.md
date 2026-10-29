@@ -153,6 +153,10 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
   自己开回来」，一个是「调一次管很久」），弹层里那六行是**四行会话态 + 两行落盘**的混合体，
   这个不对称是有意的，别顺手「统一」掉。
   合集里切话会换一个阅读器实例，那四项会话态由 `SeriesSession` 交接给下一话（只在切话时）。
+- **阅读器亮度是进程级会话态，不落盘**：`BrightnessSession`（`reader/ReaderViewModel.kt`）只在内存里记，
+  冷启动从跟随系统开始，调过一次之后本次打开的任何一本都沿用；离开阅读器时窗口背光还给系统。
+  ⚠️ 还原走 `ReaderBrightnessScope` 的进出计数 —— 合集切话时新旧阅读器重叠，旧实例的 `onDispose`
+  晚于新实例写入，无条件还原会把新一话的亮度抹掉。
 - **合集 = 若干独立 aid 的章节**：章节自己的 aid 走现成的 `act=pages` / 下载 / 进度，
   合集（sid）只负责「读到哪一话」（`series_progress`）、浏览记录、收藏与封面角标。
   对合集 aid **不调** `act=pages`（官方也不调）；合集的 `pages` 字段是话数。
@@ -183,19 +187,11 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
    用**没有 `onClick` 的 `Surface`** 自己挂手势。
 5. `background` 写在 `windowInsetsPadding` **之前**，背景才出血到状态栏底下。
 6. 某块区域要独吞横向手势时用 `GestureIsolation.isolateHorizontalScroll`。
-7. **「只消费 DOWN」有一条很窄的例外：亮度手势的夺轴。**
-   `ui/reader/ZoomablePage.kt` 的 `pinchAndPan` 里那一段 —— 起手点落在**屏幕左侧 1/4**、
-   **单指未放大**、**纵向位移先过 `touchSlop`** 时才接管，此后每帧 consume MOVE，
-   把垂直轴从祖先 `LazyColumn` / `HorizontalPager` 手里夺过来；抬手即结束。
-   它**只长在叶子节点上**（Main 通道按子 → 父派发，祖先的 `DragGestureNode` 会看到消费而放弃），
-   而且**绝不消费 DOWN** —— 那一格里的单击要照常翻页。
-   ⚠️ 这不是推翻第 1 条：第 1 条针对的是「永远挂着、无差别吃掉整块区域」的浮层屏障
-   （`blockTouches()` 那种）。**别把这条例外扩大到别处** —— 浮层、页面外壳、列表本身仍然只消费 DOWN。
-8. **给 `detectTapGestures` 加 `onLongPress` 不会让单击变慢**（只有 `onDoubleTap` 会，约 300ms）。
+7. **给 `detectTapGestures` 加 `onLongPress` 不会让单击变慢**（只有 `onDoubleTap` 会，约 300ms）。
    但 `pointerInput` 的 key 不变时**闭包不会刷新**：长按 / 点击回调只要捕获了下标、实体这类会变的东西，
    一律包一层 `rememberUpdatedState` —— 否则列表项复用之后，手势会作用在**上一个**元素上
    （长按第 8 页、结果操作了第 1 页）。
-9. **阅读器两端的切话拉伸走嵌套滚动，不走手势节点**（`ui/reader/ChapterPull.kt`）：
+8. **阅读器两端的切话拉伸走嵌套滚动，不走手势节点**（`ui/reader/ChapterPull.kt`）：
    挂在三个 reader 的**外层**，只拿列表 / pager 自己吃不下的那部分位移
    （`onPostScroll` + `NestedScrollSource.UserInput`），不碰 DOWN、不改第 1 条。
 
@@ -212,10 +208,10 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 - `workSafeImageModel()` 必须 `remember` —— 它在组合期求值，内含两次正则。
 - 列表项动画用 `Modifier.animateItem()` + 稳定 `key`。
 - **拖动中每帧都在变的值，不要放进「整棵子树都会读」的状态里**（`ReaderUiState` 这类）。
-  亮度手势是第一例：进 UiState 会让 `ReaderContent` 里 `when (state.mode)` 分派出去的三个
-  reader **每帧重组**（它们收到的 inline lambda 参数不稳定，跳过不了）。
-  改用 `remember` 出来的 holder（内部 `mutableStateOf`）：只让需要显示它的那一个小组件读，
-  命令式副作用（写窗口）**不经状态**，而且**松手才落盘一次**。
+  阅读器亮度滑轨是第一例：拖动值留在 `BrightnessController` 与滑轨自己的 `scrub` 里，
+  进 UiState 会让 `ReaderContent` 里 `when (state.mode)` 分派出去的三个 reader
+  **每帧重组**（它们收到的 inline lambda 参数不稳定，跳过不了）。
+  命令式副作用（写窗口）**不经状态**，而且**松手才把值交出去一次**。
 - 跳页一律**瞬移**（`scrollToItem` / `scrollToPage`），不用 `animateScrollToPage` ——
   后者会真的扫过路径上每一页，每页各发一次图片请求。
 - 封面角标数据源用**只读单表的轻量查询**（`observeFavoriteIds` / `observeDoneIds` /

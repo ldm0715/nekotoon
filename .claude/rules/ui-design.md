@@ -362,7 +362,7 @@
   与上一条的差别在于**没有底**：封面叠加物自带一枚黑 55% 胶囊，页图上没有，
   而页图底色不可控（漫画多是白页，也有整页黑或大片网点）—— 单色的字总会在某类页上糊掉，
   描边把字形边界钉住。描边宽取 `Sizes.Stroke`(1dp)。
-  ⚠️ **「要淡」只能压填充的 alpha，不能去掉描边**（阅读器的亮度 HUD 就是这么做的）。
+  ⚠️ **「要淡」只能压填充的 alpha，不能去掉描边**。
 - 封面占位底 = `outlineVariant`（不可用 `surfaceVariant`，浅色下即白，会看不见）。
 - 窗口底色由 `MainActivity` 在 `setContent` **之前**按当前色板设置；
   `res/values*/colors.xml` 的 `window_background` 只是进程起来那几帧的兜底。
@@ -829,9 +829,10 @@ M3 Expressive 的 loading indicator（形体会变形），居中、无文案、
 
 ## 八、阅读器覆盖层
 
-阅读器是唯一不挂 `pageChrome()` 的页面（自铺纯黑、自己吃系统栏），覆盖层只有三块：
-**顶栏 · 底栏 · 底栏上方那条信息行**。三块**同一套进出动画**（一层 `AnimatedVisibility`
-包住信息行 + 底栏），拆开写会让两条东西各滑各的。
+阅读器是唯一不挂 `pageChrome()` 的页面（自铺纯黑、自己吃系统栏），覆盖层只有四块：
+**顶栏 · 底栏 · 底栏上方那条信息行 · 左侧亮度滑轨**。前三块**同一套进出动画**（一层
+`AnimatedVisibility` 包住信息行 + 底栏），拆开写会让两条东西各滑各的；滑轨与它们共用
+`chromeVisible`，自己从左边滑入滑出。
 
 ### 顶栏 / 底栏
 
@@ -872,11 +873,15 @@ M3 Expressive 的 loading indicator（形体会变形），居中、无文案、
   `BatteryChargingFull` / `Battery0Bar`..`6Bar`，实测正极朝上），没有横排素材 ——
   用 `rotate(90f)` 把正极转到右边（`BATTERY_ROTATION`）。
 
-### 亮度 HUD
+### 亮度滑轨
 
-左侧竖向拖动系统背光时出现：太阳图标 + 百分比。**无底**、填充压到 60% 保持「淡」，
-**描边照常**。位置贴左侧、垂直居中（拇指正在那条上拖，别让手指盖住读数），
-**不受控制栏显隐影响** —— 沉浸读图时同样要能调。
+左侧一枚竖直玻璃胶囊，**与上下两条栏同进同出**。内含：三档太阳图标（随亮度换
+`BrightnessLow` / `BrightnessMedium` / `BrightnessHigh`）、竖直轨道 + 圆钮、百分比读数。
+宽 `Sizes.TouchTarget`(48dp)、高最多 `Sizes.BrightnessRailMaxHeight`(240dp)，上下按两条栏的
+inset 与高度让位，矮屏自动收窄；轨道粗细 `Sizes.BrightnessTrack`、圆钮 `Sizes.BrightnessThumb`。
+
+⚠️ **不再有沿屏幕边缘拖动的亮度手势** —— 那套不管栏在不在都生效、起手区又压在左侧点击翻页区上，
+很容易误触。亮度值只在本次进程里记（冷启动跟随系统），见 `frontend.md` 的数据流一节。
 
 ### 自动滚动开关
 

@@ -209,6 +209,20 @@ object Sizes {
     val ChapterPullMax = 120.dp
 
     /**
+     * 240dp：阅读器左侧**亮度滑轨**的最大高度。
+     *
+     * 它是浮层，上下要给两条控制栏让位（见 `BrightnessRail`）；矮屏（横屏）会按实际
+     * 可用高度收窄，不会压到栏上。
+     */
+    val BrightnessRailMaxHeight = 240.dp
+
+    /** 4dp：亮度滑轨的轨道粗细 —— 已填充段与未填充段同宽。 */
+    val BrightnessTrack = 4.dp
+
+    /** 16dp：亮度滑轨的圆钮直径。取 M3 `Slider` 的默认旋钮那一档。 */
+    val BrightnessThumb = 16.dp
+
+    /**
      * 详情页章节卡的宽度（封面 3:4，约 85dp 高）。一屏能露出四五张，
      * 整行比预览九宫格的一行还矮 —— 卡片只是选话的入口，不该和预览抢位置。
      */

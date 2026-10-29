@@ -91,8 +91,8 @@ import kotlin.math.roundToInt
  * M3 的非点击 `Surface` 会挂一个空 `pointerInput`，把栏盖住的范围变成拖动死区。
  * 详见 `docs/changes/reader-chrome-and-zoom.md`。
  */
-/** 两条浮起面（顶栏 / 底栏）共用的体色透明度。 */
-private const val CHROME_ALPHA = 0.95f
+/** 两条浮起面（顶栏 / 底栏 / 亮度滑轨）共用的体色透明度。 */
+internal const val CHROME_ALPHA = 0.95f
 
 /**
  * 拖动进度条时「实时跳页」的节流参数（毫秒）。

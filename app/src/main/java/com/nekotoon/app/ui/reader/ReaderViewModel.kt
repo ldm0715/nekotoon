@@ -87,6 +87,18 @@ internal data class SeriesSession(
     }
 }
 
+/**
+ * 本次**进程**里的屏幕亮度记忆。`null` = 跟随系统。
+ *
+ * 亮度是对**当前环境**的选择（白天 / 夜里），所以只在本次会话里记住：冷启动从系统亮度
+ * 开始，调过一次之后本次打开的任何一本都用它 —— 既不会每本重调，也不会把昨晚的值
+ * 一路带到第二天。⚠️ 只在内存里，与 [SeriesSession] 同一档，不进 DataStore。
+ */
+internal object BrightnessSession {
+    @Volatile
+    var value: Float? = null
+}
+
 /** 翻页后多久落盘。太短会疯狂写库，太长则退出时容易丢。配合 `flushProgress()` 兜底。 */
 private const val PROGRESS_SAVE_DEBOUNCE_MS = 500L
 
@@ -161,10 +173,11 @@ data class ReaderUiState(
     /** 画面调节：灰度 / 饱和度 / 亮度 / 对比度。全局共用一套。 */
     val imageAdjust: ImageAdjust = ImageAdjust(),
     /**
-     * 记住的**系统屏幕亮度**（0..1，`window.attributes.screenBrightness` 那一档）。
+     * 本次**会话**记住的系统屏幕亮度（0..1，`window.attributes.screenBrightness` 那一档）。
      *
-     * `null` = 跟随系统。⚠️ 与 [imageAdjust] 里的 `brightness` **不是一回事**：
-     * 那个是图片滤镜的加性偏移，这个是真的把背光调暗。两者并存，互不影响。
+     * `null` = 跟随系统。冷启动是 `null`；调过一次之后本次打开的任何一本都用它，
+     * 进程结束即忘（见 [BrightnessSession]）。⚠️ 与 [imageAdjust] 里的 `brightness`
+     * **不是一回事**：那个是图片滤镜的加性偏移，这个是真的把背光调暗。两者并存，互不影响。
      */
     val brightness: Float? = null,
     /** 自动滚动开着没有。**会话态**，不落盘 —— 它是「这次要自动看」的动作，同 [mode]。 */
@@ -283,7 +296,7 @@ class ReaderViewModel(
                 direction = carried?.direction ?: settings.readerDirection.first(),
                 zoomEnabled = settings.readerZoom.first(),
                 imageAdjust = settings.imageAdjust.first(),
-                brightness = settings.readerBrightness.first(),
+                brightness = BrightnessSession.value,
                 autoSpeed = carried?.autoSpeed ?: settings.readerAutoSpeed.first(),
                 autoScroll = carried?.autoScroll ?: false,
                 volumeKeyPaging = settings.readerVolumeKey.first(),
@@ -530,14 +543,14 @@ class ReaderViewModel(
     }
 
     /**
-     * 记住系统屏幕亮度。**落盘**（与 [setZoomEnabled] 同类）：不然每次进阅读器都要重调一次。
+     * 记住系统屏幕亮度。**只在本次进程里记**（见 [BrightnessSession]）：
+     * 冷启动从系统亮度开始，本次调过一次之后开的每一本都用它。
      *
-     * ⚠️ 只在手势松手时调一次，拖动途中由 `BrightnessController` 直接写窗口 ——
-     * 每帧走一遍 DataStore 会积压写入。
+     * ⚠️ 只在滑轨松手时调一次，拖动途中由 `BrightnessController` 直接写窗口。
      */
     fun setBrightness(value: Float) {
         _state.update { it.copy(brightness = value) }
-        viewModelScope.launch { settings.setReaderBrightness(value) }
+        BrightnessSession.value = value
     }
 
     fun setZoomEnabled(enabled: Boolean) {

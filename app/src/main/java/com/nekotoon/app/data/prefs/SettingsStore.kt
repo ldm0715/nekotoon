@@ -296,7 +296,6 @@ class SettingsStore(
         val READER_MODE = stringPreferencesKey("reader_mode")
         val READER_DIRECTION = stringPreferencesKey("reader_direction")
         val READER_AUTO_SPEED = stringPreferencesKey("reader_auto_speed")
-        val READER_BRIGHTNESS = floatPreferencesKey("reader_brightness")
         val START_TAB = stringPreferencesKey("start_tab")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -422,15 +421,6 @@ class SettingsStore(
     /** 自动滚动速度的**默认值**。同 [readerMode]，阅读器内的改动不写回。 */
     val readerAutoSpeed: Flow<AutoSpeed> =
         context.dataStore.data.map { prefs -> parseAutoSpeed(prefs[Keys.READER_AUTO_SPEED]) }
-
-    /**
-     * 阅读器记住的系统屏幕亮度（`window.attributes.screenBrightness` 那一档，0..1）。
-     *
-     * `null` = **跟随系统** —— 与 `-1f` 同义。这里刻意不落一个 `-1f` 的哨兵值：
-     * 「没存过」与「存了个跟随系统」不该是两种状态。
-     */
-    val readerBrightness: Flow<Float?> =
-        context.dataStore.data.map { it[Keys.READER_BRIGHTNESS] }
 
     /** 冷启动默认打开的 tab。同 [readerMode]，改它只影响下一次冷启动。 */
     val startTab: Flow<StartTab> =
@@ -1054,11 +1044,6 @@ class SettingsStore(
         } else {
             prefs[Keys.READER_AUTO_SPEED] = speed.name
         }
-    }
-
-    /** `null` = 跟随系统，**删 key**，理由同 [setStartTab]。 */
-    suspend fun setReaderBrightness(value: Float?) = edit { prefs ->
-        if (value == null) prefs.remove(Keys.READER_BRIGHTNESS) else prefs[Keys.READER_BRIGHTNESS] = value
     }
 
     /**

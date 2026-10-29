@@ -3,143 +3,317 @@ package com.nekotoon.app.ui.reader
 import android.content.ContentResolver
 import android.provider.Settings
 import android.view.Window
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.BrightnessHigh
+import androidx.compose.material.icons.outlined.BrightnessLow
+import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.nekotoon.app.ui.theme.Motion
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import com.kyant.backdrop.Backdrop
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.appGlass
 import kotlin.math.roundToInt
 
 /** `window.attributes.screenBrightness` 里「跟随系统」的那一档。 */
 internal const val FOLLOW_SYSTEM = -1f
 
 /**
- * 亮度手势的起手区：屏幕左侧这一比例内的竖拖才算调亮度。
- *
- * 取 1/4 而不是 1/2：竖屏手机上 1/2 会把「左侧点击翻页」挤掉一半，
- * 而调亮度是偶发动作、翻页是高频动作。这里是**比例**不是 dp —— 与屏幕尺寸无关。
- */
-internal const val BRIGHTNESS_STRIP_FRACTION = 0.25f
-
-/** 亮度提示的填充透明度。只压填充，描边不动（见 `ReaderOverlayText.kt`）。 */
-private const val HUD_FILL_ALPHA = 0.6f
-
-/**
- * 亮度手势的状态与窗口写入。
+ * 亮度状态与窗口写入。
  *
  * ## 为什么值不放在 `ReaderUiState` 里
  *
- * 它**每帧都变**（拖动跟随）。`ReaderContent` 里 `when (state.mode)` 分派的那三个 reader
+ * 拖动时它**每帧都变**。`ReaderContent` 里 `when (state.mode)` 分派的那三个 reader
  * 收到的 inline lambda 参数不稳定、跳过不了，进 UiState 等于每帧重组整个页列表。
- * 这里只有 [BrightnessHud] 读它，重组面就只有那一个小胶囊。
+ * 这里只有 [BrightnessRail] 读它。
  *
  * ## 写入是命令式的
  *
- * 窗口写入在 [drag] 里直接做，**不经状态**。真正落盘（[onCommit]）只在松手时一次 ——
- * 每帧走一遍 DataStore 会积压写入。
+ * 窗口写入在 [preview] 里直接做，**不经状态**。真正落盘（[onCommit]）只在松手时一次。
  */
 @Stable
 class BrightnessController(
     private val window: Window?,
-    /** 系统当前背光（0..1）。「跟随系统」时用它当起手基线。 */
+    /** 系统当前背光（0..1）。「跟随系统」时滑块从这个值起步。 */
     private val systemBrightness: () -> Float,
 ) {
-    /** 拖动中。HUD 的显隐读它。 */
-    var dragging by mutableStateOf(false)
-        private set
-
-    /** 当前值（0..1）。拖动结束后**保持**最后的值 —— 淡出动画期间内容还会再画一次。 */
-    var value by mutableStateOf(0f)
-        private set
-
-    /** 本次组合里读到的记忆值。`null` = 跟随系统。由调用方每次组合同步进来。 */
-    var remembered: Float? = null
-
     /** 松手时把最终值交出去。由调用方每次组合同步进来。 */
     var onCommit: (Float) -> Unit = {}
 
-    private var base = 0f
-
     /**
-     * 起手。基线取「记忆值 ?: 系统当前值」——
-     * ⚠️ 不能从 0 起算：`screenBrightness` 是 `-1f`（跟随系统）时，从 0 起会让屏幕先黑一下。
-     */
-    fun begin() {
-        base = remembered ?: systemBrightness()
-    }
-
-    /**
-     * 拖动。[dy] 是从按下点算起的累计纵向位移（向上为负）。
+     * 本次阅读器里最近一次设过的值。
      *
-     * 灵敏度是**一屏高 = 100% 行程** —— 竖屏上拇指移动约 1/3 屏走完 1/3 亮度。
+     * 与「会话记忆值」回流有一两帧的时间差，没有它的话松手那一刻滑块会先弹回旧值再跳回来。
+     * 进入另一本时控制器是新的，不会把上一本的 [pending] 带过去。
      */
-    fun drag(dy: Float, viewportHeight: Float) {
-        if (viewportHeight <= 0f) return
-        val next = (base - dy / viewportHeight).coerceIn(0f, 1f)
-        value = next
-        dragging = true
-        window?.attributes = window.attributes.apply { screenBrightness = next }
+    private var pending: Float? = null
+
+    /** 滑块当前显示的値：本次设过的 > 会话记忆值 > 系统当前。 */
+    fun current(remembered: Float?): Float = pending ?: remembered ?: systemBrightness()
+
+    /** 拖动中直接写窗口（每帧调用，不落盘）。 */
+    fun preview(value: Float) {
+        pending = value
+        window?.attributes = window.attributes.apply { screenBrightness = value }
     }
 
-    /** 松手。落盘一次，HUD 走淡出。 */
-    fun end() {
-        if (!dragging) return
-        dragging = false
+    /** 松手落盘一次。 */
+    fun commit(value: Float) {
+        pending = value
         onCommit(value)
     }
 }
 
 /**
- * 拖动时才出现的亮度提示：太阳图标 + 百分比。
+ * 阅读器左侧的亮度滑轨：**与上下两条控制栏同进同出**。
  *
- * **无底**，填充压到 60% 保持「淡」，但**描边照常**（[OutlinedText] / [OutlinedIcon]）——
- * 「淡」是压低填充，不能靠去掉描边，否则白字糊在白页上就没了。见 `ReaderOverlayText.kt`。
+ * 里面是「太阳图标 / 竖直轨道 / 百分比」三段，整体是一枚玻璃胶囊，形态与两条控制栏同源。
+ * 上下各让出控制栏的高度，所以在任何屏高下都不会和栏叠在一起；矮屏（横屏）按剩余空间收窄。
  *
- * 位置由调用方给（左侧、垂直居中）—— 贴着拇指正在拖的那条，手指不会盖住读数。
+ * 换掉了原来「沿左侧 1/4 屏宽竖直拖动」的手势：那套不管控制栏在不在一律生效，
+ * 起手区又正好压在左侧点击翻页区上，很容易误触。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrightnessHud(controller: BrightnessController, modifier: Modifier = Modifier) {
-    AnimatedVisibility(
-        visible = controller.dragging,
-        enter = fadeIn(Motion.fade()),
-        exit = fadeOut(Motion.fade()),
-        modifier = modifier,
+fun BrightnessRail(
+    controller: BrightnessController,
+    /** 本次会话记住的值（`state.brightness`）。`null` = 跟随系统。 */
+    remembered: Float?,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
+) {
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val value = scrub ?: controller.current(remembered)
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            // 与两条控制栏同一套 inset：系统栏藏着，*IgnoringVisibility 才报得出本该占的高度。
+            .windowInsetsPadding(
+                WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
+            )
+            .windowInsetsPadding(
+                WindowInsets.navigationBarsIgnoringVisibility
+                    .union(WindowInsets.mandatorySystemGestures)
+                    .only(WindowInsetsSides.Bottom),
+            )
+            .padding(
+                start = Spacing.lg,
+                // 顶栏 = 上留白 + 栏高；底部那摞浮起面见 `ReaderChromeOverlap`。
+                top = Spacing.md + Sizes.ToolbarHeight,
+                bottom = Sizes.ReaderChromeOverlap,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        Column(
+            modifier = Modifier
+                .heightIn(max = Sizes.BrightnessRailMaxHeight)
+                .fillMaxHeight()
+                .width(Sizes.TouchTarget)
+                .appGlass(
+                    shape = AppShapes.Sheet,
+                    bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        .copy(alpha = CHROME_ALPHA),
+                    backdrop = backdrop,
+                )
+                .padding(vertical = Spacing.md)
+                // 胶囊上除了轨道还有图标与读数，这两块不接手势，
+                // 但整枚胶囊要吃掉触摸，否则点在上面会穿透到页面上翻页。
+                .pointerInput(Unit) { swallowDown() },
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            OutlinedIcon(
-                icon = Icons.Outlined.Brightness6,
+            Icon(
+                imageVector = brightnessIcon(value),
+                contentDescription = "亮度",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(Sizes.IconRow),
             )
-            OutlinedText(
-                text = "${(controller.value * 100f).roundToInt()}%",
+            Spacer(Modifier.height(Spacing.sm))
+            VerticalBrightnessSlider(
+                value = value,
+                onPreview = { scrub = it; controller.preview(it) },
+                onCommit = { scrub = null; controller.commit(it) },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = "${(value * 100f).roundToInt()}%",
                 style = MaterialTheme.typography.labelMedium,
-                fillAlpha = HUD_FILL_ALPHA,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
         }
     }
 }
 
 /**
+ * 滑轨顶上的太阳跟着当前亮度换档，读数之外再给一个一眼可辨的标记。
+ * 分界取三等分附近，低档的太阳只有内核、高档的芒线更长。
+ */
+private fun brightnessIcon(value: Float): ImageVector = when {
+    value < BRIGHTNESS_MEDIUM_MIN -> Icons.Outlined.BrightnessLow
+    value < BRIGHTNESS_HIGH_MIN -> Icons.Outlined.BrightnessMedium
+    else -> Icons.Outlined.BrightnessHigh
+}
+
+/** 三档图标的分界（0..1）。 */
+private const val BRIGHTNESS_MEDIUM_MIN = 0.34f
+private const val BRIGHTNESS_HIGH_MIN = 0.67f
+
+/**
+ * 竖直滑轨。**只认轨道这一段**（图标与读数不参与），顶部 1、底部 0。
+ *
+ * 拖动中每帧回调 [onPreview]，松手才 [onCommit] —— 同 [BrightnessController] 的分工。
+ */
+@Composable
+private fun VerticalBrightnessSlider(
+    value: Float,
+    onPreview: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.outlineVariant
+    // `pointerInput` 的闭包不会随重组刷新，回调一律走 `rememberUpdatedState`。
+    val preview = rememberUpdatedState(onPreview)
+    val commit = rememberUpdatedState(onCommit)
+
+    Box(
+        modifier = modifier
+            .progressSemantics(value)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val thumbRadius = Sizes.BrightnessThumb.toPx() / 2f
+                    val down = awaitFirstDown()
+                    var fraction = fractionAt(down.position.y, size.height.toFloat(), thumbRadius)
+                    preview.value(fraction)
+                    down.consume()
+                    drag(down.id) { change ->
+                        fraction = fractionAt(change.position.y, size.height.toFloat(), thumbRadius)
+                        preview.value(fraction)
+                        change.consume()
+                    }
+                    commit.value(fraction)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val trackWidth = Sizes.BrightnessTrack.toPx()
+            val thumbRadius = Sizes.BrightnessThumb.toPx() / 2f
+            val centerX = size.width / 2f
+            val top = thumbRadius
+            val bottom = size.height - thumbRadius
+            val span = (bottom - top).coerceAtLeast(0f)
+            val knobY = bottom - span * value.coerceIn(0f, 1f)
+            val corner = CornerRadius(trackWidth / 2f)
+
+            drawRoundRect(
+                color = inactiveColor,
+                topLeft = Offset(centerX - trackWidth / 2f, top),
+                size = Size(trackWidth, span),
+                cornerRadius = corner,
+            )
+            // 已填充段从圆钮到底部
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(centerX - trackWidth / 2f, knobY),
+                size = Size(trackWidth, (bottom - knobY).coerceAtLeast(0f)),
+                cornerRadius = corner,
+            )
+            drawCircle(color = activeColor, radius = thumbRadius, center = Offset(centerX, knobY))
+        }
+    }
+}
+
+/** 手指的 y（滑轨内坐标）→ 0..1。两端按圆钮半径内缩，圆钮中心才落在轨道端点上。 */
+private fun fractionAt(y: Float, height: Float, inset: Float): Float {
+    val span = (height - inset * 2f).coerceAtLeast(1f)
+    return 1f - ((y - inset) / span).coerceIn(0f, 1f)
+}
+
+/** 吃掉 DOWN，防止点在胶囊上（图标 / 读数那两块）时穿透到页面上翻页。不碰 MOVE。 */
+private suspend fun PointerInputScope.swallowDown() {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false).consume()
+    }
+}
+
+/**
+ * 窗口背光的**进出计数**。
+ *
+ * 合集切话时新旧两个阅读器会重叠：新的一话先组合、旧的转场结束才销毁。
+ * 如果旧实例在自己的 `onDispose` 里无条件把窗口还原成跟随系统，就会把新一话
+ * 刚设好的亮度抹掉（表现为「切话后亮度弹回系统」）。与 `ReaderImmersive` 同一个问题，
+ * 用同一套计数解决：最后一个阅读器离开时才还原。
+ *
+ * 窗口背光只有阅读器会写（`applyScreenBrightness` 的唯一调用方在这里），
+ * 所以「退出」就是无条件回到跟随系统，不需要记进门前那个值。
+ */
+internal object ReaderBrightnessScope {
+    private var depth = 0
+
+    @Synchronized
+    fun enter() {
+        depth++
+    }
+
+    @Synchronized
+    fun exit(window: Window?) {
+        if (depth > 0) depth--
+        if (depth == 0) window?.applyScreenBrightness(null)
+    }
+}
+
+/**
  * 读系统当前背光（0..1）。**读**系统设置不需要权限，只有写才要 `WRITE_SETTINGS`。
  *
- * 读不到时回落到约 50% —— 绝不返回 0，那会让手势的起手基线变成「全黑」。
+ * 读不到时回落到约 50% —— 绝不返回 0，那会让滑块的起点变成「全黑」。
  */
 internal fun systemScreenBrightness(resolver: ContentResolver?): Float {
     val raw = resolver
