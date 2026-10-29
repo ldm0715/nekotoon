@@ -1031,17 +1031,33 @@ fun AppNavHost(
                             defaultValue = false
                         },
                     ),
-                    // ⚠️ **这一页从「滑入」改成了「淡入」，两个原因缺一不可：**
-                    //   ① 从详情页点标签进来时，飞的是那个标签胶囊，页面再滑一下是两层运动打架；
-                    //   ② 更要命的是——滑入时输入框**在动**，而形变只认落点的**第一次**上报
-                    //      （见 `MorphFlight.arrive`），胶囊会朝着输入框滑入**之前**的位置飞。
-                    // 从首页搜索框进来同样走淡入（那个入口没有飞行，少一段滑入而已）。
+                    // ⚠️ **按入口分两套，每条路径只留一段主导运动：**
+                    //   · **首页搜索框进来**（`initialState` 是 tab 层空壳）：走统一那套左滑进、
+                    //     右滑出。这个入口没有形变飞行，不给页面方向感的话就是整屏内容瞬换。
+                    //   · **详情页点标签 / 标题弹窗进来**：保持淡入淡出，主导运动是标签胶囊
+                    //     （`TagFlight`）。页面再滑一下是两层运动打架；而且滑入时输入框在动，
+                    //     而 `MorphFlight.arrive` 只认落点第一次上报，胶囊会朝着输入框滑入
+                    //     **之前**的位置飞。
                     //
-                    // ⚠️ 退场那一侧走 `exitMorph`（比进场快），同 `DETAIL`。
-                    enterTransition = { fadeIn(Motion.entryMorph) },
+                    // 退场同理：从首页进来的那一页滑出；形变进来的那一页淡出、胶囊飞回。
+                    // 判据与下面页面里那个 `ownsFlight` 同源（`tagMorphKey` + `MorphFlight.key`）。
+                    //
+                    // 被详情页压住（`exit`）与返回搜索页（`popEnter`）都走淡入淡出 ——
+                    // 详情页那两侧是封面形变 + fade，页面再滑就是两层运动。
+                    enterTransition = {
+                        if (initialState.destination.route == Routes.SHELL) pages.enter
+                        else fadeIn(Motion.entryMorph)
+                    },
                     exitTransition = { fadeOut(Motion.exitMorph) },
                     popEnterTransition = { fadeIn(Motion.entryMorph) },
-                    popExitTransition = { fadeOut(Motion.exitMorph) },
+                    popExitTransition = {
+                        val kw = initialState.arguments?.getString(Routes.ARG_KW).orEmpty()
+                        if (morphFlight.key == tagMorphKey(kw)) {
+                            fadeOut(Motion.exitMorph)
+                        } else {
+                            pages.popExit
+                        }
+                    },
                 ) { entry ->
                     // NavController 自己会解码，这里拿到的是原文
                     val kw = entry.arguments?.getString(Routes.ARG_KW).orEmpty()

@@ -245,8 +245,9 @@ object Motion {
 
     /**
      * 封面形变的**进入**进度：0 = 封面还在列表里，1 = 已经落到详情页那张上。
-     * 详情页与搜索页那两条路由的 `enterTransition` / `popEnterTransition` 也用它 ——
-     * 页面淡入和飞行必须同步。
+     * 详情页那条路由的 `enterTransition` / `popEnterTransition`、以及搜索页**走形变**时
+     * 那几条转场也用它 —— 页面淡入和飞行必须同步（搜索页从首页进来时没有飞行，
+     * 走的是统一那套滑动，见 `AppNav` 里 `Routes.SEARCH` 的注释）。
      *
      * ## 为什么它比 [tabIndicator] 更软 ★
      *
