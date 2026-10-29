@@ -28,6 +28,8 @@ class BackupFileTest {
         exportedAt = 1_758_350_000_000,
         appVersion = "1.0",
         groups = listOf(BackupGroup(name = "待读", createdAt = 1_758_000_000_000, pinned = true)),
+        tagGroups = listOf(BackupTagGroup(name = "画师", createdAt = 1_758_000_000_000)),
+        tags = listOf(BackupTag(name = "画师甲", addedAt = 1_758_100_000_000, group = "画师")),
         favorites = listOf(
             BackupFavorite(
                 aid = 385236,
@@ -150,5 +152,27 @@ class BackupFileTest {
         assertTrue(result is BackupParse.Ok)
         assertTrue((result as BackupParse.Ok).file.favorites.isEmpty())
         assertTrue(result.file.groups.isEmpty())
+        // 加 tags 之前的备份就是没有这个键，必须照常读进来
+        assertTrue(result.file.tags.isEmpty())
+    }
+
+    @Test
+    fun `标签往返之后内容不变`() {
+        val text = encodeBackup(sample(), json)
+        assertTrue("没有写出 tags：$text", text.contains("\"tags\""))
+        val decoded = decodeBackup(text, json) as BackupParse.Ok
+        assertEquals(
+            listOf(BackupTag(name = "画师甲", addedAt = 1_758_100_000_000, group = "画师")),
+            decoded.file.tags,
+        )
+        assertEquals(listOf(BackupTagGroup(name = "画师", createdAt = 1_758_000_000_000)), decoded.file.tagGroups)
+    }
+
+    @Test
+    fun `旧备份没有标签分组时落空表`() {
+        val text = """{"format":"$BACKUP_FORMAT","version":1,"exportedAt":1,"tags":[{"name":"甲"}]}"""
+        val decoded = decodeBackup(text, json) as BackupParse.Ok
+        assertTrue(decoded.file.tagGroups.isEmpty())
+        assertNull(decoded.file.tags.single().group)
     }
 }

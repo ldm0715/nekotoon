@@ -10,6 +10,7 @@ import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.repo.BrowseRepo
@@ -69,6 +70,10 @@ data class DetailUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 全局已收藏的标签（名字 → 分组 id）。标签弹层预勾选 = 这本的 tags ∩ 这个键集。 */
+    val favoriteTags: Map<String, Long?> = emptyMap(),
+    /** 标签分组名单，弹层里给每颗标签选归属用。 */
+    val tagGroups: List<FavoriteTagGroupEntity> = emptyList(),
     /** 合集的全部章节（正序）。`null` = 还没拉到；普通作品恒为 `null`。 */
     val chapters: List<ChapterBrief>? = null,
     val chaptersFailed: Boolean = false,
@@ -130,6 +135,16 @@ class DetailViewModel(
         viewModelScope.launch {
             library.observeGroupIdsOf(aid).collect { ids ->
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeTagRows().collect { rows ->
+                _state.update { it.copy(favoriteTags = rows.associate { row -> row.name to row.groupId }) }
+            }
+        }
+        viewModelScope.launch {
+            library.observeTagGroups().collect { groups ->
+                _state.update { it.copy(tagGroups = groups) }
             }
         }
         viewModelScope.launch {
@@ -326,6 +341,27 @@ class DetailViewModel(
                     ids = ids,
                     newNames = newNames,
                 )
+            }
+        }
+    }
+
+    /**
+     * 保存「这本作品的标签里哪些被收藏、各自归哪个分组」。**标签弹层的确认是唯一入口。**
+     *
+     * [groupByTag] 是选中标签 → 分组名（`null` = 未分组），弹层里当场新建的分组也按名字传进来。
+     * 增删先按 [favorited] 的差值算（见 `tagSelectionChange`），再把归组落库。
+     */
+    fun setFavoriteTags(selected: Set<String>, groupByTag: Map<String, String?>) {
+        val detail = _state.value.detail ?: return
+        val favorited = _state.value.favoriteTags.keys
+        viewModelScope.launch {
+            runCatching {
+                library.setFavoriteTags(
+                    candidates = detail.tags,
+                    favorited = favorited,
+                    selected = selected,
+                )
+                library.applyTagGroups(groupByTag)
             }
         }
     }

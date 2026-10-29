@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +48,7 @@ import com.nekotoon.app.ui.theme.isClean
  * @param cleanHeight 简洁档胶囊的高度。首页表头收起时传图标键的尺寸，与右侧两枚键同高；
  *   Material 档的 `PrimaryTabRow` 高度固定，不受它影响。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppTabRow(
     labels: List<String>,
@@ -62,15 +65,36 @@ fun AppTabRow(
             modifier = modifier,
             divider = {},
             containerColor = MaterialTheme.colorScheme.background,
+            // 指示器铺满整格：下面用的是不带文字内边距的自定义 Tab，
+            // M3 默认那套「按文字宽度」的算法会拿到偏窄的宽度。
+            indicator = {
+                TabRowDefaults.PrimaryIndicator(
+                    modifier = Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
+                    width = Dp.Unspecified,
+                )
+            },
         ) {
             labels.forEachIndexed { index, label ->
+                // ⚠️ 用**面向自定义内容的** `Tab` 重载，不用 `text = { Text(...) }`：
+                // 后者的文字槽左右各留 16dp（M3 的 `HorizontalTextPadding`）。361dp 的机器上
+                // 每格 82dp，扣掉 32dp 只剩 50dp，而「浏览记录」四字在 1.15 字号缩放下约 64dp，
+                // 会被迫换成两行。这个重载没有内边距，四格平分后文字拿得到整格宽度。
                 Tab(
                     selected = selectedIndex == index,
                     onClick = { onSelect(index) },
-                    text = { Text(label) },
+                    modifier = Modifier.height(Sizes.ToolbarHeight),
                     selectedContentColor = MaterialTheme.colorScheme.primary,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        // 宁可省略也不换行：换行会把整条 tab 行撑高
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

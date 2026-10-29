@@ -9,6 +9,8 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.FavoriteTagEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.data.repo.FavoriteGroupItem
@@ -72,6 +74,14 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     val memberships: StateFlow<Map<Long, Set<Long>>> = library.observeMemberships()
         .map { rows -> rows.groupBy({ it.aid }, { it.groupId }).mapValues { (_, v) -> v.toSet() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** 「标签」列：全局收藏的标签行（含分组归属），按收藏时间倒序（DAO 已经排好）。 */
+    val favoriteTags: StateFlow<List<FavoriteTagEntity>> = library.observeTagRows()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 标签分组，按创建时间升序。 */
+    val tagGroups: StateFlow<List<FavoriteTagGroupEntity>> = library.observeTagGroups()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * 一次「切到书架某一列」的外部请求。由下载页那枚「已缓存」投递（见 `LocalGoCached`）。
@@ -279,6 +289,39 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 取消收藏。同事务清掉分组归属，见 `removeAlbumFavorite` 的说明。 */
     fun removeFavorite(album: AlbumBrief) = removeAlbumFavorite(container, viewModelScope, album)
+
+    /**
+     * 「标签」列行尾的取消收藏。**不弹确认框** —— 它只删一行字符串，后果就在当前行，
+     * 重新收藏也只是回详情页再勾一次（对照 `RemoveFavoriteDialog` 那条「不可见后果」）。
+     */
+    fun removeFavoriteTag(name: String) {
+        viewModelScope.launch { runCatching { library.removeFavoriteTag(name) } }
+    }
+
+    fun createTagGroup(name: String) {
+        viewModelScope.launch { runCatching { library.createTagGroup(name) } }
+    }
+
+    fun renameTagGroup(id: Long, name: String) {
+        viewModelScope.launch { runCatching { library.renameTagGroup(id, name) } }
+    }
+
+    /** 解散分组：里面的标签退回「未分组」，**不取消收藏**。 */
+    fun deleteTagGroup(id: Long) {
+        viewModelScope.launch { runCatching { library.deleteTagGroup(id) } }
+    }
+
+    /**
+     * 把一个标签移进分组。[newGroupName] 非空时当场新建这一个分组（弹层里「新建分组」并保存）。
+     */
+    fun assignTagGroup(tag: String, groupId: Long?, newGroupName: String?) {
+        viewModelScope.launch {
+            runCatching {
+                val id = if (newGroupName != null) library.createTagGroup(newGroupName) else groupId
+                library.setTagGroup(tag, id)
+            }
+        }
+    }
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

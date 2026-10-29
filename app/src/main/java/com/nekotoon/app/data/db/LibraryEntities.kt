@@ -40,6 +40,38 @@ data class FavoriteEntity(
 )
 
 /**
+ * 收藏标签（详情页标签区里的字符串，通常就是画师名）。
+ *
+ * ⚠️ **只有标签本身，没有「哪本作品带来的」** —— 标签是全局集合，同一标签只占一行。
+ * 因此取消收藏也是全局的，同 `RemoveFavoriteDialog` 那种「连带丢分组」的隐藏后果不同。
+ *
+ * ⚠️ 一个标签**只属于一个分组**（[groupId]，`null` = 未分组）。与作品分组的多对多
+ * 不同：抽屉里重复出现同一个标签只会让人以为收藏了两份。
+ *
+ * ⚠️ 按 [addedAt] 倒序，不按名字排：中日文在 SQLite 里按 Unicode 码位排，对人等于乱序。
+ */
+@Entity(tableName = "favorite_tags")
+data class FavoriteTagEntity(
+    @PrimaryKey val name: String,
+    val addedAt: Long,
+    val groupId: Long? = null,
+)
+
+/**
+ * 标签分组。**用户自己建的抽屉**。
+ *
+ * ⚠️ 不加外键：「解散分组 → 标签退回未分组」由 `LibraryDao.deleteTagGroup` 显式两步维护，
+ * 同 `FavoriteGroupEntity` 的理由（本项目的单测是纯 JVM，级联失效没人会发现）。
+ */
+@Entity(tableName = "favorite_tag_groups")
+data class FavoriteTagGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** 决定抽屉顺序（升序）。不按名字排 —— 建分组的顺序就是用户脑子里的顺序。 */
+    val createdAt: Long,
+)
+
+/**
  * 收藏分组。**只有用户自己建的那些** ——
  * 「全部」「未分组」是合成的，不在这张表里，也就没有「默认被删掉」这个状态。
  *
@@ -126,7 +158,7 @@ data class HistoryEntity(
 /**
  * 导出备份时读到的本地状态。
  *
- * ⚠️ 这里**不是一张表**，是四条查询的结果捆在一起（`LibraryDao.backupSnapshot`）。
+ * ⚠️ 这里**不是一张表**，是六条查询的结果捆在一起（`LibraryDao.backupSnapshot`）。
  * 之所以定在这个包而不是 `data/repo`：它是「几张实体表的合影」，
  * 放 `repo` 会让 `data.db` → `data.repo` 出现反向依赖。
  */
@@ -135,4 +167,6 @@ data class BackupSnapshot(
     val groups: List<FavoriteGroupEntity> = emptyList(),
     val memberships: List<FavoriteGroupMemberEntity> = emptyList(),
     val albums: List<AlbumEntity> = emptyList(),
+    val tags: List<FavoriteTagEntity> = emptyList(),
+    val tagGroups: List<FavoriteTagGroupEntity> = emptyList(),
 )

@@ -78,13 +78,18 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 
 /**
- * ⚠️ 这三个字符串是内层 `HorizontalPager` 的 **key**（本文件 `:360` 的
- * `key = { SHELF_TABS[it] }`），改一个字都会清掉那一列保存的滚动位置。
+ * ⚠️ 这四个字符串是内层 `HorizontalPager` 的 **key**（见 `key = { SHELF_TABS[it] }`），
+ * 改一个字都会清掉那一列保存的滚动位置；
+ * **新增列只能追加在末尾**，插在中间会把后面各列的滚动位置一起对错。
  */
-private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存")
+private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存", "标签")
 
 /** 「已缓存」那一列。**从 [SHELF_TABS] 反查**，下标会随 tab 增删漂移，别写死数字。 */
 internal val SHELF_CACHED_TAB: Int = SHELF_TABS.indexOf("已缓存")
+
+private val SHELF_FAVORITES_TAB: Int = SHELF_TABS.indexOf("收藏")
+private val SHELF_HISTORY_TAB: Int = SHELF_TABS.indexOf("浏览记录")
+private val SHELF_TAGS_TAB: Int = SHELF_TABS.indexOf("标签")
 
 /**
  * 待确认的批量操作。
@@ -136,6 +141,8 @@ private data class PendingGroups(val aids: List<Long>, val addFavorites: Boolean
  * - **已缓存**：下完的书，可断网阅读。**下载的任务管理不在这里** ——
  *   排队、开始、暂停、删任务全在底部导航的「下载」tab，两边数据源都不同
  *   （这里是 `observeDone()`，那里是 `observeQueue()`；两边正好互补、不重叠）。
+ * - **标签**：收藏的标签字符串（画师名等），点一下按该词搜索。**不参与**
+ *   搜索 / 多选 / 视图切换 —— 这一列没有作品可筛可选。
  *
  * ## 顶部没有标题
  *
@@ -146,10 +153,12 @@ private data class PendingGroups(val aids: List<Long>, val addFavorites: Boolean
  *
  * ## tab 下面那条才是工具条
  *
- * 三列共用同一个位置，三种形态：平时 / 搜索中 / 多选中（后两者互斥）。
+ * 四列共用同一个位置，三种形态：平时 / 搜索中 / 多选中（后两者互斥）。
  *
  * - 「收藏」：`ListToolbar` 多一个分组筛选 chip，点开带搜索的分组列表。
  * - 「浏览记录」/「已缓存」：只有右边的视图切换 —— 这两列没有可筛的维度。
+ * - 「标签」：**没有工具条** —— 没有作品可筛 / 可选 / 可切视图，计数写在列内
+ *   （`TagShelfTab`）。它也不参与搜索与多选。
  *
  * ⚠️ tab 内容必须包在 `Box(Modifier.weight(1f))` 里。`Column` 给非 weighted 子项的
  * 高度约束是「剩余高度之外的全部」，`fillMaxSize` 的列表会溢出到屏幕外。
@@ -174,9 +183,11 @@ fun ShelfScreen(
     onOpenSeriesDownloads: (Long) -> Unit,
     /** 同步键在未配置 WebDAV 时的出口：设置 → WebDAV 备份。 */
     onOpenWebdavSettings: () -> Unit,
+    /** 「标签」列点一行 = 用这个标签去搜。 */
+    onTagSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 内部三个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
+    // 内部四个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
     // 点 tab、手滑、`visited` 门禁三件事全收在 `TabPager` 里，首页用的是同一套。
     val tabPager = rememberTabPager(SHELF_TABS.size)
 
@@ -200,6 +211,8 @@ fun ShelfScreen(
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val historyTime by viewModel.historyTime.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
+    val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
+    val tagGroups by viewModel.tagGroups.collectAsStateWithLifecycle()
 
     // ---- WebDAV 同步（收藏列的工具栏动作键） ----
     //
@@ -214,6 +227,26 @@ fun ShelfScreen(
     // 这一步什么都没写，离开页面就跟着取消，与设置页的 `checking` 同语义。
     var syncing by remember { mutableStateOf(false) }
     var syncGuideOpen by remember { mutableStateOf(false) }
+
+    // 「收藏」列工具条与「标签」列顶栏共用同一套备份入口：没配置就先弹引导，
+    // 配置好了就探云端 / 上传。两处只是图标位置不同，逻辑必须只有这一份。
+    val syncBusy = syncing || webdavRunning != null
+    val startSync: () -> Unit = {
+        if (!syncBusy) {
+            if (webdavSyncHint(webdavSettings) != null) {
+                syncGuideOpen = true
+            } else {
+                syncScope.launch {
+                    syncing = true
+                    try {
+                        settingsViewModel.startBackup()
+                    } finally {
+                        syncing = false
+                    }
+                }
+            }
+        }
+    }
 
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
     val goHome = LocalGoHome.current
@@ -323,9 +356,11 @@ fun ShelfScreen(
     val visibleIds: Set<Long> = when (tabPager.index) {
         // 收藏那份是「当前分组 + 当前查询」的交集，所以「全选」选的正是当前分组
         // 里筛出来的那些 —— 用户要的「作用仅限当前分组」
-        0 -> favoritesIds
-        1 -> historyIds
-        else -> cachedIds
+        SHELF_FAVORITES_TAB -> favoritesIds
+        SHELF_HISTORY_TAB -> historyIds
+        SHELF_CACHED_TAB -> cachedIds
+        // 「标签」列没有作品可选中
+        else -> emptySet()
     }
     // 已经满足时复用原实例，否则每次组合都产出新 Set，下游白白重组（同 DownloadsViewModel）
     val effectiveSelected = remember(selected, visibleIds) {
@@ -356,9 +391,10 @@ fun ShelfScreen(
     // 当前这一列**有没有内容**。按未经查询过滤的那份算 —— 搜索时整条工具栏换成了
     // `SearchBar`，下面那个分支根本走不到，用哪一份都一样。
     val hasItems = when (tabPager.index) {
-        0 -> favorites.isNotEmpty()
-        1 -> history.isNotEmpty()
-        else -> cached.isNotEmpty()
+        SHELF_FAVORITES_TAB -> favorites.isNotEmpty()
+        SHELF_HISTORY_TAB -> history.isNotEmpty()
+        SHELF_CACHED_TAB -> cached.isNotEmpty()
+        else -> favoriteTags.isNotEmpty()
     }
 
     // 是否正筛着某个具体分组（「全部」「未分组」都不算）。它决定「取消收藏」那枚
@@ -414,7 +450,7 @@ fun ShelfScreen(
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
         // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。
         //
-        // 三列各自三种形态，占的是同一个位置：平时 / 搜索中 / 多选中。
+        // 各列各自三种形态，占的是同一个位置：平时 / 搜索中 / 多选中。
         //
         // **搜索态和多选态互斥** —— 进多选时先关掉搜索，否则「全选」选的是
         // 筛完的那一部分，而用户以为是全部，这笔账说不清。
@@ -458,9 +494,13 @@ fun ShelfScreen(
             //
             // 另外两列没有 chip 可留，空的时候**整条工具栏撤掉** —— 否则会剩一条
             // 48dp + 上下 8dp 的空白横带。
-            else -> if (hasItems || tabPager.index == 0 ||
+            // ⚠️ 「标签」列不摆工具条：它没有作品可筛 / 可选，也没有视图切换；
+            // 那三枚键在这里全是死动作。计数与说明写在列内（`TagShelfTab`）。
+            tabPager.index == SHELF_TAGS_TAB -> Unit
+
+            else -> if (hasItems || tabPager.index == SHELF_FAVORITES_TAB ||
                 // ⚠️ 时间分档正在生效时工具栏必须留着 —— 那枚 chip 是它的**唯一出口**
-                tabPager.index == 1 && historyTime != HistoryTimeFilter.ALL
+                tabPager.index == SHELF_HISTORY_TAB && historyTime != HistoryTimeFilter.ALL
             ) {
                 ListToolbar(
                     viewMode = viewMode,
@@ -470,7 +510,7 @@ fun ShelfScreen(
                     // 同一个控件，点开也都是「一列行 + 行尾对勾」的同一种弹层。
                     filters = when (tabPager.index) {
                         // 高亮只用来标「筛选正在生效」——「全部」是不筛，落地条件，不高亮
-                        0 -> listOf(
+                        SHELF_FAVORITES_TAB -> listOf(
                             ToolbarFilter(
                                 label = currentGroupLabel,
                                 active = filter != GroupFilter.All,
@@ -478,7 +518,7 @@ fun ShelfScreen(
                             ),
                         )
 
-                        1 -> listOf(
+                        SHELF_HISTORY_TAB -> listOf(
                             ToolbarFilter(
                                 label = historyTime.label,
                                 active = historyTime != HistoryTimeFilter.ALL,
@@ -491,26 +531,12 @@ fun ShelfScreen(
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },
                     // 同步键只给「收藏」列；空列表时随其余动作一起撤掉（查 `showActions`）。
-                    action = if (tabPager.index == 0) {
+                    action = if (tabPager.index == SHELF_FAVORITES_TAB) {
                         ToolbarAction(
                             icon = Icons.Filled.CloudSync,
                             contentDescription = "同步收藏到 WebDAV",
-                            busy = syncing || webdavRunning != null,
-                            onClick = {
-                                if (webdavRunning != null || syncing) return@ToolbarAction
-                                if (webdavSyncHint(webdavSettings) != null) {
-                                    syncGuideOpen = true
-                                } else {
-                                    syncScope.launch {
-                                        syncing = true
-                                        try {
-                                            settingsViewModel.startBackup()
-                                        } finally {
-                                            syncing = false
-                                        }
-                                    }
-                                }
-                            },
+                            busy = syncBusy,
+                            onClick = startSync,
                         )
                     } else {
                         null
@@ -540,7 +566,7 @@ fun ShelfScreen(
                     return@HorizontalPager
                 }
                 when (page) {
-                    0 -> ShelfTab(
+                    SHELF_FAVORITES_TAB -> ShelfTab(
                         rows = favoritesShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
@@ -592,7 +618,7 @@ fun ShelfScreen(
                         scrollKey = filter,
                     )
 
-                    1 -> ShelfTab(
+                    SHELF_HISTORY_TAB -> ShelfTab(
                         rows = historyShown,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
@@ -639,7 +665,7 @@ fun ShelfScreen(
                         scrollKey = historyTime,
                     )
 
-                    else -> CachedTab(
+                    SHELF_CACHED_TAB -> CachedTab(
                         groups = cachedGroups,
                         imgDomains = imgDomains,
                         viewMode = viewMode,
@@ -672,6 +698,19 @@ fun ShelfScreen(
                         },
                         onOpenDetail = onOpenDetail,
                     )
+
+                    SHELF_TAGS_TAB -> TagShelfTab(
+                        tags = favoriteTags,
+                        groups = tagGroups,
+                        onSearch = onTagSearch,
+                        onRemove = viewModel::removeFavoriteTag,
+                        onAssign = viewModel::assignTagGroup,
+                        onCreateGroup = viewModel::createTagGroup,
+                        onRenameGroup = viewModel::renameTagGroup,
+                        onDeleteGroup = viewModel::deleteTagGroup,
+                        onBackup = startSync,
+                        backupBusy = syncBusy,
+                    )
                 }
             }
 
@@ -682,12 +721,12 @@ fun ShelfScreen(
             //
             // ⚠️ 一簇全是图标、没有文字，所以**每个动作的范围只由确认框交代** ——
             // 「移出分组」与「取消全部收藏」的差别现在全在对话框里，那几句正文别删。
-            if (selecting) {
+            if (selecting && tabPager.index != SHELF_TAGS_TAB) {
                 val anySelected = effectiveSelected.isNotEmpty()
                 SelectionActionCluster(modifier = Modifier.align(Alignment.BottomEnd)) {
-                    val kind = when {
-                        tabPager.index == 0 -> DeleteKind.UNFAVORITE
-                        tabPager.index == 2 -> DeleteKind.CACHED
+                    val kind = when (tabPager.index) {
+                        SHELF_FAVORITES_TAB -> DeleteKind.UNFAVORITE
+                        SHELF_CACHED_TAB -> DeleteKind.CACHED
                         else -> DeleteKind.HISTORY
                     }
 
@@ -722,7 +761,7 @@ fun ShelfScreen(
 
                     // 「移出分组」只在**选中了具体分组**时才有意义 —— 「全部」是不筛，
                     // 「未分组」里本来就没有可移出的分组，摆一个点了没用的项是假的。
-                    if (tabPager.index == 0 && inGroup) {
+                    if (tabPager.index == SHELF_FAVORITES_TAB && inGroup) {
                         SelectionIconAction(
                             icon = Icons.Outlined.RemoveCircleOutline,
                             contentDescription = "移出分组",
@@ -739,7 +778,7 @@ fun ShelfScreen(
                     // 归组在最下：它是这一簇里**唯一那个「增」的动作**，也是最省力的位置。
                     // 收藏列是「加入分组」（收藏本身不动），另外两列是「加入收藏」——
                     // 那两列的网格视图连行内按钮都没有，这是那里唯一的收藏入口。
-                    if (tabPager.index == 0) {
+                    if (tabPager.index == SHELF_FAVORITES_TAB) {
                         SelectionIconAction(
                             icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                             contentDescription = "加入分组",

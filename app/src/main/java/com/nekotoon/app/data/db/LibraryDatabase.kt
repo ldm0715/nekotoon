@@ -24,8 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HistoryEntity::class,
         DownloadEntity::class,
         SeriesProgressEntity::class,
+        FavoriteTagEntity::class,
+        FavoriteTagGroupEntity::class,
     ],
-    version = 5,
+    version = 7,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -132,6 +134,40 @@ abstract class LibraryDatabase : RoomDatabase() {
                         "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`sid`))",
                 )
+            }
+        }
+
+        /**
+         * v5 → v6：加 `favorite_tags`。新表，不需要搬数据。
+         *
+         * SQL 对照 `6.json` 的 `createSql`，形状要求同上面几条。
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_tags` (" +
+                        "`name` TEXT NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`name`))",
+                )
+            }
+        }
+
+        /**
+         * v6 → v7：标签分组。新表 `favorite_tag_groups` + `favorite_tags.groupId`
+         * （可空，`NULL` = 未分组）。已有标签升级后全部落在未分组，不丢任何一条。
+         *
+         * SQL 对照 `7.json` 的 `createSql`，形状要求同上。
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorite_tag_groups` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("ALTER TABLE `favorite_tags` ADD COLUMN `groupId` INTEGER")
             }
         }
     }

@@ -46,6 +46,10 @@ data class BackupFile(
     val exportedAt: Long,
     val appVersion: String = "",
     val groups: List<BackupGroup> = emptyList(),
+    /** 标签分组。加在标签之前的那一版备份没有这一项，落空表。 */
+    val tagGroups: List<BackupTagGroup> = emptyList(),
+    /** 收藏标签。旧备份没有这一项，落空表。 */
+    val tags: List<BackupTag> = emptyList(),
     val favorites: List<BackupFavorite> = emptyList(),
 )
 
@@ -66,6 +70,33 @@ data class BackupGroup(
     val name: String,
     val createdAt: Long,
     val pinned: Boolean = true,
+)
+
+/**
+ * 一个标签分组。
+ *
+ * ⚠️ 只有名字，没有 id（同 [BackupGroup]）：id 只在本机这一个库里有意义，导入按名字认领。
+ * [createdAt] 只用来保住抽屉顺序。
+ */
+@Serializable
+data class BackupTagGroup(
+    val name: String,
+    val createdAt: Long = 0,
+)
+
+/**
+ * 一个收藏标签。
+ *
+ * ⚠️ 身份就是 [name]，没有 id。[addedAt] 只用来保住列表顺序（书架「标签」列倒序），
+ * 认领按名字 —— 同名的标签不会因为时间不同而变成两条。
+ *
+ * [group] 是**分组名**；`null` = 未分组。引用了备份里没声明的分组名时，导入按未分组处理。
+ */
+@Serializable
+data class BackupTag(
+    val name: String,
+    val addedAt: Long = 0,
+    val group: String? = null,
 )
 
 /**

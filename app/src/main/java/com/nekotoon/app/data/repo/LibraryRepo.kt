@@ -7,6 +7,8 @@ import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.FavoriteGroupEntity
 import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
+import com.nekotoon.app.data.db.FavoriteTagEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.LibraryDao
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.db.SeriesProgressEntity
@@ -191,6 +193,79 @@ class LibraryRepo(
 
     fun observeGroupIdsOf(aid: Long): Flow<List<Long>> = dao.observeGroupIdsOf(aid)
 
+    /** 全局收藏的标签名，按收藏时间倒序。轻量单表查询，理由同 [observeFavoriteIds]。 */
+    fun observeFavoriteTags(): Flow<List<String>> =
+        dao.observeTags().map { rows -> rows.map { it.name } }.distinctUntilChanged()
+
+    /** 带分组归属的标签行。书架「标签」列按它分抽屉。 */
+    fun observeTagRows(): Flow<List<FavoriteTagEntity>> =
+        dao.observeTags().distinctUntilChanged()
+
+    fun observeTagGroups(): Flow<List<FavoriteTagGroupEntity>> = dao.observeTagGroups()
+
+    suspend fun createTagGroup(name: String): Long =
+        dao.insertTagGroup(FavoriteTagGroupEntity(name = name.trim(), createdAt = now()))
+
+    suspend fun renameTagGroup(id: Long, name: String) = dao.renameTagGroup(id, name.trim())
+
+    /** 解散分组：里面的标签退回「未分组」，**不取消收藏**。 */
+    suspend fun deleteTagGroup(id: Long) = dao.deleteTagGroup(id)
+
+    /** 把标签移进 [groupId]；`null` = 移回未分组。 */
+    suspend fun setTagGroup(name: String, groupId: Long?) = dao.setTagGroup(name, groupId)
+
+    /**
+     * 详情页「收藏标签」弹层保存时一并归组：[groupByTag] 是**标签名 → 分组名**
+     * （`null` = 未分组）。分组名里出现本地没有的，当场新建。
+     *
+     * 只处理传入的标签 —— 弹层之外的标签的归属不动。
+     */
+    suspend fun applyTagGroups(groupByTag: Map<String, String?>) {
+        if (groupByTag.isEmpty()) return
+
+        val idByName = LinkedHashMap<String, Long>()
+        dao.allTagGroupsOnce()
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { idByName.putIfAbsent(it.name, it.id) }
+
+        groupByTag.values.filterNotNull().distinct()
+            .filterNot { it in idByName }
+            .forEach { name ->
+                idByName[name] = dao.insertTagGroup(
+                    FavoriteTagGroupEntity(name = name, createdAt = now()),
+                )
+            }
+
+        groupByTag.forEach { (tag, groupName) ->
+            dao.setTagGroup(tag, groupName?.let { idByName[it] })
+        }
+    }
+
+    /**
+     * 保存「这本作品标签里的哪些处于已收藏状态」。
+     *
+     * [favorited] 传弹层打开时的预勾选集合 —— 增删按**相对它的差值**算，
+     * 理由见 [tagSelectionChange]。候选范围之外的标签不受影响。
+     */
+    suspend fun setFavoriteTags(
+        candidates: List<String>,
+        favorited: Set<String>,
+        selected: Set<String>,
+    ) {
+        val change = tagSelectionChange(candidates, favorited, selected)
+        if (change.isEmpty) return
+        val at = now()
+        dao.applyTagSelection(
+            add = change.add.map { FavoriteTagEntity(name = it, addedAt = at) },
+            remove = change.remove,
+        )
+    }
+
+    suspend fun removeFavoriteTag(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isNotEmpty()) dao.deleteTag(trimmed)
+    }
+
     /**
      * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
      * 不可逆，调用方必须先做二次确认。
@@ -354,6 +429,9 @@ class LibraryRepo(
             newGroups = plan.newGroups,
             newFavorites = plan.newFavorites,
             newAlbums = plan.newAlbums,
+            newTags = plan.newTags,
+            newTagGroups = plan.newTagGroups,
+            tagGroupByTag = plan.tagGroupByTag,
             membershipsByGroup = plan.membershipsByGroup,
         )
         return plan.counts

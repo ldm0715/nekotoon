@@ -5,12 +5,16 @@ import com.nekotoon.app.data.backup.BackupAlbum
 import com.nekotoon.app.data.backup.BackupFavorite
 import com.nekotoon.app.data.backup.BackupFile
 import com.nekotoon.app.data.backup.BackupGroup
+import com.nekotoon.app.data.backup.BackupTag
+import com.nekotoon.app.data.backup.BackupTagGroup
 import com.nekotoon.app.data.backup.SUPPORTED_VERSION
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.FavoriteEntity
 import com.nekotoon.app.data.db.FavoriteGroupEntity
 import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
+import com.nekotoon.app.data.db.FavoriteTagEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,13 +62,20 @@ class BackupMergeTest {
     private fun remoteFile(
         groups: List<BackupGroup> = emptyList(),
         favorites: List<BackupFavorite> = emptyList(),
+        tags: List<BackupTag> = emptyList(),
+        tagGroups: List<BackupTagGroup> = emptyList(),
     ) = BackupFile(
         format = BACKUP_FORMAT,
         version = SUPPORTED_VERSION,
         exportedAt = 1,
         groups = groups,
+        tagGroups = tagGroups,
+        tags = tags,
         favorites = favorites,
     )
+
+    private fun tag(name: String, addedAt: Long = 1_000L, groupId: Long? = null) =
+        FavoriteTagEntity(name = name, addedAt = addedAt, groupId = groupId)
 
     private val empty = BackupSnapshot()
 
@@ -311,6 +322,179 @@ class BackupMergeTest {
         assertTrue("第二遍不该再写任何东西", second.isEmpty)
         assertEquals(1, second.counts.existingFavorites)
         assertEquals(1, second.counts.reusedGroups)
+    }
+
+    // ---------------- 收藏标签 ----------------
+
+    @Test
+    fun `标签按收藏时间倒序导出`() {
+        val snapshot = BackupSnapshot(
+            tags = listOf(tag("旧", addedAt = 100), tag("新", addedAt = 300), tag("中", addedAt = 200)),
+        )
+        val file = buildBackupFile(snapshot, exportedAt = 0, appVersion = "")
+        assertEquals(listOf("新", "中", "旧"), file.tags.map { it.name })
+        assertEquals(listOf(300L, 200L, 100L), file.tags.map { it.addedAt })
+    }
+
+    @Test
+    fun `空库导入全部标签并计数`() {
+        val remote = remoteFile(tags = listOf(BackupTag("画师甲", 100), BackupTag("画师乙", 200)))
+        val plan = planMerge(empty, remote, now)
+        assertEquals(listOf("画师甲", "画师乙"), plan.newTags.map { it.name })
+        assertEquals(2, plan.counts.newTags)
+        assertEquals(0, plan.counts.existingTags)
+        // 备份里的时间原样保留，列表顺序才是用户在另一台设备上看到的顺序
+        assertEquals(listOf(100L, 200L), plan.newTags.map { it.addedAt })
+    }
+
+    @Test
+    fun `本地已有的标签不重复导入`() {
+        val snapshot = BackupSnapshot(tags = listOf(tag("画师甲", addedAt = 1)))
+        val remote = remoteFile(tags = listOf(BackupTag("画师甲", 999), BackupTag("画师乙", 200)))
+        val plan = planMerge(snapshot, remote, now)
+        assertEquals(listOf("画师乙"), plan.newTags.map { it.name })
+        assertEquals(1, plan.counts.newTags)
+        assertEquals(1, plan.counts.existingTags)
+    }
+
+    @Test
+    fun `备份里重复或空白的标签只留一条`() {
+        val remote = remoteFile(
+            tags = listOf(
+                BackupTag("画师甲", 100),
+                BackupTag(" 画师甲 ", 200),
+                BackupTag("   ", 300),
+                BackupTag("", 400),
+            ),
+        )
+        val plan = planMerge(empty, remote, now)
+        assertEquals(listOf("画师甲"), plan.newTags.map { it.name })
+        assertEquals(1, plan.counts.newTags)
+    }
+
+    @Test
+    fun `把标签计划应用之后再算一次 就什么都不用做了`() {
+        val remote = remoteFile(tags = listOf(BackupTag("画师甲", 100)))
+        val first = planMerge(empty, remote, now)
+        val second = planMerge(BackupSnapshot(tags = first.newTags), remote, now)
+        assertTrue("第二遍不该再写标签", second.newTags.isEmpty())
+        assertTrue(second.isEmpty)
+        assertEquals(1, second.counts.existingTags)
+    }
+
+    @Test
+    fun `只多出标签时覆盖也会丢东西`() {
+        val cloud = remoteFile(tags = listOf(BackupTag("画师甲", 1), BackupTag("画师甲", 2), BackupTag("画师乙", 3)))
+        val diff = diffBackup(remoteFile(), cloud)
+        // 重复的标签只算一次
+        assertEquals(2, diff.cloudOnlyTags)
+        assertTrue(diff.losesAnything)
+    }
+
+    // ---------------- 标签分组 ----------------
+
+    @Test
+    fun `导出时标签带上分组名`() {
+        val snapshot = BackupSnapshot(
+            tagGroups = listOf(FavoriteTagGroupEntity(id = 1, name = "画师", createdAt = 10)),
+            tags = listOf(tag("甲", addedAt = 1, groupId = 1), tag("乙", addedAt = 2)),
+        )
+        val file = buildBackupFile(snapshot, exportedAt = 0, appVersion = "")
+        assertEquals(listOf(BackupTagGroup(name = "画师", createdAt = 10)), file.tagGroups)
+        // 导出按 addedAt 倒序：乙(2) 在前、甲(1) 在后
+        assertEquals(listOf(null, "画师"), file.tags.map { it.group })
+    }
+
+    @Test
+    fun `空库导入标签分组并把新标签归进去`() {
+        val remote = remoteFile(
+            tagGroups = listOf(BackupTagGroup("画师", 10)),
+            tags = listOf(BackupTag("甲", 1, group = "画师"), BackupTag("乙", 2)),
+        )
+        val plan = planMerge(empty, remote, now)
+        assertEquals(listOf("画师"), plan.newTagGroups.map { it.name })
+        assertEquals(mapOf("甲" to "画师"), plan.tagGroupByTag)
+        assertEquals(1, plan.counts.newTagGroups)
+        assertEquals(0, plan.counts.reusedTagGroups)
+    }
+
+    @Test
+    fun `本地同名分组直接复用`() {
+        val snapshot = BackupSnapshot(
+            tagGroups = listOf(FavoriteTagGroupEntity(id = 1, name = "画师", createdAt = 10)),
+        )
+        val remote = remoteFile(
+            tagGroups = listOf(BackupTagGroup("画师", 999)),
+            tags = listOf(BackupTag("甲", 1, group = "画师")),
+        )
+        val plan = planMerge(snapshot, remote, now)
+        assertTrue(plan.newTagGroups.isEmpty())
+        assertEquals(1, plan.counts.reusedTagGroups)
+        assertEquals(mapOf("甲" to "画师"), plan.tagGroupByTag)
+    }
+
+    @Test
+    fun `本地已有的标签不被备份改分组`() {
+        // 用户在这台机器上整理过的归属优先，恢复旧备份不该把它挪回去
+        val snapshot = BackupSnapshot(tags = listOf(tag("甲", groupId = null)))
+        val remote = remoteFile(
+            tagGroups = listOf(BackupTagGroup("画师", 10)),
+            tags = listOf(BackupTag("甲", 1, group = "画师")),
+        )
+        val plan = planMerge(snapshot, remote, now)
+        assertTrue(plan.newTags.isEmpty())
+        assertTrue(plan.tagGroupByTag.isEmpty())
+    }
+
+    @Test
+    fun `引用没声明的分组名时标签按未分组导入`() {
+        val remote = remoteFile(
+            tags = listOf(BackupTag("甲", 1, group = "查无此组")),
+        )
+        val plan = planMerge(empty, remote, now)
+        assertEquals(1, plan.counts.newTags)
+        assertTrue(plan.tagGroupByTag.isEmpty())
+    }
+
+    @Test
+    fun `备份里的合成名不会变成用户分组`() {
+        val remote = remoteFile(
+            tagGroups = listOf(BackupTagGroup(UNGROUPED_GROUP_NAME, 1), BackupTagGroup("画师", 2)),
+        )
+        val plan = planMerge(empty, remote, now)
+        assertEquals(listOf("画师"), plan.newTagGroups.map { it.name })
+    }
+
+    @Test
+    fun `把标签分组计划应用之后再算一次 就什么都不用做了`() {
+        val remote = remoteFile(
+            tagGroups = listOf(BackupTagGroup("画师", 10)),
+            tags = listOf(BackupTag("甲", 1, group = "画师")),
+        )
+        val first = planMerge(empty, remote, now)
+        // 模拟 DAO 落库：分组拿到 id，标签按名字回填 groupId
+        val applied = BackupSnapshot(
+            tagGroups = listOf(FavoriteTagGroupEntity(id = 1, name = "画师", createdAt = 10)),
+            tags = first.newTags.map { it.copy(groupId = 1) },
+        )
+        val second = planMerge(applied, remote, now)
+        assertTrue(second.isEmpty)
+        assertEquals(1, second.counts.existingTags)
+        assertEquals(1, second.counts.reusedTagGroups)
+    }
+
+    @Test
+    fun `云端多出来的标签分组会算进覆盖差值`() {
+        val cloud = remoteFile(
+            tagGroups = listOf(
+                BackupTagGroup("画师", 1),
+                BackupTagGroup("画师", 2),
+                BackupTagGroup("风格", 3),
+            ),
+        )
+        val diff = diffBackup(remoteFile(), cloud)
+        assertEquals(2, diff.cloudOnlyTagGroups)
+        assertTrue(diff.losesAnything)
     }
 
     // ---------------- 备份前「云端 vs 本地」的对比 ----------------

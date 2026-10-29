@@ -259,7 +259,9 @@ class BackupRepo(
             is BackupParse.Bad -> throw WebdavException(decoded.reason)
         }
         if (parsed.favorites.size != expected.favorites.size ||
-            parsed.groups.size != expected.groups.size
+            parsed.groups.size != expected.groups.size ||
+            parsed.tags.size != expected.tags.size ||
+            parsed.tagGroups.size != expected.tagGroups.size
         ) {
             throw WebdavException(writeNotVerifiedMessage(fetched.contentEncoding))
         }
@@ -273,6 +275,7 @@ class BackupRepo(
                     okAt = now(),
                     favorites = file.favorites.size,
                     groups = file.groups.size,
+                    tags = file.tags.size,
                     // 这次成功了，上一次那条失败提示就该消失 —— 留着它界面会一直红着
                     error = null,
                     errorAt = 0,

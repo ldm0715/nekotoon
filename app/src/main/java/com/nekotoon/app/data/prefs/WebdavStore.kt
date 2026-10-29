@@ -96,6 +96,7 @@ data class BackupStamp(
     val okAt: Long = 0,
     val favorites: Int = 0,
     val groups: Int = 0,
+    val tags: Int = 0,
     /** 上一次**失败**的原因（可直接显示）。`null` = 最近一次是成功的。 */
     val error: String? = null,
     val errorAt: Long = 0,

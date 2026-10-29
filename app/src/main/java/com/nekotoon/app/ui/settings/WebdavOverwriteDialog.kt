@@ -72,8 +72,12 @@ internal fun BackupOverwriteDialog(
                     note = null,
                     favorites = preview.local.favorites.size,
                     groups = preview.local.groups.size,
+                    tags = preview.local.tags.size,
+                    tagGroups = preview.local.tagGroups.size,
                     lostFavorites = 0,
                     lostGroups = 0,
+                    lostTags = 0,
+                    lostTagGroups = 0,
                 )
 
                 OverwriteArrow()
@@ -85,8 +89,12 @@ internal fun BackupOverwriteDialog(
                     note = "${formatClock(cloud.exportedAt)} 写入",
                     favorites = cloud.favorites.size,
                     groups = cloud.groups.size,
+                    tags = cloud.tags.size,
+                    tagGroups = cloud.tagGroups.size,
                     lostFavorites = diff.cloudOnlyFavorites,
                     lostGroups = diff.cloudOnlyGroups,
+                    lostTags = diff.cloudOnlyTags,
+                    lostTagGroups = diff.cloudOnlyTagGroups,
                 )
 
                 Text(
@@ -95,10 +103,10 @@ internal fun BackupOverwriteDialog(
                         "云端有 ${cloudOnlyLabel(diff)}不在本机，覆盖后今天这份就没有它们了。" +
                             "其他日期的备份不受影响。"
                     } else {
-                        // ⚠️ **只能说比对过的这两项。** 云端那份**会被覆盖掉**，这一点
+                        // ⚠️ **只能说比对过的这几项。** 云端那份**会被覆盖掉**，这一点
                         // 不会因为它比本机少而变化；而且收藏的元数据快照、addedAt 这些
                         // 都没进比对 —— 写「不会丢东西」是把没验过的事说成验过了。
-                        "云端那份的收藏与分组，本机都有。"
+                        "云端那份的收藏、分组、标签与标签分组，本机都有。"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (diff.losesAnything) {
@@ -123,7 +131,7 @@ internal fun BackupOverwriteDialog(
  * 底取 `cardContainer`，与对话框自己的容器色（M3 的 `surfaceContainerHigh`）差一档明度 ——
  * 这就是本项目里「卡在页面上」的层次手法，零阴影。
  *
- * @param lostFavorites / [lostGroups] 这一边**多出来**的量，`0` = 不画。
+ * @param lostFavorites / [lostGroups] / [lostTags] / [lostTagGroups] 这一边**多出来**的量，`0` = 不画。
  *   只给云端那一边传：用户要判断的是「云端有没有本机缺的东西」。
  */
 @Composable
@@ -132,8 +140,12 @@ private fun SnapshotCard(
     note: String?,
     favorites: Int,
     groups: Int,
+    tags: Int,
+    tagGroups: Int,
     lostFavorites: Int,
     lostGroups: Int,
+    lostTags: Int,
+    lostTagGroups: Int,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -163,6 +175,8 @@ private fun SnapshotCard(
             }
             SnapshotLine(label = "收藏", value = favorites, unit = "本", lost = lostFavorites)
             SnapshotLine(label = "分组", value = groups, unit = "个", lost = lostGroups)
+            SnapshotLine(label = "标签", value = tags, unit = "个", lost = lostTags)
+            SnapshotLine(label = "标签分组", value = tagGroups, unit = "个", lost = lostTagGroups)
         }
     }
 }

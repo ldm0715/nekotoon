@@ -268,6 +268,11 @@ class WebdavFormatTest {
         // 只列真的少了的那几项：少的是收藏就别提分组，否则用户会去数一个根本没丢的东西
         assertEquals("32 本收藏", cloudOnlyLabel(BackupDiff(cloudOnlyFavorites = 32)))
         assertEquals("1 个分组", cloudOnlyLabel(BackupDiff(cloudOnlyGroups = 1)))
+        assertEquals("3 个标签", cloudOnlyLabel(BackupDiff(cloudOnlyTags = 3)))
         assertEquals("32 本收藏、1 个分组", cloudOnlyLabel(BackupDiff(32, 1)))
+        assertEquals(
+            "32 本收藏、1 个分组、3 个标签",
+            cloudOnlyLabel(BackupDiff(32, 1, 3)),
+        )
     }
 }

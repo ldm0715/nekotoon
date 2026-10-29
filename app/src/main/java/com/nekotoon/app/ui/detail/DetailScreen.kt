@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.IconButtonSurface
+import com.nekotoon.app.ui.shelf.TagGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -162,6 +164,9 @@ fun DetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
+    var tagSelecting by remember { mutableStateOf(false) }
+    var selectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var tagGroupSheetOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var titleDialogOpen by remember { mutableStateOf(false) }
     var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
@@ -170,6 +175,12 @@ fun DetailScreen(
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
     val context = LocalContext.current
+
+    // 标签选择态是页面内的临时状态：返回键只退出选择，不离开详情页
+    BackHandler(enabled = tagSelecting) {
+        tagGroupSheetOpen = false
+        tagSelecting = false
+    }
 
     /**
      * 把一段文本写进剪贴板并给出反馈。分享面板的每一行都走这里。
@@ -315,6 +326,32 @@ fun DetailScreen(
                 ),
                 onRead = onRead,
                 onTagClick = onTagClick,
+                onManageTags = {
+                    state.detail?.let { detail ->
+                        // 进来时先勾上这本已经收藏的标签；取消勾选 = 取消收藏（全局）
+                        selectedTags = detail.tags.filter { it in state.favoriteTags.keys }.toSet()
+                        tagSelecting = true
+                    }
+                },
+                selectingTags = tagSelecting,
+                selectedTags = selectedTags,
+                onTagToggle = { tag ->
+                    selectedTags = if (tag in selectedTags) {
+                        selectedTags - tag
+                    } else {
+                        selectedTags + tag
+                    }
+                },
+                onCancelTagSelection = { tagSelecting = false },
+                onConfirmTagSelection = {
+                    if (selectedTags.isEmpty()) {
+                        // 一个都没勾：把这一本上的标签全部取消收藏，不需要选分组
+                        viewModel.setFavoriteTags(emptySet(), emptyMap())
+                        tagSelecting = false
+                    } else {
+                        tagGroupSheetOpen = true
+                    }
+                },
                 onAlbumClick = onAlbumClick,
                 onUploaderClick = onUploaderClick,
                 // 隐蔽 / 不出图档里标题是「作品 #id」，看全与拿去搜都没有意义，长按不响应。
@@ -374,6 +411,38 @@ fun DetailScreen(
                 groupPickerOpen = false
             },
         )
+    }
+
+    if (tagGroupSheetOpen) {
+        state.detail?.let {
+            val groups = state.tagGroups
+            // 选中的标签若本来就同属一个分组，预选它；混合 / 未收藏 / 未分组则落在「未分组」
+            val initialGroupId = selectedTags
+                .map { name -> state.favoriteTags[name] }
+                .distinct()
+                .singleOrNull()
+                ?.takeIf { id -> groups.any { g -> g.id == id } }
+
+            TagGroupPickerSheet(
+                title = "移入分组",
+                hint = "选中的 ${selectedTags.size} 个标签会一起进这个分组。",
+                initialGroupId = initialGroupId,
+                groups = groups,
+                ungroupedCount = state.favoriteTags.values.count { it == null },
+                countOf = { id -> state.favoriteTags.values.count { it == id } },
+                onDismiss = { tagGroupSheetOpen = false },
+                onConfirm = { groupId, newGroupName ->
+                    val groupName = newGroupName
+                        ?: groups.firstOrNull { it.id == groupId }?.name
+                    viewModel.setFavoriteTags(
+                        selected = selectedTags,
+                        groupByTag = selectedTags.associateWith { groupName },
+                    )
+                    tagGroupSheetOpen = false
+                    tagSelecting = false
+                },
+            )
+        }
     }
 
     // 分享面板。条目在组合期按当前作品算好 —— 隐蔽模式下标题已经被遮过（见 `shareItems`），
@@ -457,6 +526,12 @@ private fun DetailContent(
     recommends: List<RecommendSectionData>,
     onRead: (aid: Long, startPage: Int?, sid: Long?) -> Unit,
     onTagClick: (String) -> Unit,
+    onManageTags: () -> Unit,
+    selectingTags: Boolean,
+    selectedTags: Set<String>,
+    onTagToggle: (String) -> Unit,
+    onCancelTagSelection: () -> Unit,
+    onConfirmTagSelection: () -> Unit,
     onAlbumClick: (AlbumBrief) -> Unit,
     onUploaderClick: (uid: Long, name: String) -> Unit,
     /** 长按标题。`null` = 不响应（隐蔽 / 不出图档）。 */
@@ -625,7 +700,13 @@ private fun DetailContent(
                     TagBlock(
                         tags = detail.tags,
                         onTagClick = onTagClick,
+                        onManageTags = onManageTags,
                         collapsible = false,
+                        selecting = selectingTags,
+                        selectedTags = selectedTags,
+                        onTagToggle = onTagToggle,
+                        onCancelSelecting = onCancelTagSelection,
+                        onConfirmSelecting = onConfirmTagSelection,
                     )
                 }
             }
@@ -665,7 +746,13 @@ private fun DetailContent(
             TagBlock(
                 tags = detail.tags,
                 onTagClick = onTagClick,
+                onManageTags = onManageTags,
                 modifier = Modifier.padding(horizontal = Spacing.lg),
+                selecting = selectingTags,
+                selectedTags = selectedTags,
+                onTagToggle = onTagToggle,
+                onCancelSelecting = onCancelTagSelection,
+                onConfirmSelecting = onConfirmTagSelection,
             )
         }
 

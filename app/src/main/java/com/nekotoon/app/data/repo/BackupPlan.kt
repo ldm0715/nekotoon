@@ -6,10 +6,14 @@ import com.nekotoon.app.data.backup.BackupAlbum
 import com.nekotoon.app.data.backup.BackupFavorite
 import com.nekotoon.app.data.backup.BackupFile
 import com.nekotoon.app.data.backup.BackupGroup
+import com.nekotoon.app.data.backup.BackupTag
+import com.nekotoon.app.data.backup.BackupTagGroup
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.FavoriteEntity
 import com.nekotoon.app.data.db.FavoriteGroupEntity
+import com.nekotoon.app.data.db.FavoriteTagEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 
 /** 这次恢复到底改了什么。**不含任何「删了多少」** —— 合并不删东西。 */
 data class ImportCounts(
@@ -17,6 +21,10 @@ data class ImportCounts(
     val existingFavorites: Int = 0,
     val newGroups: Int = 0,
     val reusedGroups: Int = 0,
+    val newTags: Int = 0,
+    val existingTags: Int = 0,
+    val newTagGroups: Int = 0,
+    val reusedTagGroups: Int = 0,
 )
 
 /** 一次合并要写的全部东西。由 [planMerge] 算出来，交给 `LibraryDao.mergeBackup` 落库。 */
@@ -25,12 +33,17 @@ data class MergePlan(
     val newGroups: List<FavoriteGroupEntity>,
     val newFavorites: List<FavoriteEntity>,
     val newAlbums: List<AlbumEntity>,
+    val newTags: List<FavoriteTagEntity>,
+    val newTagGroups: List<FavoriteTagGroupEntity>,
+    /** 分组名 → 要归进去的标签名。只含**新导入**的标签（本地已有的分组归属不被覆盖）。 */
+    val tagGroupByTag: Map<String, String>,
     /** 分组名 → 要加进去的 aids。 */
     val membershipsByGroup: Map<String, List<Long>>,
     val counts: ImportCounts,
 ) {
     val isEmpty: Boolean
-        get() = newGroups.isEmpty() && newFavorites.isEmpty() && membershipsByGroup.isEmpty()
+        get() = newGroups.isEmpty() && newFavorites.isEmpty() && newTags.isEmpty() &&
+            newTagGroups.isEmpty() && tagGroupByTag.isEmpty() && membershipsByGroup.isEmpty()
 }
 
 /**
@@ -53,6 +66,7 @@ fun buildBackupFile(
     val favoriteAids = snapshot.favorites.mapTo(HashSet()) { it.aid }
     val albumsByAid = snapshot.albums.associateBy { it.aid }
     val groupNamesById = snapshot.groups.associate { it.id to it.name }
+    val tagGroupsById = snapshot.tagGroups.associateBy { it.id }
 
     val namesByAid = HashMap<Long, LinkedHashSet<String>>()
     snapshot.memberships.forEach { member ->
@@ -69,6 +83,18 @@ fun buildBackupFile(
         groups = snapshot.groups
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
             .map { BackupGroup(name = it.name, createdAt = it.createdAt, pinned = it.pinned) },
+        tagGroups = snapshot.tagGroups
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .map { BackupTagGroup(name = it.name, createdAt = it.createdAt) },
+        tags = snapshot.tags
+            .sortedWith(compareByDescending<FavoriteTagEntity> { it.addedAt }.thenBy { it.name })
+            .map { tag ->
+                BackupTag(
+                    name = tag.name,
+                    addedAt = tag.addedAt,
+                    group = tagGroupsById[tag.groupId]?.name,
+                )
+            },
         favorites = snapshot.favorites
             .sortedByDescending { it.addedAt }
             .map { favorite ->
@@ -107,27 +133,37 @@ data class BackupDiff(
     val cloudOnlyFavorites: Int = 0,
     /** 同上，分组。 */
     val cloudOnlyGroups: Int = 0,
+    /** 同上，标签（按名字比）。 */
+    val cloudOnlyTags: Int = 0,
+    /** 同上，标签分组（按名字比）。 */
+    val cloudOnlyTagGroups: Int = 0,
 ) {
     /**
-     * 云端那份有没有本机缺的收藏 / 分组。
+     * 云端那份有没有本机缺的收藏 / 分组 / 标签。
      *
      * ⚠️ **不是「覆盖安不安全」**：云端那份**一定会被覆盖掉**，这一点跟本属性无关；
-     * 而且这里只比了收藏的 aid 与分组名，元数据快照、`addedAt` 那些没进比对。
-     * 它回答的只是「云端有而本机没有的，是不是空的」——`false` 时界面照旧要写明
-     * 覆盖这个动作本身。
+     * 而且这里只比了收藏的 aid、分组名、标签名与标签分组名，元数据快照、`addedAt`
+     * 那些没进比对。它回答的只是「云端有而本机没有的，是不是空的」——`false` 时界面
+     * 照旧要写明覆盖这个动作本身。
      */
     val losesAnything: Boolean
-        get() = cloudOnlyFavorites > 0 || cloudOnlyGroups > 0
+        get() = cloudOnlyFavorites > 0 || cloudOnlyGroups > 0 ||
+            cloudOnlyTags > 0 || cloudOnlyTagGroups > 0
 }
 
 /** [local] 是本次要写上去的内容，[cloud] 是服务器上今天那份（将被覆盖）。 */
 fun diffBackup(local: BackupFile, cloud: BackupFile): BackupDiff {
     val localAids = local.favorites.mapTo(HashSet()) { it.aid }
     val localGroups = local.groups.mapTo(HashSet()) { it.name }
+    val localTags = normalizeTagNames(local.tags.map { it.name }).toHashSet()
+    val localTagGroups = normalizeTagGroupNames(local.tagGroups.map { it.name }).toHashSet()
     return BackupDiff(
         // 先去重再比：备份文件理论上不会重复，但手改过的那份会 —— 数量得说真话
         cloudOnlyFavorites = cloud.favorites.map { it.aid }.distinct().count { it !in localAids },
         cloudOnlyGroups = cloud.groups.map { it.name }.distinct().count { it !in localGroups },
+        cloudOnlyTags = normalizeTagNames(cloud.tags.map { it.name }).count { it !in localTags },
+        cloudOnlyTagGroups = normalizeTagGroupNames(cloud.tagGroups.map { it.name })
+            .count { it !in localTagGroups },
     )
 }
 
@@ -165,6 +201,7 @@ fun diffBackup(local: BackupFile, cloud: BackupFile): BackupDiff {
 fun planMerge(snapshot: BackupSnapshot, remote: BackupFile, at: Long): MergePlan {
     val localFavoriteAids = snapshot.favorites.mapTo(HashSet()) { it.aid }
     val localAlbumAids = snapshot.albums.mapTo(HashSet()) { it.aid }
+    val localTags = snapshot.tags.mapTo(HashSet()) { it.name }
 
     val localGroupIds = LinkedHashMap<String, Long>()
     snapshot.groups
@@ -236,16 +273,62 @@ fun planMerge(snapshot: BackupSnapshot, remote: BackupFile, at: Long): MergePlan
         }
     }
 
+    // 标签按名字认领：本地已有的原样不动（标签没有可被覆盖的属性），缺的才补。
+    // 同理，**本地已有标签的分组归属也不被备份覆盖** —— 那是用户在这台机器上整理过的。
+    val localTagGroupNames = LinkedHashMap<String, Long>()
+    snapshot.tagGroups
+        .sortedWith(compareBy({ it.createdAt }, { it.id }))
+        .forEach { localTagGroupNames.putIfAbsent(it.name, it.id) }
+
+    val remoteTagGroups = LinkedHashMap<String, BackupTagGroup>()
+    remote.tagGroups.sortedBy { it.createdAt }.forEach { group ->
+        val name = group.name.trim()
+        if (name.isEmpty()) return@forEach
+        // 「未分组」是合成抽屉，不在表里；备份里出现只可能是手改过的文件
+        if (name == UNGROUPED_GROUP_NAME || name == ALL_GROUP_NAME) return@forEach
+        remoteTagGroups.putIfAbsent(name, group)
+    }
+    val newTagGroups = remoteTagGroups.keys
+        .filterNot { it in localTagGroupNames }
+        .map { FavoriteTagGroupEntity(name = it, createdAt = remoteTagGroups.getValue(it).createdAt) }
+    val knownTagGroupNames = localTagGroupNames.keys + newTagGroups.map { it.name }
+
+    val remoteTagNames = normalizeTagNames(remote.tags.map { it.name })
+    // 同名的取最早出现的那条（排序后 `putIfAbsent` 留下的是最大的 `addedAt` 与更新的分组）
+    val tagTimeByName = LinkedHashMap<String, Long>()
+    val tagGroupByName = LinkedHashMap<String, String>()
+    remote.tags.sortedByDescending { it.addedAt }.forEach { tag ->
+        val name = tag.name.trim()
+        tagTimeByName.putIfAbsent(name, tag.addedAt)
+        val group = tag.group?.trim()?.takeIf { it.isNotEmpty() && it in knownTagGroupNames }
+        if (group != null) tagGroupByName.putIfAbsent(name, group)
+    }
+    val tagGroupByTag = LinkedHashMap<String, String>()
+    val newTags = remoteTagNames
+        .filterNot { it in localTags }
+        .map { name ->
+            tagGroupByName[name]?.let { tagGroupByTag[name] = it }
+            FavoriteTagEntity(name = name, addedAt = tagTimeByName[name] ?: 0)
+        }
+    val existingTags = remoteTagNames.count { it in localTags }
+
     return MergePlan(
         newGroups = newGroups,
         newFavorites = newFavorites,
         newAlbums = newAlbums,
+        newTags = newTags,
+        newTagGroups = newTagGroups,
+        tagGroupByTag = tagGroupByTag,
         membershipsByGroup = memberships.mapValues { (_, aids) -> aids.distinct() },
         counts = ImportCounts(
             newFavorites = newFavorites.size,
             existingFavorites = existingFavorites,
             newGroups = newGroups.size,
             reusedGroups = reusedGroups,
+            newTags = newTags.size,
+            existingTags = existingTags,
+            newTagGroups = newTagGroups.size,
+            reusedTagGroups = remoteTagGroups.size - newTagGroups.size,
         ),
     )
 }

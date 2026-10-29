@@ -1,26 +1,18 @@
 package com.nekotoon.app.ui.detail
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,27 +21,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
+import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionTitle
+import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.takeOff
-import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.glassSolidBorder
-import com.nekotoon.app.ui.theme.glassSolidColor
 import kotlin.math.min
 
 /** 折叠时最多显示几行。 */
@@ -59,12 +44,12 @@ private const val TAG_LINES = 2
  * 详情页的标签区块：标题 + 最多 [TAG_LINES] 行胶囊 + 「展开」。
  *
  * ```
- * 标签                                     展开
+ * 标签                          [🔖]  展开
  * [榎本ひでひら] [全彩] [FullColor]
  * [空気系☆漢化] [中文] [巨乳] [短篇]
  * ```
  *
- * 点任一胶囊 = 用这个词去搜。
+ * 点任一胶囊 = 用这个词去搜；右侧图标键进入收藏 / 选择态。
  *
  * ## 尺寸与行距：为什么是 32dp 胶囊 + 4dp 行距
  *
@@ -97,12 +82,14 @@ private const val TAG_LINES = 2
  * 每行末尾的剩余空间填不平 —— 标签宽度不一，这是贪心换行的性质，不是 bug。
  *
  * @param onTagClick 点标签。调用方负责导航 —— 这个组件不碰 `NavController`。
+ * @param onManageTags 进入收藏 / 选择态（右侧图标键）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TagBlock(
     tags: List<String>,
     onTagClick: (String) -> Unit,
+    onManageTags: () -> Unit,
     modifier: Modifier = Modifier,
     /**
      * 折叠到 [TAG_LINES] 行 + 给「展开」。
@@ -111,6 +98,12 @@ fun TagBlock(
      * 再叠一个「展开」就是两套「看更多」的机制，而且滑到底还剩几条根本看不出来。
      */
     collapsible: Boolean = true,
+    /** 选择态：全部展开、只响应勾选，标题行换成 [取消] [确认]。 */
+    selecting: Boolean = false,
+    selectedTags: Set<String> = emptySet(),
+    onTagToggle: (String) -> Unit = {},
+    onCancelSelecting: () -> Unit = {},
+    onConfirmSelecting: () -> Unit = {},
 ) {
     // 空数组整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则
     if (tags.isEmpty()) return
@@ -180,8 +173,13 @@ fun TagBlock(
                 }
             }
 
-            // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块
-            val visible = if (!collapsible || expanded) tags else tags.take(maxOf(shown, 1))
+            // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块。
+            // 选择态下不分页：要勾哪颗都得看得见。
+            val visible = if (selecting || !collapsible || expanded) {
+                tags
+            } else {
+                tags.take(maxOf(shown, 1))
+            }
             val hidden = tags.size - visible.size
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -190,14 +188,39 @@ fun TagBlock(
                     text = "标签",
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
-                    if (collapsible && hasOverflow) {
-                        PillButton(
-                            text = if (expanded) "收起" else "展开",
-                            icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            onClick = { expanded = !expanded },
-                            height = Sizes.ChipSmall,
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selecting) {
+                            // 选择态：收起「收藏标签」与「展开」，只留这两个小动作
+                            PillButton(
+                                text = "取消",
+                                onClick = onCancelSelecting,
+                                height = Sizes.ChipSmall,
+                            )
+                            PillButton(
+                                text = "确认",
+                                onClick = onConfirmSelecting,
+                                height = Sizes.ChipSmall,
+                            )
+                        } else {
+                            // 小图标键，不跟标签抢视觉重心；展开仍是文字胶囊（它带方向箭头）
+                            IconButtonSurface(
+                                icon = Icons.Outlined.BookmarkAdd,
+                                contentDescription = "收藏标签",
+                                onClick = onManageTags,
+                            )
+                            // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
+                            if (collapsible && hasOverflow) {
+                                PillButton(
+                                    text = if (expanded) "收起" else "展开",
+                                    icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    onClick = { expanded = !expanded },
+                                    height = Sizes.ChipSmall,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -206,8 +229,27 @@ fun TagBlock(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
+                    val flight = LocalMorphFlight.current
                     visible.forEach { tag ->
-                        TagChip(text = tag, onClick = { onTagClick(tag) })
+                        if (selecting) {
+                            TagChip(
+                                text = tag,
+                                selected = tag in selectedTags,
+                                onClick = { onTagToggle(tag) },
+                            )
+                        } else {
+                            // 形变用：这一颗在屏幕上的位置，点的那一刻交给 `MorphFlight`
+                            var chipRect by remember { mutableStateOf<Rect?>(null) }
+                            TagChip(
+                                text = tag,
+                                onClick = {
+                                    // 先交出「从哪儿起飞」**再**导航（顺序不能反，见 `takeOff`）
+                                    flight.takeOff(tagMorphKey(tag), MorphContent.Tag(tag), chipRect)
+                                    onTagClick(tag)
+                                },
+                                onBoundsChanged = { chipRect = it },
+                            )
+                        }
                     }
 
                     // 行尾的「+N」：把最后一行留下的那块空白填上，
@@ -216,7 +258,7 @@ fun TagBlock(
                     // ⚠️ `collapsible = false` 时也**不能出现**：那时 `visible` 就是全部，
                     // `hidden` 恒为 0，而 `hasOverflow` 仍按 [TAG_LINES] 算 ——
                     // 漏掉这一条就会画出一个「+0」（踩过）。
-                    if (collapsible && !expanded && hasOverflow) {
+                    if (collapsible && !expanded && hasOverflow && !selecting) {
                         TagChip(
                             text = "+$hidden",
                             muted = true,
@@ -225,87 +267,6 @@ fun TagBlock(
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * 单个胶囊。骨架与 `SearchHistoryBlock.HistoryChip` 同源（`AppShapes.Button` 胶囊 +
- * `labelLarge` 文字 + 左右 12dp 内边距 + `minimumInteractiveComponentSize` 的 48dp 触达区），
- * 底与描边取**全 App 的「取值胶囊」**那一套 —— 见下方 `color` 处。
- *
- * ⚠️ 用**没有 `onClick` 的 `Surface`** 再自己挂 `clickable` —— 保持和
- * `HistoryChip` 同一副骨架，那边是为了拿长按槽位才没用 `Surface(onClick)`，
- * 这里跟着走是为了两处胶囊的几何完全一致，将来改一处就知道要改另一处。
- *
- * ⚠️ `clip` 必须在 `clickable` **之前**：`Surface` 的 `shape` 只画自己的底色，
- * 水波纹是 `clickable` 的 indication 节点画在**自己的**节点边界内的 ——
- * 不先裁的话，一个方角波纹会盖在圆角上。
- *
- * @param muted 行尾那个「+N」用。底色和几何跟标签完全一样，只把文字调淡一档 ——
- *   它是「还有更多」的提示，不是一个标签。
- */
-@Composable
-private fun TagChip(
-    text: String,
-    onClick: () -> Unit,
-    muted: Boolean = false,
-) {
-    // 形变用：这一颗在屏幕上的位置，点的那一刻交给 `MorphFlight`
-    var chipRect by remember { mutableStateOf<Rect?>(null) }
-    val flight = LocalMorphFlight.current
-
-    Surface(
-        modifier = Modifier
-            // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的可点胶囊都是这个高度
-            .height(Sizes.ChipHeight)
-            // 量**可见**的那 32dp（`height` 会把 `minimumInteractiveComponentSize`
-            // 想撑到 48dp 的槽位夹回去，所以这里量到的就是胶囊本身）
-            .onGloballyPositioned { chipRect = it.boundsInWindow() }
-            // 视觉 32dp / 触达 48dp —— 顺序不能反，反了会被上面的 height 夹回去
-            .minimumInteractiveComponentSize()
-            .widthIn(max = Sizes.ChipMaxWidth)
-            // 液态玻璃壳（它浮在详情页内容之上，没有独立源层）。
-            .appGlass(
-                shape = AppShapes.Button,
-                bodyColor = MaterialTheme.colorScheme.cardContainer,
-                minDimension = Sizes.ChipHeight,
-            )
-            .clip(AppShapes.Button)
-            .clickable {
-                // 先交出「从哪儿起飞」**再**导航（顺序不能反，见 `takeOff`）。
-                // ⚠️ 行尾那个「+N」（`muted`）不是标签，不点也不飞。
-                if (!muted) {
-                    flight.takeOff(tagMorphKey(text), MorphContent.Tag(text), chipRect)
-                }
-                onClick()
-            },
-        shape = AppShapes.Button,
-        // 底与描边取全 App「取值胶囊」那一套（同 `ListToolbar` 的筛选胶囊、
-        // `SelectionCountPill`、`IconButtonSurface`）：`cardContainer` + `outlineVariant`。
-        //
-        // ⚠️ 不能是 `surfaceContainerLow` —— 那是**内容卡**那一档（`AlbumCard` 在用），
-        // 深色主题下比这里暗一整档，标签会明显比别处的胶囊发暗。
-        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
-        border = glassSolidBorder(
-            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-        ),
-        contentColor = if (muted) {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

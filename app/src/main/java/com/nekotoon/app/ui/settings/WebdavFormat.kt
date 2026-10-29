@@ -122,14 +122,16 @@ fun webdavStamp(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
 }
 
 /**
- * 覆盖确认框里那句「云端有 **32 本收藏、1 个分组** 不在本机」的中间那段。
+ * 覆盖确认框里那句「云端有 **32 本收藏、1 个分组、3 个标签** 不在本机」的中间那段。
  *
  * 只列真的少了的那几项 —— 少的是收藏就别提分组，否则用户会去数一个根本没丢的东西。
- * 两个都为 0 时返回空串（调用方那一分支不会走到，但不该在这里抛异常）。
+ * 全为 0 时返回空串（调用方那一分支不会走到，但不该在这里抛异常）。
  */
 fun cloudOnlyLabel(diff: BackupDiff): String = buildList {
     if (diff.cloudOnlyFavorites > 0) add("${diff.cloudOnlyFavorites} 本收藏")
     if (diff.cloudOnlyGroups > 0) add("${diff.cloudOnlyGroups} 个分组")
+    if (diff.cloudOnlyTags > 0) add("${diff.cloudOnlyTags} 个标签")
+    if (diff.cloudOnlyTagGroups > 0) add("${diff.cloudOnlyTagGroups} 个标签分组")
 }.joinToString("、")
 
 // ---------------- 输入框的行内校验 ----------------

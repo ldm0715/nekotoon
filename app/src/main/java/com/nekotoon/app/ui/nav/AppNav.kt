@@ -809,6 +809,8 @@ fun AppNavHost(
                                     onContinueReading = { navController.navigate(Routes.reader(it)) },
                                     onReadChapter = { aid, sid -> navController.navigate(Routes.reader(aid, sid = sid)) },
                                     onOpenSeriesDownloads = { navController.navigate(Routes.seriesDownloads(it)) },
+                                    // 与详情页点标签同一条路径：普通关键词搜索
+                                    onTagSearch = { tag -> navController.navigate(Routes.search(tag)) },
                                     // 未配置时的出口。设置二级页是同一个 destination，
                                     // ⚠️ 禁止 `launchSingleTop`（见 `Routes` 那条规则）。
                                     onOpenWebdavSettings = {

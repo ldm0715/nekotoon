@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -59,6 +60,10 @@ internal fun SettingsRowShell(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     minHeight: Dp = Sizes.SettingsRowMin,
+    /** 长按动作。目前只有书架「标签」列的「移入分组」用。 */
+    onLongClick: (() -> Unit)? = null,
+    /** 长按的无障碍说明；不传时 TalkBack 只说「长按」。 */
+    onLongClickLabel: String? = null,
     /**
      * 传了就把这一行的矩形交给形变 —— 点它进二级页时，**页面从这一行长出来**
      * （见 `MorphContent.Page`）。只有**会进二级页**的行才传；不传的行行为完全不变。
@@ -88,21 +93,30 @@ internal fun SettingsRowShell(
         Rect(0f, 0f, windowSize.width.toFloat(), windowSize.height.toFloat())
     }
 
+    // 点击与长按共用这一个：形变的「从哪儿展开」必须先交出去，再执行动作
+    val handleClick: () -> Unit = {
+        if (morphKey != null && morphGhost != null) {
+            flight.takeOff(morphKey, morphGhost, rowRect, to = windowRect)
+        }
+        onClick?.invoke()
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { rowRect = it.boundsInWindow() }
             .then(
-                if (onClick != null) {
-                    Modifier.clickable(enabled = enabled) {
-                        // 先交出「从哪儿展开」**再**导航（顺序不能反，见 `takeOff`）
-                        if (morphKey != null && morphGhost != null) {
-                            flight.takeOff(morphKey, morphGhost, rowRect, to = windowRect)
-                        }
-                        onClick()
-                    }
-                } else {
+                if (onClick == null) {
                     Modifier
+                } else if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        enabled = enabled,
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = handleClick,
+                    )
+                } else {
+                    Modifier.clickable(enabled = enabled, onClick = handleClick)
                 },
             )
             .heightIn(min = minHeight)

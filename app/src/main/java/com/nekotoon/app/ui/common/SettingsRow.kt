@@ -182,8 +182,16 @@ fun SettingsActionRow(
     subtitle: String? = null,
     titleTrailing: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
-    SettingsRowShell(onClick = onClick, enabled = enabled, modifier = modifier) {
+    SettingsRowShell(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = null,

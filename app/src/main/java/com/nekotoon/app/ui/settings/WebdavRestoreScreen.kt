@@ -184,6 +184,8 @@ private fun RestoreConfirmDialog(
                         append("新增收藏 ${counts.newFavorites} 本")
                         if (counts.newGroups > 0) append("，新建分组 ${counts.newGroups} 个")
                         if (counts.reusedGroups > 0) append("，${counts.reusedGroups} 个同名分组并入")
+                        if (counts.newTags > 0) append("，新增标签 ${counts.newTags} 个")
+                        if (counts.newTagGroups > 0) append("，新建标签分组 ${counts.newTagGroups} 个")
                         append("。\n")
                         // ⚠️ 不得省略：用户真正关心的是「会不会删我的东西」。
                         append("不会删除任何现有内容。")

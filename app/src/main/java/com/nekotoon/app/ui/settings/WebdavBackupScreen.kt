@@ -261,6 +261,7 @@ fun WebdavBackupScreen(
                                 append(webdavStamp(last.okAt))
                                 append(" · 收藏 ${last.favorites} 本")
                                 append(" · 分组 ${last.groups} 个")
+                                append(" · 标签 ${last.tags} 个")
                             }
                             else -> "还没有备份过"
                         },

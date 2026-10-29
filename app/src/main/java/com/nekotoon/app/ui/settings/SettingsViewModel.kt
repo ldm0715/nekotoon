@@ -741,7 +741,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             _webdavNotice.value = result.fold(
                 onSuccess = {
                     val stamp = container.webdavStore.last.first()
-                    "备份完成：收藏 ${stamp?.favorites ?: 0} 本 · 分组 ${stamp?.groups ?: 0} 个"
+                    "备份完成：收藏 ${stamp?.favorites ?: 0} 本 · 分组 ${stamp?.groups ?: 0} 个 · 标签 ${stamp?.tags ?: 0} 个"
                 },
                 onFailure = { "备份失败：${it.brief()}" },
             )
@@ -793,6 +793,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         }
                         if (counts.newGroups > 0) append("；新建分组 ${counts.newGroups} 个")
                         if (counts.reusedGroups > 0) append("；合并进 ${counts.reusedGroups} 个同名分组")
+                        if (counts.newTags > 0) append("；新增标签 ${counts.newTags} 个")
+                        if (counts.newTagGroups > 0) append("；新建标签分组 ${counts.newTagGroups} 个")
                     }
                 },
                 onFailure = { "恢复失败：${it.brief()}" },

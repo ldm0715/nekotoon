@@ -299,6 +299,74 @@ abstract class LibraryDao {
         }
     }
 
+    // ---- 收藏标签 ----
+
+    @Query("SELECT * FROM favorite_tags ORDER BY addedAt DESC, name ASC")
+    abstract fun observeTags(): Flow<List<FavoriteTagEntity>>
+
+    @Query("SELECT * FROM favorite_tags ORDER BY addedAt DESC, name ASC")
+    abstract suspend fun allTagsOnce(): List<FavoriteTagEntity>
+
+    /** `IGNORE`：重复收藏不刷新 `addedAt`，不在列表里往上跳。 */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertTags(tags: List<FavoriteTagEntity>)
+
+    @Query("DELETE FROM favorite_tags WHERE name = :name")
+    abstract suspend fun deleteTag(name: String)
+
+    @Query("DELETE FROM favorite_tags WHERE name IN (:names)")
+    abstract suspend fun deleteTags(names: List<String>)
+
+    @Query("UPDATE favorite_tags SET groupId = :groupId WHERE name = :name")
+    abstract suspend fun setTagGroup(name: String, groupId: Long?)
+
+    /**
+     * 详情页「收藏标签」弹层的一次保存。
+     *
+     * ⚠️ `deleteTags` 只在非空时调用 —— 空 `List` 会生成 `IN ()`，SQLite 语法错，
+     * 同文件里 `removeMembers` 那条注释记的就是这个坑。
+     */
+    @Transaction
+    open suspend fun applyTagSelection(
+        add: List<FavoriteTagEntity>,
+        remove: List<String>,
+    ) {
+        if (add.isNotEmpty()) insertTags(add)
+        if (remove.isNotEmpty()) deleteTags(remove)
+    }
+
+    // ---- 标签分组 ----
+
+    @Query("SELECT * FROM favorite_tag_groups ORDER BY createdAt ASC, id ASC")
+    abstract fun observeTagGroups(): Flow<List<FavoriteTagGroupEntity>>
+
+    @Query("SELECT * FROM favorite_tag_groups ORDER BY createdAt ASC, id ASC")
+    abstract suspend fun allTagGroupsOnce(): List<FavoriteTagGroupEntity>
+
+    @Insert
+    abstract suspend fun insertTagGroup(group: FavoriteTagGroupEntity): Long
+
+    @Query("UPDATE favorite_tag_groups SET name = :name WHERE id = :id")
+    abstract suspend fun renameTagGroup(id: Long, name: String)
+
+    @Query("UPDATE favorite_tags SET groupId = NULL WHERE groupId = :id")
+    abstract suspend fun clearTagGroup(id: Long)
+
+    @Query("DELETE FROM favorite_tag_groups WHERE id = :id")
+    abstract suspend fun deleteTagGroupRow(id: Long)
+
+    /**
+     * 解散分组：**先清归属、再删行**。标签本身和收藏都保留，退回「未分组」。
+     *
+     * ⚠️ 顺序不能反，也必须在同一事务里 —— 先删行的话，标签会短暂指向一个不存在的
+     * 分组；查询按 `groupId` 分组时那些标签会整块消失。
+     */
+    @Transaction
+    open suspend fun deleteTagGroup(id: Long) {
+        clearTagGroup(id)
+        deleteTagGroupRow(id)
+    }
+
     // ---- 备份 / 恢复 ----
     //
     // 链路是「读一份一致快照 → 在内存里算合并计划 → 一次事务写回」。
@@ -326,7 +394,7 @@ abstract class LibraryDao {
     /**
      * 导出用的**一致**快照。
      *
-     * ⚠️ 四条查询必须同事务。分几次读的话，中途用户点一下取消收藏，导出的就是
+     * ⚠️ 五条查询必须同事务。分几次读的话，中途用户点一下取消收藏，导出的就是
      * 「成员表里有、收藏表里没有」的半个状态 —— 那个坏状态会被原样搬到服务器上。
      */
     @Transaction
@@ -335,6 +403,8 @@ abstract class LibraryDao {
         groups = allGroupsOnce(),
         memberships = allMembershipsOnce(),
         albums = albumsOfFavorites(),
+        tags = allTagsOnce(),
+        tagGroups = allTagGroupsOnce(),
     )
 
     /**
@@ -366,11 +436,30 @@ abstract class LibraryDao {
         newGroups: List<FavoriteGroupEntity>,
         newFavorites: List<FavoriteEntity>,
         newAlbums: List<AlbumEntity>,
+        newTags: List<FavoriteTagEntity>,
+        newTagGroups: List<FavoriteTagGroupEntity>,
+        /** 只含**新导入**的标签：本地已有的标签保持它现在的分组（本地优先）。 */
+        tagGroupByTag: Map<String, String>,
         membershipsByGroup: Map<String, List<Long>>,
     ) {
         insertAlbums(newAlbums)
         newGroups.forEach { insertGroup(it) }
         newFavorites.forEach { insertFavorite(it) }
+        // 空列表是空操作，没有 `IN ()` 那个坑
+        insertTags(newTags)
+        newTagGroups.forEach { insertTagGroup(it) }
+
+        // 分组名 → id 要在插完之后才拿得到；同名取 createdAt 最小的那个，与 `planMerge` 认领的一致
+        if (tagGroupByTag.isNotEmpty()) {
+            val tagGroupIds = LinkedHashMap<String, Long>()
+            allTagGroupsOnce()
+                .sortedWith(compareBy({ it.createdAt }, { it.id }))
+                .forEach { tagGroupIds.putIfAbsent(it.name, it.id) }
+            tagGroupByTag.forEach { (tag, groupName) ->
+                val groupId = tagGroupIds[groupName] ?: return@forEach
+                setTagGroup(tag, groupId)
+            }
+        }
 
         if (membershipsByGroup.isEmpty()) return
 
