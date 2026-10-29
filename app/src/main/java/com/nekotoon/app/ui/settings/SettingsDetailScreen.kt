@@ -46,8 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
@@ -85,6 +89,7 @@ import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
 import com.nekotoon.app.ui.update.UpdateViewModel
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalThemeReveal
 import com.nekotoon.app.ui.theme.PaletteStyles
 import com.nekotoon.app.ui.theme.appColorScheme
 import com.nekotoon.app.ui.theme.LocalUiStyle
@@ -97,6 +102,7 @@ import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.paletteStyleOf
 import com.nekotoon.app.ui.theme.rawColorSchemeFor
 import com.nekotoon.app.ui.theme.styleRoundedShape
+import com.nekotoon.app.ui.theme.themeRevealOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -214,6 +220,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 ThemeCard(SettingsCardPosition.FIRST) {
                     ThemeModeRow(
                         current = themeMode,
+                        currentDark = dark,
                         onSelect = viewModel::setThemeMode,
                     )
                 }
@@ -746,7 +753,21 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
 
 /** 深浅模式。三段互斥、需一眼看全，用分段控件而非抽屉。 */
 @Composable
-private fun ThemeModeRow(current: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+private fun ThemeModeRow(
+    current: ThemeMode,
+    currentDark: Boolean,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    val reveal = LocalThemeReveal.current
+    val systemDark = isSystemInDarkTheme()
+    val fallbackColor = MaterialTheme.colorScheme.background
+    var controlTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var controlSize by remember { mutableStateOf(IntSize.Zero) }
+    val options = listOf(
+        SegmentOption("自动", ThemeMode.SYSTEM, Icons.Outlined.BrightnessAuto),
+        SegmentOption("浅色", ThemeMode.LIGHT, Icons.Outlined.LightMode),
+        SegmentOption("深色", ThemeMode.DARK, Icons.Outlined.DarkMode),
+    )
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = "主题模式",
@@ -755,16 +776,46 @@ private fun ThemeModeRow(current: ThemeMode, onSelect: (ThemeMode) -> Unit) {
         )
         // 标题与下方控件之间 4dp，同 `RowSubtitle` 与标题的间距（全 App 只有一个「说明间距」）
         Spacer(Modifier.height(Spacing.xs))
-        CapsuleSegmentedButton(
-            options = listOf(
-                SegmentOption("自动", ThemeMode.SYSTEM, Icons.Outlined.BrightnessAuto),
-                SegmentOption("浅色", ThemeMode.LIGHT, Icons.Outlined.LightMode),
-                SegmentOption("深色", ThemeMode.DARK, Icons.Outlined.DarkMode),
-            ),
-            selectedValue = current,
-            onOptionSelected = onSelect,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned {
+                    controlTopLeft = it.positionInWindow()
+                    controlSize = it.size
+                },
+        ) {
+            CapsuleSegmentedButton(
+                options = options,
+                selectedValue = current,
+                onOptionSelected = { mode ->
+                    val targetDark = when (mode) {
+                        ThemeMode.SYSTEM -> systemDark
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.DARK -> true
+                    }
+                    if (reveal == null) {
+                        onSelect(mode)
+                    } else {
+                        reveal.request(
+                            targetDark = targetDark,
+                            currentDark = currentDark,
+                            fallbackColor = fallbackColor,
+                            // 从点中的那一段中心散开（NeriPlayer 同算法）。
+                            // `startRadiusPx` 是像素几何，不是 dp 尺度。
+                            originInWindow = themeRevealOrigin(
+                                topLeft = controlTopLeft,
+                                size = controlSize,
+                                index = options.indexOfFirst { it.value == mode }.coerceAtLeast(0),
+                                count = options.size,
+                            ),
+                            startRadiusPx = 1f,
+                            apply = { onSelect(mode) },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

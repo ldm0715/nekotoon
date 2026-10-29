@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
  * | 跟手拖拽中的位置 | 无 spec |
  * | 阅读器纵向 seek（`ReaderScreen` 的 `scrollToItem`） | 无 spec —— **刻意**，跨几百项做滚动动画又慢又没意义 |
  * | 进度条拖动中的页码文字 | 无 spec（每帧都变） |
- * | 主题深浅切换的颜色 | **不做动画** —— 颜色是逐 token 从 `colorScheme` 读的，做过渡要给每个 token 接 `animateColorAsState` |
+ * | 主题深浅切换 | `ThemeReveal` 的圆形展开（快照位图 + 圆形裁剪），**不是**逐 token 的颜色过渡 |
  *
  * 辅助功能：`tween` / `spring` 都会读系统的「动画时长缩放」，用户在开发者选项里
  * 设为 0 时自动退化为瞬时切换，不需要额外代码。
@@ -75,6 +75,12 @@ object Motion {
 
         /** 320ms：共享元素飞行。唯一允许「慢」的地方。 */
         const val Slow = 320
+
+        /** 640ms：深浅切换的圆形散开。取自 NeriPlayer `THEME_REVEAL_DURATION_MILLIS`。 */
+        const val RevealExpand = 640
+
+        /** 560ms：深浅切换的收回。取自 NeriPlayer `THEME_REVEAL_REVERSE_DURATION_MILLIS`。 */
+        const val RevealCollapse = 560
     }
 
     /**
@@ -93,6 +99,12 @@ object Motion {
 
         /** 加速：退场、收起。 */
         val Accelerate: ComposeEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+
+        /** 深浅切换散开。取自 NeriPlayer 的 `SmoothInOut`。 */
+        val RevealExpand: ComposeEasing = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
+
+        /** 深浅切换收回。取自 NeriPlayer 的 `EmphasizedAccelerateSoft`。 */
+        val RevealCollapse: ComposeEasing = CubicBezierEasing(0.55f, 0f, 0.3f, 1f)
     }
 
     /**

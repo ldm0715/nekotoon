@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.theme
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -74,6 +75,9 @@ fun NekoToonTheme(
         if (uiStyle.isClean) base.copy(labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold)) else base
     }
 
+    // 深浅色切换的圆形展开。快照与覆盖层都挂在根节点上，主题页只发请求 —— 见 ThemeReveal.kt。
+    val themeReveal = ThemeRevealState.remember()
+
     MaterialTheme(
         colorScheme = colorScheme,
         shapes = appM3Shapes(uiStyle),
@@ -93,6 +97,8 @@ fun NekoToonTheme(
             // 裸 `clickable` 的按压反馈。M3 组件内部显式调 `ripple()`，够不着它们，
             // 那些走 `Buttons.kt` / `FilterChipButton` 里的 `pressScale`。
             LocalIndication provides if (uiStyle.isClean) pressIndication else materialIndication,
+            // 深浅色切换的请求入口（主题页「主题模式」）。
+            LocalThemeReveal provides themeReveal,
         ) {
             // ⚠️ 这层 `Surface` **不是装饰**，两个都不能省：
             //
@@ -114,12 +120,16 @@ fun NekoToonTheme(
             //
             // ⚠️ 换配色时这层会跟着重组，**不要**给它加 `key(...)` 之类的优化 ——
             //   它在链路上是 contentColor 的唯一来源，重建代价远小于搞错的风险。
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.onBackground,
-                content = content,
-            )
+            Box(Modifier.fillMaxSize()) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    content = content,
+                )
+                // 深浅切换的快照覆盖层，画在全部内容之上。没有切换时它不产生任何节点。
+                ThemeRevealHost(themeReveal, darkTheme)
+            }
         }
     }
 }
