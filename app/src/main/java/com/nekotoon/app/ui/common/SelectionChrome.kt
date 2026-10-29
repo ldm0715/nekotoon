@@ -152,13 +152,20 @@ fun SelectionToolbar(
     onToggleSelectAll: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 紧跟二级页顶栏时传 `true`：去掉自带的 8dp 上留白。
+     * 必须与同槽位的读数条（`DownloadsSummaryBar.flushTop`）一起用 —— 两者高度要一致，
+     * 换进换出才不跳。
+     */
+    flushTop: Boolean = false,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             // 和 [ListToolbar] 一样自带这 8dp。少了它，一进多选整条连同下面的列表
             // 会一起上跳 8dp —— 那正是「位置不跳」这句话被打脸的地方。
-            .padding(top = Spacing.sm)
+            // 紧跟顶栏的页面由 `flushTop` 去掉它，同时同槽位的读数条也去掉。
+            .then(if (flushTop) Modifier else Modifier.padding(top = Spacing.sm))
             .height(TOOLBAR_HEIGHT)
             .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,

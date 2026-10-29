@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,11 +23,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Downloading
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,7 +51,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -120,8 +126,12 @@ fun DownloadsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // 同一合集的各话收成一张卡，点进去逐话管理；多选仍按单话走，合集卡不参与多选
+    // 同一合集的各话收成一张卡，入口是卡上的「详情」；多选仍按单话走，合集卡不参与多选
     val cards = remember(state.queue) { queueCards(state.queue) }
+    // 收藏角标：下载 ≠ 收藏，这个 ♥ 说的是「这本也在我的收藏里」
+    val favorites = LocalLibraryIds.current.favorites
+    // 封面形变：单行点进详情时把封面交出去
+    val flight = LocalMorphFlight.current
 
     // 空队列那一屏唯一的去处。二级页（「设置 → 存储 → 去下载页管理」压上来的那个）
     // 拿到的是 AppNav 覆写过的那一份，会先 pop 掉二级页再切 tab —— 见 `LocalGoHome`。
@@ -133,7 +143,7 @@ fun DownloadsScreen(
     val goCached = LocalGoCached.current
 
     // null = 没有待确认的删除；非空 = 要删的那几个（单条删除就是只有一个元素的列表）
-    var pendingDelete by remember { mutableStateOf<List<Long>?>(null) }
+    var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
 
     // ---- 「开始下载」的统一入口 ----
     //
@@ -257,7 +267,7 @@ fun DownloadsScreen(
                     // 每 [columns] 条一行。`key` 取该行第一条的 aid —— 与网格一样按 id 记账。
                     items(
                         count = (cards.size + columns - 1) / columns,
-                        key = { row -> cards[row * columns].download.aid },
+                        key = { row -> cards[row * columns].row.download.aid },
                     ) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -270,40 +280,76 @@ fun DownloadsScreen(
                                     Spacer(Modifier.weight(1f))
                                     continue
                                 }
-                                val item = cards[index]
-                                val seriesCard = item.download.seriesId == SERIES_CARD
+                                val card = cards[index]
                                 // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列）。
-                                key(item.download.aid) {
-                                    DownloadRow(
-                                        item = item.download,
-                                        // 类别只存在 `albums`，靠 `observeQueue()` 的 LEFT JOIN 带过来。
-                                        // `null` = 取不到，那时封面上的胶囊**整块不显示**（不是「未分类」）
-                                        category = item.category,
-                                        imgDomains = imgDomains,
-                                        selecting = state.selecting,
-                                        selected = item.download.aid in state.selected,
-                                        // ⚠️ `animateItem()` 不是装饰。
-                                        // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
-                                        // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
-                                        // 闪走、上面几行凭空挪位，用户会以为点错了或者列表乱了。
-                                        // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
-                                        modifier = Modifier.weight(1f).animateItem(),
-                                        onClick = {
-                                            // 要离开（去详情 / 要开始选了），舱没必要还开着
-                                            menuOpen = false
-                                            // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
-                                            // 但下完的已经不在这一页了，所以这里统一去详情页
-                                            when {
-                                                seriesCard -> onOpenSeries(item.download.aid)
-                                                state.selecting -> viewModel.toggleSelection(item.download.aid)
-                                                else -> onOpenDetail(item.download.aid)
-                                            }
-                                        },
-                                        onStart = { startDownload { viewModel.start(item.download.aid) } },
-                                        onPause = { viewModel.pause(item.download.aid) },
-                                        onDelete = { pendingDelete = listOf(item.download.aid) },
-                                        seriesCard = seriesCard,
-                                    )
+                                key(card.row.download.aid) {
+                                    if (card.isSeries) {
+                                        // 合集卡**不响应整卡点击** —— 入口是行尾的「详情」。
+                                        // 点卡片进二级页会和所有列表行「整行点击 = 去详情」的读法
+                                        // 撞车，而且那条路还会触发封面形变（二级页没有落点，
+                                        // 飞行的封面会在屏幕上停一会儿）。
+                                        SeriesDownloadCard(
+                                            item = card.row.download,
+                                            members = card.members,
+                                            category = card.row.category,
+                                            imgDomains = imgDomains,
+                                            selecting = state.selecting,
+                                            favorite = card.row.download.aid in favorites,
+                                            onOpenDetail = {
+                                                menuOpen = false
+                                                onOpenSeries(card.row.download.aid)
+                                            },
+                                            onDelete = {
+                                                pendingDelete = PendingDelete(
+                                                    aids = card.members.map { it.download.aid },
+                                                    seriesAid = card.row.download.aid,
+                                                    seriesTitle = card.row.download.title,
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f).animateItem(),
+                                        )
+                                    } else {
+                                        val download = card.row.download
+                                        DownloadRow(
+                                            item = download,
+                                            // 类别只存在 `albums`，靠 `observeQueue()` 的 LEFT JOIN 带过来。
+                                            // `null` = 取不到，那时封面上的胶囊**整块不显示**（不是「未分类」）
+                                            category = card.row.category,
+                                            imgDomains = imgDomains,
+                                            selecting = state.selecting,
+                                            selected = download.aid in state.selected,
+                                            favorite = download.aid in favorites,
+                                            // ⚠️ `animateItem()` 不是装饰。
+                                            // 队列的 SQL 按状态排（RUNNING 在最前），所以点一下「开始」
+                                            // 这一行会**直接跳到列表最上方**——没有动画的话它就是凭空
+                                            // 闪走、上面几行凭空挪位，用户会以为点错了或者列表乱了。
+                                            // 有 key（`aid`）才能在重排时认得出「是同一行挪了位置」。
+                                            modifier = Modifier.weight(1f).animateItem(),
+                                            onClick = { coverRect ->
+                                                // 要离开（去详情 / 要开始选了），舱没必要还开着
+                                                menuOpen = false
+                                                // 队列里点一下就是看这本 —— 下完了才可能进阅读器，
+                                                // 但下完的已经不在这一页了，所以这里统一去详情页
+                                                if (state.selecting) {
+                                                    viewModel.toggleSelection(download.aid)
+                                                } else {
+                                                    // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反）
+                                                    flight.takeCoverOff(
+                                                        coverRect,
+                                                        coverUrl(download.cover, imgDomains),
+                                                        download.aid,
+                                                    )
+                                                    onOpenDetail(download.aid)
+                                                }
+                                            },
+                                            onStart = { startDownload { viewModel.start(download.aid) } },
+                                            onPause = { viewModel.pause(download.aid) },
+                                            onDelete = {
+                                                pendingDelete = PendingDelete(aids = listOf(download.aid))
+                                            },
+                                            onRead = {},
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -345,250 +391,168 @@ fun DownloadsScreen(
             // ⚠️ 这一簇是**浮层**，会压住最后一行右下角。以前那条横条是占布局的、
             // 一点不遮；换成竖排圆钮之后遮一点，和浮起舱展开态一样是浮层的正常行为。
             if (state.selecting) {
-                SelectionActions(
+                DownloadSelectionActions(
                     selectedCount = state.selectedCount,
                     startableCount = state.startableCount,
                     onStart = { startDownload(viewModel::startSelected) },
-                    onDelete = { pendingDelete = state.selected.toList() },
+                    onDelete = { pendingDelete = PendingDelete(aids = state.selected.toList()) },
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
         }
     }
 
-    pendingDelete?.let { aids ->
-        // 合集卡不进多选、没有删除键，这里拿到的都是单话
+    pendingDelete?.let { pending ->
         DeleteDialog(
-            aids = aids,
+            aids = pending.aids,
             items = state.queue.map { it.download },
+            seriesAid = pending.seriesAid,
+            seriesTitle = pending.seriesTitle,
             onConfirm = {
-                viewModel.removeMany(aids)
+                viewModel.removeMany(pending.aids)
                 pendingDelete = null
-                notify("已删除 ${aids.size} 本的下载")
+                notify(
+                    if (pending.seriesTitle != null) "已删除合集的 ${pending.aids.size} 话下载"
+                    else "已删除 ${pending.aids.size} 本的下载",
+                )
             },
             onDismiss = { pendingDelete = null },
         )
     }
 }
 
+/**
+ * 下载页的合集卡：封面 + 合集标题 + 「正在下载哪一话」+ 详情 / 删除。
+ *
+ * ⚠️ 整卡**不接点击**。进入合集下载管理只能走行尾的「详情」——
+ * 点卡片本来也没有一个顺手的目的地（它不是详情页，也不是阅读器），
+ * 而且那条点击会触发封面形变，合集下载页没有落点，飞行的封面会在屏幕上多停一会儿。
+ *
+ * 删除 = 整组全部话：调用方把 `members` 展开成 aid 列表交给确认框。
+ */
 @Composable
-private fun SelectionActions(
-    selectedCount: Int,
-    startableCount: Int,
-    onStart: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // 竖排图标圆钮簇，书架两列用的是同一套（`SelectionActionCluster`）。
-    // 全 App 只有这一种多选操作簇 —— 以前这里是横排文字胶囊，和书架的形态不同，
-    // 也和本页行内那个浮起舱（`QueueActionsMenu` 的圆钮）不同，一个页面里两种长相。
-    //
-    // ⚠️ 顺序：**破坏性的放最上**（离拇指最远），**主动作放最下**（贴着拇指）。
-    SelectionActionCluster(modifier) {
-        // 选中的都是已经在排队 / 正在下的时它没东西可做 —— 禁用比点了没反应诚实
-        SelectionIconAction(
-            icon = Icons.Outlined.DeleteOutline,
-            // 没有文字了，无障碍读到的就是这一句
-            contentDescription = "删除",
-            onClick = onDelete,
-            enabled = selectedCount > 0,
-        )
-
-        SelectionIconAction(
-            icon = Icons.Filled.PlayArrow,
-            contentDescription = "开始下载",
-            onClick = onStart,
-            enabled = startableCount > 0,
-            // 这一簇里**唯一**那个主动作
-            emphasized = true,
-        )
-    }
-}
-
-@Composable
-private fun DownloadRow(
+private fun SeriesDownloadCard(
     item: DownloadEntity,
-    /** 作品类别，见 `QueueRow.category`。`null` = 库里没有，封面上的胶囊整块不显示。 */
+    members: List<QueueRow>,
     category: String?,
     imgDomains: List<String>,
     selecting: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onStart: () -> Unit,
-    onPause: () -> Unit,
+    favorite: Boolean,
+    onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
-    /** 合集卡：只显示汇总状态，操作进二级页做 */
-    seriesCard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    // 收藏角标。**下载 ≠ 收藏** —— 这个 ♥ 说的是「这本也在我的收藏里」，
-    // 是这一页别处看不到的信息，不是冗余。
-    // ⚠️ 不带 `cached` / `queued`：这一页每一条都是队列里的东西，
-    // 再挂一个 ⬇✓ / ⬇ 才是纯噪声（这一行自己的状态行 + 进度条已经说得很清楚）。
-    val favorites = LocalLibraryIds.current.favorites
+    val summary = remember(members) { seriesQueueSummary(members.map { it.download }) }
+    val workMode = LocalWorkMode.current
+    val failedOnly = summary.failedCount > 0 && summary.running == null && summary.queuedCount == 0
 
-    // 封面形变用：这一格在屏幕上的位置，点的那一刻交给 `MorphFlight`
-    var coverRect by remember { mutableStateOf<Rect?>(null) }
-    val flight = LocalMorphFlight.current
-
-    Surface(
-        onClick = {
-            // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
-            flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
-            onClick()
-        },
-        modifier = modifier.fillMaxWidth(),
-        shape = AppShapes.Card,
-        // 多选态给选中项换个底 —— 只靠左边那个勾选框，滚起来很容易看漏
-        color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AppShapes.Card)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        // 进度条挂在**卡片这一层**（不在右栏里）—— 它要横跨整张卡片的底边，
-        // 两端由卡片自己的 `clip` 收口。见 `AlbumRow` 的说明。
-        //
-        // ⚠️ 按钮在**封面右边那一列里**，不是铺在整行下面。
-        // 早先它们是 `Column` 里并排的兄弟：封面上一行、进度条一行、按钮一行 ——
-        // 每一行都只有左半边有内容，右半边全空，而封面反而成了这一块里最小的东西。
-        // 收进文字列之后，右边那一列自成一块（标题 → 状态 → 操作），
-        // 封面回到「这一块的配图」的位置；进度条横铺在整张卡片的底边上。
-        //
-        // 缩略图出血贴死卡片左上角，行内没有左 / 上 / 下内边距 ——
-        // 高度预算见 `AlbumRow` 的 KDoc，三处列表行是同一个形状。
-        Box {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.Top,
-            ) {
-                AlbumCover(
-                    coverUrl = coverUrl(item.cover, imgDomains),
-                    albumId = item.aid,
-                    iconSize = Sizes.IconRow,
-                    // ⚠️ 多选标记画在**封面左上角**，不在行首另开一列 —— 同 `AlbumRow`。
-                    // 原来这里是行首一个 `Checkbox`，它把封面整体右推：
-                    // 多选态和平时是两种行布局，切换时整行会横移一下。
-                    // `AlbumCover` 里的标记和角标一样是自绘的小圆，不带 48dp 触达热区
-                    // （整行已经是点击目标，勾选框自己不接事件）。
-                    selected = if (selecting) selected else null,
-                    badgeSize = Sizes.BadgeList,
-                    // 收藏角标（右下角），见上面 `favorites` 那条说明。
-                    favorite = item.aid in favorites,
-                    // 类别压在缩略图底部 —— **和网格卡片、别的列表行是同一套语言**。
-                    // 取不到就整块不显示，见参数说明。
-                    topEnd = category?.takeIf { it.isNotBlank() },
-                    // 体积压在缩略图**左下角**。原来它跟在状态文案后面
-                    // （「下载中 5 / 20 · 12.3 MB」）—— 状态那句本身就会随进度变长，
-                    // 后面再挂一个只会把「扫一眼看哪本在跑」要读的那半句先挤掉。
-                    bottomStartText = item.sizeText(),
-                    // ⚠️ 不自己 `clip`：圆角唯一来源是卡片的 `clip(shape)`。
-                    modifier = Modifier
-                        .width(Sizes.ThumbRowTall)
-                        .aspectRatio(Sizes.CoverAspect)
-                        .onGloballyPositioned { coverRect = it.boundsInWindow() },
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.Top,
+        ) {
+            AlbumCover(
+                coverUrl = coverUrl(item.cover, imgDomains),
+                albumId = item.aid,
+                iconSize = Sizes.IconRow,
+                badgeSize = Sizes.BadgeList,
+                favorite = favorite,
+                topEnd = category?.takeIf { it.isNotBlank() },
+                bottomStartText = item.sizeText(),
+                modifier = Modifier
+                    .width(Sizes.ThumbRowTall)
+                    .aspectRatio(Sizes.CoverAspect),
+            )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
-                    // 8dp：进度条搬出内容流之后放得下的间隙，见 `AlbumRow` 的高度预算。
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    // 标题排版**与列表行 `AlbumRow` 同一档**（`bodyMedium` + SemiBold + 两行固定）：
-                    // 同一个 App 里「作品标题」不该因为页面不同而大一号小一号。
-                    // ⚠️ `minLines = 2` 让行高恒定，否则一行标题的行会比两行标题的矮一截。
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = Spacing.sm, bottom = Spacing.sm, end = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Text(
+                    text = maskedTitle(item.title, item.aid, workMode),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = summary.icon(),
+                        contentDescription = null,
+                        tint = if (failedOnly) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(end = Spacing.xs)
+                            .size(Sizes.IconInline),
+                    )
                     Text(
-                        text = maskedTitle(item.title, item.aid, LocalWorkMode.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        minLines = 2,
-                        maxLines = 2,
+                        // 「第 N 话下载中 · 5/20」—— 只报一话有几话，看不出在做什么
+                        text = summary.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (failedOnly) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // 状态行：**图标 + 文案 + 体积**。
-                    //
-                    // 图标随状态变（见 `DownloadEntity.statusIcon`）—— 光靠文字的话
-                    // 「排队中 / 等待下载 / 下载中」三个词扫过去是一片，而这一页最常见的
-                    // 动作恰恰是「扫一眼看哪本在跑」。**这个图标是状态而不是装饰，
-                    // 所以不跟着别处的元信息一起去掉。**
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = item.statusIcon(),
-                            contentDescription = null,
-                            tint = if (item.status == DownloadStatus.FAILED) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier
-                                .padding(end = Spacing.xs)
-                                .size(Sizes.IconInline),
-                        )
-                        Text(
-                            // 只剩状态。体积搬到封面左下角了（见上面的 `bottomStartText`）。
-                            text = if (seriesCard) "${item.pageCount} 话在队列中" else item.statusText(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (item.status == DownloadStatus.FAILED) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                }
 
-                    // 多选态下整屏只该有一套操作 —— 每行再挂一排按钮会打乱「点行 = 勾选」
-                    if (!selecting && !seriesCard) {
-                        // 左边是主动作（主色实心 + 跟随状态的 ▶/⏸），右边删除降权成浅描边。
-                        // 形态见 `RowActionButton`。
-                        val running = item.status == DownloadStatus.RUNNING ||
-                            item.status == DownloadStatus.QUEUED
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            RowActionButton(
-                                text = if (running) "暂停" else "开始",
-                                onClick = if (running) onPause else onStart,
-                                modifier = Modifier.weight(1f),
-                                primary = true,
-                                icon = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            )
-                            RowActionButton(
-                                text = "删除",
-                                onClick = onDelete,
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Outlined.DeleteOutline,
-                            )
-                        }
+                if (!selecting) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        RowActionButton(
+                            text = "详情",
+                            onClick = onOpenDetail,
+                            modifier = Modifier.weight(1f),
+                            primary = true,
+                            icon = Icons.Filled.ChevronRight,
+                        )
+                        RowActionButton(
+                            text = "删除",
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.DeleteOutline,
+                        )
                     }
                 }
             }
+        }
 
-            // 下载进度。**不占内容流**：横铺在卡片底边上，起点贴封面的右缘
-            // （不是卡片左缘），右端铺到卡片右缘由圆角收口 —— 两端理由见 `AlbumRow`。
-            //
-            // 「等待下载」不画进度条 —— 它没在动，画一条停住的条会让人以为卡住了。
-            // 但已经下了一部分的（暂停时）画出来是有意义的：知道进度到哪了。
-            if (item.status == DownloadStatus.RUNNING ||
-                (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
-            ) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(start = Sizes.ThumbRowTall)
-                        .height(Sizes.ProgressSlot),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // 默认轨道色是 `surfaceVariant`，本主题把它映射成了卡片色（等于隐形）
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
+        // 正在下载的那一话的进度 —— 与单本行同一条、同一个位置。
+        summary.running?.let { running ->
+            LinearProgressIndicator(
+                progress = { running.progress },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = Sizes.ThumbRowTall)
+                    .height(Sizes.ProgressSlot),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+            )
         }
     }
+}
+
+/** 合集卡的状态图标：与 `DownloadEntity.statusIcon()` 同一套读法（下 / 等 / 错）。 */
+private fun SeriesQueueSummary.icon(): ImageVector = when {
+    running != null -> Icons.Outlined.Downloading
+    queuedCount > 0 -> Icons.Outlined.HourglassEmpty
+    failedCount > 0 -> Icons.Outlined.ErrorOutline
+    else -> Icons.Outlined.Schedule
 }
 
 @Composable
@@ -597,6 +561,9 @@ private fun DeleteDialog(
     items: List<DownloadEntity>,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    /** 合集卡删除时传：标题与 sid，确认框按「整组 N 话」表述。 */
+    seriesAid: Long = 0L,
+    seriesTitle: String? = null,
 ) {
     // ⚠️ 不可逆 —— 这可能是用户唯一留存的一份内容
     val titles = aids.mapNotNull { aid -> items.firstOrNull { it.aid == aid }?.title }
@@ -604,10 +571,22 @@ private fun DeleteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (aids.size == 1) "删除这条下载？" else "删除这 ${aids.size} 条？") },
+        title = {
+            Text(
+                when {
+                    seriesTitle != null -> "删除合集的 ${aids.size} 话下载？"
+                    aids.size == 1 -> "删除这条下载？"
+                    else -> "删除这 ${aids.size} 条？"
+                },
+            )
+        },
         text = {
             Text(
                 when {
+                    seriesTitle != null ->
+                        "会把《${maskedTitle(seriesTitle, seriesAid, mode)}》下这 ${aids.size} 话的下载任务" +
+                            "全部删除，已下好的页图一起删掉，删了要重新下。"
+
                     aids.size == 1 && titles.size == 1 ->
                         "会把《${maskedTitle(titles.first(), aids.first(), mode)}》移出队列，" +
                             "已下好的页图一起删掉，删了要重新下。"
@@ -621,29 +600,50 @@ private fun DeleteDialog(
     )
 }
 
+/** 待确认的删除。合集卡一次删掉组内全部话，`seriesTitle` 非空时确认框按整组表述。 */
+private data class PendingDelete(
+    val aids: List<Long>,
+    val seriesAid: Long = 0L,
+    val seriesTitle: String? = null,
+)
+
 /** 合集卡的标记：借用 `seriesId` 这一格，真实数据里不会出现这个值。 */
 private const val SERIES_CARD = -1L
+
+/** 一张卡：普通作品只有自己；合集卡带着组内各话，用来算「现在在下载哪一话」。 */
+private data class QueueCard(
+    val row: QueueRow,
+    val members: List<QueueRow>,
+    val isSeries: Boolean,
+)
 
 /**
  * 队列 → 卡片：同一合集的各话收成一张，aid 换成 sid，标题 / 封面取合集，
  * `pageCount` 写成这一组在队列里的话数（下完的已离开队列，不在这里）。
+ *
+ * ⚠️ 合集卡**同时带上组内各话**（`members`）：卡片要报「正在下载哪一话、到哪了」，
+ * 只有汇总后的合成行是算不出来的。
  */
-private fun queueCards(queue: List<QueueRow>): List<QueueRow> =
+private fun queueCards(queue: List<QueueRow>): List<QueueCard> =
     groupBySeries(queue, { it.download.aid }, { it.download.seriesId }).map { group ->
         when (group) {
-            is SeriesGroup.Single -> group.row
+            is SeriesGroup.Single -> QueueCard(group.row, listOf(group.row), isSeries = false)
             is SeriesGroup.Series -> {
                 val first = group.rows.first()
-                first.copy(
-                    download = first.download.copy(
-                        aid = group.key,
-                        title = first.seriesTitle ?: first.download.title,
-                        cover = first.seriesCover ?: first.download.cover,
-                        doneCount = 0,
-                        pageCount = group.rows.size,
-                        bytes = group.rows.sumOf { it.download.bytes },
-                        seriesId = SERIES_CARD,
+                QueueCard(
+                    row = first.copy(
+                        download = first.download.copy(
+                            aid = group.key,
+                            title = first.seriesTitle ?: first.download.title,
+                            cover = first.seriesCover ?: first.download.cover,
+                            doneCount = 0,
+                            pageCount = group.rows.size,
+                            bytes = group.rows.sumOf { it.download.bytes },
+                            seriesId = SERIES_CARD,
+                        ),
                     ),
+                    members = group.rows,
+                    isSeries = true,
                 )
             }
         }

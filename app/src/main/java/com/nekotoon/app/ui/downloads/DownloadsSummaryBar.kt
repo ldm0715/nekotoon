@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.Downloading
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,16 +63,24 @@ import com.nekotoon.app.ui.theme.Spacing
 internal fun DownloadsSummaryBar(
     runningCount: Int,
     waitingCount: Int,
-    onGoCached: () -> Unit,
+    /** `null` = 不显示「已缓存」入口（合集下载页没有这一栏）。 */
+    onGoCached: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /**
+     * 紧跟在二级页顶栏下面时传 `true`：去掉自带的 8dp 上留白。
+     * 顶栏自己已经留了 12dp，再叠一层会让读数条看起来悬在半空（合集下载页踩过）。
+     */
+    flushTop: Boolean = false,
+    /** 合集下载页才有：跳到正在下载的那一话。`null` = 当前没有在下载的，不显示。 */
+    onLocate: (() -> Unit)? = null,
 ) {
     val empty = runningCount == 0 && waitingCount == 0
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            // 和 `SelectionToolbar` / `ListToolbar` 一样自带这 8dp
-            .padding(top = Spacing.sm)
+            // 和 `SelectionToolbar` / `ListToolbar` 一样自带这 8dp（紧跟顶栏时由 flushTop 去掉）
+            .then(if (flushTop) Modifier else Modifier.padding(top = Spacing.sm))
             .height(Sizes.ToolbarHeight)
             .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
@@ -93,15 +102,25 @@ internal fun DownloadsSummaryBar(
             }
         }
 
-        // ⚠️ 带文字而不是 `IconButtonSurface`：⬇✓ 那个字形在 `AlbumCover` 里已经是
-        // 「这本已下完」的**角标**语义，挪到这里当导航是在一个定义过的字形上叠第二层意思；
-        // 而工具条右端在这套件里的既有含义是「页内视图 / 模式动作」，
-        // 一枚只有图标的键放在那儿会被读成「切到某个视图」。
-        PillButton(
-            text = "已缓存",
-            icon = Icons.AutoMirrored.Filled.ArrowForward,
-            onClick = onGoCached,
-        )
+        if (onLocate != null) {
+            PillButton(
+                text = "定位",
+                icon = Icons.Outlined.MyLocation,
+                onClick = onLocate,
+            )
+        }
+
+        if (onGoCached != null) {
+            // ⚠️ 带文字而不是 `IconButtonSurface`：⬇✓ 那个字形在 `AlbumCover` 里已经是
+            // 「这本已下完」的**角标**语义，挪到这里当导航是在一个定义过的字形上叠第二层意思；
+            // 而工具条右端在这套件里的既有含义是「页内视图 / 模式动作」，
+            // 一枚只有图标的键放在那儿会被读成「切到某个视图」。
+            PillButton(
+                text = "已缓存",
+                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                onClick = onGoCached,
+            )
+        }
     }
 }
 

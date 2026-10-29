@@ -1,25 +1,19 @@
 package com.nekotoon.app.ui.series
 
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,11 +21,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,21 +40,22 @@ import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.EmptyBox
+import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.PillButton
-import com.nekotoon.app.ui.common.RowActionButton
+import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.maskedTitle
-import com.nekotoon.app.ui.common.statusIcon
-import com.nekotoon.app.ui.common.statusText
 import com.nekotoon.app.ui.detail.chapterDownloadTitle
-import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.downloads.DownloadRow
+import com.nekotoon.app.ui.downloads.DownloadSelectionActions
+import com.nekotoon.app.ui.downloads.DownloadsSummaryBar
+import com.nekotoon.app.ui.downloads.QueueActionsMenu
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -94,6 +89,21 @@ class SeriesDownloadsViewModel(private val container: AppContainer, val sid: Lon
     fun pause(aid: Long) = DownloadScheduler.pause(container.appContext, repo, container.appScope, aid)
 
     fun remove(aid: Long) = DownloadScheduler.remove(container.appContext, repo, container.appScope, aid)
+
+    /** 多选开始：名单顺序就是界面从上到下的顺序。 */
+    fun startMany(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        DownloadScheduler.startMany(container.appContext, repo, container.appScope, aids)
+    }
+
+    /** 只暂停这个合集里指定的几话 —— 不用 `pauseAll`，那个会连别的书一起停。 */
+    fun pauseMany(aids: List<Long>) {
+        aids.forEach { DownloadScheduler.pause(container.appContext, repo, container.appScope, it) }
+    }
+
+    fun removeMany(aids: List<Long>) {
+        aids.forEach { DownloadScheduler.remove(container.appContext, repo, container.appScope, it) }
+    }
 
     fun add(chosen: List<ChapterBrief>) {
         val title = _series.value?.title.orEmpty()
@@ -130,54 +140,190 @@ fun SeriesDownloadsScreen(
     val rows by viewModel.rows.collectAsStateWithLifecycle()
     val series by viewModel.series.collectAsStateWithLifecycle()
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
-    var adding by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<DownloadEntity?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingDelete by remember { mutableStateOf<List<DownloadEntity>?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     val workMode = LocalWorkMode.current
 
-    LaunchedEffect(adding) { if (adding) viewModel.loadChapters() }
+    LaunchedEffect(downloading) { if (downloading) viewModel.loadChapters() }
+
+    // 选中项与当前行求交：下完 / 被删掉的话会从 rows 里消失，别让选中集指向屏幕外
+    LaunchedEffect(rows) {
+        val ids = rows.mapTo(HashSet()) { it.aid }
+        if (!ids.containsAll(selected)) selected = selected intersect ids
+    }
+    BackHandler(enabled = selecting) {
+        selecting = false
+        selected = emptySet()
+    }
+
+    val selectedRows = rows.filter { it.aid in selected }
+    val allSelected = rows.isNotEmpty() && selected.size == rows.size
+    val startableCount = selectedRows.count { it.status.canStart }
+
+    // 「定位」的目标：正在下载的那一话。没有在下的就不显示按钮 —— 没有目标可跳。
+    val runningRow = rows.firstOrNull { it.status == DownloadStatus.RUNNING }
+    val scope = rememberCoroutineScope()
+
+    // 浮起舱只管还没下完的话（DONE 的行没有可做的队列动作）
+    val activeRows = rows.filter { it.status != DownloadStatus.DONE }
+    val allRunning = activeRows.isNotEmpty() && !activeRows.any { it.status.canStart }
+    val showMenu = !selecting
+    LaunchedEffect(showMenu) { if (!showMenu) menuOpen = false }
+    // 一开始滚就收起 —— 与下载页同一个行为
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }
+            .filter { it }
+            .collect { menuOpen = false }
+    }
 
     Column(modifier.fillMaxSize()) {
         AppTopBar(
             onBack = onBack,
             title = series?.let { maskedTitle(it.title, it.aid, workMode) } ?: "合集下载",
-            actions = {
-                PillButton(text = "添加章节", onClick = { adding = true })
-            },
         )
-        if (rows.isEmpty()) {
-            EmptyBox(
-                icon = Icons.Outlined.CloudDownload,
-                title = "这个合集还没有下载",
-                description = "点右上角「添加章节」挑几话下载。",
-                modifier = Modifier.weight(1f),
+
+        // 同一槽位两态：平时是队列读数，多选时换成工具条 —— 两者等高（48dp + 上 8dp），
+        // 换进换出时列表一个像素都不动。以前这里只在多选时**凭空多出一行**，列表会往下跳。
+        if (selecting) {
+            SelectionToolbar(
+                selectedCount = selected.size,
+                allSelected = allSelected,
+                onToggleSelectAll = {
+                    selected = if (allSelected) emptySet() else rows.mapTo(HashSet()) { it.aid }
+                },
+                onExit = {
+                    selecting = false
+                    selected = emptySet()
+                },
+                // 与下面的读数条同槽位、同高：紧贴顶栏，换进换出不跳
+                flushTop = true,
             )
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                items(rows, key = { it.aid }) { row ->
-                    SeriesDownloadRow(
-                        item = row,
-                        onRead = { onRead(row.aid) },
-                        onStart = { viewModel.start(row.aid) },
-                        onPause = { viewModel.pause(row.aid) },
-                        onDelete = { pendingDelete = row },
-                        modifier = Modifier.animateItem(),
-                    )
+            DownloadsSummaryBar(
+                // 只数还没下完的：DONE 不在「队列」里
+                runningCount = activeRows.count { it.status == DownloadStatus.RUNNING },
+                waitingCount = activeRows.count { it.status != DownloadStatus.RUNNING },
+                onGoCached = null,
+                // 紧跟顶栏：去掉自带的 8dp，读数条贴住顶栏
+                flushTop = true,
+                onLocate = runningRow?.let { target ->
+                    {
+                        val index = rows.indexOfFirst { it.aid == target.aid }
+                        // 瞬移：几百话的列表不做滚动动画
+                        if (index >= 0) scope.launch { listState.scrollToItem(index) }
+                    }
+                },
+            )
+        }
+
+        Box(Modifier.weight(1f)) {
+            if (rows.isEmpty()) {
+                EmptyBox(
+                    icon = Icons.Outlined.CloudDownload,
+                    title = "这个合集还没有下载",
+                    description = "点右下角的加号，选「下载」挑几话。",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    items(rows, key = { it.aid }) { row ->
+                        // 每一话就是一条普通下载 —— 与下载页共用同一个行组件
+                        DownloadRow(
+                            item = row,
+                            category = null,
+                            imgDomains = imgDomains,
+                            selecting = selecting,
+                            selected = row.aid in selected,
+                            favorite = false,
+                            modifier = Modifier.animateItem(),
+                            onClick = {
+                                when {
+                                    selecting -> selected =
+                                        if (row.aid in selected) selected - row.aid
+                                        else selected + row.aid
+
+                                    row.status == DownloadStatus.DONE -> onRead(row.aid)
+                                }
+                            },
+                            onStart = { viewModel.start(row.aid) },
+                            onPause = { viewModel.pause(row.aid) },
+                            onDelete = { pendingDelete = listOf(row) },
+                            onRead = { onRead(row.aid) },
+                        )
+                    }
                 }
             }
+
+            // 与下载页**同一枚浮起舱、同一套动作**（开始 / 多选），合集页多一枚「下载」。
+            // 队列为空时也保留（只剩「下载」一枚）—— 这一页的核心入口就是往队列里加话。
+            if (showMenu) {
+                QueueActionsMenu(
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    allRunning = allRunning,
+                    onToggleQueue = if (activeRows.isEmpty()) {
+                        null
+                    } else {
+                        {
+                            if (allRunning) {
+                                viewModel.pauseMany(activeRows.filter { it.status.canPause }.map { it.aid })
+                            } else {
+                                viewModel.startMany(activeRows.filter { it.status.canStart }.map { it.aid })
+                            }
+                        }
+                    },
+                    onSelectMode = if (rows.isEmpty()) {
+                        null
+                    } else {
+                        {
+                            menuOpen = false
+                            selecting = true
+                            selected = emptySet()
+                        }
+                    },
+                    onDownload = {
+                        menuOpen = false
+                        downloading = true
+                    },
+                    onOpenDetail = {
+                        menuOpen = false
+                        onOpenDetail()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = Spacing.lg,
+                            bottom = Spacing.md + LocalBottomBarOverlap.current,
+                        ),
+                )
+            }
+
+            if (selecting && rows.isNotEmpty()) {
+                DownloadSelectionActions(
+                    selectedCount = selected.size,
+                    startableCount = startableCount,
+                    onStart = {
+                        viewModel.startMany(selectedRows.filter { it.status.canStart }.map { it.aid })
+                        selecting = false
+                        selected = emptySet()
+                    },
+                    onDelete = { pendingDelete = selectedRows },
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
         }
-        TextButton(
-            onClick = onOpenDetail,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        ) { Text("查看合集详情") }
     }
 
-    if (adding) {
+    if (downloading) {
         ChapterSheet(
             mode = ChapterSheetMode.DOWNLOAD,
             sid = viewModel.sid,
@@ -189,96 +335,37 @@ fun SeriesDownloadsScreen(
             imgDomains = imgDomains,
             onPick = {},
             onDownload = viewModel::add,
-            onDismiss = { adding = false },
+            onDismiss = { downloading = false },
         )
     }
 
-    pendingDelete?.let { row ->
+    pendingDelete?.let { items ->
+        val single = items.singleOrNull()
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("删除${chapterLabel(row.chapterIdx)}？") },
-            text = { Text("会把这一话移出下载，已下好的页图一起删掉，删了要重新下。") },
+            title = {
+                Text(
+                    if (single != null) "删除${chapterLabel(single.chapterIdx)}？"
+                    else "删除选中的 ${items.size} 话下载？",
+                )
+            },
+            text = {
+                Text(
+                    if (single != null) {
+                        "会把这一话移出下载，已下好的页图一起删掉，删了要重新下。"
+                    } else {
+                        "会把这几话移出下载，已下好的页图一起删掉，删了要重新下。"
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.remove(row.aid)
+                    viewModel.removeMany(items.map { it.aid })
+                    selected = selected - items.map { it.aid }.toSet()
                     pendingDelete = null
                 }) { Text("删除") }
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
         )
-    }
-}
-
-/** 一话的下载行：「第 N 话」+ 状态，行尾是阅读或开始 / 暂停，再一颗删除。 */
-@Composable
-private fun SeriesDownloadRow(
-    item: DownloadEntity,
-    onRead: () -> Unit,
-    onStart: () -> Unit,
-    onPause: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val done = item.status == DownloadStatus.DONE
-    val running = item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.QUEUED
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = AppShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .then(if (done) Modifier.clickable(onClick = onRead) else Modifier)
-                .padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Text(
-                text = chapterLabel(item.chapterIdx),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = item.statusIcon(),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(end = Spacing.xs)
-                        .size(Sizes.IconInline),
-                )
-                Text(
-                    text = item.statusText(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                RowActionButton(
-                    text = when {
-                        done -> "阅读"
-                        running -> "暂停"
-                        else -> "开始"
-                    },
-                    onClick = when {
-                        done -> onRead
-                        running -> onPause
-                        else -> onStart
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                    icon = if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                )
-                RowActionButton(
-                    text = "删除",
-                    onClick = onDelete,
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Outlined.DeleteOutline,
-                )
-            }
-        }
     }
 }

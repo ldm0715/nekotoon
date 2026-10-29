@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -28,14 +30,17 @@ import com.nekotoon.app.ui.theme.Spacing
 private const val GLYPH_TURN = 45f
 
 /**
- * 队列级操作的**浮起舱**：右下角一枚圆钮，点开向上浮出两枚图标圆钮。
+ * 队列级操作的**浮起舱**：右下角一枚圆钮，点开向上浮出图标圆钮。
  *
- * 这两个动作管的是**整条队列**，和逐行的开始 / 暂停不是一层级。收进浮层之后
+ * 动作管的是**整条队列**，和逐行的开始 / 暂停不是一层级。收进浮层之后
  * 列表独占整屏，整页操作挪到拇指够得着的一角。
+ *
+ * 下载页是「开始 / 暂停 + 多选」两枚；合集下载页多一枚「下载」（打开选话弹窗），
+ * 没有可操作的话时那两枚会隐藏（传 `null`），只剩「下载」。
  *
  * ## 只有图标，没有文字
  *
- * 三件东西（开关 / 多选 / 触发）形状相同、只靠图标区分，所以
+ * 几件东西形状相同、只靠图标区分，所以
  * **每一枚的 `contentDescription` 就是它的名字** —— 不是可省的装饰。
  *
  * ## 队列开关是**同一个按钮的两种状态**
@@ -51,17 +56,22 @@ private const val GLYPH_TURN = 45f
  * **没有任何 elevation**。
  *
  * @param expanded 展开态由调用方持有 —— 它还要能因滚动 / 进多选而**强制收起**。
- * @param allRunning 整条队列是不是都在跑。**调用方保证只在队列非空时渲染本组件**，
- *   所以这个值可以直接由「没有任何一条能开始」推出，见 `DownloadStatus.canStart`。
+ * @param allRunning 整条队列是不是都在跑。只在 [onToggleQueue] 非空时有意义。
  */
 @Composable
 internal fun QueueActionsMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     allRunning: Boolean,
-    onToggleQueue: () -> Unit,
-    onSelectMode: () -> Unit,
+    /** `null` = 不显示这一枚（合集页里没有可操作的话时）。 */
+    onToggleQueue: (() -> Unit)?,
+    /** `null` = 不显示这一枚（同上）。 */
+    onSelectMode: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** 合集下载页才有：打开选话弹窗。`null` = 不显示这一枚。 */
+    onDownload: (() -> Unit)? = null,
+    /** 合集下载页才有：查看合集详情。`null` = 不显示这一枚。 */
+    onOpenDetail: (() -> Unit)? = null,
 ) {
     // 图标旋转是小元素的位移，取不过冲的 Snappy（同底栏那个选中指示器）
     val turn by animateFloatAsState(
@@ -91,19 +101,43 @@ internal fun QueueActionsMenu(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                // 上：队列开关。离手指最远的那一格。
-                RoundAction(
-                    icon = if (allRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (allRunning) "全部暂停" else "全部开始",
-                    onClick = onToggleQueue,
-                )
+                // 合集下载页多出来的那一枚：查看合集详情。放在最上（离拇指最远），
+                // 它是一个低频的「去别处看看」。
+                if (onOpenDetail != null) {
+                    RoundAction(
+                        icon = Icons.Filled.ChevronRight,
+                        contentDescription = "查看合集详情",
+                        onClick = onOpenDetail,
+                    )
+                }
+
+                // 合集下载页多出来的那一枚：打开选话弹窗。低频，排在详情下面、
+                // 队列开关上面，不挤掉下面两枚高频动作。
+                if (onDownload != null) {
+                    RoundAction(
+                        icon = Icons.Outlined.Download,
+                        contentDescription = "下载",
+                        onClick = onDownload,
+                    )
+                }
+
+                // 队列开关。离手指最远的那一格。
+                if (onToggleQueue != null) {
+                    RoundAction(
+                        icon = if (allRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (allRunning) "全部暂停" else "全部开始",
+                        onClick = onToggleQueue,
+                    )
+                }
 
                 // 下：多选。它是**模式开关**不是动作，点完这一舱就收起来（调用方负责收）
-                RoundAction(
-                    icon = Icons.Filled.Checklist,
-                    contentDescription = "多选",
-                    onClick = onSelectMode,
-                )
+                if (onSelectMode != null) {
+                    RoundAction(
+                        icon = Icons.Filled.Checklist,
+                        contentDescription = "多选",
+                        onClick = onSelectMode,
+                    )
+                }
             }
         }
 
