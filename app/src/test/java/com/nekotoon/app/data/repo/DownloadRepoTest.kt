@@ -60,7 +60,7 @@ class DownloadRepoTest {
         override suspend fun insertIfAbsent(download: DownloadEntity): Long = error("不该被调用")
         override suspend fun markPendingIfIdle(aid: Long, at: Long): Int = error("不该被调用")
         override suspend fun markQueuedById(aid: Long, at: Long): Int = error("不该被调用")
-        override suspend fun requeueAllPending(at: Long) = error("不该被调用")
+        override suspend fun markQueuedOrdered(aid: Long, at: Long): Int = error("不该被调用")
         override suspend fun pauseAll(at: Long) = error("不该被调用")
         override suspend fun markPausedIfActive(aid: Long, at: Long): Int = error("不该被调用")
         override suspend fun markPausedIfRunning(aid: Long, at: Long) = error("不该被调用")

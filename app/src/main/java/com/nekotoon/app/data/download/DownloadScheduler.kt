@@ -63,7 +63,7 @@ class AppWorkerFactory(private val container: AppContainer) : WorkerFactory() {
  *
  * ## 状态和 pump 的顺序
  *
- * [start] / [startAll] 里**写状态和 [pump] 必须在同一个协程里顺序执行**。拆成两条
+ * [start] / [startMany] 里**写状态和 [pump] 必须在同一个协程里顺序执行**。拆成两条
  * `launch` 的话，`pump` 可能读到写之前的 DB，于是「已开始」的项永远没人给它入队 ——
  * **整条队列永久卡死**，且没有任何报错。
  *
@@ -147,27 +147,20 @@ object DownloadScheduler {
         }
     }
 
-    /** 全部开始。`FAILED` 也会被重开 —— 页数变化那类会立刻再失败一次，交给用户判断。 */
-    fun startAll(context: Context, repo: DownloadRepo, scope: CoroutineScope) {
-        scope.launch {
-            runCatching {
-                repo.startAllPending()
-                pump(context, repo)
-            }
-        }
-    }
-
     /**
-     * 批量开始指定的几本（下载页多选「加入下载队列」走这条）。
+     * 批量开始。[aids] 必须是**下载页从上到下**的顺序 —— 全部开始与多选开始都走这条。
      *
-     * 和 [startAll] 的区别是名单由调用方给 —— 用逐条 `startFromQueue` 而不是一条
-     * 批量 UPDATE，因为待入队的可能只占全表一小撮，条件 UPDATE 会扫到全部。
+     * ⚠️ 不能逐条 `startFromQueue`（每条各取一次 `now()`）：循环里同毫秒的两行会撞值，
+     * 剩下的顺序就退化成按 aid 排。用 [DownloadRepo.startInOrder] 按名单顺序写时间戳，
+     * 调度顺序才与列表顺序严格一致。
+     *
+     * `FAILED` 也会被重开 —— 页数变化那类会立刻再失败一次，交给用户判断。
      */
     fun startMany(context: Context, repo: DownloadRepo, scope: CoroutineScope, aids: List<Long>) {
         scope.launch {
             runCatching {
                 // ⚠️ 顺序见类注释：写状态和 pump 不能拆成两条协程
-                aids.forEach { repo.startFromQueue(it) }
+                repo.startInOrder(aids)
                 pump(context, repo)
             }
         }

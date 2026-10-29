@@ -23,9 +23,8 @@ abstract class DownloadDao {
      * 下完的从这一页消失，去书架「已缓存」那一栏（[observeDone]）——
      * 队列会自己排空，这也是「加入队列」这个心智模型的自然结果。
      *
-     * `aid DESC` 是**必须的 tiebreak** —— 「全部开始」这类批量 UPDATE 会把多行的
-     * `updatedAt` 写成同一个值，只按 `updatedAt` 排的话顺序对 SQLite 是未定义的，
-     * 列表会无故跳动。
+     * `aid DESC` 是**必须的 tiebreak** —— 同一毫秒内写下多行时 `updatedAt` 会撞值，
+     * 只按 `updatedAt` 排的话顺序对 SQLite 是未定义的，列表会无故跳动。
      *
      * `albums` 是 LEFT JOIN，只为拿封面上的类别胶囊 —— 理由与
      * [observeDone] 那条一样（见 [QueueRow.category]）。
@@ -176,8 +175,12 @@ abstract class DownloadDao {
      *
      * 只捞 `QUEUED`：`PAUSED`（含刚加入队列还没开始的）**刻意不算**，
      * 它要等用户点「开始」才会被改写成 `QUEUED`。
+     *
+     * ⚠️ **排序必须与 [observeQueue] 里 `QUEUED` 那一档逐字一致**（`updatedAt DESC,
+     * aid DESC`）—— 下载顺序就是列表从上到下的顺序。两处一旦不一致，「明明排好序」
+     * 的队列就会按另一套顺序开跑。
      */
-    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY updatedAt ASC, aid DESC")
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' ORDER BY updatedAt DESC, aid DESC")
     abstract suspend fun queued(): List<DownloadEntity>
 
     /** 正在跑 / 已开始等待调度的 aid。`pauseAll` 靠它先取名单再执行批量 UPDATE。 */
@@ -244,14 +247,37 @@ abstract class DownloadDao {
     )
     abstract suspend fun markQueuedById(aid: Long, at: Long): Int
 
-    /** 全部开始。`DONE` / `QUEUED` / `RUNNING` 不在集合里。 */
+    /**
+     * [markQueuedInOrder] 用：与 [markQueuedById] 相同，但 `QUEUED` 也一起重写时间戳。
+     *
+     * 「全部开始」时队列里可能已经有一批 `QUEUED`（正在下的是 `RUNNING`，其余排队）。
+     * 不重写它们的时间戳，新开始的那些就会全部排到它们前面 —— 列表在点击那一刻
+     * 重新洗牌，与「按看到的顺序下载」矛盾。`RUNNING` / `DONE` 仍然不动。
+     */
     @Query(
         """
         UPDATE downloads SET status = 'QUEUED', error = NULL, updatedAt = :at
-        WHERE status IN ('PAUSED', 'FAILED', 'CANCELLED')
+        WHERE aid = :aid AND status IN ('PAUSED', 'QUEUED', 'FAILED', 'CANCELLED')
         """,
     )
-    abstract suspend fun requeueAllPending(at: Long)
+    abstract suspend fun markQueuedOrdered(aid: Long, at: Long): Int
+
+    /**
+     * 按**列表从上到下**的顺序把这些条目标成 `QUEUED`，一次事务。
+     *
+     * [aids] 必须是下载页看到的顺序（[observeQueue] 的结果）。时间戳从下往上递增，
+     * 于是排在最上面的那条拿到最大的 `updatedAt`，[queued] 按 `updatedAt DESC` 取时
+     * 先下它 —— 下载顺序与列表顺序一致。
+     *
+     * ⚠️ 不能退回成一条批量 UPDATE 配同一个时间戳：那样所有行只剩 `aid DESC` 这一档
+     * 兜底，列表顺序与下载顺序就都变成「按 id 排」。
+     */
+    @Transaction
+    open suspend fun markQueuedInOrder(aids: List<Long>, base: Long) {
+        aids.asReversed().forEachIndexed { index, aid ->
+            markQueuedOrdered(aid, base + index)
+        }
+    }
 
     /** 全部暂停。执行前必须先 [activeAids] 拿到名单，否则 Worker 不会被真正取消。 */
     @Query("UPDATE downloads SET status = 'PAUSED', updatedAt = :at WHERE status IN ('QUEUED', 'RUNNING')")

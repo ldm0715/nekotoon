@@ -431,8 +431,15 @@ class DownloadRepo(
     suspend fun startFromQueue(aid: Long): Boolean =
         withContext(Dispatchers.IO) { dao.markQueuedById(aid, now()) > 0 }
 
-    /** 全部开始。`FAILED` 也会被重开 —— 页数变化那类会立刻再失败一次，由用户决定。 */
-    suspend fun startAllPending() = withContext(Dispatchers.IO) { dao.requeueAllPending(now()) }
+    /**
+     * 按**下载页从上到下**的顺序批量开始（全部开始 / 多选开始）。
+     *
+     * 时间戳按这个顺序倒着写，[dao.queued] 又按 `updatedAt DESC` 取，
+     * 于是调度顺序与列表顺序一致。整段是一个 Room 事务，UI 不会看到「开始了一半」的中间态。
+     */
+    suspend fun startInOrder(aids: List<Long>) = withContext(Dispatchers.IO) {
+        dao.markQueuedInOrder(aids, now())
+    }
 
     /**
      * 全部暂停。返回被影响的 aid，调用方拿它逐个 `cancelUniqueWork`。

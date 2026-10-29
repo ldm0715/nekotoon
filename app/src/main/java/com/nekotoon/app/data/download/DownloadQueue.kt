@@ -15,7 +15,7 @@ package com.nekotoon.app.data.download
  * 一本已经被挑走、正在跑的書，状态早就不是 `QUEUED` 了，`queued` 里根本没有它，
  * 但它照样占着一个坑。按「queued 里还剩几个」算会超额。
  *
- * @param queued 状态为 `QUEUED` 的全部 aid，按 `updatedAt` 升序（先加的先用坑）。
+ * @param queued 状态为 `QUEUED` 的全部 aid，顺序与下载页列表一致（`updatedAt DESC`，从上到下）。
  * @param inFlight 已经交给 WorkManager、还没跑完的 aid。
  * @param max 同时最多跑几本（= `DownloadScheduler.MAX_CONCURRENT`）。
  * @return 按 [queued] 顺序取的 aid，长度不会超过剩余空位。

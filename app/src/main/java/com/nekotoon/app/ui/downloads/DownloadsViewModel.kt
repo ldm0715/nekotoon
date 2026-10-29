@@ -107,7 +107,12 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---- 队列操作 ----
 
-    fun startAll() = DownloadScheduler.startAll(container.appContext, repo, container.appScope)
+    /** 全部开始。名单按**列表从上到下**交给调度器 —— 下载顺序就是看到的顺序。 */
+    fun startAll() {
+        val aids = state.value.queue.map { it.download.aid }
+        if (aids.isEmpty()) return
+        DownloadScheduler.startMany(container.appContext, repo, container.appScope, aids)
+    }
 
     fun pauseAll() = DownloadScheduler.pauseAll(container.appContext, repo, container.appScope)
 

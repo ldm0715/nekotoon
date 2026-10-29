@@ -113,7 +113,7 @@ class DownloadWorker(
             if (isStopped) {
                 // ⚠️ 这里**不能**直接 `return` —— 那样走不到 `CancellationException`
                 // 分支，状态会永远停在 RUNNING。而 pump 只捞 QUEUED、
-                // `requeueAllPending` 只覆盖 PAUSED/FAILED/CANCELLED，
+                // `startInOrder` 只覆盖 PAUSED/FAILED/CANCELLED，
                 // 这一本就只有等下次冷启动才救得回来。
                 markPausedQuietly(aid)
                 return Result.failure()
