@@ -801,12 +801,21 @@ fun AppNavHost(
                                 ShelfScreen(
                                     // 与这一层那一个共用实例，见上面的注释
                                     viewModel = shelfViewModel,
+                                    // 收藏列同步键复用设置页的 WebDAV 备份链路；同一个 SettingsViewModel
+                                    settingsViewModel = settingsViewModel,
                                     imgDomains = imgDomains,
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
                                     // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
                                     onContinueReading = { navController.navigate(Routes.reader(it)) },
                                     onReadChapter = { aid, sid -> navController.navigate(Routes.reader(aid, sid = sid)) },
                                     onOpenSeriesDownloads = { navController.navigate(Routes.seriesDownloads(it)) },
+                                    // 未配置时的出口。设置二级页是同一个 destination，
+                                    // ⚠️ 禁止 `launchSingleTop`（见 `Routes` 那条规则）。
+                                    onOpenWebdavSettings = {
+                                        navController.navigate(
+                                            Routes.settingsSection(SettingsSection.WEBDAV),
+                                        )
+                                    },
                                 )
                             }
 

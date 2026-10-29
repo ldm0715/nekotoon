@@ -58,6 +58,30 @@ class WebdavFormatTest {
         assertEquals("还没备份过", webdavSummary(configured, BackupStamp(), noon))
     }
 
+    // ---------------- 收藏页同步键的引导语 ----------------
+
+    @Test
+    fun `配置完整时同步键没有引导语`() {
+        assertNull(webdavSyncHint(configured))
+    }
+
+    @Test
+    fun `同步键按缺的那一步给引导`() {
+        // 顺序：开关 → 凭证 → 文件夹。开关没开时不能先说文件夹，那条路本来就走不通。
+        assertEquals(
+            "先在「设置 → WebDAV 备份」里打开开关。",
+            webdavSyncHint(configured.copy(enabled = false)),
+        )
+        assertEquals(
+            "先在「设置 → WebDAV 备份」里填好地址、账号和密码。",
+            webdavSyncHint(configured.copy(user = "")),
+        )
+        assertEquals(
+            "还差一个「备份文件夹」，去「设置 → WebDAV 备份」里选一个。",
+            webdavSyncHint(configured.copy(folder = "")),
+        )
+    }
+
     @Test
     fun `备份过就说多久以前`() {
         assertEquals("今天备份过", webdavSummary(configured, BackupStamp(okAt = noon), noon))

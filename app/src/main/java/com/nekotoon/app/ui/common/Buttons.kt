@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -318,6 +321,8 @@ fun IconButtonSurface(
     iconSize: Dp = Sizes.IconRow,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
+    /** 忙碌态：把图标换成小转圈，并吃掉点击。给「点一下要等一会儿」的动作键用。 */
+    busy: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     iconModifier: Modifier = Modifier,
 ) {
@@ -337,13 +342,29 @@ fun IconButtonSurface(
         )
 
     val content: @Composable () -> Unit = {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(iconSize).then(iconModifier),
-            )
+        Box(
+            contentAlignment = Alignment.Center,
+            // 转圈没有自己的 contentDescription，语义挪到盒子上，读屏才读得到这是什么键。
+            modifier = if (busy) {
+                Modifier.semantics { this.contentDescription = contentDescription }
+            } else {
+                Modifier
+            },
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(iconSize),
+                    strokeWidth = 2.dp,
+                    color = iconTint,
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(iconSize).then(iconModifier),
+                )
+            }
         }
     }
 
@@ -374,10 +395,10 @@ fun IconButtonSurface(
             .then(
                 // `clip` 必须在手势之前，否则方形水波纹会盖在圆底外面。
                 if (onLongClick == null) {
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                    Modifier.clickable(enabled = enabled && !busy, onClick = onClick)
                 } else {
                     Modifier.combinedClickable(
-                        enabled = enabled,
+                        enabled = enabled && !busy,
                         onClick = onClick,
                         onLongClick = onLongClick,
                     )

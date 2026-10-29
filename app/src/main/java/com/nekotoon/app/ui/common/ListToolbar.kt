@@ -73,6 +73,19 @@ data class ToolbarFilter(
 )
 
 /**
+ * 工具条右侧**页面自己的动作键**（目前只有书架「收藏」列的 WebDAV 同步）。
+ *
+ * 摆在搜索键左边：右侧的顺序是「页面动作 → 搜索 → 多选 → 视图切换」，
+ * 从具体到通用，视图切换仍是右端锚点。空列表时与其余动作一起撤掉（`showActions = false`）。
+ */
+data class ToolbarAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val busy: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
  * 列表页顶部的工具条：**左边筛选，右边视图切换**。分类 / 排行 / 搜索 / 书架共用。
  *
  * ```
@@ -81,7 +94,7 @@ data class ToolbarFilter(
  * │ │ 全部類型   ▾ │            ⌕      ☑      ▦      │
  * │ ╰──────────────╯                                 │
  * └──────────────────────────────────────────────────┘
- *     32dp 取值胶囊          三个 32dp 圆形实底图标键
+ *     32dp 取值胶囊       页面动作（可无）+ 三个 32dp 圆形实底图标键
  * ```
  *
  * **左边和右边同一档尺寸、同一种底**（`cardContainer` + `outlineVariant` 描边）——
@@ -159,12 +172,17 @@ fun ListToolbar(
     /**
      * 搜索按钮。`null` = 这一列不提供搜索。
      *
-     * 位置在视图切换键**左边** —— 右边一组固定的三个：`[🔍] [☑] [▦]`。
+     * 位置在视图切换键**左边** —— 右边一组是「页面动作（[action]）+ 搜索 + 多选 + 视图切换」，
      * 视图切换永远在最右，因为它在**所有**列表页都存在，是这一组的锚点。
      */
     onSearchClick: (() -> Unit)? = null,
     /** 多选按钮。`null` = 这一列不提供多选。 */
     onSelectClick: (() -> Unit)? = null,
+    /**
+     * 页面自己的一个动作键，摆在搜索键左边。`null` = 没有。
+     * 只在 `showActions = true` 时显示。
+     */
+    action: ToolbarAction? = null,
     /** 右边那三个图标键是否显示。空列表传 `false`，理由见类注释。 */
     showActions: Boolean = true,
 ) {
@@ -198,6 +216,15 @@ fun ListToolbar(
                     }
                 }
             }
+        }
+
+        if (showActions && action != null) {
+            IconButtonSurface(
+                icon = action.icon,
+                contentDescription = action.contentDescription,
+                onClick = action.onClick,
+                busy = action.busy,
+            )
         }
 
         if (showActions && onSearchClick != null) {

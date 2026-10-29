@@ -52,6 +52,20 @@ fun webdavConfigured(settings: WebdavSettings): Boolean =
         settings.folder.isNotBlank() &&
         webdavBase(settings) != null
 
+/**
+ * 收藏页同步键的引导语：`null` = 可以同步；否则是**缺的那一步**。
+ *
+ * 顺序与备份页一致：先看总开关，再看凭证，最后才是文件夹 —— 开关没开时先说「还差文件夹」
+ * 会把用户引到一条本来就走不通的路上。
+ */
+fun webdavSyncHint(settings: WebdavSettings): String? = when {
+    !settings.enabled -> "先在「设置 → WebDAV 备份」里打开开关。"
+    !webdavCredentialsFilled(settings) -> "先在「设置 → WebDAV 备份」里填好地址、账号和密码。"
+    settings.folder.isBlank() -> "还差一个「备份文件夹」，去「设置 → WebDAV 备份」里选一个。"
+    webdavBase(settings) == null -> "WebDAV 地址不可用，去「设置 → WebDAV 备份」里检查一下。"
+    else -> null
+}
+
 /** 「备份文件夹」那一行的摘要。空 = 还没选。 */
 fun webdavFolderLabel(folder: String): String =
     folder.trim().trim('/').ifEmpty { "还没选" }

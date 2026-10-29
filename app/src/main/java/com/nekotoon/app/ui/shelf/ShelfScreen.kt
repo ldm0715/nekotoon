@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +56,7 @@ import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.ToolbarAction
 import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalGoHome
@@ -67,8 +70,12 @@ import com.nekotoon.app.ui.common.SelectionToolbar
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.rememberTabPager
+import com.nekotoon.app.ui.settings.BackupOverwriteDialog
+import com.nekotoon.app.ui.settings.SettingsViewModel
+import com.nekotoon.app.ui.settings.webdavSyncHint
 import com.nekotoon.app.ui.theme.Spacing
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /**
  * ⚠️ 这三个字符串是内层 `HorizontalPager` 的 **key**（本文件 `:360` 的
@@ -156,6 +163,8 @@ private data class PendingGroups(val aids: List<Long>, val addFavorites: Boolean
 @Composable
 fun ShelfScreen(
     viewModel: ShelfViewModel,
+    /** 与设置页共用同一个实例（全 App 只有一份，见 `AppNav`）；同步键复用它的备份链路。 */
+    settingsViewModel: SettingsViewModel,
     imgDomains: List<String>,
     onOpenDetail: (Long) -> Unit,
     onContinueReading: (Long) -> Unit,
@@ -163,6 +172,8 @@ fun ShelfScreen(
     onReadChapter: (aid: Long, sid: Long) -> Unit,
     /** 缓存页的合集卡：进这个合集的下载管理 */
     onOpenSeriesDownloads: (Long) -> Unit,
+    /** 同步键在未配置 WebDAV 时的出口：设置 → WebDAV 备份。 */
+    onOpenWebdavSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 内部三个 tab 的载体。`index` 只是镜像（供 tab 行高亮），pager 才是事实来源 ——
@@ -190,9 +201,26 @@ fun ShelfScreen(
     val historyTime by viewModel.historyTime.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
 
+    // ---- WebDAV 同步（收藏列的工具栏动作键） ----
+    //
+    // 复用设置页那套备份链路：`startBackup()` 先探云端，今天已有那份就弹覆盖确认框，
+    // 没有就直接上传；写入本身跑在 `appScope` 里，这里只订阅它的状态。
+    val webdavSettings by settingsViewModel.webdavSettings.collectAsStateWithLifecycle()
+    val webdavRunning by settingsViewModel.webdavRunning.collectAsStateWithLifecycle()
+    val backupPreview by settingsViewModel.backupPreview.collectAsStateWithLifecycle()
+    val webdavNotice by settingsViewModel.webdavNotice.collectAsStateWithLifecycle()
+    val syncScope = rememberCoroutineScope()
+    // 只覆盖「探云端」那段网络；真正的写入由 `webdavRunning` 反映。页面作用域即可 ——
+    // 这一步什么都没写，离开页面就跟着取消，与设置页的 `checking` 同语义。
+    var syncing by remember { mutableStateOf(false) }
+    var syncGuideOpen by remember { mutableStateOf(false) }
+
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
     val goHome = LocalGoHome.current
     val notify = LocalNotifier.current
+    // 这一页**常驻组合**（pager 四页都在）。同步的三个弹窗必须只在书架可见时组合 ——
+    // 否则设置页触发的覆盖确认 / 结果弹窗会在这里再开一个 Dialog window。
+    val shelfVisible = LocalActiveTab.current
 
     // 收藏分组名，卡片左下角那个胶囊用它。
     //
@@ -462,6 +490,31 @@ fun ShelfScreen(
                     },
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },
+                    // 同步键只给「收藏」列；空列表时随其余动作一起撤掉（查 `showActions`）。
+                    action = if (tabPager.index == 0) {
+                        ToolbarAction(
+                            icon = Icons.Filled.CloudSync,
+                            contentDescription = "同步收藏到 WebDAV",
+                            busy = syncing || webdavRunning != null,
+                            onClick = {
+                                if (webdavRunning != null || syncing) return@ToolbarAction
+                                if (webdavSyncHint(webdavSettings) != null) {
+                                    syncGuideOpen = true
+                                } else {
+                                    syncScope.launch {
+                                        syncing = true
+                                        try {
+                                            settingsViewModel.startBackup()
+                                        } finally {
+                                            syncing = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        null
+                    },
                     showActions = hasItems,
                 )
             }
@@ -870,6 +923,51 @@ fun ShelfScreen(
                 notify(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组")
             },
         )
+    }
+
+    // ---- WebDAV 同步的三个弹窗（与设置页共用同一套文案与确认框） ----
+    if (shelfVisible) {
+        if (syncGuideOpen) {
+            AlertDialog(
+                onDismissRequest = { syncGuideOpen = false },
+                title = { Text("还没配置 WebDAV") },
+                text = {
+                    Text(
+                        webdavSyncHint(webdavSettings)
+                            ?: "先在「设置 → WebDAV 备份」里完成配置。",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        syncGuideOpen = false
+                        onOpenWebdavSettings()
+                    }) { Text("去配置") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { syncGuideOpen = false }) { Text("取消") }
+                },
+            )
+        }
+
+        backupPreview?.let { preview ->
+            BackupOverwriteDialog(
+                preview = preview,
+                busy = webdavRunning != null,
+                onConfirm = settingsViewModel::confirmBackup,
+                onDismiss = settingsViewModel::dismissBackupPreview,
+            )
+        }
+
+        webdavNotice?.let { text ->
+            AlertDialog(
+                onDismissRequest = settingsViewModel::consumeWebdavNotice,
+                title = { Text("WebDAV 备份") },
+                text = { Text(text) },
+                confirmButton = {
+                    TextButton(onClick = settingsViewModel::consumeWebdavNotice) { Text("知道了") }
+                },
+            )
+        }
     }
 }
 
