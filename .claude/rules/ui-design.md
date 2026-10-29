@@ -179,6 +179,8 @@
   draw 阶段把内容按短边最多缩 6%（每边 3dp 封顶）+ 7% `onSurface` 高光；
   按下 `Motion.pressIn`（1.0 / 1400），松手 `Motion.pressOut`（0.62 / 420）。
   参数取自 NeriPlayer 的 `CleanPressIndication`，全部在绘制期完成，不重组 / 不重新布局。
+  ⚠️ **高光画在缩放之外、节点原尺寸**，形状由外层 `clip` 决定。画进缩放里会跟着缩小，
+  方角落到圆角裁剪的内侧，表现为「比底色小一圈的方角色块」。
 - 裸 `clickable` / `combinedClickable` 由 `LocalIndication` 自动接管。M3 的 `Button` /
   `FilterChip` / `ToggleButton` 内部**显式调 `ripple()`**，`LocalIndication` 够不着 ——
   它们只能由包装件自己接 `MutableInteractionSource` + `Modifier.pressScale`，并用
@@ -844,6 +846,8 @@ M3 Expressive 的 loading indicator（形体会变形），居中、无文案、
 - 顶栏放低频动作：**返回 / 目录（仅合集）/ 自动滚动 / 收藏 / 下载**（标题不在这里，见下）。
   合集的一话里，收藏写在**合集**上，下载下的是**这一话**。
 - 底栏只放**每次翻页都要碰**的：进度条 + 页码 + 阅读设置。
+- 图标与文字的颜色走 `readerChromeTint()`：**简洁档浅色下取纯黑**（近白胶囊上的灰字发虚），
+  其余档位保持「弱化元素 `onSurfaceVariant`、普通图标 `onSurface`」。
 
 ### 合集：章节卡与切话
 

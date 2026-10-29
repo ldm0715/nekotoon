@@ -86,8 +86,12 @@ private class PressIndicationNode(
         val shrink = (PressInsetDp * 2f * density / longestSide).coerceAtMost(MaxPressShrink)
         scale(1f - shrink * value) {
             this@draw.drawContent()
-            drawRect(highlight.value.copy(alpha = PressHighlightAlpha * value))
         }
+        // ⚠️ 高光画在缩放**之外**，与节点同尺寸 —— 这样它和外层 `clip` 的形状完全一致，
+        // 圆角按钮上就是一枚圆角高光。画在 `scale` 里的话，矩形跟着缩下去，方角落在
+        // 圆角裁剪的内侧、裁剪管不到它，看起来就是一个比底色略小的方角色块
+        // （缩进量随元素大小变，小件缩 6%、宽行只缩 2%，所以大小也不一）。
+        drawRect(highlight.value.copy(alpha = PressHighlightAlpha * value))
     }
 }
 
