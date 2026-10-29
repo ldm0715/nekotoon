@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
@@ -68,9 +69,11 @@ fun FavoriteToggle(
     onToggle: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     container: Boolean = false,
+    /** 未收藏时的图标色。阅读器那两条控制栏在简洁档浅色下要纯黑，见 `readerChromeTint`。 */
+    idleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val active = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val idle = idleTint
 
     // ⚠️ **取消**收藏要先确认（它会连带丢掉分组归属，而那一条在界面上看不见）；
     //    **加**收藏是纯增量，不拦。挡在开关内部，所以详情页 / 阅读器 / 书架…… 一起生效。
@@ -186,11 +189,13 @@ fun DownloadToggle(
     onAdd: () -> Unit,
     onRemove: () -> Unit,
     container: Boolean = false,
+    /** 未加入下载时的图标色。理由同 [FavoriteToggle] 的 `idleTint`。 */
+    idleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     var confirmBig by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
     val active = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val idle = idleTint
 
     val onPress = {
         when {

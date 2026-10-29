@@ -168,7 +168,7 @@ fun BrightnessRail(
             Icon(
                 imageVector = brightnessIcon(value),
                 contentDescription = "亮度",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = readerChromeTint(muted = true),
                 modifier = Modifier.size(Sizes.IconRow),
             )
             Spacer(Modifier.height(Spacing.sm))
@@ -184,7 +184,7 @@ fun BrightnessRail(
             Text(
                 text = "${(value * 100f).roundToInt()}%",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = readerChromeTint(muted = true),
                 maxLines = 1,
             )
         }

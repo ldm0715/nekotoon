@@ -39,15 +39,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
+import com.nekotoon.app.ui.theme.isClean
+import com.nekotoon.app.ui.theme.isLightScheme
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -93,6 +97,20 @@ import kotlin.math.roundToInt
  */
 /** 两条浮起面（顶栏 / 底栏 / 亮度滑轨）共用的体色透明度。 */
 internal const val CHROME_ALPHA = 0.95f
+
+/**
+ * 阅读器控制层（顶栏 / 底栏 / 亮度滑轨）的图标与文字颜色。
+ *
+ * 简洁档**浅色**下统一取纯黑：那几条面接近纯白，`onSurfaceVariant` 的灰压在上面发虚，
+ * 真机反馈「看不清」。其余档位保持原语义 —— [muted] 取 `onSurfaceVariant`，否则取 `onSurface`。
+ */
+@Composable
+internal fun readerChromeTint(muted: Boolean = false): Color =
+    when {
+        LocalUiStyle.current.isClean && isLightScheme() -> Color.Black
+        muted -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
 /**
  * 拖动进度条时「实时跳页」的节流参数（毫秒）。
@@ -164,13 +182,17 @@ fun ReaderTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                tint = readerChromeTint(),
+            )
         }
         // 标题腾出来的那一段。四个动作键靠右，返回键钉在左边。
         Spacer(Modifier.weight(1f))
         if (onOpenToc != null) {
             IconButton(onClick = onOpenToc) {
-                Icon(SeriesIcon, contentDescription = "章节目录")
+                Icon(SeriesIcon, contentDescription = "章节目录", tint = readerChromeTint())
             }
         }
         AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
@@ -178,12 +200,14 @@ fun ReaderTopBar(
             favorite = favorite,
             onToggle = onToggleFavorite,
             onLongClick = onLongClickFavorite,
+            idleTint = readerChromeTint(muted = true),
         )
         DownloadToggle(
             download = download,
             pageCount = pageCount,
             onAdd = onAddDownload,
             onRemove = onRemoveDownload,
+            idleTint = readerChromeTint(muted = true),
         )
     }
 }
@@ -204,7 +228,7 @@ private fun AutoScrollToggle(active: Boolean, onToggle: () -> Unit) {
             imageVector = if (active) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
             contentDescription = if (active) "停止自动滚动" else "自动滚动",
             tint = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else readerChromeTint(muted = true),
         )
     }
 }
@@ -343,7 +367,7 @@ fun ReaderBottomPanel(
         Text(
             text = pageLabel(scrub, pageIndex, total, offline),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = readerChromeTint(muted = true),
             maxLines = 1,
             modifier = Modifier.padding(start = Spacing.sm),
         )
@@ -352,6 +376,7 @@ fun ReaderBottomPanel(
             Icon(
                 imageVector = Icons.Outlined.Tune,
                 contentDescription = "阅读设置",
+                tint = readerChromeTint(),
                 modifier = Modifier.size(Sizes.IconBar),
             )
         }
