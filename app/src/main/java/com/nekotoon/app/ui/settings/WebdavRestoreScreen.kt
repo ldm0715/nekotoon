@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -160,7 +161,9 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
 /**
  * 恢复确认框。各行数字**全部来自该文件的真实内容**（[RestorePreview]），不由文件名推断。
  *
- * 最后一行必须写全：用户实际关心的是「是否删除数据」，缺少该说明则无法判断。
+ * 版式与覆盖确认框同构：两边存量 → 方向箭头 → 「恢复后」差异表。
+ * ⚠️ 恢复是**合并（只增不删）**，所以差异表里本机独有的那部分是中性的「保留」，
+ * 不是红色减少 —— 把它画成红色等于说了一句不会发生的事。
  */
 @Composable
 private fun RestoreConfirmDialog(
@@ -169,28 +172,35 @@ private fun RestoreConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val counts = preview.counts
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("从这份备份恢复？") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 Text(
                     text = "${preview.name}（${formatBytes(preview.sizeBytes)}）",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                BackupSnapshotCard(
+                    title = "本机现在",
+                    note = null,
+                    counts = preview.local.counts(),
+                    deltas = restoreDeltas(preview.diff),
+                )
+                BackupDirectionArrow(label = "恢复", upward = true)
+                BackupSnapshotCard(
+                    title = "云端这份",
+                    note = null,
+                    counts = preview.file.counts(),
+                )
                 Text(
-                    text = buildString {
-                        append("新增收藏 ${counts.newFavorites} 本")
-                        if (counts.newGroups > 0) append("，新建分组 ${counts.newGroups} 个")
-                        if (counts.reusedGroups > 0) append("，${counts.reusedGroups} 个同名分组并入")
-                        if (counts.newTags > 0) append("，新增标签 ${counts.newTags} 个")
-                        if (counts.newTagGroups > 0) append("，新建标签分组 ${counts.newTagGroups} 个")
-                        append("。\n")
-                        // ⚠️ 不得省略：用户真正关心的是「会不会删我的东西」。
-                        append("不会删除任何现有内容。")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
+                    // ⚠️ 不得省略：用户真正关心的是「会不会删我的东西」。
+                    text = "恢复只增不删：云端多出来的会加进本机，本机独有的内容会保留。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

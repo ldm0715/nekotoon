@@ -118,7 +118,10 @@ fun buildBackupFile(
 }
 
 /**
- * 备份前「云端那份 − 本地这份」的差。**纯函数**，所以能进 JVM 单测。
+ * 两份备份的**双向**差异。**纯函数**，所以能进 JVM 单测。
+ *
+ * `cloudOnly*` 是云端独有的（覆盖时会丢 / 恢复时会加），`localOnly*` 是本地独有的
+ * （覆盖时会加 / 恢复时保留）。确认框按方向挑一侧画绿、另一侧画红或中性。
  *
  * ## 比的是**集合**，不是数量之差
  *
@@ -137,6 +140,11 @@ data class BackupDiff(
     val cloudOnlyTags: Int = 0,
     /** 同上，标签分组（按名字比）。 */
     val cloudOnlyTagGroups: Int = 0,
+    /** 本地有、云端没有的收藏 —— 覆盖时是**新增**，恢复时是本机独有的保留项。 */
+    val localOnlyFavorites: Int = 0,
+    val localOnlyGroups: Int = 0,
+    val localOnlyTags: Int = 0,
+    val localOnlyTagGroups: Int = 0,
 ) {
     /**
      * 云端那份有没有本机缺的收藏 / 分组 / 标签。
@@ -157,6 +165,12 @@ fun diffBackup(local: BackupFile, cloud: BackupFile): BackupDiff {
     val localGroups = local.groups.mapTo(HashSet()) { it.name }
     val localTags = normalizeTagNames(local.tags.map { it.name }).toHashSet()
     val localTagGroups = normalizeTagGroupNames(local.tagGroups.map { it.name }).toHashSet()
+
+    val cloudAids = cloud.favorites.mapTo(HashSet()) { it.aid }
+    val cloudGroups = cloud.groups.mapTo(HashSet()) { it.name }
+    val cloudTags = normalizeTagNames(cloud.tags.map { it.name }).toHashSet()
+    val cloudTagGroups = normalizeTagGroupNames(cloud.tagGroups.map { it.name }).toHashSet()
+
     return BackupDiff(
         // 先去重再比：备份文件理论上不会重复，但手改过的那份会 —— 数量得说真话
         cloudOnlyFavorites = cloud.favorites.map { it.aid }.distinct().count { it !in localAids },
@@ -164,6 +178,11 @@ fun diffBackup(local: BackupFile, cloud: BackupFile): BackupDiff {
         cloudOnlyTags = normalizeTagNames(cloud.tags.map { it.name }).count { it !in localTags },
         cloudOnlyTagGroups = normalizeTagGroupNames(cloud.tagGroups.map { it.name })
             .count { it !in localTagGroups },
+        localOnlyFavorites = local.favorites.map { it.aid }.distinct().count { it !in cloudAids },
+        localOnlyGroups = local.groups.map { it.name }.distinct().count { it !in cloudGroups },
+        localOnlyTags = normalizeTagNames(local.tags.map { it.name }).count { it !in cloudTags },
+        localOnlyTagGroups = normalizeTagGroupNames(local.tagGroups.map { it.name })
+            .count { it !in cloudTagGroups },
     )
 }
 

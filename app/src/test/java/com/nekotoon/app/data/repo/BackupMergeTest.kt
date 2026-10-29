@@ -497,6 +497,30 @@ class BackupMergeTest {
         assertTrue(diff.losesAnything)
     }
 
+    @Test
+    fun `本地独有的收藏 分组 标签也单独计数`() {
+        val local = remoteFile(
+            groups = listOf(BackupGroup("甲", 1), BackupGroup("乙", 2)),
+            favorites = listOf(remoteFavorite(1), remoteFavorite(2), remoteFavorite(3)),
+            tags = listOf(BackupTag("A", 1), BackupTag("B", 2)),
+            tagGroups = listOf(BackupTagGroup("本机组", 1)),
+        )
+        val cloud = remoteFile(
+            groups = listOf(BackupGroup("甲", 1)),
+            favorites = listOf(remoteFavorite(3)),
+            tags = listOf(BackupTag("B", 1), BackupTag("C", 2)),
+        )
+        val diff = diffBackup(local, cloud)
+        assertEquals(2, diff.localOnlyFavorites)
+        assertEquals(0, diff.cloudOnlyFavorites)
+        assertEquals(1, diff.localOnlyGroups)
+        assertEquals(0, diff.cloudOnlyGroups)
+        assertEquals(1, diff.localOnlyTags)
+        assertEquals(1, diff.cloudOnlyTags)
+        assertEquals(1, diff.localOnlyTagGroups)
+        assertEquals(0, diff.cloudOnlyTagGroups)
+    }
+
     // ---------------- 备份前「云端 vs 本地」的对比 ----------------
 
     /**
@@ -510,7 +534,10 @@ class BackupMergeTest {
         val local = remoteFile(favorites = listOf(remoteFavorite(3), remoteFavorite(4)))
         val cloud = remoteFile(favorites = listOf(remoteFavorite(1), remoteFavorite(2)))
 
-        assertEquals(BackupDiff(cloudOnlyFavorites = 2), diffBackup(local, cloud))
+        assertEquals(
+            BackupDiff(cloudOnlyFavorites = 2, localOnlyFavorites = 2),
+            diffBackup(local, cloud),
+        )
     }
 
     @Test

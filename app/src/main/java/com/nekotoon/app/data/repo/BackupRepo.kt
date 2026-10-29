@@ -38,7 +38,11 @@ class RestorePreview(
     val name: String,
     val sizeBytes: Long,
     val file: BackupFile,
+    /** 本机现在的内容（与 [file] 同一套导出规则），确认框里的两侧对比用它。 */
+    val local: BackupFile,
     val counts: ImportCounts,
+    /** 两个方向的差值：`cloudOnly*` = 会新增到本机，`localOnly*` = 本机独有（恢复保留）。 */
+    val diff: BackupDiff,
 )
 
 /**
@@ -327,11 +331,16 @@ class BackupRepo(
     suspend fun preview(name: String): Result<RestorePreview> = catching {
         val fetched = client().get(name)
         val file = decodeOrThrow(fetched.text())
+        val snapshot = library.backupSnapshot()
+        // 本机现在的内容按导出那套规则造一份，用来算两侧对比（恢复只增不删，见 `planMerge`）
+        val local = buildBackupFile(snapshot, exportedAt = now(), appVersion = appVersion)
         RestorePreview(
             name = name,
             sizeBytes = fetched.bytes.size.toLong(),
             file = file,
-            counts = planMerge(library.backupSnapshot(), file, now()).counts,
+            local = local,
+            counts = planMerge(snapshot, file, now()).counts,
+            diff = diffBackup(local, file),
         )
     }
 
