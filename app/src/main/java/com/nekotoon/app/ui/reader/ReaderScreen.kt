@@ -205,8 +205,8 @@ fun ReaderScreen(
     // 记原值 / 藏 / 还原那套在 [ReaderImmersive]（合集切话时两个实例会重叠，得它来计数）。
     val view = LocalView.current
     val window = remember(view) { view.context.findActivity()?.window }
-    DisposableEffect(view) {
-        val controller = window?.let { WindowInsetsControllerCompat(it, view) }
+    val controller = remember(window, view) { window?.let { WindowInsetsControllerCompat(it, view) } }
+    DisposableEffect(view, controller) {
         if (controller != null) ReaderImmersive.enter(controller)
 
         // 重新拿到焦点时再藏一次：从别的 App 回来，以及关掉阅读器里的弹层之后 ——
@@ -220,6 +220,21 @@ fun ReaderScreen(
             view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             if (controller != null) ReaderImmersive.exit(controller)
         }
+    }
+
+    // ⚠️ 返回时**先**还原系统栏，但**不能**用 `BackHandler` 截返回 ——
+    // 那会把系统的返回手势动画一起吃掉（右滑退出的转场就没了）。
+    // 改听阅读器这个 `NavBackStackEntry` 的 `ON_PAUSE`：它一离开前台就还原，
+    // 早于 `onDispose`（`onDispose` 要等退出转场跑完）。
+    // 合集切话时新旧阅读器重叠，`depth > 1`，`showForExit` 会跳过。
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                controller?.let { ReaderImmersive.showForExit(it) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // 系统深浅色一切换，`MainActivity` 会重跑 `enableEdgeToEdge`、把图标明暗改回跟随主题，

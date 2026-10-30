@@ -67,10 +67,32 @@ object ReaderImmersive {
         if (depth > 0) return
         val old = saved ?: return
         saved = null
-        controller.show(WindowInsetsCompat.Type.systemBars())
+        // ⚠️ 先把行为和图标明暗还原，**再** show。当前行为还是
+        // `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` 时，show() 会按「临时唤出」那条
+        // 动画走（慢、而且会自动再收回去）；只有还原成默认行为，系统栏才是正常常驻。
         controller.systemBarsBehavior = old.behavior
         controller.isAppearanceLightStatusBars = old.lightStatus
         controller.isAppearanceLightNavigationBars = old.lightNav
+        controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /**
+     * 阅读器**开始退场**（`NavBackStackEntry` 进入 `PAUSED`）时先放出系统栏。
+     *
+     * 等 `onDispose` 的话，阅读器要等退出转场跑完才销毁 —— 通知栏会在人已经退出去
+     * 很久之后才慢慢滑下来。⚠️ 不能改用 `BackHandler` 截返回：那会把系统的返回手势
+     * 动画一起吃掉（右滑退出的转场就没了）。
+     *
+     * 只在 `depth == 1` 时动手：合集切话时新旧阅读器重叠，`depth > 1`，新那一话还要沉浸。
+     * 不动 `depth` / `saved` —— 真正的还原仍由 [exit] 在 `onDispose` 做。
+     */
+    fun showForExit(controller: WindowInsetsControllerCompat) {
+        if (depth != 1) return
+        val old = saved ?: return
+        controller.systemBarsBehavior = old.behavior
+        controller.isAppearanceLightStatusBars = old.lightStatus
+        controller.isAppearanceLightNavigationBars = old.lightNav
+        controller.show(WindowInsetsCompat.Type.systemBars())
     }
 
     /** 窗口重新拿到焦点时藏回去 —— 弹层（独立 window）关掉之后系统栏会自己冒出来。 */
