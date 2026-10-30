@@ -1,6 +1,12 @@
 package com.nekotoon.app.ui.shelf
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +24,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +40,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
@@ -48,6 +60,7 @@ import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.IconButtonSurface
+import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.TonalButton
@@ -61,20 +74,40 @@ import com.nekotoon.app.ui.theme.Spacing
  *
  * - 点一颗标签 = 用这个标签去搜（与详情页点标签同一条路径）
  * - 长按标签 = 移入分组 / 取消收藏
- * - 分组标题行点一下收起 / 展开；行尾 ⋮ 重命名 / 解散
+ * - 分组标题行点一下收起 / 展开；行尾 ⋮ 重命名 / 删除标签 / 解散
+ *
+ * ## 批量删除标签
+ *
+ * ⋮ 里的「删除标签」进入编辑态：该组标签开始抖动、点按变成勾选，标题行出现
+ * 「删除 / 取消」。删除前有确认框，只删「收藏标签」这一份，不动作品收藏。
+ * 编辑态只作用于一个分组；其余分组压暗、不响应点按。
  *
  * 标签用与详情页**同一颗** `TagChip` 平铺，分组本身是一张卡片底。
  * 「未分组」是默认分组，恒存在 —— 没归组的标签总要有地方落。
  *
  * ⚠️ 展开 / 收起状态**只在本次会话里记**（`rememberSaveable`），不落盘。
  */
+
+/** 编辑态下标签的抖动角度。 */
+private const val TAG_JIGGLE_DEGREES = 1.2f
+
+/** 编辑别的分组时，其余分组整块压暗。 */
+private const val DIMMED_ALPHA = 0.45f
+
+/** 未选中任何标签时，垃圾桶置灰（`IconButtonSurface` 自己不改颜色）。 */
+private const val DISABLED_BUTTON_ALPHA = 0.38f
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TagShelfTab(
     tags: List<FavoriteTagEntity>,
     groups: List<FavoriteTagGroupEntity>,
+    /** 这一列当前是否可见；返回键只在可见时接管。 */
+    active: Boolean,
     onSearch: (String) -> Unit,
     onRemove: (String) -> Unit,
+    /** 批量删除标签（只删「收藏标签」，不动作品收藏）。 */
+    onRemoveTags: (List<String>) -> Unit,
     onAssign: (tag: String, groupId: Long?, newGroupName: String?) -> Unit,
     onCreateGroup: (String) -> Unit,
     onRenameGroup: (Long, String) -> Unit,
@@ -101,6 +134,38 @@ fun TagShelfTab(
     var creatingGroup by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<FavoriteTagGroupEntity?>(null) }
     var deletingGroup by remember { mutableStateOf<FavoriteTagGroupEntity?>(null) }
+    /** 正在批量编辑的分组 key；`null` = 普通态。 */
+    var editingKey by remember { mutableStateOf<Long?>(null) }
+    var selectedTags by remember { mutableStateOf(emptySet<String>()) }
+    /** 待确认删除的标签快照（弹框开着时列表可能变）。 */
+    var pendingTagDelete by remember { mutableStateOf<List<String>?>(null) }
+
+    fun exitEdit() {
+        editingKey = null
+        selectedTags = emptySet()
+    }
+
+    fun startEdit(drawer: TagDrawer) {
+        editingKey = drawer.key
+        selectedTags = emptySet()
+        // 编辑态必须看得见标签
+        collapsed = collapsed - drawer.key
+    }
+
+    fun toggleTag(name: String) {
+        selectedTags = if (name in selectedTags) selectedTags - name else selectedTags + name
+    }
+
+    // 返回键退出编辑，而不是切走整页。⚠️ 内层四列全部常驻组合，必须看 `active`。
+    BackHandler(enabled = LocalActiveTab.current && active && editingKey != null) {
+        exitEdit()
+    }
+    // 离开这一列就退出编辑，免得下次进来还停在一个看不见的编辑态
+    LaunchedEffect(active) { if (!active) exitEdit() }
+    // 分组被外部改掉（同步 / 删除）时，别留着一个指向不存在分组的编辑态
+    LaunchedEffect(drawers) {
+        if (editingKey != null && drawers.none { it.key == editingKey }) exitEdit()
+    }
 
     Column(modifier.fillMaxSize()) {
         // 与其余列的工具条同高同位（那里是 ListToolbar，会随列切换出现 / 消失）
@@ -145,23 +210,46 @@ fun TagShelfTab(
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
             items(drawers, key = { it.key }) { drawer ->
+                val editing = editingKey == drawer.key
+                val dimmed = editingKey != null && !editing
                 TagGroupPanel(
                     drawer = drawer,
                     collapsed = drawer.key in collapsed,
+                    editing = editing,
+                    selected = selectedTags,
+                    dimmed = dimmed,
                     onToggle = {
-                        collapsed = if (drawer.key in collapsed) {
-                            collapsed - drawer.key
-                        } else {
-                            collapsed + drawer.key
+                        if (editingKey == null) {
+                            collapsed = if (drawer.key in collapsed) {
+                                collapsed - drawer.key
+                            } else {
+                                collapsed + drawer.key
+                            }
                         }
                     },
-                    onSearch = onSearch,
-                    onRemove = onRemove,
+                    onTagClick = { tag ->
+                        when {
+                            editing -> toggleTag(tag.name)
+                            editingKey == null -> onSearch(tag.name)
+                        }
+                    },
                     onAssign = { assignTarget = it },
-                    onRename = drawer.groupId?.let { id ->
+                    onRemove = onRemove,
+                    onBatchDelete = if (!dimmed && drawer.tags.isNotEmpty()) {
+                        { startEdit(drawer) }
+                    } else {
+                        null
+                    },
+                    onCancelEdit = ::exitEdit,
+                    onDeleteSelected = {
+                        if (selectedTags.isNotEmpty()) {
+                            pendingTagDelete = selectedTags.sorted()
+                        }
+                    },
+                    onRename = if (dimmed) null else drawer.groupId?.let { id ->
                         { renamingGroup = groups.firstOrNull { it.id == id } }
                     },
-                    onDelete = drawer.groupId?.let { id ->
+                    onDelete = if (dimmed) null else drawer.groupId?.let { id ->
                         { deletingGroup = groups.firstOrNull { it.id == id } }
                     },
                 )
@@ -234,6 +322,34 @@ fun TagShelfTab(
             },
         )
     }
+
+    pendingTagDelete?.let { names ->
+        val preview = names.take(4).joinToString("、")
+        val suffix = if (names.size > 4) " 等 ${names.size} 个" else ""
+        AlertDialog(
+            onDismissRequest = { pendingTagDelete = null },
+            title = { Text("删除这 ${names.size} 个标签？") },
+            text = {
+                Text(
+                    "将删除：$preview$suffix\n\n" +
+                        "只从「收藏标签」列表移除，作品本身和它们的收藏都不受影响。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TonalButton(
+                    onClick = {
+                        onRemoveTags(names)
+                        pendingTagDelete = null
+                        exitEdit()
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                AppTextButton(onClick = { pendingTagDelete = null }) { Text("取消") }
+            },
+        )
+    }
 }
 
 /**
@@ -247,17 +363,27 @@ fun TagShelfTab(
 private fun TagGroupPanel(
     drawer: TagDrawer,
     collapsed: Boolean,
+    editing: Boolean,
+    selected: Set<String>,
+    dimmed: Boolean,
     onToggle: () -> Unit,
-    onSearch: (String) -> Unit,
-    onRemove: (String) -> Unit,
+    onTagClick: (FavoriteTagEntity) -> Unit,
     onAssign: (FavoriteTagEntity) -> Unit,
+    onRemove: (String) -> Unit,
+    onBatchDelete: (() -> Unit)?,
+    onCancelEdit: () -> Unit,
+    onDeleteSelected: () -> Unit,
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
     val expanded = !collapsed
+    // 一条时间轴驱动这一组的全部标签；chip 在绘制期读它，不触发重组
+    val jiggle = if (editing) rememberTagJiggle() else null
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (dimmed) DIMMED_ALPHA else 1f),
         shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -271,7 +397,12 @@ private fun TagGroupPanel(
                 name = drawer.name,
                 count = drawer.tags.size,
                 expanded = expanded,
+                editing = editing,
+                selectedCount = selected.size,
                 onToggle = onToggle,
+                onCancelEdit = onCancelEdit,
+                onDeleteSelected = onDeleteSelected,
+                onBatchDelete = onBatchDelete,
                 onRename = onRename,
                 onDelete = onDelete,
             )
@@ -296,10 +427,15 @@ private fun TagGroupPanel(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
-                        drawer.tags.forEach { tag ->
+                        drawer.tags.forEachIndexed { index, tag ->
                             ShelfTagChip(
                                 tag = tag,
-                                onSearch = onSearch,
+                                editing = editing,
+                                selected = editing && tag.name in selected,
+                                jiggle = jiggle,
+                                // 相邻两颗反向摆，避免整块像一块板在动
+                                jiggleSign = if (index % 2 == 0) 1f else -1f,
+                                onClick = { onTagClick(tag) },
                                 onAssign = onAssign,
                                 onRemove = onRemove,
                             )
@@ -311,49 +447,83 @@ private fun TagGroupPanel(
     }
 }
 
-/** 标签云里的一颗：点一下搜索；长按弹出「移入分组 / 取消收藏」。 */
+/** 编辑态的抖动：一条无限往返，chip 自己在绘制期读它。 */
+@Composable
+private fun rememberTagJiggle(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "tag-jiggle")
+    return transition.animateFloat(
+        initialValue = -TAG_JIGGLE_DEGREES,
+        targetValue = TAG_JIGGLE_DEGREES,
+        animationSpec = infiniteRepeatable(
+            animation = tween(Motion.Duration.Fast, easing = Motion.Easing.Standard),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "tag-jiggle-angle",
+    )
+}
+
+/** 标签云里的一颗：点一下搜索；长按弹出「移入分组 / 取消收藏」。编辑态下点按 = 勾选。 */
 @Composable
 private fun ShelfTagChip(
     tag: FavoriteTagEntity,
-    onSearch: (String) -> Unit,
+    editing: Boolean,
+    selected: Boolean,
+    jiggle: State<Float>?,
+    jiggleSign: Float,
+    onClick: () -> Unit,
     onAssign: (FavoriteTagEntity) -> Unit,
     onRemove: (String) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val jiggleModifier = if (jiggle != null) {
+        Modifier.graphicsLayer { rotationZ = jiggle.value * jiggleSign }
+    } else {
+        Modifier
+    }
 
     Box {
         TagChip(
             text = tag.name,
-            onClick = { onSearch(tag.name) },
-            onLongClick = { menuOpen = true },
-            onLongClickLabel = "标签操作",
+            onClick = onClick,
+            modifier = jiggleModifier,
+            selected = selected,
+            // 编辑态不给长按菜单：点按就是勾选
+            onLongClick = if (editing) null else ({ menuOpen = true }),
+            onLongClickLabel = if (editing) null else "标签操作",
         )
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("移入分组") },
-                onClick = {
-                    menuOpen = false
-                    onAssign(tag)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("取消收藏") },
-                onClick = {
-                    menuOpen = false
-                    onRemove(tag.name)
-                },
-            )
+        if (!editing) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("移入分组") },
+                    onClick = {
+                        menuOpen = false
+                        onAssign(tag)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("取消收藏") },
+                    onClick = {
+                        menuOpen = false
+                        onRemove(tag.name)
+                    },
+                )
+            }
         }
     }
 }
 
-/** 分组标题：整行点一下收起 / 展开；分组自己的重命名 / 解散收在行尾的 ⋮ 里。 */
+/** 分组标题：整行点一下收起 / 展开；分组自己的操作收在行尾的 ⋮ 里。 */
 @Composable
 private fun TagGroupHeader(
     name: String,
     count: Int,
     expanded: Boolean,
+    editing: Boolean,
+    selectedCount: Int,
     onToggle: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onBatchDelete: (() -> Unit)?,
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
@@ -363,7 +533,9 @@ private fun TagGroupHeader(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
-            .clickable(onClick = onToggle)
+            .then(
+                if (editing) Modifier else Modifier.clickable(onClick = onToggle),
+            )
             .padding(start = Spacing.lg, end = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -374,46 +546,88 @@ private fun TagGroupHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            text = "$count 个",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = Spacing.sm),
-        )
-        if (onRename != null || onDelete != null) {
-            Box {
+        if (editing) {
+            Text(
+                text = "已选 $selectedCount",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Spacing.sm),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                // 两枚图标键各自带 48dp 触达槽，并排时可见的 32dp 圆之间会空出 16dp；
+                // 负间距收成 8dp，可见圆之间才和普通元素间距一致。重叠的是槽位的空白边，
+                // 不是可见圆本身。
+                horizontalArrangement = Arrangement.spacedBy(-Spacing.sm),
+            ) {
                 IconButtonSurface(
-                    icon = Icons.Filled.MoreVert,
-                    contentDescription = "分组操作",
-                    onClick = { menuOpen = true },
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = if (selectedCount > 0) {
+                        "删除所选的 $selectedCount 个标签"
+                    } else {
+                        "删除所选标签"
+                    },
+                    onClick = onDeleteSelected,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier.alpha(if (selectedCount > 0) 1f else DISABLED_BUTTON_ALPHA),
                 )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (onRename != null) {
-                        DropdownMenuItem(
-                            text = { Text("重命名分组") },
-                            onClick = {
-                                menuOpen = false
-                                onRename()
-                            },
-                        )
-                    }
-                    if (onDelete != null) {
-                        DropdownMenuItem(
-                            text = { Text("解散分组") },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
+                IconButtonSurface(
+                    icon = Icons.Filled.Close,
+                    contentDescription = "退出标签编辑",
+                    onClick = onCancelEdit,
+                )
+            }
+        } else {
+            Text(
+                text = "$count 个",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Spacing.sm),
+            )
+            if (onRename != null || onDelete != null || onBatchDelete != null) {
+                Box {
+                    IconButtonSurface(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = "分组操作",
+                        onClick = { menuOpen = true },
+                    )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onRename != null) {
+                            DropdownMenuItem(
+                                text = { Text("重命名分组") },
+                                onClick = {
+                                    menuOpen = false
+                                    onRename()
+                                },
+                            )
+                        }
+                        if (onBatchDelete != null) {
+                            DropdownMenuItem(
+                                text = { Text("删除标签") },
+                                onClick = {
+                                    menuOpen = false
+                                    onBatchDelete()
+                                },
+                            )
+                        }
+                        if (onDelete != null) {
+                            DropdownMenuItem(
+                                text = { Text("解散分组") },
+                                onClick = {
+                                    menuOpen = false
+                                    onDelete()
+                                },
+                            )
+                        }
                     }
                 }
             }
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = Spacing.xs).size(Sizes.IconRow),
+            )
         }
-        Icon(
-            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = Spacing.xs).size(Sizes.IconRow),
-        )
     }
 }

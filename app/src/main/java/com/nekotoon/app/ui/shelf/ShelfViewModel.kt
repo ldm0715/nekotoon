@@ -298,6 +298,12 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { runCatching { library.removeFavoriteTag(name) } }
     }
 
+    /** 批量删除收藏标签。 */
+    fun removeFavoriteTags(names: List<String>) {
+        if (names.isEmpty()) return
+        viewModelScope.launch { runCatching { library.removeFavoriteTags(names) } }
+    }
+
     fun createTagGroup(name: String) {
         viewModelScope.launch { runCatching { library.createTagGroup(name) } }
     }

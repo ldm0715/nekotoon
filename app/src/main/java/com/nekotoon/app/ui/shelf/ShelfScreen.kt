@@ -705,8 +705,10 @@ fun ShelfScreen(
                     SHELF_TAGS_TAB -> TagShelfTab(
                         tags = favoriteTags,
                         groups = tagGroups,
+                        active = tabPager.index == SHELF_TAGS_TAB,
                         onSearch = onTagSearch,
                         onRemove = viewModel::removeFavoriteTag,
+                        onRemoveTags = viewModel::removeFavoriteTags,
                         onAssign = viewModel::assignTagGroup,
                         onCreateGroup = viewModel::createTagGroup,
                         onRenameGroup = viewModel::renameTagGroup,

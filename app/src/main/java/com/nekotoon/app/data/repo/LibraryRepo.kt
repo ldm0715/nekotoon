@@ -266,6 +266,12 @@ class LibraryRepo(
         if (trimmed.isNotEmpty()) dao.deleteTag(trimmed)
     }
 
+    /** 批量删除收藏标签。只删「收藏标签」这一份，不动作品收藏。 */
+    suspend fun removeFavoriteTags(names: List<String>) {
+        val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isNotEmpty()) dao.deleteTags(clean)
+    }
+
     /**
      * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
      * 不可逆，调用方必须先做二次确认。
