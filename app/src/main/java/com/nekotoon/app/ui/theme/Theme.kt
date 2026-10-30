@@ -88,7 +88,9 @@ fun NekoToonTheme(
         CompositionLocalProvider(
             LocalSpeedColors provides if (darkTheme) DarkSpeedColors else LightSpeedColors,
             // 液态玻璃的配置。同样没有 M3 槽位可挂，走 CompositionLocal —— 见 Glass.kt。
+            // 另下发一份绘制期快照：玻璃的参数是在绘制里读的，见 `LocalGlassState` 的说明。
             LocalGlass provides glass,
+            LocalGlassState provides rememberUpdatedState(glass),
             // 窗口宽度档。全 App 唯一的分档来源，见 WindowSize.kt。
             LocalWindowWidth provides windowWidth,
             // 界面风格。页面只读它来决定形状 / 按压反馈的参数，不写第二套布局。

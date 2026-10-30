@@ -5,6 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -13,7 +16,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -74,7 +76,29 @@ data class GlassConfig(
     }
 }
 
-val LocalGlass = staticCompositionLocalOf { GlassConfig.Disabled }
+/**
+ * 玻璃配置。**用可追踪的 local，不用 `staticCompositionLocalOf`。**
+ *
+ * 静态 local 的变更是靠「provider 的内容整块重新执行」传下去的，而子组合
+ * （pager 页、Lazy 列表项、`SubcomposeLayout`）不会跟着被重新执行 —— 表现就是
+ * 「在主题页拖玻璃滑杆，底栏变了，首页里的按钮 / 标签还是旧样子，要等刷新」。
+ * 可追踪的 local 按读取点逐个失效，与 `MaterialTheme.colorScheme` 同一套机制，
+ * 子组合里的读者一样收得到。
+ */
+val LocalGlass = compositionLocalOf { GlassConfig.Disabled }
+
+/**
+ * [LocalGlass] 的绘制期视图。
+ *
+ * 玻璃真正读参数是在**绘制**里（`effects` / `onDrawSurface` 这些 lambda），而组合期
+ * 捕获的值要等元素 `update()` 才会换新。库里只有 `DrawBackdropNode` 保留着
+ * `shouldAutoInvalidate`（绘制期读状态只失效绘制，不重组），所以这里再下发一层
+ * `State`：`NekoToonTheme` 每次组合把它写成当前值，绘制 lambda 一律读 `.value`。
+ * 参数一变就失效绘制，不依赖上层再走一遍重组 —— 与体色 / 染层同一条理由。
+ */
+val LocalGlassState = staticCompositionLocalOf<State<GlassConfig>> {
+    mutableStateOf(GlassConfig.Disabled)
+}
 
 /** 玻璃此刻是否真的会画：开关开着，且设备有 `RenderEffect`（Android 12 / API 31）。 */
 @Composable
@@ -292,10 +316,7 @@ fun Modifier.appGlass(
     if (!glassActive()) {
         return clip(shape).background(bodyColor)
     }
-    val config = LocalGlass.current
-    val density = LocalDensity.current
-    val blurPx = with(density) { config.blurDp.dp.toPx() }
-    val distortionPx = with(density) { config.distortionDp.dp.toPx() }
+    val glassState = LocalGlassState.current
     val supportsLens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     // 见 `isLightScheme` 的说明：不读系统、读配色自己。
     val isLightTheme = isLightScheme()
@@ -339,6 +360,9 @@ fun Modifier.appGlass(
         //   所以换主题时玻璃能不能及时重绘，靠的就是这个新的 `RenderEffect`。
         //   少了它，玻璃要等下一次点击才变色（已经踩过两次）。
         effects = {
+            // 参数在绘制/失效重算时读快照，见 [LocalGlassState]。
+            val config = glassState.value
+            val blurPx = config.blurDp.dp.toPx()
             if (source.isCoordinatesDependent) {
                 // 通透度那两个补偿量在恒等点（0.5）时是 `0f / 1f`，也就是 `vibrancy()` 的
                 // 同一个矩阵 —— 所以这一支只负责把「越透越压暗采样内容」接上。
@@ -349,6 +373,7 @@ fun Modifier.appGlass(
                 )
                 blur(blurPx)
                 if (supportsLens) {
+                    val distortionPx = config.distortionDp.dp.toPx()
                     val refraction = min(distortionPx, size.minDimension / 2f)
                     // 只缩衰减深度。⚠️ 这会让 `lens()` 少减一截 `padding`（它做
                     // `padding -= refractionHeight`），源层绘制范围比改前大一圈
@@ -369,7 +394,7 @@ fun Modifier.appGlass(
             // 三档的取舍见 `GlassHighlight` —— 方向光那套数字是按 ≥48dp 的面调的，
             // 32dp 的玻璃壳上环宽 `0.5dp × edge` 之后只剩约 1px、受光段又只占环上约 1/4 周，
             // 方向在那里读不出来，只会比别处亮一点。判据与 `edgeScale` 同源。
-            val directional = when (config.highlight) {
+            val directional = when (glassState.value.highlight) {
                 GlassHighlight.SYMMETRIC -> false
                 GlassHighlight.LARGE_ONLY -> source.isCoordinatesDependent
             }
@@ -410,7 +435,8 @@ fun Modifier.appGlass(
         // 那不叫全透明。
         // 取 `.value`（绘制期快照读）而不是闭包里的值，见 `bodyState` 的说明。
         onDrawSurface = {
-            val scale = config.containerAlphaScale
+            // 通透度同样按绘制期快照读 —— 滑杆一变就重绘。
+            val scale = glassState.value.containerAlphaScale
             drawRect(bodyState.value.copy(alpha = GLASS_BODY_ALPHA * scale))
             drawRect(tintState.value.copy(alpha = tintState.value.alpha * scale))
         },
