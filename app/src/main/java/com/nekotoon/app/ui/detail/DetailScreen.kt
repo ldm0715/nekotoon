@@ -286,10 +286,7 @@ fun DetailScreen(
                         chapters = state.chapters,
                         failed = state.chaptersFailed,
                         selected = state.selectedChapter,
-                        resume = state.resumeChapter,
-                        resumePage = state.chapterProgress?.pageIndex?.takeIf {
-                            state.selectedChapter?.id == state.resumeChapter?.id && it > 0
-                        },
+                        selectedPage = state.chapterProgress?.pageIndex?.takeIf { it > 0 },
                         onSelect = viewModel::selectChapter,
                         onRetry = viewModel::retryChapters,
                         onOpenAll = { chapterSheet = ChapterSheetMode.PICK },
@@ -657,16 +654,16 @@ private fun DetailContent(
             // 撑满**左列**（上面的卡片同宽）。宽屏下它因为左列变窄而自然比原来小，
             // 窄屏下左列就是整行 —— 与原来的通栏一致。
             // 合集读的是「继续那一话」，章节没拉到之前按钮禁用
-            val resumeChapter = series?.resume
+            val selectedChapter = series?.selected
             PrimaryButton(
                 onClick = {
                     if (series == null) {
                         onRead(detail.id, null, null)
                     } else {
-                        resumeChapter?.let { onRead(it.id, null, detail.id) }
+                        selectedChapter?.let { onRead(it.id, null, detail.id) }
                     }
                 },
-                enabled = series == null || resumeChapter != null,
+                enabled = series == null || selectedChapter != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(
@@ -678,7 +675,11 @@ private fun DetailContent(
                 )
                 Text(
                     text = when {
-                        series != null -> seriesReadLabel(series)
+                        series != null -> seriesReadLabel(
+                            chapter = series.selected,
+                            firstChapterId = series.chapters?.firstOrNull()?.id,
+                            page = series.selectedPage,
+                        )
                         resumePage != null -> "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
                         else -> "开始阅读（${detail.pages} 页）"
                     },
@@ -1037,24 +1038,12 @@ private data class SeriesBlockData(
     val chapters: List<ChapterBrief>?,
     val failed: Boolean,
     val selected: ChapterBrief?,
-    /** 「继续阅读」那一话 */
-    val resume: ChapterBrief?,
-    /** [resume] 那一话里读到的页（选中的正好是它时才有） */
-    val resumePage: Int?,
+    /** 选中那一话读到的页（0 基）；没读过为 `null` */
+    val selectedPage: Int?,
     val onSelect: (ChapterBrief) -> Unit,
     val onRetry: () -> Unit,
     val onOpenAll: () -> Unit,
 )
-
-private fun seriesReadLabel(series: SeriesBlockData): String {
-    val chapter = series.resume ?: return "开始阅读"
-    val label = chapterLabel(chapter.idx)
-    return when {
-        series.resumePage != null -> "继续阅读 $label · 第 ${series.resumePage + 1} 页"
-        chapter.id == series.chapters?.firstOrNull()?.id -> "开始阅读 $label"
-        else -> "继续阅读 $label"
-    }
-}
 
 /**
  * 合集的章节区块：标题行 +「全部 N 话」，下面一排横滑的小章节卡（封面 +「第 N 话」）。

@@ -88,12 +88,6 @@ data class DetailUiState(
 ) {
     val isSeries: Boolean get() = detail?.is_series == true
 
-    /** 「继续阅读」那一话：有进度取进度那一话，否则第一话 */
-    val resumeChapter: ChapterBrief?
-        get() = chapters?.let { list ->
-            list.firstOrNull { it.id == seriesProgress?.chapterAid } ?: list.firstOrNull()
-        }
-
     /** 读过至少一页才算「继续阅读」。读到第 0 页和根本没读过是两回事。 */
     val resumePage: Int? get() = progress?.pageIndex?.takeIf { it > 0 }
 }
