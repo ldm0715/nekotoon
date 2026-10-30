@@ -107,9 +107,9 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---- 队列操作 ----
 
-    /** 全部开始。名单按**列表从上到下**交给调度器 —— 下载顺序就是看到的顺序。 */
+    /** 全部开始。名单按**页面卡片顺序 → 合集内话序**交给调度器 —— 见 [downloadOrder]。 */
     fun startAll() {
-        val aids = state.value.queue.map { it.download.aid }
+        val aids = downloadOrder(state.value.queue)
         if (aids.isEmpty()) return
         DownloadScheduler.startMany(container.appContext, repo, container.appScope, aids)
     }
@@ -144,9 +144,12 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun startSelected() {
         val selected = state.value.selected
-        val aids = state.value.queue.filter { it.download.aid in selected && it.download.status.canStart }
-            .map { it.download.aid }
-        if (aids.isEmpty()) return
+        val startable = state.value.queue
+            .filter { it.download.aid in selected && it.download.status.canStart }
+            .mapTo(HashSet()) { it.download.aid }
+        if (startable.isEmpty()) return
+        // 先取整页顺序再筛，合集卡的位置不会因为组内某几话不可开始而漂移
+        val aids = downloadOrder(state.value.queue).filter { it in startable }
         DownloadScheduler.startMany(container.appContext, repo, container.appScope, aids)
         local.update { it.copy(selected = emptySet()) }
     }
