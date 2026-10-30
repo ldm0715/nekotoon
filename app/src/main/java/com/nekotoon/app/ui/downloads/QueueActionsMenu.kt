@@ -1,9 +1,9 @@
 package com.nekotoon.app.ui.downloads
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.theme.Motion
@@ -92,12 +94,24 @@ internal fun QueueActionsMenu(
         // 这里的 `AnimatedVisibility` 是 `ColumnScope` 版，除了 slide 还会叠一段
         // `expandVertically` 的**尺寸**动画 —— 正好：容器边长边升，比单纯位移更像
         // 「从钮背后长出来」。容器下沿钉住（外层 `align(BottomEnd)`），所以触发钮不动。
+        //
+        // ⚠️ 淡入淡出不交给 `fadeIn` / `fadeOut`：它们在 alpha < 1 时给这一列开离屏层，
+        // 层的边界就是这一列，画在按钮外侧的玻璃外阴影会被裁掉，浅色下那圈要等淡入结束才出现。
+        // 这里改用 `ModulateAlpha` 逐条绘制乘透明度，不开离屏层，也就不裁边。
         AnimatedVisibility(
             visible = expanded,
-            enter = slideInVertically(Motion.settleOffset) { it } + fadeIn(Motion.fade()),
-            exit = slideOutVertically(Motion.settleOffset) { it } + fadeOut(Motion.fade()),
+            enter = slideInVertically(Motion.settleOffset) { it },
+            exit = slideOutVertically(Motion.settleOffset) { it },
         ) {
+            val alpha by transition.animateFloat(
+                transitionSpec = { Motion.fade() },
+                label = "queueActionsAlpha",
+            ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
             Column(
+                modifier = Modifier.graphicsLayer {
+                    this.alpha = alpha
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {

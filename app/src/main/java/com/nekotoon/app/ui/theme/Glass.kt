@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
@@ -196,6 +197,24 @@ private val GlassAmbientStyle = HighlightStyle.Ambient(
     angle = GLASS_LIGHT_ANGLE,
 )
 
+/**
+ * 浅色下小件的高光边：混合模式从 `Plus` 换成 `SrcOver`，颜色从白 50% 提到纯白。
+ *
+ * ⚠️ `Plus` 是和**画布上已有的像素**相加。滚动容器触底拉伸时，系统把内容录进一个
+ * 透明底的离屏层再整体画回来，相加的对象从「页面底色」变成了「透明」，结果不同 ——
+ * 真机诊断：Plus 色块平时看不见、只在拉伸时出现。`SrcOver` 与画布底无关，两条路径一致。
+ *
+ * ⚠️ 颜色必须同时提到纯白：浅色下这圈边能看见，靠的是白 50% `Plus` 把近白的体色**加爆到纯白**。
+ * 只换混合模式、保留 50% 的话，`SrcOver` 只把体色往白推一半，那圈边就没了（踩过）。
+ * 纯白 `SrcOver` 在受光处同样到顶，与原来的观感对得上。
+ *
+ * 深色下有 `glassSolidBorder` 那圈描边兜底，保留原样。
+ */
+private val GlassLightRimStyle = HighlightStyle.Default(
+    color = Color.White,
+    blendMode = BlendMode.SrcOver,
+)
+
 /** 方向性高光。亮上缘、下缘无暗线。 */
 private fun AmbientHighlight(width: Dp) = Highlight.Ambient.copy(
     width = width,
@@ -251,16 +270,10 @@ private const val GLASS_THICKNESS_ALPHA = 0.3f
  * ⚠️ 这是「全项目零阴影」的**唯一例外**：玻璃自带外阴影与内阴影，
  * 见 `.claude/rules/ui-design.md`。
  *
- * ## ⚠️ 已知缺陷：滚动容器里的玻璃件在过滚动时丢边饰
+ * ## ⚠️ 浅色小件的高光边不用 `Plus`
  *
- * 滑到顶 / 底继续滑时，高光边 / 外阴影 / 内阴影会一起消失（玻璃的**体**还在）、停下才回来。
- * 病因是 Android 12+ 的下拉拉伸把滚动容器的内容录进一个 `RenderNode`，这次录制会
- * **丢掉玻璃里所有靠子图层画的部分**，而三条边饰各自录在一个私有 `GraphicsLayer` 里
- * （`libs/backdrop` 的三个节点）。
- *
- * **别再往「容器是哪个」和「图层复用」上查** —— 换滚动容器、给玻璃叠图层、
- * `CompositingStrategy.Offscreen` 拍平，三样都试过，全无效（拍平还会多一层糊底）。
- * 完整结论与唯一没试过的方向见 `.claude/rules/ui-design.md` §二。
+ * 触底拉伸时光圈消失的病因是混合模式，见 [GlassLightRimStyle]。不是子图层、不是模糊、
+ * 不是裁剪（三样都在真机上逐一排除过）。
  *
  * @param bodyColor 玻璃的**体色**。开关关着时它就是不透明的底；开着时压到
  *   [GLASS_BODY_ALPHA] 当玻璃的体。默认档是各处的抬升面（`cardContainer`）；
@@ -306,7 +319,7 @@ fun Modifier.appGlass(
 
     // ⚠️ 这里原来还有一句 `.graphicsLayer()`，`1b9e275` 加的，理由是「滚动时 Compose 平移的是
     // 已缓存的图层，三条边饰不在被复用的那一层里」。**那个理由是错的，已于 2026-09-25 删除。**
-    // 真正的病因见函数 KDoc 的「已知缺陷」一节。
+    // 真正的病因是高光边的 `Plus` 混合，见 [GlassLightRimStyle]。
     return this
         .drawBackdrop(
         backdrop = source,
@@ -364,7 +377,11 @@ fun Modifier.appGlass(
             if (directional) {
                 AmbientHighlight(highlightWidth)
             } else {
-                Highlight.Default.copy(width = highlightWidth, blurRadius = highlightWidth / 2f)
+                Highlight.Default.copy(
+                    width = highlightWidth,
+                    blurRadius = highlightWidth / 2f,
+                    style = if (isLightTheme) GlassLightRimStyle else HighlightStyle.Default,
+                )
             }
         },
         shadow = {
