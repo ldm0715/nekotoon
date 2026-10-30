@@ -183,7 +183,12 @@ fun ReaderPageImage(
     Box(modifier = modifier) {
         // ⚠️ `key(workMode)`：换显示级别时**重建**图片节点，理由同 `AlbumCover`
         // 里那段 —— 不能指望 Coil 每次都自己认出"请求变了、要重画"。
-        key(LocalWorkMode.current) {
+        //
+        // ⚠️⚠️ **`attempt` 必须在 key 里，否则退避重试是空的。** 重试只改了 `attempt`，
+        //    `ImageRequest` 的数据没变，`AsyncImagePainter` 认为「输入没变」不会重启 ——
+        //    一次失败之后这一页就再也不会重发，退避计数停在 1，连「重新加载整本」都出不来。
+        //    换 key = 重建节点 = 新 painter = 真的重发。
+        key(LocalWorkMode.current, attempt) {
             AsyncImage(
                 model = workSafeImageModel(page.dataFor(highSpeed)),
                 contentDescription = null,

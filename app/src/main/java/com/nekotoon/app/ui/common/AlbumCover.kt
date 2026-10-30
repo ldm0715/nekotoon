@@ -28,8 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +44,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nekotoon.app.data.net.RetryBackoff
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** 封面槽位的三种状态。 */
 private enum class CoverState { LOADING, LOADED, FAILED }
+
+/**
+ * 封面失败后的重试次数。时间表同页图（2 / 4 / 8 秒）。
+ *
+ * 封面比页图少一档：一屏几十张，全屏失败时每次重试是几十个请求，再往上加没有收益。
+ */
+private const val MAX_COVER_RETRIES = 3
 
 /**
  * 作品封面。**所有封面的唯一入口**。
@@ -147,6 +159,11 @@ fun AlbumCover(
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
     var state by remember(coverUrl) { mutableStateOf(CoverState.LOADING) }
+    // ⚠️ **`attempt` 必须进 `key`，重试才真的重发** —— 只改一个计数，`ImageRequest` 的数据
+    //    没变，`AsyncImagePainter` 认为输入没变不会重启（`ReaderPageImage` 踩过）。
+    var attempt by remember(coverUrl) { mutableIntStateOf(0) }
+    var backingOff by remember(coverUrl) { mutableStateOf(false) }
+    val retryScope = rememberCoroutineScope()
 
     // 形变飞行中这张要隐身 —— 真正在飞的是 `MorphFlightOverlay` 里那份。
     // ⚠️ 用 alpha 而不是撤掉节点：**布局不能塌**，`AlbumCard` 还得从这一格量出屏幕矩形。
@@ -190,7 +207,7 @@ fun AlbumCover(
             // 自己认出"请求变了、要重画"。实测（见 `reader-image-pipeline-off-main.md`
             // 那一批的调试）出现过请求确实换了、画面却没换的情况；重建是最稳的。
             // 显示级别是低频操作，重建一次的代价无所谓。
-            key(mode) {
+            key(mode, attempt) {
                 AsyncImage(
                     // 工作场合模式决定原图 / 马赛克；NO_IMAGES 上面已经拦掉了
                     model = workSafeImageModel(coverUrl),
@@ -198,7 +215,20 @@ fun AlbumCover(
                     contentScale = contentScale,
                     modifier = Modifier.fillMaxSize(),
                     onSuccess = { state = CoverState.LOADED },
-                    onError = { state = CoverState.FAILED },
+                    onError = {
+                        state = CoverState.FAILED
+                        // 封面失败后没有任何东西会再碰它（详情页那张一直留在组合里），
+                        // 一次瞬时故障就会一直破着 —— 这里补上和页图同源的有限退避。
+                        if (!backingOff && attempt < MAX_COVER_RETRIES) {
+                            backingOff = true
+                            retryScope.launch {
+                                delay(RetryBackoff.delayMillis(attempt + 1))
+                                attempt += 1
+                                state = CoverState.LOADING
+                                backingOff = false
+                            }
+                        }
+                    },
                 )
             }
         }
