@@ -320,6 +320,20 @@ private fun NavBackStackEntry.isUnmorphedSection(flight: MorphFlight): Boolean {
 }
 
 /**
+ * 这一项在形变腿栈里的 key。[MorphFlight.sync] 拿它跟腿对账。
+ *
+ * 没有形变的页面（阅读器 / 投稿者 / 合集下载 / 下载页）返回 `null`。
+ * 这里给不出 key 的页面**不等于**没有腿：key 只是「哪一项对应哪条腿」的索引，
+ * 对不上账时 [MorphFlight.sync] 会按无腿处理。
+ */
+private fun NavBackStackEntry.morphKey(): String? = when (destination.route) {
+    Routes.DETAIL -> arguments?.getLong(Routes.ARG_AID)?.let(::coverMorphKey)
+    Routes.SEARCH -> tagMorphKey(arguments?.getString(Routes.ARG_KW).orEmpty())
+    Routes.SETTINGS_SECTION -> arguments?.getString(Routes.ARG_SECTION)?.let(::sectionMorphKey)
+    else -> null
+}
+
+/**
  * 一组页面转场：前进 / 退回两个方向各一对。
  *
  * 包成一个小类型只是为了让 [pageTransitions] 一次算出四个，
@@ -348,6 +362,27 @@ fun AppNavHost(
     onExit: () -> Unit = {},
 ) {
     val navController = rememberNavController()
+
+    /**
+     * 封面形变（点封面 → 展开进详情页）的状态机。
+     *
+     * 挂在**这一层**是因为它的两端跨了整棵树：来源是 tab 层里的卡片，去处是 `NavHost` 里的
+     * 详情页，而飞行中的那张封面画在根 `Box` 的浮层上。三者只有在这一层才汇合。
+     */
+    val morphFlight = remember { MorphFlight() }
+
+    // 腿栈跟着导航栈对账（见 `MorphFlight.sync`）。**「在退场」由这里宣布**，
+    // 不交给各页自己的 `BackHandler` —— 那个在退场动画期间仍然挂着，连按返回时会
+    // 弹掉下一层却不给下一层留下任何收回的痕迹。
+    //
+    // ⚠️ 看的是**整条栈**（`currentBackStack`），不是栈顶：批量弹出（回首页 / 侧栏切 tab）
+    //    要能看出中间被弹掉了哪些。
+    LaunchedEffect(navController) {
+        navController.currentBackStack.collect { entries ->
+            morphFlight.sync(entries.mapNotNull { it.morphKey() })
+        }
+    }
+
     val lineState by container.lineManager.state.collectAsStateWithLifecycle()
     // 用户在设置页选的那条排第一（见 LinesUiState.orderedImgDomains）。
     // 全 App 只取 first()，所以用户的域名选择在这里生效。
@@ -500,6 +535,8 @@ fun AppNavHost(
             container.consumeTabRequest()
             val index = TABS.indexOfFirst { it.key == key }
             if (index < 0) return@collect
+            // 落点在别的 tab 上，飞回去没有意义（同 `onBackToHome`）
+            morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
             pagerState.switchTo(index)
         }
@@ -556,14 +593,6 @@ fun AppNavHost(
     val chromeAutoHide by settingsViewModel.chromeAutoHide.collectAsStateWithLifecycle()
     val chromeThresholdPx = with(LocalDensity.current) { Sizes.NavBarOverlap.toPx() }
     val chromeConnection = rememberChromeScrollConnection(chromeHidden, chromeThresholdPx)
-
-    /**
-     * 封面形变（点封面 → 展开进详情页）的状态机。
-     *
-     * 挂在**这一层**是因为它的两端跨了整棵树：来源是 tab 层里的卡片，去处是 `NavHost` 里的
-     * 详情页，而飞行中的那张封面画在根 `Box` 的浮层上。三者只有在这一层才汇合。
-     */
-    val morphFlight = remember { MorphFlight() }
 
     // ⚠️ **窗口尺寸一变（旋转 / 自由窗口缩放），在飞的形变整个作废。**
     //    形变的两端都是**屏幕绝对坐标的快照**（来源那一行的 `boundsInWindow`、落点的整屏矩形），
@@ -685,7 +714,10 @@ fun AppNavHost(
         //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
         //   ② 把 tab 层切回首页。
         // 在 tab 层时 ① 是 no-op，所以这两句放在**顶层**这一处就够，二级页不用各自再包一层。
+        // ⚠️ 弹之前先 `clear()`：落点可能在被弹掉的某个列表页上，也可能在别的 tab 上，
+        //    飞过去没有意义（同 `onBackToHome`）。
         LocalGoHome provides {
+            morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
         },
@@ -698,6 +730,7 @@ fun AppNavHost(
         //   ③ 切到书架 tab。
         LocalGoCached provides {
             shelfViewModel.requestTab(SHELF_CACHED_TAB)
+            morphFlight.clear()  // 同上：落点在书架上，飞过去没有意义
             navController.popBackStack(Routes.SHELL, inclusive = false)
             scope.launch { pagerState.switchTo(SHELF_PAGE) }
         },
@@ -932,34 +965,18 @@ fun AppNavHost(
                     popExitTransition = { fadeOut(Motion.exitMorph) },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
-                    // 详情页只汇报两件事，别的一概不碰：
-                    //   ① 这次飞行是不是我的（详情页可以叠好几层，只有一层是东家）；
-                    //   ② 我是不是在退场。
-                    val ownsFlight = morphFlight.key == coverMorphKey(aid)
-                    // ⚠️ **「该回程了」只能由「返回」这一个动作宣布，不能从路由状态推断。**
-                    //
-                    // `AnimatedContent` 的 `PostExit` 在**两种**情况下都会出现：
-                    //   · 详情页被 pop —— 该飞回去；
-                    //   · 详情页被**压在下面** —— 点标签进搜索、点推荐进另一本详情，它还在栈里，
-                    //     **不该飞**。
-                    // 早先按 `PostExit` 判，于是点详情页的标签会莫名把封面飞回列表。
-                    // 现在改成：**返回键与顶栏返回共用这一处**，只有它们宣布 `leaving`。
-                    BackHandler(enabled = ownsFlight) {
-                        morphFlight.setLeaving(coverMorphKey(aid), true)
-                        navController.popBackStack()
-                    }
+                    // ⚠️ **这一页不挂 `BackHandler`。**「该回程了」由 `MorphFlight.sync`
+                    // 按导航栈的差统一宣布（见那里）：页面自己在退场动画里仍然会收到返回，
+                    // 由它来宣布就会把**下一层**弹掉却不给下一层留收回的痕迹。
                     DetailScreen(
                         viewModel = viewModel(
                             factory = DetailViewModel.factory(container, aid),
                         ),
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
-                        // 顶栏的返回键要和系统返回手势**走同一条路**，否则一边有回程动画、
-                        // 一边没有。见上面 `BackHandler` 那段说明。
-                        onBack = {
-                            if (ownsFlight) morphFlight.setLeaving(coverMorphKey(aid), true)
-                            navController.popBackStack()
-                        },
+                        // 顶栏返回键与系统返回手势走同一条路（都只是 pop，
+                        // 收回由 `sync` 统一接管）。
+                        onBack = { navController.popBackStack() },
                         // 一步回首页。两件事都要做，缺一不可：
                         //  ① 把 tab 层切回首页 —— 否则弹回 tab 层时露出的是
                         //     进去之前那个 tab（从书架点进来的就是书架）。
@@ -967,10 +984,9 @@ fun AppNavHost(
                         //     正好是这个语义：压在根空壳之上的全清（详情 → 详情 → …）。
                         // 用 animateScrollToPage 而不是 scrollToPage：pager 在 NavHost 之下、
                         // 始终在组合里，出场的 240ms 里会被看见，瞬移会像画面被切了一下。
-                        // 同 BackHandler 里那处的做法。
                         //
                         // ⚠️ **不做回程动画**：落点（`from`）可能在被弹掉的某个列表页上，
-                        // 飞过去没有意义。直接收场，免得飞行状态一直挂着。
+                        // 飞过去没有意义。先 `clear()`，免得 `sync` 把最上面那条当成普通返回。
                         onBackToHome = {
                             morphFlight.clear()
                             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
@@ -1042,7 +1058,7 @@ fun AppNavHost(
                     //     **之前**的位置飞。
                     //
                     // 退场同理：从首页进来的那一页滑出；形变进来的那一页淡出、胶囊飞回。
-                    // 判据与下面页面里那个 `ownsFlight` 同源（`tagMorphKey` + `MorphFlight.key`）。
+                    // 判据是 `morphFlight.key`（`leaving` 只由 `sync` 改，key 在收回跑完前不变）。
                     //
                     // 被详情页压住（`exit`）与返回搜索页（`popEnter`）都走淡入淡出 ——
                     // 详情页那两侧是封面形变 + fade，页面再滑就是两层运动。
@@ -1063,13 +1079,6 @@ fun AppNavHost(
                 ) { entry ->
                     // NavController 自己会解码，这里拿到的是原文
                     val kw = entry.arguments?.getString(Routes.ARG_KW).orEmpty()
-                    // 标签形变：只有「点的是这一页对应的那个标签」时才算自己的
-                    val tagKey = tagMorphKey(kw)
-                    val ownsFlight = morphFlight.key == tagKey
-                    BackHandler(enabled = ownsFlight) {
-                        morphFlight.setLeaving(tagKey, true)
-                        navController.popBackStack()
-                    }
                     SearchScreen(
                         viewModel = viewModel(factory = SearchViewModel.factory(container)),
                         imgDomains = imgDomains,
@@ -1131,11 +1140,6 @@ fun AppNavHost(
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable
                     val sectionKey = sectionMorphKey(section.id)
-                    val ownsFlight = morphFlight.key == sectionKey
-                    BackHandler(enabled = ownsFlight) {
-                        morphFlight.setLeaving(sectionKey, true)
-                        navController.popBackStack()
-                    }
                     SettingsDetailScreen(
                         section = section,
                         // 与 pager 第 4 页共用同一个实例，见上面的注释
@@ -1155,10 +1159,7 @@ fun AppNavHost(
                                 fill = MaterialTheme.colorScheme.background,
                             )
                             .pageChrome(),
-                        onBack = {
-                            if (ownsFlight) morphFlight.setLeaving(sectionKey, true)
-                            navController.popBackStack()
-                        },
+                        onBack = { navController.popBackStack() },
                         // 存储页那条「去下载页管理」。走**影子路由**而不是 pager 的第 3 页 ——
                         // 那样 pop 之后会退回 tab 层，用户看完进度想回存储页
                         // 还得重新找一遍。压在上面、返回回到存储页才对。
@@ -1282,6 +1283,7 @@ fun AppNavHost(
                         // 读起来就是「点了侧栏没反应」。底部胶囊没有这个问题是因为它在二级页时
                         // 是隐藏的、根本点不到；侧栏常驻，就得自己把这一步补上。
                         // 同 `LocalGoCached` 那处的做法。tab 层时 `popBackStack` 是 no-op。
+                        morphFlight.clear()
                         navController.popBackStack(Routes.SHELL, inclusive = false)
                         scope.launch { pagerState.switchTo(index) }
                     },

@@ -715,8 +715,10 @@
   ⚠️ **别改回共享元素**：那套要求来源那端也参与「退出」（官方两个样例里列表与详情都在同一个
   `AnimatedContent` 内），而 tab 层是刻意留在 `NavHost` 之外、原地不动的；硬塞进去的症状是
   **封面脱离容器乱飞**（2026-10-14 踩过）。
-  ⚠️ 进入与退出**共用详情页那一条路由动画**（`transition.animateFloat` → `Motion.entryMorph`），
-  所以退出不用拦返回键；代价是转场时长全压在那一头上，**动它之前先真机确认动画还在跑**。
+  ⚠️ 飞行由根节点浮层自己驱动，路由那四个 transition 只管淡入淡出（**不能是 `None`**）。
+  ⚠️⚠️ **收回哪条腿只由 `MorphFlight.sync()` 决定**（`AppNavHost` 收 `currentBackStack` 做差），
+  **不要在页面里用 `BackHandler` 宣布退场**：退场动画期间页面还收得到返回，那样会弹掉下一层
+  却漏掉它的收回，腿栈从此失步、封面全不飞且不自愈。批量弹出前先 `morphFlight.clear()`。
   ⚠️ 浮层里必须走 `AlbumCover`（工作场合模式的门禁在里面），且要 `provides null` 包一层，
   否则那张会按「key 命中」把自己藏掉。
 - **设置行 → 二级页的形变**（`MorphContent.Page`，只挂在 `settings/{section}` 这一个目的地）：

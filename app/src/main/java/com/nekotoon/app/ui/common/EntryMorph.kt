@@ -110,6 +110,9 @@ class MorphFlight {
 
     private val stack = mutableStateListOf<Leg>()
 
+    /** 上一次 [sync] 时导航栈里的 key，用来算出这一批被弹掉的是哪几项。 */
+    private var knownKeys: List<String> = emptyList()
+
     /** 每次**换了一条腿**（推入或弹出）自增。浮层拿它当 `LaunchedEffect` 的 key。 */
     var token by mutableStateOf(0)
         private set
@@ -177,8 +180,11 @@ class MorphFlight {
      * （[MorphContent.Page]）的落点就是整屏，来源那边量得到。
      */
     fun begin(key: String, content: MorphContent, from: Rect, to: Rect? = null) {
-        // 同一个东西再进一次先把旧的那条摘掉，免得栈里堆同 key 的
-        stack.removeAll { it.key == key }
+        // ⚠️ 同一个 key **不再先删旧的**：同一本作品可以在栈里出现两次（详情 → 推荐 →
+        //    又点回同一本）。删掉下面那条，那一页的返回就再也没有腿了。
+        // 收回动画进行中又推入一条（在正要退场的页面上点了推荐）：那条已经没有对象可收，
+        // 摘掉，免得它之后在别的页面上演一段无主的飞行。
+        stack.lastOrNull()?.takeIf { it.leaving }?.let { stack.remove(it) }
         stack.add(Leg(key, content, from).also { it.to = to })
         token++
     }
@@ -189,22 +195,52 @@ class MorphFlight {
      * ⚠️ **必须按 [key] 找自己那条腿，不能写栈顶。** 页面会叠好几层，上层被推上来时
      * 下层的元素**还在组合里、还会报**；写栈顶的话，上层自己的落点还没报就被下层的坐标
      * 占了（`to` 只认第一次），于是朝着**另一个元素的位置**飞过去 —— 表现是「乱飞」。
+     * 同一 key 出现两次时取**靠后**那条：正在报位置的是上层那一页。
      *
      * ⚠️ 而且**只在还没记到时才写** —— 页面的内容会滚动，位置一直在变，
      * 反复覆盖会让已经飞到一半的东西**跟着手指跑**。
      */
     fun arrive(key: String, to: Rect) {
-        stack.firstOrNull { it.key == key }?.let { if (it.to == null) it.to = to }
+        stack.lastOrNull { it.key == key }?.let { if (it.to == null) it.to = to }
     }
 
     /**
-     * 某一层宣布「我在退场」。
+     * 跟导航栈对账：算出**这一批被弹掉的是哪几项**，让腿栈跟着收。
      *
-     * ⚠️ 按 [key] 找而不是改栈顶：**只有那一层自己的返回才算数**，
-     * 栈顶可能是它上面那一层（被压在下面时路由状态也是 `PostExit`，那不是返回）。
+     * ⚠️⚠️ **「该收回哪一条腿」只能从这里推出来，不能由页面自己的 `BackHandler` 宣布。**
+     * 页面在退场动画里仍然在组合中、`BackHandler` 也还是 enabled；这时再按一次返回，
+     * 被弹掉的是**下一层**，而那一层永远不会宣布自己「在退场」（它的 key 还不是栈顶）。
+     * 腿栈于是比导航栈多一条，之后每一页的 key 都对不上，封面全部不飞，而且不会自愈。
+     *
+     * 判据是两次导航栈的**差**：去掉公共前缀后剩下的就是被弹掉的。只有最后那一条
+     * （用户看得见的那一页）有动画可播；更早的几条页面早已不在屏幕上，直接摘掉。
+     * 「被压在下面」不是弹出，所以不会像按 `PostExit` 判那样把被封面的标签误当成返回。
+     *
+     * @param navKeys 当前导航栈里每一项的形变 key，顺序与导航栈一致（没有形变的页面不传）。
      */
-    fun setLeaving(key: String, value: Boolean) {
-        stack.firstOrNull { it.key == key }?.leaving = value
+    fun sync(navKeys: List<String>) {
+        val prev = knownKeys
+        knownKeys = navKeys
+        if (prev == navKeys) return
+        var common = 0
+        while (common < prev.size && common < navKeys.size && prev[common] == navKeys[common]) common++
+        if (common == prev.size) return  // 只有压栈，没有弹出
+        val popped = prev.subList(common, prev.size)
+        for (i in 0 until popped.size - 1) drop(popped[i])
+        val visible = popped.last()
+        val top = stack.lastOrNull() ?: return
+        if (top.key == visible) {
+            if (!top.leaving) top.leaving = true
+        } else {
+            // 连按：它上面那条还在收，这一页的退场没人看得见，摘掉即可
+            drop(visible)
+        }
+    }
+
+    /** 摘掉**靠后**那条：同一 key 出现两次时，只有靠近栈顶的那条对应刚被弹掉的那一项。 */
+    private fun drop(key: String) {
+        val index = stack.indexOfLast { it.key == key }
+        if (index >= 0) stack.removeAt(index)
     }
 
     /**
