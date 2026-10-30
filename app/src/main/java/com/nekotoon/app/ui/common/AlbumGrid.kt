@@ -101,9 +101,21 @@ fun AlbumCard(
      *
      * ⚠️ **书架的点击是进阅读器**，那边没有封面接着 —— 起飞的那条腿等不到落点，
      * 会停在原地卡在形变栈里，而且封面会浮在阅读器上面。那几处传 `false`。
-     * 长按（语义固定是「进详情页」）不受它管，一律飞。
      */
     clickMorph: Boolean = true,
+    /**
+     * 长按时封面**要不要飞**。默认 `true`（长按语义固定是「进详情页」）。
+     *
+     * ⚠️ 缓存页网格的长按是**操作菜单**，不是导航 —— 那里传 `false`，否则封面会起飞
+     * 却永远等不到落点，停在新页面上迟迟不消失。
+     */
+    longClickMorph: Boolean = true,
+    /**
+     * 封面在窗口里的矩形，每次定位后回调。
+     *
+     * 给「点击不飞、但菜单里某一项要飞」的调用方用（缓存网格的「查看详情」）。
+     */
+    onCoverRect: (Rect) -> Unit = {},
     /**
      * 封面**右上角**胶囊的文字：作品类别。默认取 `album.category`（空串 → 「未分类」）。
      *
@@ -154,7 +166,9 @@ fun AlbumCard(
                 // —— 早先只接了 `onClick`，书架长按进详情时封面不飞。
                 onLongClick = onLongClick?.let { cb ->
                     {
-                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                        if (longClickMorph) {
+                            flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                        }
                         cb()
                     }
                 },
@@ -173,7 +187,11 @@ fun AlbumCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(Sizes.CoverAspect)
-                    .onGloballyPositioned { coverRect = it.boundsInWindow() },
+                    .onGloballyPositioned {
+                        val rect = it.boundsInWindow()
+                        coverRect = rect
+                        onCoverRect(rect)
+                    },
             ) {
                 AlbumCover(
                     coverUrl = coverUrl(album.cover, imgDomains),

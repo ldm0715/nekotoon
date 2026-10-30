@@ -130,7 +130,7 @@ data class ActiveRow(
 /**
  * 书架「已缓存」的一行 = 下载记录 + 可选的阅读进度。
  *
- * 只取 `reading_progress.pageIndex` 一项，**不取它那张表的 `pageCount`** ——
+ * 只取 `reading_progress` 的 `pageIndex` 与 `updatedAt`，**不取它那张表的 `pageCount`** ——
  * 那一列和 [DownloadEntity.pageCount] 同名，一起 `SELECT *` 过来会在 Room
  * 的列名映射上撞车。总页数用下载记录里那份就够了（下完时它等于实际页数）。
  */
@@ -138,6 +138,8 @@ data class DoneRow(
     @Embedded val download: DownloadEntity,
     /** 阅读进度里的页索引。**下完但从没打开过就是 `null`**（LEFT JOIN 的产物）。 */
     val readPageIndex: Int? = null,
+    /** 阅读进度的更新时间。合集组用它找「最近读过的那一话」；没读过就是 `null`。 */
+    val readUpdatedAt: Long? = null,
     /**
      * 作品类别。来自 `LEFT JOIN albums`。
      *

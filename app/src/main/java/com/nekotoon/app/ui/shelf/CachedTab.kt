@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +60,9 @@ import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MetaLine
 import com.nekotoon.app.ui.common.RowActionButton
 import com.nekotoon.app.ui.common.SeriesGroup
+import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.pagesLabel
+import com.nekotoon.app.ui.common.seriesReadProgress
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.formatDate
 import com.nekotoon.app.ui.common.maskedTitle
@@ -68,6 +71,20 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
+
+/**
+ * 一张缓存卡的显示数据。
+ *
+ * [card] 是实际画出来的那一行（合集组已经换成合集的标题 / 封面 / 缓存话数）；
+ * [seriesId] / [resumeAid] 只在合集组上有值，分别对应「点卡片进哪」和「阅读打开哪一话」。
+ */
+private data class CachedEntry(
+    val card: DoneRow,
+    val seriesId: Long?,
+    val resumeAid: Long?,
+    val progress: Float?,
+    val chapterText: String?,
+)
 
 /**
  * 书架「已缓存」tab。
@@ -79,7 +96,17 @@ import com.nekotoon.app.ui.theme.Spacing
  *
  * 以前这一栏是「缓存下载」，把任务控制（暂停 / 继续 / 取消）和内容浏览混在一个
  * 列表里，同一屏上既有「下到 37% 的」又有「下完的」，点一下的行为还不一样。
- * 拆开之后这里只有一个动作：点开读，或者删掉。
+ * 拆开之后这里只剩两件事：**读**，或者**管这一组缓存**。
+ *
+ * ## 合集卡点击 = 进下载管理，不是继续读
+ *
+ * 「收藏 / 浏览记录」那一列的卡是书，点开就是读。这一列的合集卡是**一组缓存文件**，
+ * 点开它要管的是「哪几话下了、再下几话、删掉哪几话」—— 所以进 `SeriesDownloadsScreen`。
+ * 想直接接着读，走行内那枚「阅读」（网格视图是长按菜单），它打开的是**组内最近读过的那一话**，
+ * 没有阅读记录就打开话序最小的一话。
+ *
+ * ⚠️ 卡片上显示的进度必须和「阅读」打开的那一话一致，不能用全局 `series_progress`
+ * （它可能指向一话根本没缓存）。
  *
  * ## 和下载页长成一个样子
  *
@@ -98,7 +125,7 @@ import com.nekotoon.app.ui.theme.Spacing
  * M3 按钮自带的左右内边距就有 48dp，一个「阅读」按钮连图标要 96dp —— 两个并排
  * 就是 200dp，放进网格里会挤成一团。
  *
- * 所以网格卡片只放信息，删除走**长按菜单**。列表视图有位置，仍然是两个按钮。
+ * 所以网格卡片只放信息，阅读和删除走**长按菜单**。列表视图有位置，仍然是两个按钮。
  */
 @Composable
 fun CachedTab(
@@ -108,9 +135,12 @@ fun CachedTab(
     viewMode: AlbumViewMode,
     /** 一条都没有时给谁看。搜索命中 0 和「一本都没下」不是同一句话，所以整块由调用方给。 */
     empty: @Composable () -> Unit,
-    onClick: (DoneRow) -> Unit,
-    /** 点合集卡（参数是 sid） */
-    onOpenSeries: (Long) -> Unit,
+    /** 单本：点卡片 / 点「阅读」都是继续读。 */
+    onRead: (DoneRow) -> Unit,
+    /** 合集卡点击：进这个合集的下载管理（参数是 sid）。 */
+    onManageSeries: (Long) -> Unit,
+    /** 合集卡「阅读」：续读某一话（章节 aid, 合集 sid）。 */
+    onReadChapter: (aid: Long, sid: Long) -> Unit,
     /** 多选态，参数是卡片 key。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
     selectedOf: (Long) -> Boolean?,
     /**
@@ -129,18 +159,58 @@ fun CachedTab(
         empty()
         return
     }
-    // 合集卡借用这一话的行，换成合集的标题 / 封面 / 已缓存话数
-    val items: List<DoneRow> = groups.map { group ->
+    val entries: List<CachedEntry> = groups.map { group ->
         when (group) {
-            is SeriesGroup.Single -> group.row
-            is SeriesGroup.Series -> group.asCard()
+            is SeriesGroup.Single -> CachedEntry(
+                card = group.row,
+                seriesId = null,
+                resumeAid = null,
+                progress = group.row.progress,
+                chapterText = null,
+            )
+
+            is SeriesGroup.Series -> {
+                // 续读点：组内最近读过的一话；都没读过就取话序最小的一话。
+                val resume = group.rows
+                    .filter { it.readUpdatedAt != null }
+                    .maxByOrNull { it.readUpdatedAt ?: 0L }
+                    ?: group.rows.minByOrNull { it.download.chapterIdx }
+                    ?: group.rows.first()
+                CachedEntry(
+                    card = group.asCard(),
+                    seriesId = group.key,
+                    resumeAid = resume.download.aid,
+                    // 打开过这一话就算有进度（页索引可能是 0），与收藏列的
+                    // 「有 series_progress 就画条」保持一致。
+                    progress = if (resume.readUpdatedAt != null) {
+                        seriesReadProgress(
+                            chapterIdx = resume.download.chapterIdx,
+                            chapterPageIndex = resume.readPageIndex,
+                            chapterPageCount = resume.download.pageCount,
+                            totalChapters = resume.seriesTotal ?: 0,
+                        )
+                    } else {
+                        null
+                    },
+                    chapterText = resume.download.chapterIdx
+                        .takeIf { it > 0 && resume.readUpdatedAt != null }
+                        ?.let(::chapterLabel),
+                )
+            }
         }
     }
-    val seriesKeys = groups.filterIsInstance<SeriesGroup.Series<DoneRow>>().mapTo(HashSet()) { it.key }
-    val open: (DoneRow) -> Unit = { row ->
-        if (row.download.aid in seriesKeys) onOpenSeries(row.download.aid) else onClick(row)
+    val open: (CachedEntry) -> Unit = { entry ->
+        val sid = entry.seriesId
+        if (sid != null) onManageSeries(sid) else onRead(entry.card)
     }
-    val deleteKey: (DoneRow) -> Unit = { row -> onRequestDelete(listOf(row.download.aid)) }
+    val read: (CachedEntry) -> Unit = { entry ->
+        val sid = entry.seriesId
+        val aid = entry.resumeAid
+        if (sid != null && aid != null) onReadChapter(aid, sid) else onRead(entry.card)
+    }
+    val deleteKey: (CachedEntry) -> Unit = { entry ->
+        onRequestDelete(listOf(entry.card.download.aid))
+    }
 
     if (viewMode == AlbumViewMode.LIST) {
         // 按可用宽度分列（见 `listColumns`）。
@@ -161,8 +231,8 @@ fun CachedTab(
         ) {
             // 每 [columns] 条一行。`key` 取该行第一条的 aid —— 与网格一样按 id 记账。
             items(
-                count = (items.size + columns - 1) / columns,
-                key = { row -> items[row * columns].download.aid },
+                count = (entries.size + columns - 1) / columns,
+                key = { row -> entries[row * columns].card.download.aid },
             ) { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -170,23 +240,25 @@ fun CachedTab(
                 ) {
                     for (column in 0 until columns) {
                         val index = row * columns + column
-                        if (index >= items.size) {
+                        if (index >= entries.size) {
                             // 末行只剩一条时补个空位，剩下那条才不会被拉成整行宽
                             Spacer(Modifier.weight(1f))
                             continue
                         }
-                        val item = items[index]
+                        val entry = entries[index]
                         // ⚠️ `key` 不能省：循环次数会随档位变（单列 ↔ 两列）。
-                        key(item.download.aid) {
+                        key(entry.card.download.aid) {
                             CachedRow(
-                                item = item.download,
-                                category = item.category,
-                                progress = item.progress,
+                                item = entry.card.download,
+                                category = entry.card.category,
+                                progress = entry.progress,
+                                chapterText = entry.chapterText,
                                 imgDomains = imgDomains,
-                                selected = selectedOf(item.download.aid),
-                                onOpen = { open(item) },
-                                onOpenDetail = { onOpenDetail(item.download.aid) },
-                                onDelete = { deleteKey(item) },
+                                selected = selectedOf(entry.card.download.aid),
+                                onOpen = { open(entry) },
+                                onRead = { read(entry) },
+                                onOpenDetail = { onOpenDetail(entry.card.download.aid) },
+                                onDelete = { deleteKey(entry) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -211,17 +283,18 @@ fun CachedTab(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
-            items(items, key = { it.download.aid }) { row ->
+            items(entries, key = { it.card.download.aid }) { entry ->
                 CachedCard(
-                    item = row.download,
-                    caption = row.seriesCaption(),
-                    category = row.category,
-                    progress = row.progress,
+                    item = entry.card.download,
+                    caption = entry.card.seriesCaption(),
+                    category = entry.card.category,
+                    progress = entry.progress,
                     imgDomains = imgDomains,
-                    selected = selectedOf(row.download.aid),
-                    onOpen = { open(row) },
-                    onOpenDetail = { onOpenDetail(row.download.aid) },
-                    onDelete = { deleteKey(row) },
+                    selected = selectedOf(entry.card.download.aid),
+                    onOpen = { open(entry) },
+                    onRead = { read(entry) },
+                    onOpenDetail = { onOpenDetail(entry.card.download.aid) },
+                    onDelete = { deleteKey(entry) },
                 )
             }
         }
@@ -242,10 +315,13 @@ private fun CachedRow(
     category: String?,
     /** 阅读进度 `0f..1f`。没读过就是 `null`，那时候不画进度条。 */
     progress: Float?,
+    /** 合集卡上的续读话序（「第 12 话」）；单本 / 没读过为 `null`。 */
+    chapterText: String?,
     imgDomains: List<String>,
     /** 多选态。**`null` = 不在多选态**。 */
     selected: Boolean?,
     onOpen: () -> Unit,
+    onRead: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
     /** 宽屏下两列时由调用方传 `weight(1f)` 平分列宽。 */
@@ -266,12 +342,17 @@ private fun CachedRow(
             .clip(shape)
             .combinedClickable(
                 onClick = onOpen,
-                onLongClickLabel = LONG_CLICK_LABEL,
-                // ⚠️ 这一列**长按才进详情**（轻点是直接读），所以形变挂在长按这一支上。
-                onLongClick = {
-                    // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
-                    flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
-                    onOpenDetail()
+                // 多选态只留卡片点击（勾选），长按详情暂时让位
+                onLongClickLabel = if (selected == null) LONG_CLICK_LABEL else null,
+                // ⚠️ 长按才进详情，所以形变挂在长按这一支上。
+                onLongClick = if (selected == null) {
+                    {
+                        // 先交出「缩略图从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
+                        flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
+                        onOpenDetail()
+                    }
+                } else {
+                    null
                 },
             ),
         shape = shape,
@@ -338,30 +419,36 @@ private fun CachedRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     MetaLine(
-                        listOf(
-                            if (item.seriesId == SERIES_CARD) "${item.pageCount} 话" else "${item.pageCount} 页",
+                        listOfNotNull(
+                            // 合集读过就报续读话序；没读过 / 单本仍报话数 / 页数
+                            chapterText
+                                ?: if (item.seriesId == SERIES_CARD) "${item.pageCount} 话" else "${item.pageCount} 页",
                             // 体积不在这里了 —— 它压在封面左下角（见上面 `bottomStartText`），
                             // 就是这一行三段里最长的那段，摆在这儿会把「下载：日期」顶掉。
                             "下载：${formatDate(item.updatedAt)}",
                         ),
                     )
 
-                    // 左边是这一行的主动作（主色实心，一屏里主色只出现在这里），右边是
-                    // 破坏性动作，降权成浅描边。形态见 `RowActionButton`。
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        RowActionButton(
-                            text = "阅读",
-                            onClick = onOpen,
-                            modifier = Modifier.weight(1f),
-                            primary = true,
-                            icon = Icons.Filled.PlayArrow,
-                        )
-                        RowActionButton(
-                            text = "删除",
-                            onClick = onDelete,
-                            modifier = Modifier.weight(1f),
-                            icon = Icons.Outlined.DeleteOutline,
-                        )
+                    // 多选态整屏只有一套操作 —— 再来一排按钮会打乱「点行 = 勾选」。
+                    // 同 `DownloadRow` 的处理。
+                    if (selected == null) {
+                        // 左边是这一行的主动作（主色实心，一屏里主色只出现在这里），右边是
+                        // 破坏性动作，降权成浅描边。形态见 `RowActionButton`。
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            RowActionButton(
+                                text = "阅读",
+                                onClick = onRead,
+                                modifier = Modifier.weight(1f),
+                                primary = true,
+                                icon = Icons.Filled.PlayArrow,
+                            )
+                            RowActionButton(
+                                text = "删除",
+                                onClick = onDelete,
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Outlined.DeleteOutline,
+                            )
+                        }
                     }
                 }
             }
@@ -385,7 +472,7 @@ private fun CachedRow(
 }
 
 /**
- * 网格卡片。**不放按钮**（网格里放不下两个按钮），删除改走长按菜单。
+ * 网格卡片。**不放按钮**（网格里放不下两个按钮），阅读和删除走长按菜单。
  *
  * ## 直接用 `AlbumCard`，不自己画
  *
@@ -413,10 +500,16 @@ private fun CachedCard(
     /** 多选态。**`null` = 不在多选态**。 */
     selected: Boolean?,
     onOpen: () -> Unit,
+    onRead: () -> Unit,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // 菜单里的「查看详情」要飞封面；点击 / 长按本身不飞，所以矩形自己存一份
+    var coverRect by remember { mutableStateOf<Rect?>(null) }
+    val flight = LocalMorphFlight.current
+    // 进多选态时把菜单收掉 —— 那一态只该有「点卡片 = 勾选」一套操作
+    LaunchedEffect(selected) { if (selected != null) menuOpen = false }
 
     // 菜单要有锚点才挂在卡片旁边而不是屏幕角落
     Box {
@@ -424,7 +517,11 @@ private fun CachedCard(
             album = item.toCardAlbum(),
             imgDomains = imgDomains,
             onClick = onOpen,
-            onLongClick = { menuOpen = true },
+            onLongClick = if (selected == null) ({ menuOpen = true }) else null,
+            // 点卡片进管理页 / 阅读器，长按开菜单 —— 都没有封面落点，两条腿都不能飞
+            clickMorph = false,
+            longClickMorph = false,
+            onCoverRect = { coverRect = it },
             selected = selected,
             progress = progress,
             // 类别：库里取得到就显示，取不到**整块不显示**（不是「未分类」）——
@@ -439,13 +536,15 @@ private fun CachedCard(
                 text = { Text("阅读", maxLines = 1) },
                 onClick = {
                     menuOpen = false
-                    onOpen()
+                    onRead()
                 },
             )
             DropdownMenuItem(
                 text = { Text("查看详情") },
                 onClick = {
                     menuOpen = false
+                    // 详情页有封面落点，这条菜单路径单独补一次起飞
+                    flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
                     onOpenDetail()
                 },
             )

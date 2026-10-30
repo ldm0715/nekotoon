@@ -64,6 +64,7 @@ abstract class DownloadDao {
     @Query(
         """
         SELECT d.*, COALESCE(a.category, s.category) AS category, p.pageIndex AS readPageIndex,
+               p.updatedAt AS readUpdatedAt,
                s.title AS seriesTitle, s.cover AS seriesCover, s.pages AS seriesTotal
         FROM downloads d
         LEFT JOIN albums a ON a.aid = d.aid

@@ -27,10 +27,16 @@ data class ShelfRow(
     /** 合集读到的那一话（`series_progress`）；普通作品恒为 `null`。 */
     val seriesChapterAid: Long? = null,
     val seriesChapterIdx: Int? = null,
+    /**
+     * 合集续读那一话自己的页进度（`reading_progress` 按 `series_progress.chapterAid`
+     * 再连一次）。话序 / 本话页数一起折成整部进度，见 `seriesReadProgress`。
+     */
+    val seriesPageIndex: Int? = null,
+    val seriesPageCount: Int? = null,
 ) {
     /** 读过至少一页（合集：读过至少一话）。「还没开始读」和「读到第 0 页」是两回事。 */
     val hasProgress: Boolean
-        get() = if (album.isSeries) seriesChapterIdx != null else (pageIndex ?: 0) > 0
+        get() = if (album.isSeries) (seriesChapterIdx ?: 0) > 0 else (pageIndex ?: 0) > 0
 
     /**
      * 「最后一次看这本是什么时候」。
@@ -488,11 +494,13 @@ abstract class LibraryDao {
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
                COALESCE(sp.updatedAt, p.updatedAt) AS readAt, h.viewedAt AS viewedAt,
                NULL AS addedAt,
-               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx
+               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx,
+               cp.pageIndex AS seriesPageIndex, cp.pageCount AS seriesPageCount
         FROM browse_history h
         JOIN albums a ON a.aid = h.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
         LEFT JOIN series_progress sp ON sp.sid = a.aid
+        LEFT JOIN reading_progress cp ON cp.aid = sp.chapterAid
         ORDER BY COALESCE(sp.updatedAt, p.updatedAt, h.viewedAt) DESC
         """,
     )
@@ -515,12 +523,14 @@ abstract class LibraryDao {
         SELECT a.*, p.pageIndex AS pageIndex, p.pageCount AS pageCount,
                COALESCE(sp.updatedAt, p.updatedAt) AS readAt, h.viewedAt AS viewedAt,
                f.addedAt AS addedAt,
-               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx
+               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx,
+               cp.pageIndex AS seriesPageIndex, cp.pageCount AS seriesPageCount
         FROM favorites f
         JOIN albums a ON a.aid = f.aid
         LEFT JOIN reading_progress p ON p.aid = a.aid
         LEFT JOIN browse_history h ON h.aid = a.aid
         LEFT JOIN series_progress sp ON sp.sid = a.aid
+        LEFT JOIN reading_progress cp ON cp.aid = sp.chapterAid
         ORDER BY f.addedAt DESC, f.aid DESC
         """,
     )

@@ -455,7 +455,9 @@ wnacgReader/
         │           │                         加入分组；浏览记录 / 已缓存两枚：删除 / 加入收藏。
         │           │                         ⚠️ **只有图标**，每个动作的范围全靠确认框交代
         │           │                      ShelfFilter ★（过滤放这里而不是 ShelfScreen，理由见该文件头）
-        │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态，见 cached-tab-rework.md）
+        │           │                      ShelfViewModel · CachedTab（列表 / 网格两种形态；
+        │           │                         合集卡点击进下载管理、行内「阅读」续读组内最近读过的一话，
+        │           │                         见 series-progress-and-cached-read.md）
         │           │                      FavoriteGroupSheet ★（分组筛选 chip 打开的
         │           │                        找/管弹层：点一行 = 切分组，`⋯` = 重命名/删除）
         │           ├── downloads/         DownloadsScreen（顶端一条常驻读数，其余是一列队列卡片，
@@ -911,7 +913,9 @@ GET  {base}/?ctl=api&act={action}
 - 书架是**三个 tab**（收藏 / 浏览记录 / 已缓存），收藏独立成一个 tab
 - 「浏览记录」按 `COALESCE(progress.updatedAt, history.viewedAt)` 排序 ——
   读过的排前面，直接就是「继续阅读」入口，不需要再单开一条查询
-- 三列点卡片**都是接着读**（直接进阅读器），长按才进详情
+- 收藏 / 浏览记录点卡片**接着读**（直接进阅读器）；**已缓存的合集卡点卡片进下载管理**，
+  阅读走行内按钮 / 网格长按菜单（见 [`changes/series-progress-and-cached-read.md`](./changes/series-progress-and-cached-read.md)）。
+  长按仍进详情。
 - 进度保存用 `MutableSharedFlow` + `debounce(500ms)`，`onCleared` 时再刷一次盘
 
 **后续追加**（见 [`changes/favorite-groups.md`](./changes/favorite-groups.md)）：
@@ -958,6 +962,11 @@ DB 升到 **v4**（`favorite_groups` 加 `pinned`，靠手写 `MIGRATION_3_4`）
 「浏览记录」列多一枚取值 chip = **时间分档**（全部时间 / 今天 / 近 7 天 / 近 30 天 / 更早），
 筛的是 `ShelfRow.lastSeenAt`（与这一列的排序表达式同源），取值**不持久化**。
 「已缓存」列**刻意不加**（受存储限制、两屏以内，滚动本身就是时间定位）。
+
+**再再再再再后续**（见 [`changes/series-progress-and-cached-read.md`](./changes/series-progress-and-cached-read.md)）：
+合集进度条表示**整部**（`(话序−1 + 本话已读页/本话页数) / 总话数`），不是本话百分比；
+已缓存合集卡的进度用**组内续读点**计算，与「阅读」打开的是同一话。
+章节列表（列表封面 / 格子右上角）标已缓存。
 
 ### Phase 5 — 线路切换与测速 UI ✅ 已完成
 

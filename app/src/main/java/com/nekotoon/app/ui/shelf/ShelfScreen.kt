@@ -53,6 +53,7 @@ import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.expandKeys
 import com.nekotoon.app.ui.common.groupBySeries
 import com.nekotoon.app.ui.common.pagesLabel
+import com.nekotoon.app.ui.common.seriesReadProgress
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.ListToolbar
@@ -681,15 +682,17 @@ fun ShelfScreen(
                                 )
                             }
                         },
-                        onClick = { row ->
-                            val sid = row.download.seriesId
-                            when {
-                                selecting -> toggleSelect(row.download.aid)
-                                sid != null -> onReadChapter(row.download.aid, sid)
-                                else -> onContinueReading(row.download.aid)
+                        onRead = { row ->
+                            if (selecting) {
+                                toggleSelect(row.download.aid)
+                            } else {
+                                onContinueReading(row.download.aid)
                             }
                         },
-                        onOpenSeries = { sid -> if (selecting) toggleSelect(sid) else onOpenSeriesDownloads(sid) },
+                        onManageSeries = { sid ->
+                            if (selecting) toggleSelect(sid) else onOpenSeriesDownloads(sid)
+                        },
+                        onReadChapter = { aid, sid -> onReadChapter(aid, sid) },
                         selectedOf = { key -> if (selecting) key in effectiveSelected else null },
                         // 单条删除（行内按钮 / 网格长按菜单）和批量删除走**同一个确认框**，
                         // 所以这里只是把「要删哪几个」交给上面
@@ -1103,7 +1106,8 @@ private fun ShelfTab(
     val rowByAid = remember(rows) { rows.associateBy { it.album.aid } }
     val progressTextOf: (AlbumBrief) -> String? = { brief ->
         rowByAid[brief.id]?.takeIf { it.album.isSeries }?.let { row ->
-            row.seriesChapterIdx?.let { "读到第 $it 话" } ?: pagesLabel(row.album.pages, true)
+            row.seriesChapterIdx?.takeIf { it > 0 }?.let { "读到第 $it 话" }
+                ?: pagesLabel(row.album.pages, true)
         } ?: rowByAid[brief.id]?.takeUnless { it.album.isSeries }?.let { row ->
             val total = row.pageCount ?: row.album.pages
             if (row.hasProgress) {
@@ -1115,19 +1119,26 @@ private fun ShelfTab(
     }
 
     // 进度条。下完的下载行有进度条，这里光一行小字是同一件事的两种表现。
-    // `hasProgress` 为假（还停在第 1 页）的行**不画** —— 一条几乎没动过的进度条
-    // 只会让每一行都多出一道横线。
+    // `hasProgress` 为假（还停在第 1 页 / 话序为 0）的行**不画** —— 一条几乎没动过的
+    // 进度条只会让每一行都多出一道横线。
+    //
+    // 合集表示**整部**（本话页数折进话序），不是本话百分比：网格卡只有这一条进度条，
+    // 旁边没有文字，它必须自己说得清「整部读到哪」。见 `seriesReadProgress`。
     val progressBarOf: (AlbumBrief) -> Float? = { brief ->
         rowByAid[brief.id]
             ?.takeIf { it.hasProgress }
             ?.let { row ->
                 if (row.album.isSeries) {
-                    val total = row.album.pages
-                    val idx = row.seriesChapterIdx ?: 0
-                    return@let if (total <= 0 || idx <= 0) null else (idx.toFloat() / total).coerceIn(0f, 1f)
+                    seriesReadProgress(
+                        chapterIdx = row.seriesChapterIdx ?: 0,
+                        chapterPageIndex = row.seriesPageIndex,
+                        chapterPageCount = row.seriesPageCount,
+                        totalChapters = row.album.pages,
+                    )
+                } else {
+                    val total = row.pageCount ?: row.album.pages
+                    if (total <= 0) null else ((row.pageIndex ?: 0) + 1).toFloat() / total
                 }
-                val total = row.pageCount ?: row.album.pages
-                if (total <= 0) null else ((row.pageIndex ?: 0) + 1).toFloat() / total
             }
     }
 

@@ -1,5 +1,8 @@
 # 书架「已缓存」重做，三列信息补全
 
+> ⚠️ 2026-10-30：合集卡的进度与「点卡片 / 阅读」的分工已改，见
+> [series-progress-and-cached-read](series-progress-and-cached-read.md)。本文其余内容仍有效。
+
 ## 背景
 
 两件事：

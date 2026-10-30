@@ -321,6 +321,10 @@ private fun ChapterRow(
                 coverUrl = coverUrl,
                 albumId = chapter.id,
                 iconSize = Sizes.IconRow,
+                badgeSize = Sizes.BadgeList,
+                // 目录（单选）也标已缓存：右下角那枚 ⬇✓，和所有封面同一套语言。
+                // 下载模式里队列状态由行尾图标交代，这里不重复画。
+                cached = checked == null && status == DownloadStatus.DONE,
                 modifier = Modifier.fillMaxSize(),
             )
             if (current) {
@@ -356,7 +360,7 @@ private fun ChapterRow(
                 )
             }
         }
-        // 目录（单选）只标当前话；下载状态只在下载模式里出现 —— 下载由顶栏的下载键统一管
+        // 目录（单选）行尾只标当前话；已缓存标在封面右下角。下载模式里行尾标队列状态。
         when {
             checked == null -> if (current) RowIcon(Icons.Filled.Place, "正在读", MaterialTheme.colorScheme.primary)
             status == DownloadStatus.DONE -> RowIcon(Icons.Filled.DownloadDone, "已缓存")
@@ -394,6 +398,7 @@ private fun ChapterGrid(
                         chapter = chapter,
                         on = on,
                         enabled = enabled,
+                        cached = statusOf[chapter.id] == DownloadStatus.DONE,
                         onClick = { onClick(chapter) },
                         modifier = Modifier.weight(1f),
                     )
@@ -410,6 +415,8 @@ private fun ChapterCell(
     chapter: ChapterBrief,
     on: Boolean,
     enabled: Boolean,
+    /** 已下完这一话。画在右上角，序号仍居中。 */
+    cached: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -424,7 +431,7 @@ private fun ChapterCell(
         color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.cardContainer,
         border = BorderStroke(Sizes.Stroke, if (on) accent else MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 // 话序缺失时退回标题，再缺就写「章节」
                 text = chapter.idx.takeIf { it > 0 }?.toString() ?: chapterLabel(chapter.idx),
@@ -433,6 +440,17 @@ private fun ChapterCell(
                 color = if (on) accent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
+            if (cached) {
+                Icon(
+                    imageVector = Icons.Filled.DownloadDone,
+                    contentDescription = "已缓存",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Spacing.xs)
+                        .size(Sizes.IconInline),
+                )
+            }
         }
     }
 }
