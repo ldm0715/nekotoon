@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.search
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,8 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.theme.AppShapes
@@ -35,16 +39,20 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
 /** 折叠前最多摆几枚胶囊：超过它就把最后一个位子让给「+N」。与保留档位无关。 */
 private const val HISTORY_VISIBLE = 30
 
+/** 没勾选任何一条时，「确认」置灰。 */
+private const val DISABLED_ALPHA = 0.38f
+
 /**
- * 搜索历史区块：左「搜索历史」+ 右「清空」，下面是可换行的胶囊堆。
+ * 搜索历史区块：左「搜索历史」+ 右「收藏 / 清空」，下面是可换行的胶囊堆。
  *
  * ```
- * 搜索历史                          清空
+ * 搜索历史                    ♡  清空
  * [ 護士 ] [ 制服, 白 ] [ NTR ]
  * [ 短篇 ] [ 巨乳 ] [ +18 ]
  * ```
@@ -52,20 +60,38 @@ private const val HISTORY_VISIBLE = 30
  * 超过 [HISTORY_VISIBLE] 条时**最后一个位置让给「+N」胶囊**（形态取自详情页的
  * `TagBlock.TagChip`），点它展开全部。保留档位可以选到 50 条，全平铺会占掉大半屏。
  *
+ * ## 收藏为标签（选择态）
+ *
+ * 爱心键进入选择态，交互与详情页 `TagBlock` 同一套：点胶囊变成勾选、全部展开，
+ * 标题行换成「取消 / 确认」。确认后由调用方选分组，再批量写进「标签」列。
+ * 选择态下长按删除暂停，免得误删。
+ *
  * ## 显示时机由调用方决定
  *
  * 这个组件**不做**任何「该不该显示」的判断 —— 「输入框为空才显示、一打字就让位」
  * 那条规则写在 `SearchScreen` 的 if/else 链里，和联想词、结果列表排在一起才好读。
  *
- * @param onPick 点胶囊 = 用它重搜。
- * @param onRemove 长按胶囊 = 直接删（调用方负责弹提示）。
+ * @param selecting 选择态。
+ * @param selected 选择态下已勾选的词。
+ * @param onToggle 选择态下点胶囊。
+ * @param onEnterSelect 点爱心键。
+ * @param onCancelSelect 选择态的「取消」。
+ * @param onConfirmSelect 选择态的「确认」。
+ * @param onPick 普通态点胶囊 = 用它重搜。
+ * @param onRemove 普通态长按胶囊 = 直接删（调用方负责弹提示）。
  * @param onClearAll 点「清空」= 调用方负责弹二次确认，**这里不直接清**。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchHistoryBlock(
     history: List<String>,
+    selecting: Boolean,
+    selected: Set<String>,
     onPick: (String) -> Unit,
+    onToggle: (String) -> Unit,
+    onEnterSelect: () -> Unit,
+    onCancelSelect: () -> Unit,
+    onConfirmSelect: () -> Unit,
     onRemove: (String) -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
@@ -74,10 +100,15 @@ fun SearchHistoryBlock(
     // 收不收只是个观感问题，为一枚看得见的折叠按钮不值。
     var expanded by remember { mutableStateOf(false) }
 
-    val collapsed = !expanded && history.size > HISTORY_VISIBLE
+    val collapsed = !selecting && !expanded && history.size > HISTORY_VISIBLE
     // ⚠️ 折叠时**最后一个位子让给 +N**，所以取 HISTORY_VISIBLE - 1 条：
     // 折叠态下摆出来的永远是 30 枚，不随历史多少跳。
-    val visible = if (collapsed) history.take(HISTORY_VISIBLE - 1) else history
+    // 选择态下一律全展开 —— 要勾哪条都得看得见。
+    val visible = when {
+        selecting -> history
+        collapsed -> history.take(HISTORY_VISIBLE - 1)
+        else -> history
+    }
 
     Column(modifier.fillMaxWidth()) {
         // `SectionHeader` 自带 Spacing.lg 水平边距，所以外层不能再加一次。
@@ -86,12 +117,40 @@ fun SearchHistoryBlock(
             title = "搜索历史",
             modifier = Modifier.padding(top = Spacing.lg),
             action = {
-                PillButton(
-                    text = "清空",
-                    icon = Icons.Outlined.DeleteOutline,
-                    onClick = onClearAll,
-                    height = Sizes.ChipSmall,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selecting) {
+                        PillButton(
+                            text = "取消",
+                            onClick = onCancelSelect,
+                            height = Sizes.ChipSmall,
+                        )
+                        PillButton(
+                            text = "确认",
+                            onClick = onConfirmSelect,
+                            enabled = selected.isNotEmpty(),
+                            // `PillButton` 的 enabled 只摘手势，置灰由调用方给（同 TagShelfTab）
+                            modifier = Modifier.alpha(
+                                if (selected.isEmpty()) DISABLED_ALPHA else 1f,
+                            ),
+                            height = Sizes.ChipSmall,
+                        )
+                    } else {
+                        IconButtonSurface(
+                            icon = Icons.Outlined.FavoriteBorder,
+                            contentDescription = "收藏为标签",
+                            onClick = onEnterSelect,
+                        )
+                        PillButton(
+                            text = "清空",
+                            icon = Icons.Outlined.DeleteOutline,
+                            onClick = onClearAll,
+                            height = Sizes.ChipSmall,
+                        )
+                    }
+                }
             },
         )
 
@@ -122,8 +181,9 @@ fun SearchHistoryBlock(
                 visible.forEach { term ->
                     HistoryChip(
                         term = term,
-                        onClick = { onPick(term) },
-                        onLongClick = { onRemove(term) },
+                        selected = selecting && term in selected,
+                        onClick = if (selecting) ({ onToggle(term) }) else ({ onPick(term) }),
+                        onLongClick = if (selecting) null else ({ onRemove(term) }),
                     )
                 }
                 if (collapsed) {
@@ -150,7 +210,8 @@ fun SearchHistoryBlock(
  * `combinedClickable` 默认取 `LocalIndication`，所以水波纹照旧；
  * `hapticFeedbackEnabled` 默认 true，长按会自动震一下，不用自己调 HapticFeedback。
  *
- * @param onLongClick `null` = 这个胶囊没有「长按删除」—— 折叠态的「+N」用它。
+ * @param selected 选择态的勾选：只把文字与描边换成强调色，**不填色**（同 `TagChip`）。
+ * @param onLongClick `null` = 这个胶囊没有长按（折叠态的「+N」、选择态）。
  * @param muted 行尾那个「+N」用。几何与其他胶囊完全一样（同详情页 `TagChip` 的处理），
  *   只把文字调淡一档 —— 它是「还有更多」的提示，不是一条历史。
  */
@@ -158,6 +219,7 @@ fun SearchHistoryBlock(
 private fun HistoryChip(
     term: String,
     onClick: () -> Unit,
+    selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     muted: Boolean = false,
 ) {
@@ -184,15 +246,24 @@ private fun HistoryChip(
             .clip(AppShapes.Button)
             .combinedClickable(
                 onClick = onClick,
-                onLongClickLabel = "删除这条搜索历史",
+                onLongClickLabel = if (onLongClick != null) "删除这条搜索历史" else null,
                 onLongClick = onLongClick,
             ),
         shape = AppShapes.Button,
         color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
-        contentColor = if (muted) {
-            MaterialTheme.colorScheme.onSurfaceVariant
+        // ⚠️ 选中态**不能**过 `glassSolidBorder`：玻璃开着时它会把边框置空，
+        // 结果只剩文字变色，选中态几乎看不出来（`TagChip` 那条注释同源）。
+        border = if (selected) {
+            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.primary)
         } else {
-            MaterialTheme.colorScheme.onSurface
+            glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            )
+        },
+        contentColor = when {
+            selected -> MaterialTheme.colorScheme.primary
+            muted -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
         },
     ) {
         Row(

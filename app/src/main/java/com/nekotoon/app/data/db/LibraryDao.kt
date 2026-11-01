@@ -327,6 +327,19 @@ abstract class LibraryDao {
     abstract suspend fun setTagGroup(name: String, groupId: Long?)
 
     /**
+     * 手动收藏一批标签（搜索历史多选 / 分组菜单「添加标签」）。
+     *
+     * 同事务：先插（`IGNORE`，已收藏的不刷新 `addedAt`）再改归属。已存在时这一步
+     * 等于「移入这个分组」—— 标签是全局集合，同名只占一行。
+     */
+    @Transaction
+    open suspend fun addTags(names: List<String>, groupId: Long?, at: Long) {
+        if (names.isEmpty()) return
+        insertTags(names.map { FavoriteTagEntity(name = it, addedAt = at) })
+        names.forEach { setTagGroup(it, groupId) }
+    }
+
+    /**
      * 详情页「收藏标签」弹层的一次保存。
      *
      * ⚠️ `deleteTags` 只在非空时调用 —— 空 `List` 会生成 `IN ()`，SQLite 语法错，

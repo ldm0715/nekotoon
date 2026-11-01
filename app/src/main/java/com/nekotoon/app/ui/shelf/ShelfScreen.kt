@@ -710,6 +710,7 @@ fun ShelfScreen(
                         onRemove = viewModel::removeFavoriteTag,
                         onRemoveTags = viewModel::removeFavoriteTags,
                         onAssign = viewModel::assignTagGroup,
+                        onAddTag = viewModel::addFavoriteTag,
                         onCreateGroup = viewModel::createTagGroup,
                         onRenameGroup = viewModel::renameTagGroup,
                         onDeleteGroup = viewModel::deleteTagGroup,

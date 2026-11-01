@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,7 @@ import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.parseIdQuery
+import com.nekotoon.app.ui.shelf.TagGroupPickerSheet
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -119,6 +121,8 @@ fun SearchScreen(
     val facets by viewModel.facets.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
+    val tagGroups by viewModel.tagGroups.collectAsStateWithLifecycle()
 
     // 标签形变：这一页可能是从详情页点标签进来的，那时搜索框就是那个胶囊的落点。
     val flight = LocalMorphFlight.current
@@ -155,6 +159,13 @@ fun SearchScreen(
     // 状态留在分支里会跟着一起没（弹窗会自己关掉）。
     var showClearDialog by remember { mutableStateOf(false) }
 
+    // 待收藏为标签的搜索词。与上面同一个理由：弹层必须留在顶层，不能挂在历史分支里。
+    var collectingTerms by remember { mutableStateOf<List<String>?>(null) }
+
+    // 历史选择态：与详情页标签选择同一套 —— 爱心键进入、点胶囊勾选、确认后选分组。
+    var historySelecting by remember { mutableStateOf(false) }
+    var selectedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     // 当前开着哪一维的取值弹层。两维各开各的。
     var openFacet by remember { mutableStateOf<FacetKind?>(null) }
 
@@ -166,6 +177,20 @@ fun SearchScreen(
     val notify = LocalNotifier.current
 
     val focusManager = LocalFocusManager.current
+
+    // 选择态里返回键只退出选择，不离开搜索页（同详情页标签选择）。
+    BackHandler(enabled = historySelecting) {
+        historySelecting = false
+        selectedHistory = emptySet()
+    }
+
+    // 一打字历史分支就让位，选择态跟着收掉 —— 别让它在下一次清空输入框时冒出来。
+    LaunchedEffect(keyword) {
+        if (keyword.isNotBlank() && historySelecting) {
+            historySelecting = false
+            selectedHistory = emptySet()
+        }
+    }
 
     // 搜完就收键盘 —— 结果区被键盘盖住等于没搜到（这一页刻意不让出 ime insets，
     // 键盘只是盖在列表上面，见文件头）。
@@ -320,7 +345,34 @@ fun SearchScreen(
             // 哪怕联想词还没回来（那个请求有 300ms 防抖）。
             SearchHistoryBlock(
                 history = history,
+                selecting = historySelecting,
+                selected = selectedHistory,
                 onPick = viewModel::search,
+                onToggle = { term ->
+                    selectedHistory = if (term in selectedHistory) {
+                        selectedHistory - term
+                    } else {
+                        selectedHistory + term
+                    }
+                },
+                onEnterSelect = {
+                    // 选择态要看得见胶囊，键盘先收掉
+                    focusManager.clearFocus()
+                    historySelecting = true
+                    selectedHistory = emptySet()
+                },
+                onCancelSelect = {
+                    historySelecting = false
+                    selectedHistory = emptySet()
+                },
+                onConfirmSelect = {
+                    if (selectedHistory.isNotEmpty()) {
+                        // 弹层是独立窗口、要吃 ime insets；先收键盘再开，
+                        // 免得两个窗口抢 insets（同 `openFacetSheet`）。
+                        focusManager.clearFocus()
+                        collectingTerms = selectedHistory.sorted()
+                    }
+                },
                 onRemove = { term ->
                     viewModel.removeHistory(term)
                     notify("已删除")
@@ -461,6 +513,35 @@ fun SearchScreen(
             // 走页面自己那条提交路径 —— `#编号` 那一支也一并处理了
             onSubmit = { submit(it) },
             onDismiss = { syntaxOpen = false },
+        )
+    }
+
+    // 历史选择态的「确认」：与详情页收藏标签同一个归属弹层。
+    // 选中的词若本来就同属一个分组，预选它；混合 / 未收藏 / 未分组则落在「未分组」。
+    collectingTerms?.let { terms ->
+        val groupIds = tagGroups.mapTo(HashSet()) { it.id }
+        val initialGroupId = terms
+            .map { name -> favoriteTags.firstOrNull { it.name == name }?.groupId }
+            .distinct()
+            .singleOrNull()
+            ?.takeIf { it in groupIds }
+        TagGroupPickerSheet(
+            title = "收藏为标签",
+            hint = "选中的 ${terms.size} 个标签会一起进这个分组。",
+            initialGroupId = initialGroupId,
+            groups = tagGroups,
+            ungroupedCount = favoriteTags.count {
+                it.groupId == null || it.groupId !in groupIds
+            },
+            countOf = { id -> favoriteTags.count { it.groupId == id } },
+            onDismiss = { collectingTerms = null },
+            onConfirm = { groupId, newGroupName ->
+                viewModel.addFavoriteTags(terms, groupId, newGroupName)
+                collectingTerms = null
+                historySelecting = false
+                selectedHistory = emptySet()
+                notify("已加入收藏标签")
+            },
         )
     }
 }

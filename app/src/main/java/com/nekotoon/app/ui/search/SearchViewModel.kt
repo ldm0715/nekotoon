@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.FavoriteTagEntity
+import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
@@ -135,6 +137,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val history: StateFlow<List<String>> = container.settings.searchHistory
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** 收藏标签与标签分组：「历史 → 收藏为标签」的归属弹层要读，与详情页同一套数据。 */
+    val favoriteTags: StateFlow<List<FavoriteTagEntity>> = container.libraryRepo.observeTagRows()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val tagGroups: StateFlow<List<FavoriteTagGroupEntity>> =
+        container.libraryRepo.observeTagGroups()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /**
      * ⚠️ **不调 `pager.refresh()`** —— 和 [search] 不一样。
      * 视图模式是纯展示态，换一下就把刚搜出来的结果重新打一遍是白费请求。
@@ -239,6 +249,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     /** 清空全部。二次确认由界面负责，这里只管写。 */
     fun clearHistory() {
         viewModelScope.launch { container.settings.clearSearchHistory() }
+    }
+
+    /** 把搜索历史里选中的词批量收藏成标签。已收藏过的只改归属，不重复插入。 */
+    fun addFavoriteTags(terms: List<String>, groupId: Long?, newGroupName: String?) {
+        if (terms.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { container.libraryRepo.addFavoriteTags(terms, groupId, newGroupName) }
+        }
     }
 
     // ---- 列表行的那两个动作 ----------------------------------------------------

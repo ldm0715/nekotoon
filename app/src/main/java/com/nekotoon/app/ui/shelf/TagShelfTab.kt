@@ -62,6 +62,7 @@ import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
+import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.theme.AppShapes
@@ -74,7 +75,12 @@ import com.nekotoon.app.ui.theme.Spacing
  *
  * - 点一颗标签 = 用这个标签去搜（与详情页点标签同一条路径）
  * - 长按标签 = 移入分组 / 取消收藏
- * - 分组标题行点一下收起 / 展开；行尾 ⋮ 重命名 / 删除标签 / 解散
+ * - 分组标题行点一下收起 / 展开；行尾 ⋮ 重命名 / 添加标签 / 删除标签 / 解散
+ *
+ * ## 手动添加标签
+ *
+ * 标签本来只能从详情页的作品标签里收藏。⋮ 里的「添加标签」是兜底：作品标签之外的词
+ * （比如自己起的搜索词）也能直接放进这个分组。没有标签时，空态里也留了同一入口。
  *
  * ## 批量删除标签
  *
@@ -109,6 +115,8 @@ fun TagShelfTab(
     /** 批量删除标签（只删「收藏标签」，不动作品收藏）。 */
     onRemoveTags: (List<String>) -> Unit,
     onAssign: (tag: String, groupId: Long?, newGroupName: String?) -> Unit,
+    /** 手动把标签加进某个分组（分组菜单的兜底入口）。 */
+    onAddTag: (tag: String, groupId: Long?) -> Unit,
     onCreateGroup: (String) -> Unit,
     onRenameGroup: (Long, String) -> Unit,
     onDeleteGroup: (Long) -> Unit,
@@ -117,16 +125,6 @@ fun TagShelfTab(
     backupBusy: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (tags.isEmpty()) {
-        EmptyBox(
-            icon = Icons.Outlined.Sell,
-            title = "还没有收藏标签",
-            description = "在作品详情页点「收藏标签」，勾选想找回的画师名等标签。",
-            modifier = modifier.fillMaxSize(),
-        )
-        return
-    }
-
     val drawers = remember(tags, groups) { buildTagDrawers(tags, groups) }
     // 记「收起了哪些」，默认全展开。分组 id 稳定，重命名不影响。
     var collapsed by rememberSaveable { mutableStateOf(listOf<Long>()) }
@@ -139,6 +137,8 @@ fun TagShelfTab(
     var selectedTags by remember { mutableStateOf(emptySet<String>()) }
     /** 待确认删除的标签快照（弹框开着时列表可能变）。 */
     var pendingTagDelete by remember { mutableStateOf<List<String>?>(null) }
+    /** 正在往哪个分组手动添加标签；`null` = 没有开弹层。 */
+    var addingTagTo by remember { mutableStateOf<TagDrawer?>(null) }
 
     fun exitEdit() {
         editingKey = null
@@ -199,60 +199,75 @@ fun TagShelfTab(
             )
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = Spacing.lg,
-                top = Spacing.sm,
-                end = Spacing.lg,
-                bottom = Spacing.lg + LocalBottomBarOverlap.current,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-        ) {
-            items(drawers, key = { it.key }) { drawer ->
-                val editing = editingKey == drawer.key
-                val dimmed = editingKey != null && !editing
-                TagGroupPanel(
-                    drawer = drawer,
-                    collapsed = drawer.key in collapsed,
-                    editing = editing,
-                    selected = selectedTags,
-                    dimmed = dimmed,
-                    onToggle = {
-                        if (editingKey == null) {
-                            collapsed = if (drawer.key in collapsed) {
-                                collapsed - drawer.key
-                            } else {
-                                collapsed + drawer.key
+        if (tags.isEmpty() && groups.isEmpty()) {
+            EmptyBox(
+                icon = Icons.Outlined.Sell,
+                title = "还没有收藏标签",
+                description = "在作品详情页收藏标签，或在这里手动添加一个。",
+                action = {
+                    SecondaryButton(onClick = { addingTagTo = drawers.last() }) {
+                        Text("手动添加")
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = Spacing.lg,
+                    top = Spacing.sm,
+                    end = Spacing.lg,
+                    bottom = Spacing.lg + LocalBottomBarOverlap.current,
+                ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            ) {
+                items(drawers, key = { it.key }) { drawer ->
+                    val editing = editingKey == drawer.key
+                    val dimmed = editingKey != null && !editing
+                    TagGroupPanel(
+                        drawer = drawer,
+                        collapsed = drawer.key in collapsed,
+                        editing = editing,
+                        selected = selectedTags,
+                        dimmed = dimmed,
+                        onToggle = {
+                            if (editingKey == null) {
+                                collapsed = if (drawer.key in collapsed) {
+                                    collapsed - drawer.key
+                                } else {
+                                    collapsed + drawer.key
+                                }
                             }
-                        }
-                    },
-                    onTagClick = { tag ->
-                        when {
-                            editing -> toggleTag(tag.name)
-                            editingKey == null -> onSearch(tag.name)
-                        }
-                    },
-                    onAssign = { assignTarget = it },
-                    onRemove = onRemove,
-                    onBatchDelete = if (!dimmed && drawer.tags.isNotEmpty()) {
-                        { startEdit(drawer) }
-                    } else {
-                        null
-                    },
-                    onCancelEdit = ::exitEdit,
-                    onDeleteSelected = {
-                        if (selectedTags.isNotEmpty()) {
-                            pendingTagDelete = selectedTags.sorted()
-                        }
-                    },
-                    onRename = if (dimmed) null else drawer.groupId?.let { id ->
-                        { renamingGroup = groups.firstOrNull { it.id == id } }
-                    },
-                    onDelete = if (dimmed) null else drawer.groupId?.let { id ->
-                        { deletingGroup = groups.firstOrNull { it.id == id } }
-                    },
-                )
+                        },
+                        onTagClick = { tag ->
+                            when {
+                                editing -> toggleTag(tag.name)
+                                editingKey == null -> onSearch(tag.name)
+                            }
+                        },
+                        onAssign = { assignTarget = it },
+                        onRemove = onRemove,
+                        onAddTag = if (!dimmed) ({ addingTagTo = drawer }) else null,
+                        onBatchDelete = if (!dimmed && drawer.tags.isNotEmpty()) {
+                            { startEdit(drawer) }
+                        } else {
+                            null
+                        },
+                        onCancelEdit = ::exitEdit,
+                        onDeleteSelected = {
+                            if (selectedTags.isNotEmpty()) {
+                                pendingTagDelete = selectedTags.sorted()
+                            }
+                        },
+                        onRename = if (dimmed) null else drawer.groupId?.let { id ->
+                            { renamingGroup = groups.firstOrNull { it.id == id } }
+                        },
+                        onDelete = if (dimmed) null else drawer.groupId?.let { id ->
+                            { deletingGroup = groups.firstOrNull { it.id == id } }
+                        },
+                    )
+                }
             }
         }
     }
@@ -350,6 +365,20 @@ fun TagShelfTab(
             },
         )
     }
+
+    addingTagTo?.let { drawer ->
+        val inGroup = drawer.tags.mapTo(HashSet()) { it.name }
+        TagNameDialog(
+            title = "添加标签到「${drawer.name}」",
+            existingInGroup = inGroup,
+            existingElsewhere = tags.mapTo(HashSet()) { it.name } - inGroup,
+            onConfirm = { name ->
+                onAddTag(name, drawer.groupId)
+                addingTagTo = null
+            },
+            onDismiss = { addingTagTo = null },
+        )
+    }
 }
 
 /**
@@ -370,6 +399,7 @@ private fun TagGroupPanel(
     onTagClick: (FavoriteTagEntity) -> Unit,
     onAssign: (FavoriteTagEntity) -> Unit,
     onRemove: (String) -> Unit,
+    onAddTag: (() -> Unit)?,
     onBatchDelete: (() -> Unit)?,
     onCancelEdit: () -> Unit,
     onDeleteSelected: () -> Unit,
@@ -402,6 +432,7 @@ private fun TagGroupPanel(
                 onToggle = onToggle,
                 onCancelEdit = onCancelEdit,
                 onDeleteSelected = onDeleteSelected,
+                onAddTag = onAddTag,
                 onBatchDelete = onBatchDelete,
                 onRename = onRename,
                 onDelete = onDelete,
@@ -523,6 +554,7 @@ private fun TagGroupHeader(
     onToggle: () -> Unit,
     onCancelEdit: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onAddTag: (() -> Unit)?,
     onBatchDelete: (() -> Unit)?,
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
@@ -584,7 +616,7 @@ private fun TagGroupHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = Spacing.sm),
             )
-            if (onRename != null || onDelete != null || onBatchDelete != null) {
+            if (onAddTag != null || onRename != null || onDelete != null || onBatchDelete != null) {
                 Box {
                     IconButtonSurface(
                         icon = Icons.Filled.MoreVert,
@@ -592,6 +624,15 @@ private fun TagGroupHeader(
                         onClick = { menuOpen = true },
                     )
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onAddTag != null) {
+                            DropdownMenuItem(
+                                text = { Text("添加标签") },
+                                onClick = {
+                                    menuOpen = false
+                                    onAddTag()
+                                },
+                            )
+                        }
                         if (onRename != null) {
                             DropdownMenuItem(
                                 text = { Text("重命名分组") },

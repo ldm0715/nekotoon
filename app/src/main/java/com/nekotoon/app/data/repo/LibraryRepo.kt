@@ -261,6 +261,24 @@ class LibraryRepo(
         )
     }
 
+    /** 手动收藏一个标签（分组菜单「添加标签」）。 */
+    suspend fun addFavoriteTag(name: String, groupId: Long?, newGroupName: String? = null) =
+        addFavoriteTags(listOf(name), groupId, newGroupName)
+
+    /**
+     * 批量收藏标签（搜索历史多选）。
+     *
+     * [newGroupName] 非空时当场新建这个分组。已收藏过的标签只改归属，不刷新收藏时间。
+     */
+    suspend fun addFavoriteTags(names: List<String>, groupId: Long?, newGroupName: String? = null) {
+        val clean = normalizeTagNames(names)
+        if (clean.isEmpty()) return
+        val id = newGroupName?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { createTagGroup(it) }
+            ?: groupId
+        dao.addTags(clean, id, now())
+    }
+
     suspend fun removeFavoriteTag(name: String) {
         val trimmed = name.trim()
         if (trimmed.isNotEmpty()) dao.deleteTag(trimmed)

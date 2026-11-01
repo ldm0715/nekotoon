@@ -304,6 +304,12 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { runCatching { library.removeFavoriteTags(names) } }
     }
 
+    /** 手动添加一个标签到指定分组（标签列分组菜单的「添加标签」）。 */
+    fun addFavoriteTag(name: String, groupId: Long?) {
+        if (name.isBlank()) return
+        viewModelScope.launch { runCatching { library.addFavoriteTag(name, groupId) } }
+    }
+
     fun createTagGroup(name: String) {
         viewModelScope.launch { runCatching { library.createTagGroup(name) } }
     }
