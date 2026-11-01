@@ -234,6 +234,20 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private var prefilled = false
 
     /**
+     * 返回手势：从结果页退回「输入框为空 + 搜索历史」的那一屏。
+     *
+     * ⚠️ **只清输入与联想，不动 `submitted` / pager。**
+     * - 输入框为空时页面只走「历史 / 空态」两支，清输入就够了；
+     * - 清掉 `submitted` 会让 `SearchScreen` 的 `LaunchedEffect(initialQuery)` 在转屏后
+     *   误判成「还没搜过」，把进页时那个词再打一次。
+     */
+    fun backToHistory() {
+        suggestJob?.cancel()
+        _keyword.value = ""
+        _suggestions.value = emptyList()
+    }
+
+    /**
      * 长按胶囊直接删，没有确认框（界面负责弹一条 Snackbar 提示）。
      *
      * ⚠️ **不许碰** `_keyword` / `_submitted` / `pager`：删一条历史不该打断

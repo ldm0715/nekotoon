@@ -184,6 +184,20 @@ fun SearchScreen(
         selectedHistory = emptySet()
     }
 
+    // 结果页返回：先退回带搜索历史的那一屏，再按一次才离开。
+    // ⚠️ **只对「从主页空手进来」的这一趟生效**（`initialQuery` 为空）。
+    // 带词进来的（详情页点标签 / 标题弹窗）是探索路径，返回必须一步回上一级 ——
+    // 否则要按两次返回才退得出去。
+    // 历史为空时也没有可退回的内容，交给默认返回直接离开。
+    BackHandler(
+        enabled = initialQuery.isBlank() &&
+            submitted.isNotBlank() &&
+            keyword.isNotBlank() &&
+            history.isNotEmpty(),
+    ) {
+        viewModel.backToHistory()
+    }
+
     // 一打字历史分支就让位，选择态跟着收掉 —— 别让它在下一次清空输入框时冒出来。
     LaunchedEffect(keyword) {
         if (keyword.isNotBlank() && historySelecting) {
@@ -379,7 +393,10 @@ fun SearchScreen(
                 },
                 onClearAll = { showClearDialog = true },
             )
-        } else if (submitted.isBlank()) {
+        } else if (submitted.isBlank() || keyword.isBlank()) {
+            // ⚠️ `keyword.isBlank()` 这一支不能省：从结果页返回、或清空历史之后，
+            // 输入框为空而 `submitted` 还留着旧词 —— 漏掉它就会落进下面的结果分支，
+            // 把上一轮结果重新露出来（「清空历史后凭空搜了一次」）。
             // weight(1f)：空态文案居中在输入框以下的剩余空间里，而不是被
             // fillMaxSize 撑到全屏高、中心点往下偏一个输入框。
             EmptyBox(
