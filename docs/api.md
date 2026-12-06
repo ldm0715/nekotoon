@@ -7,11 +7,18 @@
 
 > 逆向对象：`office/wnacg.apk` — `com.wnacg.app` **v1.2.2** (versionCode 122)；
 > 签名协议取自 `office/紳士漫畫_1.2.4.apk` (2026-10-25)；
-> **新接口**取自官方 OTA 下发的更新 bundle（2026-10-23 构建，见 [§2.12](#212-新客户端新增接口ota-2026-10-23尚未实盘验证)）
+> **1.2.5 全量接口**取自 `office/紳士漫畫_1.2.5.apk`（versionCode 125，2026-12-06 解包，
+> `assets/index.android.bundle`）；
 > 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
 > 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；
 > **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)；
-> **新客户端新增的接口已还原**，见 [§2.12](#212-新客户端新增接口ota-2026-10-23尚未实盘验证)
+> **1.2.5 新增接口已还原**，见 [§2.13](#213-ai-翻译mtr-125-新增) ~ [§2.17](#217-actme-新增字段)。
+>
+> **⚠️ 2026-12-06 更新**：官方 **1.2.5** 把 1.2.4 通过 OTA 下发的接口全部并入内置 bundle，
+> 并新增 **AI 翻译（MTR）**、**增值服务商城（`pay_*`）**、**中国直连加速（`cn_direct_*`）**、
+> **滑块验证码 / 邮箱验证码（`slider_*` / `send_regcode`）**，同时更换了线路域名并给
+> `app_config` 加了 **Ed25519 强制验签**。本版新增内容均为**静态还原，未发实盘请求**；
+> 已有内容接口的实盘结论仍然有效。
 >
 > **⚠️ 2026-10-25 重要变更**：官方 **1.2.4** 给所有 `ctl=api` 请求加了签名校验，
 > 未签名一律返回 body `code=403` / `簽名校驗失敗`。本文 2026-09 记录的
@@ -90,9 +97,9 @@ X-Request-URL
 
 **⚠️ 2026-09-17 实测（1.2.2）：并非所有接口都需要签名。**
 
-| 接口 | 无签名请求结果（1.2.2） | 1.2.4 |
+| 接口 | 无签名请求结果（1.2.2） | 1.2.4 / 1.2.5 |
 |---|---|---|
-| `act=app_config` | HTTP 200，正常返回数据 —— 开放 | **需要签名**（官方 `bootstrapConfig` 带签名头） |
+| `act=app_config` | HTTP 200，正常返回数据 —— 开放 | **需要签名**（官方 `bootstrapConfig` 带签名头）；1.2.5 还要求响应 `sig` 通过 Ed25519 验签（§3.5） |
 | `act=app_ads` | HTTP 200，正常返回数据 —— 开放 | **需要签名**（官方 `refresh()` 带签名头） |
 | `act=handshake` | HTTP 200，`{"code":1,"msg":"參數錯誤"}` —— 开放但需要参数 | 仍开放（它本身不带签名头） |
 | `act=me` | HTTP 200，`{"code":401,"msg":"未登入"}` —— 需要登录态 | 仍需登录 |
@@ -129,25 +136,57 @@ X-Request-URL
 
 ### 0.5 域名清单
 
-**API 线路**（7 条，全部实测可用，全部在 Cloudflare 后面）：
+**API 线路**（1.2.2 / 1.2.4 实测 7 条；1.2.5 新增 2 条种子，共 9 条）：
 
 ```
-https://api.wnacgapp1.date      ← app.config
+https://api.wnacgapp1.date      ← 1.2.4 app.config / 1.2.5 内嵌兜底
 https://api.wnacgapp2.date      ← 两组都有
-https://api.wnapi1.cfd          ← app.config
-https://api.wnapi2.cfd          ← app.config
+https://api.wnapi1.cfd          ← 1.2.4 app.config / 1.2.5 内嵌兜底
+https://api.wnapi2.cfd          ← 1.2.4 app.config / 1.2.5 内嵌兜底
 https://api.wnapi3.cfd          ← 服务端下发
 https://api.wnapi4.cfd          ← 服务端下发
 https://api.wnapi5.cfd          ← 服务端下发
+https://api.wnfun1.buzz         ← 1.2.5 app.config
+https://api.wnfun1.site         ← 1.2.5 app.config
 ```
+
+**测试 / 控制线路**（1.2.5 bundle 字面量，仅 `test` 环境使用）：
+
+```
+https://tapi1.quarrynode.net
+https://tapi2.quarrynode.net
+https://test.wnacg.ru
+```
+
+**控制面 / 配置自救线路**（1.2.5 新增，`getControlOrigins()`；正常 API 全线失败后，
+客户端用它们各自握手并拉 `app_config`）：
+
+```
+生产：https://beacon.flintmetric.com      https://gateway.quarrynode.net
+测试：https://devnode.quarrynode.net      https://devsync.flintmetric.com
+      https://collect.flintmetric.com     https://relay.quarrynode.net
+```
+
+> ⚠️ 这些域名看起来像统计 / 开发域名，实际承担的是**暗线配置拉取**（日志 tag
+> `rescue_ok` / `rescue_fail`，界面提示「暗線自救成功 / 全敗」），不是遥测。
+> 域名会轮换，不要写死；以 bundle 里的 `getControlOrigins` 为准。
 
 **图片/资源线路**：
 
 ```
 qy0.ru                 ← 服务端下发（裸域名）
-wnimg1.cfd ~ wnimg5.cfd ← 服务端下发（裸域名）
+wnimg1.cfd ~ wnimg6.cfd ← 1.2.5 图片池（生产：1/2/3/4/6；测试：2/3/4/5）
 t4.qy0.ru              ← JS bundle 中的静态字面量，路径前缀 /data/t/
 t4.wnacg.download      ← 实测于 app_ads 响应中的广告图 URL
+```
+
+**OTA**：
+
+```
+https://ota.wnapp.date                    ← app.config updates.url
+https://wnacg-ota.wnacg.workers.dev       ← 测试包内置 OTA 源
+https://res.kestrelsync.com               ← OTA 远端池
+https://edge.anvilmesh.net                ← OTA 远端池
 ```
 
 **其他**：
@@ -190,6 +229,28 @@ www.gstatic.com/generate_204      ← 连通性探测
 **已逐文件扫描整个 APK 确认**：除 `app.config` 外，3 个 DEX、全部 native `.so`、全部 assets 均不含其他官方 API 域名。
 
 JS bundle 里只出现 `https://api.wnacgapp1.date` 一处兜底；`wnacgapp2` / `wnapi1` / `wnapi2` 在 bundle 中 **0 命中**。说明 4 条线路是运行时经 `expo-constants` 读取 `extra.apiSeeds` 注入的。
+
+**1.2.5 的 `app.config`**（2026-12-06 解包）已换成：
+
+```jsonc
+{
+  "extra": {
+    "apiSeed":  "https://api.wnfun1.buzz",
+    "apiSeeds": [
+      "https://api.wnfun1.buzz",
+      "https://api.wnfun1.site",
+      "https://api.wnapi3.cfd",
+      "https://api.wnapi4.cfd",
+      "https://api.wnapi5.cfd"
+    ]
+  }
+}
+```
+
+同时 bundle 内仍保留一组**硬编码兜底种子**：`api.wnacgapp1.date` / `api.wnacgapp2.date` /
+`api.wnapi1.cfd` / `api.wnapi2.cfd`。最终线路池 = 内嵌兜底 ∪ `apiSeeds` ∪（测试环境时）测试线路，
+再去重。`apiSeeds` 里出现 `test` / `tapi` 或包名是 `com.wnacg.t1` / `com.wnacg.t2` 时，
+客户端判定为 `test` 环境；否则为 `prod`。
 
 > 4 条域名分属 `.date` 与 `.cfd` 两个非主流 TLD，均为免备案、低成本、不易被墙的选型 —— 与「不需要代理即可访问」一致。
 
@@ -261,6 +322,11 @@ https://api.wnapi5.cfd         ← 服务端下发
 **该结论已作废** —— 1.2.4 起 `app_config` 同样要求 `X-Token` / `X-Ts` / `X-Sign`
 （官方自己的 `bootstrapConfig` 也调 `signHeaders('app_config')`）。
 客户端启动流程因此变成「**先握手拿 token，再拉配置**」，线路探测也不例外。
+
+**1.2.5 起配置改为强制验签**：`bootstrapConfig` 拿到响应后必须先
+`JSON.parse(data.payload)`、再用内置 Ed25519 公钥校验 `data.sig`，**验不过就换下一条线路**，
+不会采用未验签的配置。校验失败/`env` 不匹配都会触发 `nextApi()` + `resetToken()`。
+公钥与校验细节见 [§3.5](#35-响应签名--已还原1252026-12-06)。
 
 ### 1.3 选路算法 ✅（函数名确证）
 
@@ -1060,14 +1126,16 @@ http://img5.qy0.ru/data/3854/14/0001.webp?verify=1789603200-uFsujBVZBMtWaBte_oC-
 | 7 | `GET img5.qy0.ru/…0001.webp?verify=…` | 200，246,900 字节 webp ✅ |
 | 8 | `GET img5.qy0.ru/…0001.webp`（无 verify） | **403** ❌ |
 
-### 2.12 新客户端新增接口（OTA 2026-10-23，尚未实盘验证）
+### 2.12 新客户端新增接口（1.2.4 OTA → 1.2.5 内置）
 
-> **来源**：官方 OTA 下发的 JS bundle（manifest `id=c7b01dbb-b050-4096-8bf2-3aa22a16ed85`，
-> `createdAt` 2026-10-23T15:32:42Z）。**APK 内置的 1.2.4 bundle 里没有这些 action / 字段** ——
-> 它们是近期通过 OTA 下发的。
+> **来源**：1.2.4 时期由官方 OTA 下发的 JS bundle（manifest `id=c7b01dbb-b050-4096-8bf2-3aa22a16ed85`，
+> `createdAt` 2026-10-23T15:32:42Z），**1.2.5 已全部并入内置 bundle**（2026-12-06 解包）。
+> 1.2.4 的内置 bundle 里没有这些 action / 字段。
 >
 > **2026-10-25 真机验证**：`also_read` / `tag_rec` / `user_albums` 已通（匿名可调）。
 > 其余（`chapters` / `read_mark` / `paged` / 搜索 facets）**仍未发请求验证**。
+>
+> **1.2.5 新增的接口**（AI 翻译 / 商城 / 直连加速 / 验证码）见 §2.13 ~ §2.17。
 
 #### 2.12.1 `act=also_read` / `act=tag_rec` — 详情页两个新推荐（2026-10-25 已验证）
 
@@ -1123,7 +1191,7 @@ GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
 > ⚠️ 这**推翻**了旧结论「API 没有章节概念」（§5.2.1）—— 那是 1.2.2 时期。
 > 新客户端只在 `detail.is_series` 为真时拉这个接口。
 
-#### 2.12.3 分页模式 —— 同一个 action 加 `paged=1`
+#### 2.12.3 分页模式 —— 同一个 action 加 `paged=1`（1.2.5 另有游标模式）
 
 | Action | 参数 | 响应 |
 |---|---|---|
@@ -1134,6 +1202,25 @@ GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
 
 - `pages` 服务端没给时，客户端按 `ceil(total / limit)` 算（`total` 来自响应）。
 - ⚠️ **不是** `act=albums_paged` / `ranking_paged` / `tag_paged` —— 那些 action 名依然不存在。
+
+**1.2.5 的无限滚动模式 = 同一批 action 改传游标**（客户端列表视图可在「分页 / 無限捲動」间切换）：
+
+| Action | 分页模式参数 | 游标模式参数 |
+|---|---|---|
+| `albums`（分类） | `cate_id`, `page`, `limit`（默认 24）, `paged=1` | 首页 `cate_id,page,limit`；后续 `cate_id,limit,cursor` |
+| `albums`（标签） | `tag`, `page`, `limit`（默认 24）, `paged=1` | 首页 `tag,page,limit`；后续 `tag,limit,cursor` |
+| `ranking` | `type`（+`cate_id`）, `page`, `limit`（默认 20）, `paged=1` | `type`（+`cate_id`）, `cursor`, `limit=20` |
+| `search` | `kw`, `page`, `sort`, 筛选参数 | `kw`, `sort`, 筛选参数, `cursor`, `limit`（默认 24） |
+
+游标响应（`albums` / `albums`+tag / `ranking`）：
+
+```jsonc
+{ "code": 0, "data": { "list": [ … ], "nextCursor": 12345, "ended": false } }
+```
+
+- `nextCursor` 可能是数字也可能是字符串，客户端统一 `Number()` 后回传；`0` 视为没有下一页。
+- `ended` 缺失时按 `list.length < limit` 推断。
+- 搜索的游标响应仍带 `next` / `prev` / `count` / `facets`（见 §2.12.4）。
 
 #### 2.12.4 `act=search` 的新参数与响应
 
@@ -1197,6 +1284,479 @@ aid=<aid>&page=<page>
 - **只有登录用户**才会调用（客户端先查 `getUser()`）。
 - 触发时机：首次打开（`page=0`）、阅读中页码变化 **≥10 页或间隔 ≥30 秒**、切到后台时补发。
 - 响应不参与任何映射。
+
+---
+
+### 2.13 AI 翻译（MTR）— 1.2.5 新增
+
+> **来源**：1.2.5 内置 bundle 的 `rMtrStatus` / `rMtrRequest` / `rMtrResult` / `MtrPanel` /
+> `MtrOverlay` / `layoutBox`。**未发实盘请求**，以下字段名全部来自客户端读取代码。
+>
+> MTR = **Machine TRanslation**（不是流量包）。翻译结果**不是新图片**，而是
+> 「原图 + 中文文字框叠加」：客户端用 `mtr_result` 返回的 `boxes` 在原文页面上逐框绘制译文。
+
+**调用流程**（客户端 `mtrPoll` / `mtrRequest` / `loadResult`）：
+
+1. 打开作品 → `mtr_status`（GET），看有没有现成任务 / 额度。
+2. 用户点「開始翻譯」→ `mtr_request`（POST）。
+3. 轮询 `mtr_status`，客户端间隔 **6 秒**；失败按 `network|timeout|abort|failed to fetch|request failed`
+   区分网络错误（继续重试）和业务错误（置 `unavailable`）。
+4. `state == "done"` → `mtr_result`（GET）拉页面文字框，按原图 URL 的 path 匹配。
+
+#### 2.13.1 `act=mtr_status`
+
+```
+GET {base}/?ctl=api&act=mtr_status&aid=<aid>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `aid` | 作品 id |
+
+响应 `data`：
+
+```jsonc
+{
+  "state": "none",      // none | queued | running | pool | done | unavailable
+  "ahead": 0,           // 排队前方任务数
+  "eta": 0,             // 预计剩余秒数
+  "progress": "",       // 进度文本，例如 "12/48"
+  "msg": "",            // 服务端提示
+  "need": 0,            // 凑额度：还差多少页
+  "got": 0,             // 凑额度：已凑到多少页
+  "days": 0,            // 凑额度剩余天数
+  "mine": 0,            // 我贡献的页数
+  "quota": null,        // 我的可用额度（页）；null = 不限 / 未知
+  "limit": null,        // 额度上限（页）
+  "pages": 0,           // 本作总页数
+  "refill": 0,          // 每日恢复页数
+  "vip": 0,             // AI 翻譯月卡：0 / 1
+  "vip_until": 0        // 月卡到期时间（秒）
+}
+```
+
+⚠️ **只有 `vip_until` 是 snake_case**，其余字段都是 camelCase —— 与客户端 `apply()` 的读取一致。
+
+| `state` | 含义 |
+|---|---|
+| `none` | 本作还没有翻译任务 |
+| `queued` | 已入队 |
+| `running` | 正在翻译 |
+| `pool` | 额度不足，正在「湊額度」（其他会员一起凑页数） |
+| `done` | 翻译完成，可拉 `mtr_result` |
+| `unavailable` | 服务不可用 / 网络错误 |
+
+客户端判定「需要发起凑额度」：`state == "pool"` **或**
+（`quota != null && pages > 0 && quota < pages`）。此时 `mtr_request` 的 `pool` 传 `1`。
+
+#### 2.13.2 `act=mtr_request`
+
+```
+POST {base}/?ctl=api&act=mtr_request
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&pool=<0|1>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `aid` | 作品 id |
+| `pool` | `1` = 同时发起「湊額度」；`0` = 普通排队 |
+
+- 成功：`data` 按 `mtr_status` 的同形字段覆盖状态（缺字段用默认值）。
+- 失败：用 body 的 `msg` 作提示；客户端默认文案「送出失敗」。
+- 客户端有 `busy` 防重入，请求中不会重复提交。
+
+#### 2.13.3 `act=mtr_result`
+
+```
+GET {base}/?ctl=api&act=mtr_result&aid=<aid>
+```
+
+`aid` 会被 `encodeURIComponent`。客户端对 **404 不切线路**（视为「还没准备好」直接返回），
+其余失败会自动换 API 线路重试。
+
+响应：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "pages": [
+      {
+        "path": "/data/3854/14/0001.webp",   // 原图 URL 去掉 scheme+host 后
+        "w": 1280,
+        "h": 1810,
+        "boxes": [
+          {
+            "x": 120, "y": 340, "w": 420, "h": 96,
+            "zh": "繁體中文譯文",   // lang != "sc" 时使用
+            "zs": "简体中文译文",   // lang == "sc" 时使用
+            "pt": [ … ],            // 繁体断行标点位置
+            "ps": [ … ],            // 简体断行标点位置
+            "tk": [ … ],            // 繁体断词位置
+            "tks": [ … ],           // 简体断词位置
+            "v": 0,                 // 1 = 竖排
+            "c": "#000",            // 文字颜色
+            "skip": 0               // 1 = 该框不绘制
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `path` 的归一化：去掉 `scheme://host`、查询串与 hash，只留 `/data/...`；
+  客户端再把当前页的 `url` 用同样规则归一化来匹配（`pageKey`）。
+- `pt` / `ps` / `tk` / `tks` 是**断行 / 断词辅助数组**（繁体、简体各一份），由客户端
+  `layoutBox` 换算字号与折行，不是正文。语义为静态推断，标注为 ⚠️。
+- `boxes` 里的 `x/y/w/h` 是**原图像素坐标**；客户端按当前显示尺寸等比缩放。
+- 缺 `pages` 或为空 → 客户端显示「譯文讀取失敗,請重新打開」。
+
+> 翻译显示选项（开关 / 语言 / 字体 / 底色 / 字号）是**本地偏好** `mtr_cfg`，
+> 不是接口参数：`{on, lang, font, bg, scale}`，`lang` 默认 `tw`。
+
+---
+
+### 2.14 增值服务商城（`pay_*`）— 1.2.5 新增
+
+> **来源**：1.2.5 的 `ShopScreen` / `rPayPlans` / `rPayCreate` / `rPayStatus` / `rPayOrders`。
+> **未发实盘请求**。商城卖的是两类月卡：**AI 翻譯**（`mtr_700`）、**中國直連加速**
+> （`cnd_200g`），以及两者的**合購**（`combo_50`），全部 30 天有效。
+
+#### 2.14.1 `act=pay_plans`
+
+```
+GET {base}/?ctl=api&act=pay_plans
+```
+
+无参数。推测匿名可调（客户端在未登录时也会先拉套餐列表，创建订单前才检查登录）⚠️。
+
+响应 `data.products[]`：
+
+```jsonc
+{
+  "code": 0,
+  "data": {
+    "products": [
+      {
+        "code": "mtr_700",        // mtr_700 | cnd_200g | combo_50
+        "title": "AI 翻譯月卡",
+        "price_fen": 3000,        // 单位：分
+        "price_yuan": 30,         // 可选；客户端创建订单时会回退用它
+        "can_buy": 1,             // 0 = 暂停开放 / 不可购买
+        "active_owned": 0,        // 1 = 该套餐当前生效中（客户端禁用重复购买）
+        "low_stock": 0,           // >0 时显示「僅剩 N 席」
+        "channels": [
+          {
+            "pt_id": 1,             // 1=支付寶 2=微信 5=USDT/其他
+            "code": "1023",
+            "name": "支付寶",
+            "min_amount": 0,        // 分
+            "max_amount": 99999999  // 分
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+产品编码与权益（来自 1.2.5 UI 文案）：
+
+| `code` | 价格 | 权益 |
+|---|---|---|
+| `mtr_700` | ¥30 / 30 天 | AI 翻譯 **700 页/日**，晚高峰优先插队 |
+| `cnd_200g` | ¥30 / 30 天 | 中國直連加速 **200 GB** 专用额度 |
+| `combo_50` | ¥50 / 30 天 | 上面两项合购（原价 ¥60） |
+
+`channels` 缺失时客户端回退为单条支付宝：`{code:"1023", name:"支付寶", pt_id:1, min_amount:0, max_amount:99999999}`。
+`pt_id` 映射：`1` 支付宝、`2` 微信、`5` USDT / 其他加密货币收银台。
+
+#### 2.14.2 `act=pay_create`
+
+```
+POST {base}/?ctl=api&act=pay_create
+Content-Type: application/x-www-form-urlencoded
+
+product=<code>&channel_code=<channel.code>
+```
+
+- `product`：`pay_plans` 里的 `products[].code`
+- `channel_code`：所选 `channels[].code`，缺省 `"1023"`（支付宝）
+- **必须登录**，未登录客户端直接弹「需要登入 / 請先登入會員帳號後再購買增值服務」。
+
+响应 `data`：
+
+```jsonc
+{
+  "order_no": "20261206…",
+  "title": "AI 翻譯月卡",
+  "pay_url": "https://…",   // 也兼容字段 payurl（小写连写）
+  "pt_id": 1,
+  "amount_yuan": 30         // 缺省时回退到产品 price_yuan
+}
+```
+
+客户端拿到 `order_no` 后开始每 **3 秒**轮询 `pay_status`，并打开 `pay_url`。
+
+#### 2.14.3 `act=pay_status`
+
+```
+GET {base}/?ctl=api&act=pay_status&orderno=<order_no>
+```
+
+响应 `data`：
+
+```jsonc
+{ "status": 1, "delivered": 1 }
+```
+
+客户端判定：
+
+| `status` | `delivered` | 客户端表现 |
+|---|---|---|
+| `1` | `1` | 支付成功，显示「付款成功，會員權益已自動開通！」 |
+| `1` | `≠1` | 继续等待「尚未收到入帳通知，完成支付後約 1~3 秒自動到帳」 |
+| `2` | — | 「實付金額存在浮動待系統核對，請稍候或聯繫客服」 |
+| `3` | — | 「此訂單已關閉」 |
+| 其他 | — | 视为等待中 |
+
+#### 2.14.4 `act=pay_orders`
+
+```
+GET {base}/?ctl=api&act=pay_orders
+```
+
+需登录。响应 `data.orders[]`，客户端用到的字段：
+
+```jsonc
+{
+  "orders": [
+    {
+      "order_no": "…",
+      "title": "AI 翻譯月卡",
+      "amount_yuan": 30,
+      "pay_url": "https://…",
+      "pt_id": 1,
+      "status": 1
+    }
+  ]
+}
+```
+
+用于「最近訂單紀錄」；未支付且还有 `pay_url` 的订单可以继续付款。
+
+---
+
+### 2.15 中国直连加速（`cn_direct_*`）— 1.2.5 新增
+
+> **来源**：1.2.5 的 `CnDirectScreen` / `rCnDirectStatus` / `rCnDirectClaim` /
+> `probeCnDirectGeo` / `runCnDirectSpeedProbe` / `resolveDirectOfflineUrl`。
+> **未发实盘请求**。这是给**中国大陆网络**用的图片直连加速通道：购买后由专用 host
+> 代理图片流量，按额度扣减。
+
+**计费倍率**（UI 文案 + 客户端判定）：
+
+| 类型 | 倍率 |
+|---|---|
+| 缩略图 / 阅读器「高速低画质」 | **1×** |
+| 阅读器「默认原档」/ 离线下载（含离线原档） | **2×**（封顶 2×，不叠加） |
+
+额度不足、切换代理或非大陆直连环境时，客户端自动退回普通线路，不中断阅读。
+
+#### 2.15.1 `act=cn_direct_status`
+
+```
+GET {base}/?ctl=api&act=cn_direct_status
+```
+
+无参数；未登录也会返回（`logged_in: 0`）。
+
+响应 `data`（**全部 snake_case**）：
+
+```jsonc
+{
+  "on": 0,                 // 直连开关 / 服务状态
+  "logged_in": 0,
+  "has_pkg": 0,            // 是否已购直连包
+  "claimed": 0,            // 是否领过体验包
+  "expired": 0,            // 是否已过期
+  "region_ok": 0,          // 当前网络是否在大陆直连环境
+  "exhausted": 0,          // 流量是否已用完
+  "expire_at": 0,          // 到期时间（秒）
+  "expire_date": "",       // 到期日期文本
+  "quota_bytes": 0,        // 总额度（字节）
+  "used_bytes": 0,         // 已用（字节）
+  "remain_bytes": 0,       // 剩余（字节）
+  "tier": 0,
+  "tier_key": "none",      // 套餐档位标识；无包时为 "none"
+  "host": "",              // 直连网关 host（图片改写用）
+  "probe_host": "",        // 测速 host（可能是 host 的备用域名）
+  "vt": "",                // 直连校验 token，拼在图片 URL / 测速 URL 上
+  "stats": {
+    "reg_days": 0, "uploads": 0, "active_days": 0, "fav_count": 0
+  }
+}
+```
+
+客户端状态派生：`hasPkg = has_pkg ?? claimed`；`expired` 还会结合 `expire_at` 与
+`vtExp` 判断；`host` / `probe_host` 会做去尾斜杠与 `https://` 校验后才使用。
+
+#### 2.15.2 `act=cn_direct_claim`
+
+```
+POST {base}/?ctl=api&act=cn_direct_claim
+Content-Type: application/x-www-form-urlencoded
+
+(空 body)
+```
+
+需登录（推测：客户端只在已登录时展示领取入口）⚠️。用于领取**免费体验包**（客户端文案「領取」「本期名額已滿」「領取失敗」）。
+
+- 成功：`code = 0`，客户端不读 `data`。
+- 失败：用 `msg` 展示；缺省文案「領取失敗」。
+
+#### 2.15.3 直连测速 / 地区探测（非 `ctl=api`）
+
+这两个请求直接打到 `cn_direct_status` 返回的 `host`：
+
+```
+GET {host}/geo?_t=<毫秒时间戳>
+→ { "cn": 1 }                        // 1 = 中国大陆网络
+
+GET {host}/__probe?vt=<urlencode(vt)>&_t=<毫秒时间戳>
+```
+
+- `geo` 超时 **3.5s**，`cache: no-store`。用于判断是否处于大陆直连环境。
+- `__probe` 用 `XMLHttpRequest` 测速，客户端按下载字节数 / 耗时算 `kbps`；
+  失败或非大陆环境返回 `{ok:false, ...}`。
+- 两个请求都**不带** `X-Token` / `X-Ts` / `X-Sign`（不是 `ctl=api`）。
+
+#### 2.15.4 图片 URL 改写
+
+只对匹配 `^(?:https?:)?//(?:t|img)[1-5]\.[^/]+(/data/.*)$` 或 `//webp.…` 的原图/缩略图 URL 生效：
+
+```
+在线：  {host}/{kind}{path}{?|&}vt=<urlencode(vt)>
+离线：  {host}/dl/{kind}{path}{?|&}vt=<urlencode(vt)>
+测速：  {host}/{kind}{path}{?|&}_lc=<毫秒>&vt=<urlencode(vt)>
+```
+
+- `kind` 取原 host 的前缀：`t1..t5` / `img1..5` / `webp`。
+- `?` / `&` 按原 URL 是否已有查询串（`verify=…`）选择；原有查询串保留。
+- `_lc=<毫秒>` 只加在**测速探针** URL 上（`buildDirectProbeUrl`），用于击穿缓存；普通在线图不加。
+- 在线图在 `vtExp` 剩余 **≤15 秒**时会先刷新 `cn_direct_status`；
+  离线 `/dl/` 的刷新阈值是「剩余 <300 秒且距上次刷新 >45 秒」。
+- 客户端本地偏好：`cn_direct_v2`（状态快照）、`cn_direct_pref_v2`（各项开关），不走接口。
+
+---
+
+### 2.16 登录 / 注册辅助接口 — 1.2.5 新增
+
+> **来源**：1.2.5 的 `SliderCaptcha` / `login` / `sendRegcode` / `regConfig`。
+> **未发实盘请求**。这些接口只在登录 / 注册流程使用，本项目当前不做登录，列出备查。
+
+#### 2.16.1 `reg_config`（配置项，不是独立 action）
+
+客户端从缓存的 `app_config.payload` 里读 `reg_config`：
+
+```jsonc
+{ "regmail": 1, "slider_login_app": 0 }
+```
+
+| 字段 | 含义 |
+|---|---|
+| `regmail` | `1` = 开放邮箱验证码注册 |
+| `slider_login_app` | `1` = App 登录需要滑块验证 |
+
+#### 2.16.2 `act=slider_create`
+
+```
+GET {base}/?ctl=api&act=slider_create
+```
+
+无参数。响应 `data` 是滑块挑战：
+
+```jsonc
+{
+  "token": "…",
+  "w": 320, "h": 180,      // 背景图尺寸
+  "s": 64,                 // 拼图块尺寸
+  "y": 70,                 // 拼图块在背景中的 y
+  "bg": "https://…",       // 背景图 URL / 路径
+  "piece": "https://…"     // 拼图块 URL / 路径
+}
+```
+
+#### 2.16.3 `act=slider_verify`
+
+```
+GET {base}/?ctl=api&act=slider_verify&token=<token>&x=<x>&track=<JSON>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `token` | `slider_create` 返回的 token |
+| `x` | 滑块最终位置（按挑战图宽度还原，取整到 0.1） |
+| `track` | **JSON 字符串**（会被 `encodeURIComponent`），拖动轨迹点数组 |
+
+响应 `data.pass`：通过后拿到的凭证，后续作为 `slider_pass` 传给 `login` / `send_regcode`。
+校验失败抛错，客户端提示「驗證失敗,請重試」。
+
+#### 2.16.4 `act=send_regcode`
+
+```
+GET {base}/?ctl=api&act=send_regcode&email=<email>&slider_pass=<pass>
+```
+
+发送邮箱验证码（10 分钟有效）。`slider_pass` 为滑块验证通过后的凭证。
+客户端提示「驗證碼已寄出,10 分鐘內有效;沒收到請看垃圾郵件匣」。
+
+#### 2.16.5 `login` 新增可选参数
+
+```
+GET {base}/?ctl=api&act=login&account=<u>&password=<p>[&slider_pass=<pass>]
+```
+
+`slider_login_app = 1` 时客户端会带上 `slider_pass`；否则不传该字段。
+
+---
+
+### 2.17 `act=me` 新增字段
+
+`GET {base}/?ctl=api&act=me`（需登录）。1.2.5 在原有用户资料之外增加了增值服务权益，
+商城页直接读取：
+
+```jsonc
+{
+  "is_cn": 0,                       // 1 = 当前账号处于中国大陆环境
+  "entitlements": {
+    "mtr": {
+      "vip": 1,
+      "vip_until": 1798675200,
+      "vip_until_str": "2026-12-31",
+      "avail": 700,                 // 今日剩余可翻译页数
+      "daily_limit": 700            // 每日额度
+    },
+    "cn_direct": {
+      "has_pkg": 1,
+      "expired": 0,
+      "remain_bytes": 0,
+      "expire_date": "2026-12-31",
+      "tier": 200
+    }
+  }
+}
+```
+
+- `entitlements.mtr` 与 `mtr_status` 同族字段；`entitlements.cn_direct` 与
+  `cn_direct_status` 同族字段。
+- 商城判断「是否已购 / 能否续费」时会同时看 `entitlements` 与
+  `pay_plans.products[].active_owned`，并用 `is_cn` + `cn_direct.has_pkg` 判断
+  「当前是否允许购买直连包」。
+- 其余资料字段（`id` / `name` / `avatar` / `tougao` 等）沿用旧版。
 
 ---
 
@@ -1294,7 +1854,7 @@ api_device_id_v1    # 设备 ID，参与握手签名（§3.2）
 wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60   # handshake body 的 HMAC 固定密钥
 ```
 
-### 3.5 响应签名 ✅ 已实盘确证
+### 3.5 响应签名 ✅ 已还原（1.2.5，2026-12-06）
 
 `app_config` 的响应带 `sig` 字段：
 
@@ -1302,18 +1862,30 @@ wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60   # handshake body 的 HMAC 固定密钥
 { "code": 0, "data": { "payload": "<JSON 字符串>", "sig": "fdb03cdb…8e10df3202" } }
 ```
 
-- `sig` 是 **128 个十六进制字符 = 64 字节**
-- 64 字节正是 **Ed25519 签名**的长度
-- 与 bundle 里打包的 `crypto_sign` / `crypto_sign_open` / `crypto_sign_PUBLICKEYBYTES` 吻合
+- `sig` 是 **128 个十六进制字符 = 64 字节**，即 **Ed25519 签名**。
+- 客户端用 bundle 内置的 **32 字节 Ed25519 公钥**（十六进制）验签：
 
-**推测**：服务端用 Ed25519 私钥对 `payload` 签名，客户端用内置公钥验签 ——
-防止线路列表被中间人篡改（因为客户端会连这些域名）。
+  ```
+  166fbc338d0c6a7cb2ca4ba7bd19a05b206dcb79fccf0c53e67889124b8be7bd
+  ```
 
-⚠️ **未验证**：签名覆盖的确切字节范围（是 `payload` 原文？还是某个规范化后的形式？）、
-以及客户端是否**强制**验签（还是仅在失败时告警）。
+- 验签对象是 **`payload` 字符串的 UTF-8 字节**（不是解开后的对象、也不做规范化）。
+  实现为 `crypto_sign_open` / `nacl.sign.detached.verify(payloadBytes, sigBytes, pubkeyBytes)`。
 
-> 对客户端的意义：如果确实强制验签，客户端**必须内置同一把公钥**才能正确校验线路列表。
-> 但从实用角度，客户端即使不验签，只要用 HTTPS 拉取，安全性差异不大。
+**1.2.5 的行为（静态确证）**：
+
+1. 拿到 `app_config` 后先验签；`sig` 不是 128 hex、或验签失败 → 换下一条 API 线路
+   （`nextApi()` + `resetToken()`），**绝不采用未验签配置**。
+2. 验签通过后 `JSON.parse(payload)`，再检查 `payload.env`：
+   - `env` 缺失 → 放过；
+   - `env` 存在 → 必须等于当前 App 环境（`prod` / `test`，由包名与 `apiSeeds` 推断，见 §1.1）。
+3. 通过后才 `applyConfig`（`domains.api` / `domains.img` / `domains.ota` / `version`）
+   并写入本地缓存。
+4. 正常启动和「暗线自救」（`rescueApiPool`）走同一套验签。
+
+> 对客户端的意义：若实现 1.2.5 的配置拉取，**必须内置同一把公钥并强制验签**，
+> 否则无法区分「线路列表」是否被中间人替换。只走 HTTPS 不验签是 1.2.4 的行为，
+> 与 1.2.5 不一致。
 
 ---
 
@@ -1324,12 +1896,14 @@ wnacg_b7e2f9a1c83d6045e9f2a7c4b8d13e60   # handshake body 的 HMAC 固定密钥
 ### 线路与网络
 
 ```
-app_lines_v1        # 服务端下发的线路列表
+app_lines_v1        # 服务端下发的线路列表 / 完整配置缓存
 api_root_pref_v1    # API 线路偏好
 img_root_pref_v1    # 图片域名偏好
 api_rtt_v1          # 各线路 RTT 测速结果
 api_device_id_v1    # 设备 ID
 net_conc_v1         # 网络并发数
+cn_direct_v2        # 中国直连状态快照（1.2.5）
+cn_direct_pref_v2   # 中国直连各项开关（1.2.5）
 ```
 
 ### 账号与内容
@@ -1359,6 +1933,14 @@ rank_view_v1        # 排行页视图模式
 search_view_v1      # 搜索页视图模式
 shelf_view_v1       # 书架页视图模式
 upload_view_v1      # 上传页视图模式
+mtr_cfg             # AI 翻译显示偏好（1.2.5）
+list_mode_v1        # 列表「分页 / 無限捲動」模式（1.2.5）
+list_lastpage_v1    # 各列表上次浏览页（1.2.5）
+search_filter_v1    # 搜索筛选条件（1.2.5）
+shelf_sort_v1       # 书架排序（1.2.5）
+shelf_sync_v2       # 书架同步状态（1.2.5）
+series_last_v1      # 合集上次读到第几话（1.2.5）
+err_box_v1          # 错误诊断缓存（1.2.5）
 ```
 
 ### App 路由（expo-router）
@@ -1415,7 +1997,12 @@ upload_view_v1      # 上传页视图模式
 | 2 | ~~`sign` / `handshake` 算法~~ ✅ **已解决**（2026-10-25）—— 1.2.4 起它是**全局必需**的请求签名，见 §3.2 | — | — |
 | 3 | API 速率限制 | 中 | 观察，**勿压测** |
 | 4 | `pages.seamless > 0` 的样本 | 低 | 继续找 |
-| 5 | §2.12 的新接口（`also_read` / `tag_rec` / `chapters` / `read_mark` / `paged=1` / 搜索 facets）全部**只从 OTA bundle 读出、未实盘验证** | 中 | 真机跑通后回来改标注 |
+| 5 | §2.12 的新接口（`also_read` / `tag_rec` / `chapters` / `read_mark` / `paged=1` / 搜索 facets）**只从 bundle 读出，未全部实盘验证**；1.2.5 已把它们并入内置包 | 中 | 真机跑通后回来改标注 |
+| 6 | §2.13 AI 翻译（`mtr_status` / `mtr_request` / `mtr_result`）的响应字段与 `boxes` 语义 | 高 | 需登录账号 + 翻译额度；真机抓一次 |
+| 7 | §2.14 商城（`pay_plans` / `pay_create` / `pay_status` / `pay_orders`）的 `products` / `orders` 完整字段 | 高 | 需登录；**不要真实下单** |
+| 8 | §2.15 直连加速（`cn_direct_status` / `cn_direct_claim` / `geo` / `__probe`）的响应与计费扣减 | 高 | 需大陆网络 + 已购账号 |
+| 9 | §2.16 滑块 / 邮箱验证码（`slider_create` / `slider_verify` / `send_regcode`）的失败码 | 低 | 注册页真机操作 |
+| 10 | §3.5 配置验签：`sig` 的签名内容已静态确认为 `payload` UTF-8 字节，但仍需一次真机比对 | 中 | 抓一份真实 `app_config` 用公钥验一次 |
 
 ### 5.3 下一步
 
@@ -1424,7 +2011,7 @@ upload_view_v1      # 上传页视图模式
 2026-10-25 补记：**请求签名已还原**（§3.2），所以 1.2.4 之后客户端仍不需要逆向
 任何「加密算法」—— 只有固定密钥 + HMAC + 一次握手，已实现于 `data/net/ApiSigner.kt`。
 
-剩余只有几个小参数待补（上表 3~5），各自 1~2 个请求即可。
+剩余只有几个小参数待补（上表 3~10），各自 1~2 个请求即可。
 
 **静态补充方案**：写一个 HBC v98 反汇编器（header 布局与函数头布局已完全解析清楚，见附录 A），可直接读字节码里的字符串引用，把 `fetch*` / `r*` 函数与 action 名的拼接逻辑对上 —— 这样不必再靠探测猜参数。
 
@@ -1437,7 +2024,7 @@ upload_view_v1      # 上传页视图模式
 | 工具 | 结果 |
 |---|---|
 | `hbctool` 0.1.5 | 只支持 HBC 59 / 62 / 74 / 76 —— **不支持 v98** |
-| `hermes-dec` 0.1.7 | 版本偏老，未验证 v98 |
+| `hermes-dec` **0.1.7** | ✅ **可反编译 v98**（0.1.3 起支持 97–99 反汇编，0.1.5 起支持 v98 反编译，0.1.7 修 ≥97 解码）。1.2.4 / 1.2.5 的 bundle 都用它解出，函数名与 `// Original name:` 完整。只有一条 `not formally supported` warning，不影响输出 |
 | `jadx` / androguard | 无用 —— 业务逻辑不在 DEX 里 |
 
 ### A.2 自研字符串表解析器
