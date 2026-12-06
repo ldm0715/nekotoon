@@ -9,16 +9,19 @@
 > 签名协议取自 `office/紳士漫畫_1.2.4.apk` (2026-10-25)；
 > **1.2.5 全量接口**取自 `office/紳士漫畫_1.2.5.apk`（versionCode 125，2026-12-06 解包，
 > `assets/index.android.bundle`）；
+> **AI 上色**取自官方 OTA bundle（`id=b0040eba-dfa1-48ab-95f4-cd068b7c85d9`，
+> `createdAt=2026-12-04T17:14:57Z`，runtimeVersion `1.2.5`，2026-12-06 通过 OTA manifest 获取）；
 > 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
 > 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；
 > **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)；
-> **1.2.5 新增接口已还原**，见 [§2.13](#213-ai-翻译mtr-125-新增) ~ [§2.17](#217-actme-新增字段)。
+> **1.2.5 新增接口已还原**，见 [§2.13](#213-ai-翻译mtr-125-新增) ~ [§2.18](#218-ai-上色mcolor-ota-2026-12-04-新增)。
 >
 > **⚠️ 2026-12-06 更新**：官方 **1.2.5** 把 1.2.4 通过 OTA 下发的接口全部并入内置 bundle，
 > 并新增 **AI 翻译（MTR）**、**增值服务商城（`pay_*`）**、**中国直连加速（`cn_direct_*`）**、
 > **滑块验证码 / 邮箱验证码（`slider_*` / `send_regcode`）**，同时更换了线路域名并给
-> `app_config` 加了 **Ed25519 强制验签**。本版新增内容均为**静态还原，未发实盘请求**；
-> 已有内容接口的实盘结论仍然有效。
+> `app_config` 加了 **Ed25519 强制验签**。
+> **AI 上色不在 1.2.5 APK 内置包里**，是 2026-12-04 的 OTA 才加入的，见 [§2.18](#218-ai-上色mcolor-ota-2026-12-04-新增)。
+> 本版新增内容均为**静态还原，未发实盘请求**；已有内容接口的实盘结论仍然有效。
 >
 > **⚠️ 2026-10-25 重要变更**：官方 **1.2.4** 给所有 `ctl=api` 请求加了签名校验，
 > 未签名一律返回 body `code=403` / `簽名校驗失敗`。本文 2026-09 记录的
@@ -1294,6 +1297,7 @@ aid=<aid>&page=<page>
 >
 > MTR = **Machine TRanslation**（不是流量包）。翻译结果**不是新图片**，而是
 > 「原图 + 中文文字框叠加」：客户端用 `mtr_result` 返回的 `boxes` 在原文页面上逐框绘制译文。
+> **AI 上色是另一套独立接口**（`mcolor_*`），见 [§2.18](#218-ai-上色mcolor-ota-2026-12-04-新增)。
 
 **调用流程**（客户端 `mtrPoll` / `mtrRequest` / `loadResult`）：
 
@@ -1760,6 +1764,204 @@ GET {base}/?ctl=api&act=login&account=<u>&password=<p>[&slider_pass=<pass>]
 
 ---
 
+### 2.18 AI 上色（Mcolor）— OTA 2026-12-04 新增
+
+> **来源**：官方 OTA bundle `id=b0040eba-dfa1-48ab-95f4-cd068b7c85d9`
+> （`createdAt=2026-12-04T17:14:57Z`，runtimeVersion `1.2.5`）。
+> 1.2.5 APK 内置 bundle **没有**这组接口；它是 OTA 热更新才加入的。
+> 反编译函数：`rMcolorStatus` / `rMcolorRequest` / `rMcolorResult` / `rMcolorExchange` /
+> `rAiCenterSummary` / `rAiMyTasks` / `rAiHall` / `rAiCrowd` / `rAiCrowdContrib` /
+> `rAiHallWatch` / `rAiBatchStatus`。**未发实盘请求**，字段名来自客户端读取代码。
+> 获取 OTA bundle 的完整步骤见 [`changes/ota-hot-update.md`](./changes/ota-hot-update.md)。
+>
+> **Mcolor = AI 上色**：对黑白页生成彩色版本，返回「原页 path → 上色图 URL」的映射；
+> 与 AI 翻譯（MTR）是**两套独立额度**。
+
+**计费与队列规则**（客户端默认值 + 截图 UI 文案）：
+
+| 项 | 值 |
+|---|---|
+| 每日免费额度 | **2 页 / 日**，00:00 清零，不累积；新注册账号次日开放 |
+| 月卡兑换 | **1 天 AI 翻譯月卡 = 10 页上色额度** |
+| 兑换额度有效期 | **7 天** |
+| 众筹期限 | **3 天**，集满自动进入上色队列 |
+| 优先队列 | 消耗兑换额度或月卡会员发起/参投的任务标记为「優先」 |
+| 自动跳页 | 检测为彩色页或纯文字页时跳过，**不退还额度** |
+
+#### 2.18.1 `act=mcolor_status` — 作品的上色任务 / 额度
+
+```
+GET {base}/?ctl=api&act=mcolor_status&aid=<aid>
+```
+
+响应 `data`（**全部 snake_case**）：
+
+```jsonc
+{
+  "state": "none",          // none | queued | running | pool | done | unavailable
+  "done_pages": 0,          // 已完成页数
+  "colored_pages": 0,       // 实际上色页数
+  "skip_pages": 0,          // 自动跳过页数（彩色页 / 纯文字页）
+  "pages": 0,               // 本作总页数
+  "need_pages": 0,          // 本作需要上色的页数
+  "ahead": 0,               // 排队前方任务数
+  "eta": 0,                 // 预计剩余秒数
+  "prio": 0,                // 1 = 优先队列
+  "progress": "",           // 进度文本
+  "msg": "",                // 服务端提示
+  "err_msg": "",            // 错误提示（msg 缺失时读取）
+  "maint": 0,               // 1 = AI 上色维护中
+  "maint_msg": "",          // 维护提示
+  "need": 0,                // 众筹：还差多少页
+  "got": 0,                 // 众筹：已凑到多少页
+  "days": 0,                // 众筹剩余天数
+  "mine": 0,                // 我贡献的页数
+  "has_paid": 0,            // 是否使用过付费额度
+  "free": 0,                // 当前免费额度（页）
+  "paid": 0,                // 当前付费/兑换额度（页）
+  "total": 0,               // 可用总额度（页）
+  "eligible": 0,            // 当前账号是否有资格发起
+  "new_account_wait": 0,    // 新账号等待天数 / 标志
+  "daily_gift": 2,          // 每日免费额度，默认 2
+  "vip_active": 0,          // AI 翻譯月卡是否生效
+  "vip_days": 0,            // 月卡剩余天数
+  "vip_until": 0,           // 月卡到期时间（秒）
+  "vip_day_rate": 10,       // 1 天月卡可兑换的上色页数，默认 10
+  "paid_expire": 0,         // 兑换额度到期时间（秒）
+  "paid_expire_date": "",   // 兑换额度到期日期
+  "paid_days_left": 0,      // 兑换额度剩余天数
+  "exchange_valid_days": 7, // 兑换额度有效期，默认 7 天
+  "pool_days": 3,           // 众筹期限，默认 3 天
+  "style": "default",       // 当前上色风格
+  "styles": [ … ],          // 可选风格列表
+  "result_ver": 0           // 结果版本号，用于判断缓存是否过期
+}
+```
+
+| `state` | 含义 |
+|---|---|
+| `none` | 本作还没有上色任务 |
+| `queued` | 已入队 |
+| `running` | 正在上色 |
+| `pool` | 额度不足，正在「眾籌上色」 |
+| `done` | 上色完成，可拉 `mcolor_result` |
+| `unavailable` | 服务不可用 / 网络错误 |
+
+客户端判定「需要发起众筹」：`state == "pool"` **或**
+（`total < need_pages`）。此时 `mcolor_request` 的 `pool` 传 `1`。
+
+#### 2.18.2 `act=mcolor_request` — 发起 / 参投上色任务
+
+```
+POST {base}/?ctl=api&act=mcolor_request
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&pool=<0|1>&contrib=<0|1>[&style=<style>]
+```
+
+| 参数 | 说明 |
+|---|---|
+| `aid` | 作品 id |
+| `pool` | `1` = 同时发起 / 参与「眾籌上色」；`0` = 普通排队 |
+| `contrib` | `1` = 参投已有众筹任务；`0` = 发起新任务 |
+| `style` | 可选，取 `mcolor_status.styles[]`；缺省用当前 `style` |
+
+- 成功：`data` 按 `mcolor_status` 同形字段覆盖；`state == "pool"` 时客户端会打开上色开关。
+- 提示文案：`已加入 AI 上色佇列` / `已湊滿額度，加入 AI 上色佇列` / `已投入眾籌上色額度`。
+- 失败：`msg`，缺省 `送出失敗`。`maint = 1` 时客户端直接显示维护提示，不发起。
+
+#### 2.18.3 `act=mcolor_result` — 上色结果
+
+```
+GET {base}/?ctl=api&act=mcolor_result&aid=<aid>
+```
+
+响应 `data`：
+
+```jsonc
+{
+  "pages": {
+    "/data/3854/14/0001.webp": "https://img….cfd/data/3854/14/0001.color.webp"
+  },
+  "done_pages": 48,
+  "colored_pages": 45,
+  "skip_pages": 3,
+  "style": "default",
+  "ver": 7
+}
+```
+
+- `pages` 是**对象映射**（不是数组）：key 是原页 path，value 是上色图 URL / 路径。
+- URL 归一化（`resolveColorUrl`）：`//` 开头补 `https:`；`/` 开头拼当前 API base；
+  其余原样返回。
+- `ver` 用作 `result_ver`；客户端缓存结果并按版本号判断是否重新拉取。
+- `done_pages` / `colored_pages` / `skip_pages` 缺省时按 `pages` 的条目数推断。
+- 下载到本地时，客户端把上色图放在独立目录；下载设置里有「附帶 AI 上色圖片」开关，
+  默认关闭（约增加 1 倍占用；上色图走直连线下载，无直连环境会较慢）。
+
+#### 2.18.4 `act=mcolor_exchange` — 月卡天数兑换上色额度
+
+```
+POST {base}/?ctl=api&act=mcolor_exchange
+Content-Type: application/x-www-form-urlencoded
+
+days=<天数>
+```
+
+- 需登录，且 `vip_active = 1`（有 AI 翻譯月卡）。
+- 兑换比例 `vip_day_rate`（默认 1 天 = 10 页），兑换额度 `exchange_valid_days` 天有效。
+- 响应 `data`：
+
+```jsonc
+{
+  "quota": {
+    "free": 0, "paid": 20, "total": 20,
+    "eligible": 1, "daily_gift": 2,
+    "vip_active": 1, "vip_days": 6, "vip_until": 1798675200,
+    "vip_day_rate": 10, "paid_expire": 0, "paid_expire_date": "",
+    "paid_days_left": 7, "exchange_valid_days": 7, "pool_days": 3
+  },
+  "msg": "兌換成功"
+}
+```
+
+客户端确认框文案：`將扣除 {d} 天 AI 翻譯月卡效期，獲得 {p} 頁 AI 上色兌換額度
+（自兌換日起 {v} 天內有效，享付費優先排隊）`。
+
+#### 2.18.5 AI 功能中心 / 任务大厅
+
+`AiCenterScreen` 有四个 tab：`pay`（額度與兌換）、`my`（我的任務）、
+`hall`（任務大廳）、`crowd`（眾籌上色）；`mod` 取 `mtr` 或 `mcolor`。
+
+| Action | 方法 | 参数 | 响应 |
+|---|---|---|---|
+| `ai_center_summary` | GET | `mod` | `{mtr_quota, color_quota, mtr_maint, color_maint, mtr_summary, color_summary, pay_enabled, early_renew_days}` |
+| `ai_my_tasks` | GET | `mod`, `tab`, `page` | `{summary?, rows[], page, pages}` |
+| `ai_hall` | GET | `mod`, `view`（`queue` / `done`）, `page` | `{summary?, rows[], page, pages}` |
+| `ai_crowd` | GET | `mod`, `sort`（`near` / `new` / `expiring`）, `page` | `{summary?, rows[], page, pages}` |
+| `ai_crowd_contrib` | POST | `mod`, `aid`, `pages` | 同状态 / 结果 |
+| `ai_hall_watch` | POST | `mod`, `aid` | 关注 / 取消关注任务 |
+| `ai_batch_status` | POST | `aids`（逗号分隔） | `{mtr: {…}, mcolor: {…}}` |
+
+- `mtr_quota` / `color_quota` 的字段与 `mcolor_status` 的额度字段同族
+  （`free` / `paid` / `total` / `eligible` / `daily_gift` / `vip_*` / `paid_*`）。
+- `mtr_maint` / `color_maint`：`{maint, msg}`。
+- `mtr_summary` / `color_summary`：任务汇总，客户端读取 `vip_active` / `vip_days` /
+  `vip_day_rate` / `exchange_valid_days` 等。
+- `ai_batch_status` 的 `aids` 由客户端把 id 数组 `map(String).filter(Boolean).join(",")`；
+  响应按 `mtr` / `mcolor` 两组返回，用于下载页批量检测「哪些书可补下 AI 翻译 / 上色」。
+- `rows` 是任务行，字段以服务端为准；客户端按任务卡片读取 `aid` / `title` / `cover` /
+  `status` / `progress` / `need` / `got` / `mine` / `prio` 等。⚠️ 具体字段未逐一确证。
+
+> 所有 `mcolor_*` / `ai_*` 接口沿用统一签名：GET 走 query，POST 走
+> `application/x-www-form-urlencoded`，请求头仍是 `X-Token` / `X-Ts` / `X-Sign`
+> （只签 act）。POST 的是 `mcolor_request` / `mcolor_exchange` / `ai_batch_status` /
+> `ai_crowd_contrib` / `ai_hall_watch`；其余为 GET。
+> `mcolor_status` / `mcolor_result` / `ai_*` 推测需要登录（客户端只在登录后进入 AI 功能页）⚠️；
+> `mcolor_request` / `mcolor_exchange` / `ai_crowd_contrib` / `ai_hall_watch` 必然需要登录。
+
+---
+
 ## 3. 鉴权与加密
 
 ### 3.1 NaCl 已完整打包 ✅
@@ -2003,6 +2205,9 @@ err_box_v1          # 错误诊断缓存（1.2.5）
 | 8 | §2.15 直连加速（`cn_direct_status` / `cn_direct_claim` / `geo` / `__probe`）的响应与计费扣减 | 高 | 需大陆网络 + 已购账号 |
 | 9 | §2.16 滑块 / 邮箱验证码（`slider_create` / `slider_verify` / `send_regcode`）的失败码 | 低 | 注册页真机操作 |
 | 10 | §3.5 配置验签：`sig` 的签名内容已静态确认为 `payload` UTF-8 字节，但仍需一次真机比对 | 中 | 抓一份真实 `app_config` 用公钥验一次 |
+| 11 | §2.18 AI 上色（`mcolor_status` / `mcolor_request` / `mcolor_result` / `mcolor_exchange`）的响应字段与 `pages` 映射 | 高 | 需登录账号 + 上色额度；真机抓一次 |
+| 12 | §2.18 AI 中心（`ai_center_summary` / `ai_my_tasks` / `ai_hall` / `ai_crowd` / `ai_crowd_contrib` / `ai_hall_watch` / `ai_batch_status`）的 `rows` 字段 | 中 | 需登录；任务大厅真机抓一次 |
+| 13 | OTA bundle 来源已确认：2026-12-04 `id=b0040eba…`，launchAsset key `623ee727…`；**只拉取过 manifest 与 bundle，没有请求任何内容接口** | — | 已解决 |
 
 ### 5.3 下一步
 
