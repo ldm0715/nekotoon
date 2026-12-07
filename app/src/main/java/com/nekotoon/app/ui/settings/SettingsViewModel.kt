@@ -40,7 +40,6 @@ import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
-import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.prefs.WebdavSettings
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.prefs.createCredential
@@ -89,10 +88,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** 用户通过「+」添加的自定义颜色预设列表。 */
     val customThemeSeeds: StateFlow<List<Int>> = container.settings.customThemeSeeds
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    /** 界面风格。默认 Editorial Glass（简洁档）。 */
-    val uiStyle: StateFlow<UiStyle> = container.settings.uiStyle
-        .stateIn(viewModelScope, SharingStarted.Eagerly, UiStyle.CLEAN)
 
     /** 工作场合模式。默认 MOSAIC。 */
     val workMode: StateFlow<WorkMode> = container.settings.workMode
@@ -315,10 +310,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun removeCustomThemeSeed(argb: Int) {
         viewModelScope.launch { container.settings.removeCustomThemeSeed(argb) }
-    }
-
-    fun setUiStyle(style: UiStyle) {
-        viewModelScope.launch { container.settings.setUiStyle(style) }
     }
 
     /** 液态玻璃总开关。`MainActivity` 订阅着这个 Flow，写入后下一帧自行生效。 */

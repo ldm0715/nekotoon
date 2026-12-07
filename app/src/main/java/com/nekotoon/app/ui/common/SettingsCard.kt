@@ -20,11 +20,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.styleRoundedShape
 
 /**
@@ -54,10 +52,8 @@ fun settingsCardPosition(index: Int, count: Int): SettingsCardPosition = when {
     else -> SettingsCardPosition.MIDDLE
 }
 
-@Composable
 private fun shapeFor(position: SettingsCardPosition): Shape {
     val outer = AppShapes.GroupCardCorner
-    val inner = if (LocalUiStyle.current.isClean) 0.dp else AppShapes.GroupCardInnerCorner
     return when (position) {
         SettingsCardPosition.SINGLE -> styleRoundedShape(
             topStart = outer,
@@ -69,20 +65,11 @@ private fun shapeFor(position: SettingsCardPosition): Shape {
         SettingsCardPosition.FIRST -> styleRoundedShape(
             topStart = outer,
             topEnd = outer,
-            bottomEnd = inner,
-            bottomStart = inner,
         )
 
-        SettingsCardPosition.MIDDLE -> styleRoundedShape(
-            topStart = inner,
-            topEnd = inner,
-            bottomEnd = inner,
-            bottomStart = inner,
-        )
+        SettingsCardPosition.MIDDLE -> styleRoundedShape()
 
         SettingsCardPosition.LAST -> styleRoundedShape(
-            topStart = inner,
-            topEnd = inner,
             bottomEnd = outer,
             bottomStart = outer,
         )
@@ -98,9 +85,8 @@ fun SettingsCard(
     color: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val clean = LocalUiStyle.current.isClean
-    val showTopDivider = clean &&
-        (position == SettingsCardPosition.MIDDLE || position == SettingsCardPosition.LAST)
+    val showTopDivider =
+        position == SettingsCardPosition.MIDDLE || position == SettingsCardPosition.LAST
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shapeFor(position),
@@ -125,10 +111,8 @@ fun SettingsGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val gap = if (LocalUiStyle.current.isClean) 0.dp else Spacing.hairline
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         if (title != null) {
             Text(

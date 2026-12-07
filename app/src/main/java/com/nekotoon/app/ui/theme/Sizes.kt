@@ -358,15 +358,6 @@ object Sizes {
     /** 36dp：色板预览圆点的直径。 */
     val Swatch = 36.dp
 
-    /** 主题页「界面风格」选项卡的外圆角。对齐简洁档的内容卡（20dp）。 */
-    val StyleTileRadius = 20.dp
-
-    /** 选项卡里手机缩略图的外框圆角。 */
-    val StyleThumbRadius = 20.dp
-
-    /** 选项卡缩略图的宽高比（宽 / 高）。比真机 9:17 收短，选项卡才不至于太高。 */
-    const val StyleThumbAspect = 0.78f
-
     // ---------- 关于页 ----------
 
     /** 80dp：关于页顶部应用图标边长。 */

@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -53,11 +52,9 @@ import com.nekotoon.app.ui.common.aiColorStyleLabel
 import com.nekotoon.app.ui.common.disabledAware
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -193,17 +190,10 @@ private fun MtrSection(
             onAction = onRequest,
             trailing = if (canToggle) {
                 {
-                    if (LocalUiStyle.current.isClean) {
-                        AppSwitch(
-                            checked = mtr.config.on,
-                            onCheckedChange = onToggleOn,
-                        )
-                    } else {
-                        Switch(
-                            checked = mtr.config.on,
-                            onCheckedChange = onToggleOn,
-                        )
-                    }
+                    AppSwitch(
+                        checked = mtr.config.on,
+                        onCheckedChange = onToggleOn,
+                    )
                 }
             } else {
                 null
@@ -317,17 +307,10 @@ private fun McolorSection(
             onAction = onRequest,
             trailing = if (mcolor.hasColoredData) {
                 {
-                    if (LocalUiStyle.current.isClean) {
-                        AppSwitch(
-                            checked = mcolor.config.on,
-                            onCheckedChange = onToggleOn,
-                        )
-                    } else {
-                        Switch(
-                            checked = mcolor.config.on,
-                            onCheckedChange = onToggleOn,
-                        )
-                    }
+                    AppSwitch(
+                        checked = mcolor.config.on,
+                        onCheckedChange = onToggleOn,
+                    )
                 }
             } else {
                 null

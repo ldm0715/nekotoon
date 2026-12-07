@@ -6,16 +6,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 
 /** 抽屉内的单个选项。[description] 用于承载原本置于二级页的说明文字。 */
 data class SettingsOption(
@@ -159,10 +156,6 @@ fun SettingsOptionRow(
                 )
             }
         }
-        if (LocalUiStyle.current.isClean) {
-            AppRadio(selected = selected, enabled = enabled)
-        } else {
-            RadioButton(selected = selected, onClick = null, enabled = enabled)
-        }
+        AppRadio(selected = selected, enabled = enabled)
     }
 }

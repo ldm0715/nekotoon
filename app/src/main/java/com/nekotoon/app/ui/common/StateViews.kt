@@ -57,12 +57,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.roundToInt
 
 /** 整块加载态，走 M3 Expressive 的 loading indicator。 */
@@ -85,7 +83,6 @@ fun ErrorBox(
 ) {
     val detail = error.detail
     var showDetail by rememberSaveable(detail) { mutableStateOf(false) }
-    val clean = LocalUiStyle.current.isClean
     val errorColor = MaterialTheme.colorScheme.error
 
     StateLayout(
@@ -102,27 +99,18 @@ fun ErrorBox(
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (clean) {
-                    PrimaryButton(onClick = onRetry) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(Sizes.IconInline),
-                        )
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text("重试")
-                    }
-                    if (detail != null) {
-                        TonalButton(onClick = { showDetail = !showDetail }) {
-                            Text(if (showDetail) "收起" else "详情")
-                        }
-                    }
-                } else {
-                    SecondaryButton(onClick = onRetry) { Text("重试") }
-                    if (detail != null) {
-                        AppTextButton(onClick = { showDetail = !showDetail }) {
-                            Text(if (showDetail) "收起" else "详情")
-                        }
+                PrimaryButton(onClick = onRetry) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(Sizes.IconInline),
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text("重试")
+                }
+                if (detail != null) {
+                    TonalButton(onClick = { showDetail = !showDetail }) {
+                        Text(if (showDetail) "收起" else "详情")
                     }
                 }
             }
@@ -195,7 +183,6 @@ private fun StateLayout(
 ) {
     var shift by remember { mutableFloatStateOf(0f) }
     val windowHeight = LocalWindowInfo.current.containerSize.height
-    val clean = LocalUiStyle.current.isClean
 
     Box(
         modifier
@@ -218,42 +205,33 @@ private fun StateLayout(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                if (clean) {
-                    Surface(
-                        modifier = Modifier.size(Sizes.StateEmblem),
-                        shape = CircleShape,
-                        color = emblemColor,
-                        border = emblemBorder,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = iconTint,
-                                modifier = Modifier.size(Sizes.IconEmpty),
-                            )
-                        }
+                Surface(
+                    modifier = Modifier.size(Sizes.StateEmblem),
+                    shape = CircleShape,
+                    color = emblemColor,
+                    border = emblemBorder,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier.size(Sizes.IconEmpty),
+                        )
                     }
-                    Spacer(Modifier.size(Spacing.xs))
-                } else {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(Sizes.EmptyArtwork),
-                    )
                 }
+                Spacer(Modifier.size(Spacing.xs))
 
                 Text(
                     text = title,
-                    style = if (clean) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
                 if (description != null) {
                     Text(
                         text = description,
-                        style = if (clean) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )

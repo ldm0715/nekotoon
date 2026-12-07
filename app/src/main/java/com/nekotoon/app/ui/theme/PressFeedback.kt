@@ -106,7 +106,7 @@ internal fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
 ): Modifier {
-    if (!enabled || !LocalUiStyle.current.isClean) return this
+    if (!enabled) return this
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
@@ -142,19 +142,14 @@ internal fun Modifier.glassPressExpand(
 
 private val TransparentRipple = RippleConfiguration(color = Color.Transparent)
 
-/** 「简洁」档的水波纹配置：透明（只留下沉），Material 档沿用当前值。 */
-@Composable
-internal fun cleanRippleConfiguration(): RippleConfiguration? =
-    if (LocalUiStyle.current.isClean) TransparentRipple else LocalRippleConfiguration.current
+/** 关闭 M3 组件自带水波纹（透明），只保留按压下沉反馈。 */
+internal fun cleanRippleConfiguration(): RippleConfiguration = TransparentRipple
 
-/**
- * 「简洁」档下关掉 M3 组件自带的水波纹，只保留 [pressScale] 的下沉。
- * 始终 provider、不写条件分支 —— 切换风格时不重建子树。
- */
+/** 关掉 M3 组件自带的水波纹，只保留 [pressScale] 的下沉。 */
 @Composable
 internal fun CleanRippleScope(content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalRippleConfiguration provides cleanRippleConfiguration(),
+        LocalRippleConfiguration provides TransparentRipple,
         content = content,
     )
 }

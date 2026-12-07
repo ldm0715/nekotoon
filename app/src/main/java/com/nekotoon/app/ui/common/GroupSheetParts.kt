@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,12 +41,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 
 internal val SHEET_PADDING = Spacing.lg
 
@@ -75,13 +72,9 @@ internal fun GroupSheetTitle(text: String) {
     )
 }
 
-/** 弹层分割线：简洁档去掉粗硬通栏横线，由卡片明度差自然分层。 */
+/** 弹层分割线占位（卡片明度差自然分层，不再画通栏横线）。 */
 @Composable
-internal fun GroupSheetDivider() {
-    if (!LocalUiStyle.current.isClean) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
+internal fun GroupSheetDivider() = Unit
 
 /** 弹层正文：统一的左右边距与组间呼吸留白。 */
 @Composable
@@ -89,10 +82,7 @@ internal fun GroupSheetBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = SHEET_PADDING,
-                vertical = if (LocalUiStyle.current.isClean) Spacing.xs else Spacing.lg,
-            ),
+            .padding(horizontal = SHEET_PADDING, vertical = Spacing.xs),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         content = content,
     )
@@ -106,7 +96,7 @@ internal fun GroupSheetBody(content: @Composable ColumnScope.() -> Unit) {
 internal fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = if (LocalUiStyle.current.isClean) AppShapes.GroupCard else AppShapes.Card,
+        shape = AppShapes.GroupCard,
         color = MaterialTheme.colorScheme.cardContainer,
     ) {
         Column(content = content)
@@ -184,9 +174,8 @@ internal fun GroupPickRow(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val clean = LocalUiStyle.current.isClean
     val rowBg by animateColorAsState(
-        targetValue = if (clean && checked) {
+        targetValue = if (checked) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
         } else {
             Color.Transparent
@@ -200,18 +189,11 @@ internal fun GroupPickRow(
             .background(rowBg)
             .clickable(onClick = onClick)
             .heightIn(min = Sizes.ListRowMin)
-            .padding(
-                start = if (clean) Spacing.lg else Spacing.xs,
-                end = Spacing.lg,
-            ),
+            .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (clean) {
-            AppCheckbox(checked = checked)
-            Spacer(Modifier.width(Spacing.md))
-        } else {
-            Checkbox(checked = checked, onCheckedChange = null)
-        }
+        AppCheckbox(checked = checked)
+        Spacer(Modifier.width(Spacing.md))
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
@@ -243,9 +225,8 @@ internal fun GroupSelectRow(
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val clean = LocalUiStyle.current.isClean
     val rowBg by animateColorAsState(
-        targetValue = if (clean && selected) {
+        targetValue = if (selected) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
         } else {
             Color.Transparent

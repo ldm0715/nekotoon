@@ -82,7 +82,6 @@ import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsDropdownRow
-import com.nekotoon.app.ui.common.sectionMorphKey
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsRow
@@ -90,12 +89,10 @@ import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.update.UpdateViewModel
 
 /**
@@ -162,7 +159,6 @@ fun SettingsScreen(
     var dohSheet by remember { mutableStateOf(false) }
     var historyLimitSheet by remember { mutableStateOf(false) }
 
-    val isClean = LocalUiStyle.current.isClean
     Column(modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -174,15 +170,13 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            if (isClean) {
-                item("title") {
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
-                    )
-                }
+            item("title") {
+                Text(
+                    text = "设置",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
+                )
             }
 
             item("account") {
@@ -202,7 +196,6 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Palette,
                             valueText = themeSummary(themeSource, themeMode),
                             onClick = { onOpenSection(SettingsSection.THEME) },
-                            morphKey = sectionMorphKey(SettingsSection.THEME.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -235,7 +228,6 @@ fun SettingsScreen(
                             icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
                             valueText = readerModeLabel(readerMode),
                             onClick = { onOpenSection(SettingsSection.READER) },
-                            morphKey = sectionMorphKey(SettingsSection.READER.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -260,7 +252,6 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Password,
                             valueText = lockState.summary(),
                             onClick = { onOpenSection(SettingsSection.APP_LOCK) },
-                            morphKey = sectionMorphKey(SettingsSection.APP_LOCK.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -269,7 +260,6 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Shield,
                             valueText = if (proxyGuard) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
-                            morphKey = sectionMorphKey(SettingsSection.PROXY_GUARD.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -277,7 +267,6 @@ fun SettingsScreen(
                             title = "隐私保护",
                             icon = Icons.Outlined.Lock,
                             onClick = { onOpenSection(SettingsSection.PRIVACY) },
-                            morphKey = sectionMorphKey(SettingsSection.PRIVACY.id),
                         )
                     }
                 }
@@ -290,7 +279,6 @@ fun SettingsScreen(
                             title = "切换线路",
                             icon = Icons.Outlined.Dns,
                             onClick = { onOpenSection(SettingsSection.LINES) },
-                            morphKey = sectionMorphKey(SettingsSection.LINES.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -319,7 +307,6 @@ fun SettingsScreen(
                                 downloadKindLabel(downloadLocation.treeUri)
                             },
                             onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
-                            morphKey = sectionMorphKey(SettingsSection.DOWNLOAD_LOCATION.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
@@ -328,7 +315,6 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Storage,
                             valueText = "上限 ${cacheLimitMb} MB",
                             onClick = { onOpenSection(SettingsSection.STORAGE) },
-                            morphKey = sectionMorphKey(SettingsSection.STORAGE.id),
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
@@ -356,7 +342,6 @@ fun SettingsScreen(
                             icon = Icons.Outlined.CloudSync,
                             valueText = if (webdavSettings.enabled) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.WEBDAV) },
-                            morphKey = sectionMorphKey(SettingsSection.WEBDAV.id),
                         )
                     }
                 }
@@ -369,7 +354,6 @@ fun SettingsScreen(
                             title = SettingsSection.ABOUT.title,
                             icon = Icons.Outlined.Info,
                             onClick = { onOpenSection(SettingsSection.ABOUT) },
-                            morphKey = sectionMorphKey(SettingsSection.ABOUT.id),
                         )
                     }
                 }
@@ -405,11 +389,6 @@ private fun AccountHeaderCard(
             .clip(cardShape),
         shape = cardShape,
         color = MaterialTheme.colorScheme.cardContainer,
-        border = if (LocalUiStyle.current.isClean) {
-            null
-        } else {
-            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant)
-        },
     ) {
         Column(
             modifier = Modifier

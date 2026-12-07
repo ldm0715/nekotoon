@@ -84,10 +84,8 @@ import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.settings.BackupOverwriteDialog
 import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.settings.webdavSyncHint
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -459,30 +457,20 @@ fun ShelfScreen(
         }
     }
 
-    val isClean = LocalUiStyle.current.isClean
     Column(modifier.fillMaxSize()) {
-        // 简洁档与首页顶栏保持逐像素一致的槽位高度与边距，切 tab 时顶部玻璃胶囊不跳动、样式完全统一。
-        if (isClean) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Sizes.TouchTarget)
-                    .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppTabRow(
-                    labels = SHELF_TABS,
-                    selectedIndex = tabPager.index,
-                    onSelect = tabPager::select,
-                    cleanHeight = Sizes.ToolbarHeight,
-                )
-            }
-        } else {
+        // 与首页顶栏保持逐像素一致的槽位高度与边距，切 tab 时顶部玻璃胶囊不跳动。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = Sizes.TouchTarget)
+                .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
+            contentAlignment = Alignment.Center,
+        ) {
             AppTabRow(
                 labels = SHELF_TABS,
                 selectedIndex = tabPager.index,
                 onSelect = tabPager::select,
-                modifier = Modifier.padding(top = Spacing.lg, start = Spacing.lg, end = Spacing.lg),
+                cleanHeight = Sizes.ToolbarHeight,
             )
         }
 

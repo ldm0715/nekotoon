@@ -60,7 +60,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,8 +110,6 @@ import com.nekotoon.app.ui.common.MorphFlightOverlay
 import com.nekotoon.app.ui.common.contentFrame
 import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.rememberChromeScrollConnection
-import com.nekotoon.app.ui.common.sectionMorph
-import com.nekotoon.app.ui.common.sectionMorphKey
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
@@ -140,7 +137,6 @@ import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
 import com.nekotoon.app.ui.theme.LocalGlass
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -151,7 +147,6 @@ import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassActive
 import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.glassSolidColor
 import kotlinx.coroutines.launch
 
@@ -308,29 +303,9 @@ private fun pageTransitions(): PageTransitionSpec {
     )
 }
 
-/**
- * 这一条是设置二级页、但不是从设置主页那一行长出来的（错误日志 / 开源许可 / 选择备份 / 选择目录）。
- *
- * 判据是形变当前的 key：设置行在 `navigate` 之前 `takeOff`，落定后那条腿不出栈，
- * 所以从关于 / WebDAV 再点进去时 key 仍是上一页的。旋转后形变被清空，此时一律按滑动处理。
- */
-private fun NavBackStackEntry.isUnmorphedSection(flight: MorphFlight): Boolean {
-    if (destination.route != Routes.SETTINGS_SECTION) return false
-    val id = arguments?.getString(Routes.ARG_SECTION) ?: return false
-    return flight.key != sectionMorphKey(id)
-}
-
-/**
- * 这一项在形变腿栈里的 key。[MorphFlight.sync] 拿它跟腿对账。
- *
- * 没有形变的页面（阅读器 / 投稿者 / 合集下载 / 下载页）返回 `null`。
- * 这里给不出 key 的页面**不等于**没有腿：key 只是「哪一项对应哪条腿」的索引，
- * 对不上账时 [MorphFlight.sync] 会按无腿处理。
- */
 private fun NavBackStackEntry.morphKey(): String? = when (destination.route) {
     Routes.DETAIL -> arguments?.getLong(Routes.ARG_AID)?.let(::coverMorphKey)
     Routes.SEARCH -> tagMorphKey(arguments?.getString(Routes.ARG_KW).orEmpty())
-    Routes.SETTINGS_SECTION -> arguments?.getString(Routes.ARG_SECTION)?.let(::sectionMorphKey)
     else -> null
 }
 
@@ -915,12 +890,6 @@ fun AppNavHost(
             // 转场在这里算一次（`motionScheme` 的 spec 是 composable 的，NavHost 那几个
             // lambda 不是），下面 NavHost 与阅读器两处共用同一套
             val pages = pageTransitions()
-            val clean = LocalUiStyle.current.isClean
-            val cleanState = rememberUpdatedState(clean)
-            // 在主题页中途从 Material 切到简洁时清掉已落定的设置行形变，返回直接走右出。
-            LaunchedEffect(clean) {
-                if (clean) morphFlight.clear()
-            }
 
             NavHost(
                 navController = navController,
@@ -1108,74 +1077,16 @@ fun AppNavHost(
                     arguments = listOf(
                         navArgument(Routes.ARG_SECTION) { type = NavType.StringType },
                     ),
-                    // 从设置主页那些行进来时，飞的是**页面自己**（从那一行长出来，
-                    // 见 `MorphContent.Page` / `Modifier.sectionMorph`），页面再滑一下就打架。
-                    // 从二级页里再点进去的那几个（错误日志 / 开源许可 / 选择备份 / 选择目录）
-                    // 没有来源行，走与其余二级页同一套左滑进、右滑出；被它压住的上一页
-                    // （关于 / WebDAV）成对滑走、滑回。判据见 `isUnmorphedSection`。
-                    //
-                    // ⚠️ 形变那一路走 `sectionExpand` 而不是另两条路由用的 `entryMorph`：
-                    // 它是**原地长大**，拿为跨大半屏定的软弹簧去跑只会显得慢（见那边的 KDoc）。
-                    // ⚠️ 而且必须和 `MorphFlight` 驱动窗口那条**同一条** —— 窗口的长大与页面的
-                    // 淡入要同步，两条错开就会读成「先长完再出现」或者反过来。
-                    enterTransition = {
-                        if (cleanState.value || targetState.isUnmorphedSection(morphFlight)) {
-                            pages.enter
-                        } else {
-                            fadeIn(Motion.sectionExpand)
-                        }
-                    },
-                    exitTransition = {
-                        if (cleanState.value || targetState.isUnmorphedSection(morphFlight)) {
-                            pages.exit
-                        } else {
-                            fadeOut(Motion.sectionExpand)
-                        }
-                    },
-                    popEnterTransition = {
-                        if (cleanState.value || initialState.isUnmorphedSection(morphFlight)) {
-                            pages.popEnter
-                        } else {
-                            fadeIn(Motion.sectionExpand)
-                        }
-                    },
-                    popExitTransition = {
-                        if (cleanState.value || initialState.isUnmorphedSection(morphFlight)) {
-                            pages.popExit
-                        } else {
-                            fadeOut(Motion.sectionExpand)
-                        }
-                    },
                 ) { entry ->
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable
-                    val sectionKey = sectionMorphKey(section.id)
-                    val sectionClean = LocalUiStyle.current.isClean
                     SettingsDetailScreen(
                         section = section,
-                        // 与 pager 第 4 页共用同一个实例，见上面的注释
                         viewModel = settingsViewModel,
                         updateViewModel = updateViewModel,
-                        // 二级页之间互跳（「关于」里的错误日志 / 开源许可）。
-                        // ⚠️ 同 `SettingsScreen` 那条：**禁止 `launchSingleTop`** —— 会复用栈顶，
-                        // 导致返回栈不长（见 `ui-design.md` 的路由一节）。
+                        // 二级页之间互跳，禁止 launchSingleTop。
                         onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
-                        // ⚠️ `sectionMorph` 必须在 `pageChrome` **之前**（外层）——
-                        // 不然页面那层不透明底是在裁剪之外画的，窗口外的区域照样被涂满。
-                        modifier = Modifier
-                            .then(
-                                if (sectionClean) {
-                                    Modifier
-                                } else {
-                                    Modifier.sectionMorph(
-                                        flight = morphFlight,
-                                        key = sectionKey,
-                                        // 和 `pageChrome()` 铺的是同一个底 —— 窗口里那层要跟页面同色
-                                        fill = MaterialTheme.colorScheme.background,
-                                    )
-                                },
-                            )
-                            .pageChrome(),
+                        modifier = Modifier.pageChrome(),
                         onBack = { navController.popBackStack() },
                         // 存储页那条「去下载页管理」。走**影子路由**而不是 pager 的第 3 页 ——
                         // 那样 pop 之后会退回 tab 层，用户看完进度想回存储页
@@ -1477,7 +1388,6 @@ private fun TabBar(
     backdrop: Backdrop? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
-    val clean = LocalUiStyle.current.isClean
     val glass = glassActive()
 
     Row(
@@ -1521,13 +1431,7 @@ private fun TabBar(
                         .fillMaxHeight()
                         .padding(Spacing.xs)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(
-                            if (clean) {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            },
-                        ),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
 
                 Row(Modifier.fillMaxSize()) {
@@ -1542,40 +1446,38 @@ private fun TabBar(
             }
         }
 
-        // 简洁 / Editorial 档：右侧分离式悬浮玻璃圆形搜索钮（与底栏胶囊等高）。
-        if (clean) {
-            val searchInteraction = remember { MutableInteractionSource() }
-            Surface(
-                modifier = Modifier
-                    .size(Sizes.NavBarHeight)
-                    .glassPressExpand(searchInteraction, enabled = glass)
-                    .appGlass(
-                        shape = CircleShape,
-                        bodyColor = MaterialTheme.colorScheme.cardContainer,
-                        backdrop = backdrop,
-                        minDimension = Sizes.NavBarHeight,
-                    )
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = searchInteraction,
-                        indication = androidx.compose.foundation.LocalIndication.current,
-                        role = Role.Button,
-                        onClick = onSearchClick,
-                    ),
-                shape = CircleShape,
-                color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
-                border = glassSolidBorder(
-                    BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        // 右侧分离式悬浮玻璃圆形搜索钮（与底栏胶囊等高）。
+        val searchInteraction = remember { MutableInteractionSource() }
+        Surface(
+            modifier = Modifier
+                .size(Sizes.NavBarHeight)
+                .glassPressExpand(searchInteraction, enabled = glass)
+                .appGlass(
+                    shape = CircleShape,
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    backdrop = backdrop,
+                    minDimension = Sizes.NavBarHeight,
+                )
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = searchInteraction,
+                    indication = androidx.compose.foundation.LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onSearchClick,
                 ),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "搜索",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(Sizes.IconBar),
-                    )
-                }
+            shape = CircleShape,
+            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            border = glassSolidBorder(
+                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+            ),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "搜索",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(Sizes.IconBar),
+                )
             }
         }
     }
@@ -1583,16 +1485,10 @@ private fun TabBar(
 
 @Composable
 private fun RowScope.TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
-    // 选中态**同时**靠颜色和字重表达。颜色已经由上面那块胶囊给了，
-    // 但四个 tab 只靠色块时「选中了哪一个」要逐个数才看得出来；
-    // 加一档字重是 AVBox 的做法，代价为零、扫一眼就能定位。
-    val clean = LocalUiStyle.current.isClean
-    val tint = when {
-        // 简洁档的中性胶囊上不再压得住 `onSecondaryContainer` 的色相 —— 直接用主色，
-        // 选中态才跟强调色走。
-        selected && clean -> MaterialTheme.colorScheme.primary
-        selected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Box(

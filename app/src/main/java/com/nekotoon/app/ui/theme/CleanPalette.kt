@@ -3,17 +3,10 @@ package com.nekotoon.app.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.nekotoon.app.data.prefs.UiStyle
 
 /**
- * 「简洁」档的中性族：**固定灰，不再取种子色的色相**。
- *
- * 这是简洁档和 Material 档最根本的差别。Material 档的中性族走 `remapNeutrals`，
- * 色相跟着种子色走、只把彩度压到 6；选一张暖色卡，整屏页面底 / 卡片 / 胶囊都会泛出
- * 米黄。简洁档改成 NeriPlayer `CleanTheme.kt` 里那套固定灰，只在 1%（深色 1.6%）
- * 的程度上向 primary 偏一点 —— 背景永远是中性灰白，强调色只留给可交互元素。
- *
- * 数值逐条取自 NeriPlayer 的 `CleanLightNeutrals` / `CleanDarkNeutrals`（GPL-3，本项目同协议）。
+ * 中性族色板：固定灰白/深炭中性色，仅轻微向强调色 primary 偏移（浅色 0.8%、深色 1.2%），
+ * 保证页面底与卡片不泛底色，强调色只落在可交互元素上。
  */
 private data class CleanNeutrals(
     val background: Color,
@@ -75,8 +68,7 @@ private const val CleanTintDark = 0.012f
  * ⚠️ `surfaceVariant` 仍映射成卡片色 —— 本项目多处依赖「拿它当底等于隐形」，
  * 不要改成 Neri 的 `containerHighest`。
  */
-internal fun ColorScheme.forUiStyle(style: UiStyle, dark: Boolean): ColorScheme {
-    if (style != UiStyle.CLEAN) return this
+internal fun ColorScheme.applyCleanNeutrals(dark: Boolean): ColorScheme {
     val n = if (dark) CleanDarkNeutrals else CleanLightNeutrals
     val amount = if (dark) CleanTintDark else CleanTintLight
     fun neutral(color: Color) = lerp(color, primary, amount)

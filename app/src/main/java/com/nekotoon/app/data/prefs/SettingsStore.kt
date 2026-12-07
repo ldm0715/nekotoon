@@ -147,21 +147,6 @@ enum class ThemeSource {
     CUSTOM,
 }
 
-/**
- * 界面风格。与配色正交 —— 它只管**按压反馈与圆角曲率**，不动颜色。
- *
- * [CLEAN] 取自 NeriPlayer 的「简洁」档：按下整体下沉 + 淡高光替代水波纹，
- * 圆角改连续曲率。默认 [MATERIAL]，存量用户升级后观感不变。
- */
-enum class UiStyle(val label: String) {
-    MATERIAL("Material 3"),
-    CLEAN("简洁"),
-}
-
-/** [UiStyle] 的字符串还原。读不回来一律落 [UiStyle.CLEAN]（Editorial Glass 默认）。 */
-fun parseUiStyle(raw: String?): UiStyle =
-    UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.CLEAN
-
 /** 色彩规范版本，映射到 MaterialKolor 的 `ColorSpec.SpecVersion`。 */
 enum class ThemeColorSpec(val label: String) {
     SPEC_2021("2021 经典"),
@@ -317,7 +302,6 @@ class SettingsStore(
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val THEME_COLOR_SPEC = stringPreferencesKey("theme_color_spec")
         val THEME_CUSTOM_SEEDS = stringPreferencesKey("theme_custom_seeds")
-        val UI_STYLE = stringPreferencesKey("ui_style")
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
         val LIQUID_GLASS_DISTORTION = floatPreferencesKey("liquid_glass_distortion")
@@ -583,17 +567,6 @@ class SettingsStore(
         }
     }
 
-    /** 界面风格。默认 [UiStyle.CLEAN]；写默认值时移除 key，与其它设置一致。 */
-    val uiStyle: Flow<UiStyle> =
-        context.dataStore.data.map { prefs -> parseUiStyle(prefs[Keys.UI_STYLE]) }
-
-    suspend fun setUiStyle(style: UiStyle) {
-        mirror(uiStyle = style.name)
-        edit {
-            if (style == UiStyle.CLEAN) it.remove(Keys.UI_STYLE) else it[Keys.UI_STYLE] = style.name
-        }
-    }
-
     // ---------- 液态玻璃 ----------
 
     /** 液态玻璃默认开启（薄晶默认参数）。 */
@@ -752,7 +725,6 @@ class SettingsStore(
         seed: Int? = null,
         style: String? = null,
         colorSpec: String? = null,
-        uiStyle: String? = null,
         glass: Boolean? = null,
         glassBlur: Float? = null,
         glassDistortion: Float? = null,
@@ -768,7 +740,6 @@ class SettingsStore(
             seed?.let { putInt(MIRROR_SEED, it) }
             style?.let { putString(MIRROR_STYLE, it) }
             colorSpec?.let { putString(MIRROR_COLOR_SPEC, it) }
-            uiStyle?.let { putString(MIRROR_UI_STYLE, it) }
             glass?.let { putBoolean(MIRROR_GLASS, it) }
             glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
             glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
@@ -787,7 +758,6 @@ class SettingsStore(
         val seedArgb: Int,
         val styleName: String,
         val colorSpec: ThemeColorSpec,
-        val uiStyle: UiStyle,
     )
 
     fun mirroredTheme(): MirroredTheme {
@@ -811,7 +781,6 @@ class SettingsStore(
             seedArgb = seed,
             styleName = style,
             colorSpec = parseThemeColorSpec(themeMirror.getString(MIRROR_COLOR_SPEC, null)),
-            uiStyle = parseUiStyle(themeMirror.getString(MIRROR_UI_STYLE, null)),
         )
     }
 
@@ -856,7 +825,6 @@ class SettingsStore(
         const val MIRROR_SEED = "seed"
         const val MIRROR_STYLE = "style"
         const val MIRROR_COLOR_SPEC = "color_spec"
-        const val MIRROR_UI_STYLE = "ui_style"
         const val MIRROR_GLASS = "glass"
         const val MIRROR_GLASS_BLUR = "glass_blur"
         const val MIRROR_GLASS_DISTORTION = "glass_distortion"

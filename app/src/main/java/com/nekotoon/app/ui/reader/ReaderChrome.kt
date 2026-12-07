@@ -29,8 +29,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,11 +51,9 @@ import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.isLightScheme
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -114,7 +110,7 @@ internal const val CHROME_ALPHA = 0.95f
 @Composable
 internal fun readerChromeTint(muted: Boolean = false): Color =
     when {
-        LocalUiStyle.current.isClean && isLightScheme() -> Color.Black
+        isLightScheme() -> Color.Black
         muted -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -394,26 +390,14 @@ fun ReaderBottomPanel(
                 scrub?.let { onSeek(pageOf(it)) }
                 scrub = null
             }
-            if (LocalUiStyle.current.isClean) {
-                AppSlider(
-                    value = sliderValue,
-                    onValueChange = onSliderChange,
-                    onValueChangeFinished = onSliderFinish,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = Spacing.sm),
-                )
-            } else {
-                Slider(
-                    value = sliderValue,
-                    onValueChange = onSliderChange,
-                    onValueChangeFinished = onSliderFinish,
-                    colors = SliderDefaults.colors(
-                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            AppSlider(
+                value = sliderValue,
+                onValueChange = onSliderChange,
+                onValueChangeFinished = onSliderFinish,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = Spacing.sm),
+            )
         } else {
             // 只有一页，没有可拖的东西 —— 把页码顶到右边去，位置和有多页时一致。
             Spacer(Modifier.weight(1f))

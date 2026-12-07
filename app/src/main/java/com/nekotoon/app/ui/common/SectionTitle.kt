@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.decorationAccent
 
 /**
  * 页内小标题：**图标 + `titleMedium` 文字**，右侧可选动作。
@@ -45,7 +44,7 @@ fun SectionTitle(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = decorationAccent(),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(Sizes.IconRow),
         )
         Spacer(Modifier.width(Spacing.xs))

@@ -32,11 +32,9 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
-import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 顶部悬浮栏采样源层。由 [FloatingTopBarScaffold] 下发，供顶栏里的 [IconButtonSurface]
@@ -141,8 +139,7 @@ fun FloatingTopBarScaffold(
 }
 
 /**
- * 带悬浮顶栏的设置二级页通用容器：
- * 简洁档下内容滚动至顶栏与 [TopScrim] 背后并供返回键做真折射，Material 档保持传统 Column。
+ * 带悬浮顶栏的设置二级页通用容器：内容滚动至顶栏与 [TopScrim] 背后，供返回键做真折射。
  */
 @Composable
 fun SettingsSubPageScaffold(
@@ -152,36 +149,20 @@ fun SettingsSubPageScaffold(
     actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val clean = LocalUiStyle.current.isClean
     val topBarHeight = Sizes.TouchTarget + Spacing.md
-    if (clean) {
-        FloatingTopBarScaffold(
-            topBarHeight = topBarHeight,
-            topBar = { AppTopBar(onBack = onBack, title = title, actions = actions) },
-            modifier = modifier,
-        ) { topOverlap ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lg)
-                    .padding(top = topOverlap, bottom = Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-                content = content,
-            )
-        }
-    } else {
-        Column(modifier.fillMaxSize()) {
-            AppTopBar(onBack = onBack, title = title, actions = actions)
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lg)
-                    .padding(bottom = Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-                content = content,
-            )
-        }
+    FloatingTopBarScaffold(
+        topBarHeight = topBarHeight,
+        topBar = { AppTopBar(onBack = onBack, title = title, actions = actions) },
+        modifier = modifier,
+    ) { topOverlap ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg)
+                .padding(top = topOverlap, bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
+            content = content,
+        )
     }
 }

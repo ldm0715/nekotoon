@@ -14,8 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -35,10 +33,8 @@ import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.roundToInt
 
 /** 三种阅读方式的分段控件文案。顺序即展示顺序。 */
@@ -398,11 +394,7 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        if (LocalUiStyle.current.isClean) {
-            AppSwitch(checked = checked, onCheckedChange = { onToggle() })
-        } else {
-            Switch(checked = checked, onCheckedChange = { onToggle() })
-        }
+        AppSwitch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 
@@ -440,20 +432,11 @@ private fun AdjustSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (LocalUiStyle.current.isClean) {
-            AppSlider(
-                value = value,
-                onValueChange = onPreview,
-                onValueChangeFinished = onCommit,
-                valueRange = range,
-            )
-        } else {
-            Slider(
-                value = value,
-                onValueChange = onPreview,
-                onValueChangeFinished = onCommit,
-                valueRange = range,
-            )
-        }
+        AppSlider(
+            value = value,
+            onValueChange = onPreview,
+            onValueChangeFinished = onCommit,
+            valueRange = range,
+        )
     }
 }

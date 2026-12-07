@@ -37,15 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.cleanRippleConfiguration
-import com.nekotoon.app.ui.theme.glassActive
 import com.nekotoon.app.ui.theme.glassSolidBorder
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.pressScale
 
 /**
@@ -329,16 +326,7 @@ internal fun FilterChipButton(
     // ⚠️ 玻璃面与 chip 容器的圆角**必须完全重合**，差一点就会在四角露出一圈边，
     // 所以下面两处只能引用同一个变量。
     val shape = AppShapes.Button
-    val glassOn = glassActive()
-    val clean = LocalUiStyle.current.isClean
-    // 体色：只有「**Material + 没开玻璃** + 选中」这一格用强调色容器（改造前的样子）。
-    // 玻璃模式与简洁档两个态都是中性体，选中改由下面那圈边 + 主色标签表达。
-    val body = if (selected && !glassOn && !clean) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.cardContainer
-    }
-    val accentSelected = selected && (glassOn || clean)
+    val body = MaterialTheme.colorScheme.cardContainer
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -361,38 +349,26 @@ internal fun FilterChipButton(
                 enabled = enabled,
                 shape = shape,
                 interactionSource = interactionSource,
-                // 底一律由上面那层玻璃画，所以 chip 自己**两个态都不画容器** ——
-                // 少一层不透明的底，底下那层玻璃才有意义。关着玻璃时回落的也是
-                // `body` 那一档实心色，与改造前逐像素一致。
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = Color.Transparent,
                     selectedContainerColor = Color.Transparent,
                 ),
                 border = when {
-                    // 玻璃模式 / 简洁档：选中 = **一圈强调色的细边**。
-                    accentSelected -> BorderStroke(
+                    selected -> BorderStroke(
                         Sizes.Stroke,
                         MaterialTheme.colorScheme.primary,
                     )
 
-                    // 未选中：走通用规则（浅色下撤掉、深色下留着，理由见 `glassSolidBorder`）。
                     else -> glassSolidBorder(
                         FilterChipDefaults.filterChipBorder(enabled = enabled, selected = selected),
                     )
                 },
                 label = {
-                    // **不能**给 weight —— 带权重的 Row 在宽度有界时会撑满整行，
-                    // 按钮就变成通栏了。非权重子项拿到的是「剩余宽度」约束，
-                    // maxLines = 1 + Ellipsis 已经足够让它在该缩的时候缩。
-                    //
-                    // ⚠️ 字号比 M3 chip 默认的 `labelLarge` 小一档：这一排左边是它、
-                    // 右边是三枚 32dp 的图标键，14sp 的文字配 32dp 胶囊，块头明显压过那几个键。
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        // 中性体上的选中态只剩描边与文字能承载强调色。
-                        color = if (accentSelected) {
+                        color = if (selected) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             Color.Unspecified

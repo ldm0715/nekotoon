@@ -13,11 +13,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
-import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 全局提示条（「已复制」「已删除」等）：
@@ -26,16 +23,12 @@ import com.nekotoon.app.ui.theme.isClean
  */
 @Composable
 fun AppSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
-    val clean = LocalUiStyle.current.isClean
-    val shape = if (clean) AppShapes.Button else AppShapes.Chip
-    val borderWidth = if (clean) Spacing.divider else Sizes.Stroke
-
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
         Surface(
-            shape = shape,
+            shape = AppShapes.Button,
             color = MaterialTheme.colorScheme.cardContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(borderWidth, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(Spacing.divider, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Text(
                 text = data.visuals.message,

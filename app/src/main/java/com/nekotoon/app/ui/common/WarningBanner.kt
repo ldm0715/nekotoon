@@ -16,15 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 
 enum class NoticeTone { Warning, Caution }
 
 /**
- * 页面顶部告警提示条：简洁档用淡透明底 + 0.5dp 语义细描边，醒目而不刺眼。
+ * 页面顶部告警提示条：淡透明底 + 语义细描边，醒目而不刺眼。
  */
 @Composable
 fun WarningBanner(
@@ -33,37 +31,19 @@ fun WarningBanner(
     tone: NoticeTone = NoticeTone.Warning,
     icon: ImageVector = Icons.Outlined.WarningAmber,
 ) {
-    val clean = LocalUiStyle.current.isClean
     val accent = when (tone) {
         NoticeTone.Warning -> MaterialTheme.colorScheme.error
         NoticeTone.Caution -> MaterialTheme.colorScheme.primary
     }
-    val container = if (clean) {
-        accent.copy(alpha = 0.08f)
-    } else {
-        when (tone) {
-            NoticeTone.Warning -> MaterialTheme.colorScheme.errorContainer
-            NoticeTone.Caution -> MaterialTheme.colorScheme.secondaryContainer
-        }
-    }
-    val content = if (clean) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        when (tone) {
-            NoticeTone.Warning -> MaterialTheme.colorScheme.onErrorContainer
-            NoticeTone.Caution -> MaterialTheme.colorScheme.onSecondaryContainer
-        }
-    }
-    val iconTint = if (clean) accent else content
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         shape = AppShapes.Card,
-        color = container,
-        contentColor = content,
-        border = if (clean) BorderStroke(Spacing.divider, accent.copy(alpha = 0.24f)) else null,
+        color = accent.copy(alpha = 0.08f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(Spacing.divider, accent.copy(alpha = 0.24f)),
     ) {
         Row(
             modifier = Modifier.padding(Spacing.md),
@@ -72,7 +52,7 @@ fun WarningBanner(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = accent,
                 modifier = Modifier.size(Sizes.IconRow),
             )
             Text(

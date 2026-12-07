@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,32 +20,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.CleanChipCorner
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -154,31 +144,6 @@ class MorphFlight {
     /** 同上，进度本身。**同样只在 layout / draw 期的 lambda 里调。** */
     fun progressNow(): Float = current?.anim?.value?.coerceIn(0f, 1f) ?: 0f
 
-    /**
-     * 整页形变里**页面**那一层的透明度。
-     *
-     * ⚠️ **进入与退回不对称，这是有意的，别「统一」成一条。**
-     * - 进入：`[0.2, 0.4]` 才淡入 —— 前 20% 窗口在长，页面还没出现
-     * - 退回：一直不透明到 `0.6`，`[0.6, 0.8]` 才淡出 —— **这样你才看得见它缩回那一行**；
-     *   对称的话进度才走到 0.2 页面就没了，后面那段收缩根本看不见
-     *
-     * 这一条出自参照实现 FlClash 的 `_fade`（`start = closing ? 0.6 : 0.2`）。
-     * 那一行的「替身」取它的补（`1 - 本值`），两者交叉淡入淡出。
-     */
-    fun pageAlphaNow(): Float {
-        val leg = current ?: return 1f
-        val p = leg.anim.value
-        return if (leg.leaving) {
-            ((p - 0.6f) / 0.2f).coerceIn(0f, 1f)
-        } else {
-            ((p - 0.2f) / 0.2f).coerceIn(0f, 1f)
-        }
-    }
-
-    /**
-     * [to] 传了就**当场定下落点**，不用等目的地上报 —— 整页容器形变
-     * （[MorphContent.Page]）的落点就是整屏，来源那边量得到。
-     */
     fun begin(key: String, content: MorphContent, from: Rect, to: Rect? = null) {
         // ⚠️ 同一个 key **不再先删旧的**：同一本作品可以在栈里出现两次（详情 → 推荐 →
         //    又点回同一本）。删掉下面那条，那一页的返回就再也没有腿了。
@@ -243,17 +208,9 @@ class MorphFlight {
         if (index >= 0) stack.removeAt(index)
     }
 
-    /**
-     * 这条腿走哪条 spec。两个维度：
-     *
-     * - [MorphContent.Page]（设置行 → 二级页）是**原地长大**，单独一档
-     * - 其余是跨大半屏的位移，**退场比进场快** —— 用户按了返回就想操作了，见 [Motion.exitMorph]
-     */
-    private fun Leg.spec(leaving: Boolean): SpringSpec<Float> = when {
-        content is MorphContent.Page -> Motion.sectionExpand
-        leaving -> Motion.exitMorph
-        else -> Motion.entryMorph
-    }
+    /** 退场比进场快，见 [Motion.exitMorph]。 */
+    private fun Leg.spec(leaving: Boolean): SpringSpec<Float> =
+        if (leaving) Motion.exitMorph else Motion.entryMorph
 
     /** 浮层把当前这条腿的动画跑到头。 */
     suspend fun runCurrentLeg() {
@@ -305,27 +262,7 @@ class MorphFlight {
 sealed interface MorphContent {
     data class Cover(val albumId: Long, val url: String?) : MorphContent
     data class Tag(val text: String) : MorphContent
-
-    /**
-     * **整页容器形变**：设置行 → 设置二级页。
-     *
-     * 这一档**浮层什么都不画** —— 飞的是页面自己（它把自己裁进一个逐帧长大的窗口里，
-     * 见 `Modifier.sectionMorph`）。这是参照实现 FlClash 的 `OpenContainer` 那一版的形态：
-     * 卡片被"撑大"成页面，而不是另画一个元素飞过去。
-     *
-     * 来源与落点的宽高比**完全不同**（一行很宽很扁、页面是竖的），所以这里也用不了
-     * [Cover] 那种等比缩放。
-     */
-    data class Page(
-        val title: String,
-        val subtitle: String?,
-        val valueText: String?,
-        val icon: ImageVector?,
-    ) : MorphContent
 }
-
-/** 设置二级页那条路的 key（参数是 `SettingsSection.id`）。 */
-fun sectionMorphKey(sectionId: String): String = "section:$sectionId"
 
 /**
  * 等落点上阤最多等多久（毫秒）。兜底用 —— 目的地没接上时也别把飞行卡死。
@@ -394,142 +331,8 @@ fun MorphFlightOverlay(flight: MorphFlight) {
     when (val content = flight.content ?: return) {
         is MorphContent.Cover -> CoverFlight(content, from, flight)
         is MorphContent.Tag -> TagFlight(content.text, from, flight)
-        is MorphContent.Page -> SectionGhost(content, from, flight)
     }
 }
-
-/**
- * 整页形变里**那一行的替身**：按窗口宽度放大着画，被窗口裁住。
- *
- * ## 为什么非要有个替身
- *
- * 那一行**自己不画底** —— 底与圆角是外层 `SettingsCard` 的 `Surface` 给的
- * （见 `SettingsRowShell` 的 KDoc）。所以没法直接把它缩放（缩了字不缩底）。
- * 只能照它的样子**再画一份**。
- *
- * 这也是参照实现 FlClash 的做法：它把 `closedBuilder` 那个 widget **再渲染一遍**
- * 放在窗口里（`_RenderContainerTransition` 的 `_Slot.closed`），并按
- * `scale = rect.width / closedRect.width` 放大 —— **放大的是来源，不是页面**。
- *
- * ⚠️ 它画在**浮层**里（页面之上），所以透明度取页面那条的**补** —— 两者交叉淡入淡出，
- * 页面不透明之后它不会还压在页面上。
- *
- * ⚠️ 裁剪必须在外层（`drawWithContent` 写在 `graphicsLayer` **之前**）：写在里面的话
- * 裁剪框会跟着一起被放大，等于没裁。
- */
-@Composable
-private fun SectionGhost(content: MorphContent.Page, from: Rect, flight: MorphFlight) {
-    val density = LocalDensity.current
-    val width = with(density) { from.width.toDp() }
-    val height = with(density) { from.height.toDp() }
-
-    Surface(
-        modifier = Modifier
-            .size(width = width, height = height)
-            .offset {
-                val r = flight.rectNow()
-                IntOffset(r.left.roundToInt(), r.top.roundToInt())
-            }
-            .drawWithContent {
-                val r = flight.rectNow()
-                val path = Path().apply {
-                    addRoundRect(RoundRect(left = 0f, top = 0f, right = r.width, bottom = r.height))
-                }
-                clipPath(path) { this@drawWithContent.drawContent() }
-            }
-            .graphicsLayer {
-                val r = flight.rectNow()
-                val s = r.width / from.width
-                scaleX = s
-                scaleY = s
-                // 绕左上角缩：绕中心的话它会从窗口里飘出去
-                transformOrigin = TransformOrigin(0f, 0f)
-                alpha = 1f - flight.pageAlphaNow()
-            },
-        // 底与圆角取分组卡那一档（那一行本身没有底，见上面的说明）。
-        // 中间行的内圆角是 4dp、这里统一 28dp —— 起手那两帧几乎看不出来。
-        shape = AppShapes.GroupCard,
-        color = MaterialTheme.colorScheme.cardContainer,
-    ) {
-        SettingsRow(
-            title = content.title,
-            subtitle = content.subtitle,
-            valueText = content.valueText,
-            icon = content.icon,
-            // ⚠️ 传空 lambda 而不是 null：这样才有那枚尖括号（真行上有），
-            //    代价是这 0.5 秒里它自己可点 —— 点了什么也不做，但会吃掉那一下。
-            onClick = {},
-        )
-    }
-}
-
-/**
- * 把整页裁进一个逐帧长大的窗口里 —— 设置行 → 设置二级页的「展开」。
- *
- * 用法是挂在**目的地页面自己**身上（`AppNav` 里那处），所以裁的是页面（含它的底），
- * 露出来的是下面没动过的 tab 层。
- *
- * ⚠️ **只在 `key` 命中的时候才裁**：这条路由还有别的入口（WebDAV 恢复页 / 选择备份目录
- * 是从 WebDAV 页进去的，没有来源行），那些情况下传进来的 `flight.key` 不是它，
- * 整个修饰符退化成什么都不做，页面照常出现。
- *
- * ⚠️ **不在这里做淡入** —— 那交给路由自己的 `fadeIn` / `fadeOut`（同一条弹簧），
- * 两处都做就会淡两遍。
- *
- * ⚠️ 窗口**不带圆角**（源那一行的圆角取决于它在分组卡里的位置：首尾 28dp、中间 4dp，
- * 这一层拿不到）。前段页面几乎全透明，看不出来；后段窗口已经很大，直角也不刺眼。
- */
-fun Modifier.sectionMorph(flight: MorphFlight, key: String, fill: Color): Modifier = this
-    // ⚠️⚠️ **这一层底是独立画在窗口上的，不在下面那个 alpha 里。**
-    //    页面的淡入淡出是加在**整层**上的 —— 连它自己的底一起淡。少了这一笔，
-    //    收回的后半段窗口里就是空的（页面透明、只剩左上角那点缩放中的东西），
-    //    下边缘收没收回根本看不出来，读起来是「上面有收回、下面没有」。
-    //    参照实现 FlClash 也是先 `canvas.drawRect(rect, color)` 铺一层底再画孩子。
-    .drawBehind {
-        // ⚠️ `settled` 也要早退 —— 理由见下面 `drawWithContent` 里那段（同一个判据）。
-        if (flight.key != key || flight.settled) return@drawBehind
-        val r = flight.rectNow()
-        drawRect(
-            color = fill,
-            topLeft = Offset(r.left, r.top),
-            size = Size(r.width, r.height),
-        )
-    }
-    .graphicsLayer {
-        // ⚠️ **这里只早退，不要「顺手」把属性归零。** 图层属性是持久的，提前返回等于保持
-        //    上一帧的值 —— 而这**正是这里要的**：收起跑完、腿被弹掉之后 `flight.key`
-        //    就成了 null，那一刻页面恰好停在「缩回那一行」的大小上，接着淡出正好收在那里。
-        //    归零会让它跳回全屏再消失。
-        if (flight.key != key) return@graphicsLayer
-        // ⚠️ **页面不位移、不缩放。** 参照实现 FlClash 里被放大的是**来源**（那一行），
-        //    页面只是被裁剪着露出来。
-        //    ⚠️ 这里曾经把整页 `translationX/Y` 平移到窗口位置 —— 读起来是「整页从行的
-        //    左上角飞进来」，而不是「那一行拉开露出这一页」。去掉平移之后，页面**原地不动**，
-        //    动的只有下面那个裁剪框。
-        alpha = flight.pageAlphaNow()
-    }
-    .drawWithContent {
-        // ⚠️⚠️ **落定之后不再裁。** 落定意味着窗口已经长到整屏，再裁等于没裁；而 `rectNow()`
-        //    给的是**进页面那一刻**量下的整屏矩形 —— 屏幕一转（横竖切换）它就过期了，
-        //    页面会被整块裁进**旧方向**的那块矩形里，表现是二级页只剩一角可见、其余露底色
-        //    （真机报障：横竖来回切，设置页的二级页整个「画面隔离」）。
-        //    ⚠️ `MorphFlightOverlay` 早就有这条 `settled` 早退（落定后不再画替身），
-        //    **这一处漏了同一条** —— 两处本来就是同一个判据，别只留一处。
-        if (flight.key != key || flight.settled) {
-            drawContent()
-            return@drawWithContent
-        }
-        // 裁剪框用**页面的绝对坐标**（`rectNow` 本来就是屏幕坐标，而页面铺满屏幕）。
-        // ⚠️ 这里必须是 `r.left/top` 而不是 `0f/0f` —— 配上「不平移」之后，窗口才是
-        //    真的长在那一行的位置上（向上、向下各拉开一段），而不是从左上角展开。
-        val r = flight.rectNow()
-        val path = Path().apply {
-            addRoundRect(
-                RoundRect(left = r.left, top = r.top, right = r.right, bottom = r.bottom),
-            )
-        }
-        clipPath(path) { this@drawWithContent.drawContent() }
-    }
 
 /** 封面：以**来源尺寸**画，再等比缩放平移过去（两边同是 3:4，不会变形）。 */
 @Composable
@@ -580,8 +383,7 @@ private fun CoverFlight(content: MorphContent.Cover, from: Rect, flight: MorphFl
 private fun TagFlight(text: String, from: Rect, flight: MorphFlight) {
     val density = LocalDensity.current
     val pillRadiusPx = from.height / 2f
-    val chipCornerDp = if (LocalUiStyle.current.isClean) CleanChipCorner else AppShapes.ChipCorner
-    val chipCornerPx = with(density) { chipCornerDp.toPx() }
+    val chipCornerPx = with(density) { AppShapes.ChipCorner.toPx() }
     val strokePx = with(density) { Sizes.Stroke.toPx() }
     // 主题色在组合期取一次就够 —— 它们不逐帧变
     val bodyColor = MaterialTheme.colorScheme.cardContainer

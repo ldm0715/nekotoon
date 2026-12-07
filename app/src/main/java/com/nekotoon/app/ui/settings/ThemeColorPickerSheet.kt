@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,9 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.PrimaryButton
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -99,21 +96,12 @@ fun ThemeColorPickerSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (LocalUiStyle.current.isClean) {
-                AppSlider(
-                    value = hsv[2],
-                    onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Slider(
-                    value = hsv[2],
-                    onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            AppSlider(
+                value = hsv[2],
+                onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(Spacing.md))
 
             Row(

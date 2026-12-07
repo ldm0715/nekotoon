@@ -87,8 +87,6 @@ import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.FloatingTopBarScaffold
-import com.nekotoon.app.ui.theme.LocalUiStyle
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.coverMorphKey
@@ -201,7 +199,6 @@ fun DetailScreen(
         notify("已复制「$label」")
     }
 
-    val clean = LocalUiStyle.current.isClean
     val topBarBlock: @Composable () -> Unit = {
         AppTopBar(
             onBack = onBack,
@@ -336,19 +333,12 @@ fun DetailScreen(
         }
     }
 
-    if (clean) {
-        FloatingTopBarScaffold(
-            topBarHeight = Sizes.TouchTarget + Spacing.md,
-            topBar = topBarBlock,
-            modifier = modifier,
-        ) {
-            bodyBlock(Modifier.fillMaxSize())
-        }
-    } else {
-        Column(modifier.fillMaxSize()) {
-            topBarBlock()
-            bodyBlock(Modifier.weight(1f))
-        }
+    FloatingTopBarScaffold(
+        topBarHeight = Sizes.TouchTarget + Spacing.md,
+        topBar = topBarBlock,
+        modifier = modifier,
+    ) {
+        bodyBlock(Modifier.fillMaxSize())
     }
 
     state.detail?.let { detail ->

@@ -42,7 +42,6 @@ import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.imagesSuppressed
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
-import com.nekotoon.app.ui.theme.decorationAccent
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -250,12 +249,12 @@ private fun OpenAllCell(
             Icon(
                 imageVector = Icons.Filled.GridView,
                 contentDescription = null,
-                tint = decorationAccent(),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = "查看全部",
                 style = MaterialTheme.typography.labelSmall,
-                color = decorationAccent(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = Spacing.xs),
             )

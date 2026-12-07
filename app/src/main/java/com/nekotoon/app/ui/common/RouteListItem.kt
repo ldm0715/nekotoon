@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,11 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 线路单选行：统一走 [SettingsRowShell] 与 [AppRadio]，与全 App 设置页保持同一排版与交互语言。
@@ -50,7 +47,6 @@ fun RouteListItem(
     testEnabled: Boolean = true,
     testing: Boolean = false,
 ) {
-    val clean = LocalUiStyle.current.isClean
     val accent = MaterialTheme.colorScheme.primary
 
     SettingsRowShell(
@@ -59,11 +55,7 @@ fun RouteListItem(
         hasSubtitle = !subtitle.isNullOrBlank(),
         modifier = modifier,
     ) {
-        if (clean) {
-            AppRadio(selected = selected)
-        } else {
-            RadioButton(selected = selected, onClick = null)
-        }
+        AppRadio(selected = selected)
         Spacer(Modifier.width(Spacing.md))
 
         Column(Modifier.weight(1f)) {

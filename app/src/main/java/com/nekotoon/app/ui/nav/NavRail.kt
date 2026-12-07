@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import com.kyant.backdrop.Backdrop
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -42,7 +41,6 @@ import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
-import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.roundToInt
 
 /**
@@ -141,14 +139,7 @@ internal fun NavRail(
                         .height(Sizes.NavRailItemHeight)
                         // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在圆角外面
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(
-                            if (LocalUiStyle.current.isClean) {
-                                // 同底栏：浅色下 `surfaceContainerHigh` 是白色，会和底融在一起。
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            },
-                        ),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 )
 
                 Column {
@@ -167,12 +158,10 @@ internal fun NavRail(
 
 @Composable
 private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
-    // 选中态**同时**靠颜色和字重表达 —— 与底部胶囊的 `TabItem` 同一个理由：
-    // 只靠色块时「选中了哪一个」要逐个数才看得出来，加一档字重代价为零。
-    val tint = when {
-        selected && LocalUiStyle.current.isClean -> MaterialTheme.colorScheme.primary
-        selected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(

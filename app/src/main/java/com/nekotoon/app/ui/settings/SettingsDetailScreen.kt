@@ -74,7 +74,6 @@ import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
-import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.AccountUser
 import com.nekotoon.app.ui.common.AccountLoginDialog
@@ -110,17 +109,11 @@ import com.nekotoon.app.ui.update.UpdateViewModel
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalThemeReveal
 import com.nekotoon.app.ui.theme.PaletteStyles
-import com.nekotoon.app.ui.theme.appColorScheme
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.forUiStyle
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.paletteStyleOf
-import com.nekotoon.app.ui.theme.rawColorSchemeFor
-import com.nekotoon.app.ui.theme.styleRoundedShape
 import com.nekotoon.app.ui.theme.themeRevealOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -487,7 +480,6 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val style = paletteStyleOf(styleName)
     val colorSpec by viewModel.themeColorSpec.collectAsStateWithLifecycle()
     val customSeeds by viewModel.customThemeSeeds.collectAsStateWithLifecycle()
-    val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
     val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
 
     val isMonet = source == ThemeSource.SYSTEM
@@ -503,29 +495,10 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         ThemeMode.DARK -> true
     }
 
-    val context = LocalContext.current
-    val materialScheme = remember(source, seedArgb, style, colorSpec, dark) {
-        appColorScheme(context, source, seedArgb, style, dark, colorSpec)
-    }
-    val cleanScheme = remember(materialScheme, dark) {
-        materialScheme.forUiStyle(UiStyle.CLEAN, dark)
-    }
-
     SettingsSubPageScaffold(
         title = SettingsSection.THEME.title,
         onBack = onBack,
     ) {
-            SettingsGroup {
-                ThemeCard(SettingsCardPosition.SINGLE) {
-                    StyleSelectorBlock(
-                        materialScheme = materialScheme,
-                        cleanScheme = cleanScheme,
-                        current = uiStyle,
-                        onSelect = viewModel::setUiStyle,
-                    )
-                }
-            }
-
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(
@@ -714,119 +687,6 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-    }
-}
-
-/** 界面风格：两块带手机缩略图的选项，选中项描边 + 右上角勾选。 */
-@Composable
-private fun StyleSelectorBlock(
-    materialScheme: ColorScheme,
-    cleanScheme: ColorScheme,
-    current: UiStyle,
-    onSelect: (UiStyle) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = "界面风格",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        RowSubtitle(text = "在 Material 3 与简洁风格之间切换", enabled = true)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            UiStyle.entries.forEach { style ->
-                StyleTile(
-                    style = style,
-                    scheme = if (style == UiStyle.CLEAN) cleanScheme else materialScheme,
-                    selected = style == current,
-                    onClick = { onSelect(style) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StyleTile(
-    style: UiStyle,
-    scheme: ColorScheme,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = styleRoundedShape(
-        topStart = Sizes.StyleTileRadius,
-        topEnd = Sizes.StyleTileRadius,
-        bottomEnd = Sizes.StyleTileRadius,
-        bottomStart = Sizes.StyleTileRadius,
-    )
-    Surface(
-        modifier = modifier
-            .clip(shape)
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = MaterialTheme.colorScheme.cardContainer,
-        border = BorderStroke(
-            if (selected) 2.dp else Sizes.Stroke,
-            if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            },
-        ),
-    ) {
-        Column(Modifier.padding(Spacing.sm)) {
-            Box {
-                StyleThumbnail(
-                    scheme = scheme,
-                    uiStyle = style,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(Sizes.StyleThumbAspect),
-                )
-                if (selected) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(Spacing.xs)
-                            .size(Sizes.BadgeGrid),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(Spacing.hairline),
-                        )
-                    }
-                }
-            }
-            Row(
-                // 标题（和「预览」小胶囊）在缩略图下方居中；说明文字仍左对齐。
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(
-                    Spacing.xs,
-                    Alignment.CenterHorizontally,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = style.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
     }
 }
 
