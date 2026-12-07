@@ -42,22 +42,20 @@ fun PageImage(
     modifier: Modifier = Modifier,
     /** 画面调节滤镜。调用方要 `remember` 住，见 `ImageAdjust.toColorFilter`。 */
     colorFilter: ColorFilter? = null,
+    /** AI 上色图等覆盖地址；非空时替换原图渲染。 */
+    overrideData: Any? = null,
 ) {
     ReaderPageImage(
         page = page,
         highSpeed = highSpeed,
         contentScale = ContentScale.Fit,
         colorFilter = colorFilter,
-        // 开占位与等待提示：图没到之前这一格显示页码（格子尺寸已由 ZoomablePage
-        // 预分配好），等超过 2 秒才额外叠转圈 + 文案。加了逐页退避之后，重试到顶
-        // 最长要 14 秒才轮到下面的 onExhausted，中途不给反馈用户只能盯着空白页。
-        // 见 ReaderPageImage 的说明。
+        overrideData = overrideData,
         waitHint = true,
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(
                 pageNumber = pageNumber,
-                // 本地副本不重试，所以「有本地副本」等价于「离线」
-                offline = page.isLocal,
+                offline = overrideData == null && page.isLocal,
                 onRetry = retry,
                 onReload = onReload,
             )

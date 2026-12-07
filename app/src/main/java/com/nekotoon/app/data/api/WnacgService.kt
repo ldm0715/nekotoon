@@ -10,9 +10,16 @@ import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.CommentsData
 import com.nekotoon.app.data.api.dto.HomeData
+import com.nekotoon.app.data.api.dto.McolorExchangeData
+import com.nekotoon.app.data.api.dto.McolorResultData
+import com.nekotoon.app.data.api.dto.McolorStatusData
+import com.nekotoon.app.data.api.dto.MtrStatusData
 import com.nekotoon.app.data.api.dto.PagesData
 import com.nekotoon.app.data.api.dto.SuggestData
+import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.http.Field
+import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -114,4 +121,45 @@ interface WnacgService {
     /** `act=comments&aid=&page=` */
     @GET
     suspend fun comments(@Url url: String): ApiEnvelope<CommentsData>
+
+    /** `act=mtr_status&aid=` — 查询 AI 翻译状态与额度。 */
+    @GET
+    suspend fun mtrStatus(@Url url: String): ApiEnvelope<MtrStatusData>
+
+    /** `POST act=mtr_request` — 发起 AI 翻译或众筹凑额度。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun mtrRequest(
+        @Url url: String,
+        @Field("aid") aid: String,
+        @Field("pool") pool: Int,
+    ): ApiEnvelope<MtrStatusData>
+
+    /** `act=mtr_result&aid=` — 拉取整本译文 JSON（HTTP 404 返回 null，顶层可能无信封）。 */
+    @GET
+    suspend fun mtrResult(@Url url: String): Response<ResponseBody>
+
+    /** `act=mcolor_status&aid=` — 查询 AI 上色状态、档位与额度。 */
+    @GET
+    suspend fun mcolorStatus(@Url url: String): ApiEnvelope<McolorStatusData>
+
+    /** `POST act=mcolor_request` — 发起 AI 上色或众筹；`style` 为空时不传。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun mcolorRequest(
+        @Url url: String,
+        @FieldMap fields: Map<String, String>,
+    ): ApiEnvelope<McolorStatusData>
+
+    /** `act=mcolor_result&aid=` — 拉取已完成页的上色图 URL 映射表。 */
+    @GET
+    suspend fun mcolorResult(@Url url: String): ApiEnvelope<McolorResultData>
+
+    /** `POST act=mcolor_exchange` — 用翻译月卡天数兑换上色额度。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun mcolorExchange(
+        @Url url: String,
+        @Field("days") days: Int,
+    ): ApiEnvelope<McolorExchangeData>
 }

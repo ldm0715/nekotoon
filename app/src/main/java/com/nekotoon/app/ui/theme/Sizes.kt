@@ -230,6 +230,12 @@ object Sizes {
     /** 16dp：亮度滑轨的圆钮直径。取 M3 `Slider` 的默认旋钮那一档。 */
     val BrightnessThumb = 16.dp
 
+    /** 8dp：阅读器 AI 翻译气泡的圆角半径（对齐官方 `MtrOverlay.box.borderRadius`）。 */
+    val MtrBubbleRadius = 8.dp
+
+    /** 7dp：阅读器 AI 入口图标右上角的状态圆点直径（对齐官方 7×7 徽标）。 */
+    val AiStatusDot = 7.dp
+
     /**
      * 详情页章节卡的宽度（封面 3:4，约 85dp 高）。一屏能露出四五张，
      * 整行比预览九宫格的一行还矮 —— 卡片只是选话的入口，不该和预览抢位置。

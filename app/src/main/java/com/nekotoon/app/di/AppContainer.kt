@@ -33,6 +33,7 @@ import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.WebdavStore
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountRepo
+import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
@@ -175,10 +176,16 @@ class AppContainer(
             ?: ApiSigner.newDeviceId().also { id -> runBlocking { settings.setApiDeviceId(id) } }
     }
 
+    private val pwaAuthRef = java.util.concurrent.atomic.AtomicReference("")
+
     val apiSigner = ApiSigner(client = authClient, deviceId = { apiDeviceId }, json = json)
 
     val apiClient: OkHttpClient =
-        HttpClients.api(dohDns, debugLogging = true, signing = ApiSigningInterceptor(apiSigner))
+        HttpClients.api(
+            dohDns,
+            debugLogging = true,
+            signing = ApiSigningInterceptor(apiSigner, pwaAuth = { pwaAuthRef.get() }),
+        )
 
     val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
 
@@ -311,7 +318,17 @@ class AppContainer(
      * 官方账号。**只服务于需要登录的能力**（AI 翻译 / AI 上色），
      * 本地书架（收藏 / 分组 / 进度）完全不动。
      */
-    val accountRepo = AccountRepo(service, lineManager, accountStore)
+    val accountRepo = AccountRepo(service, lineManager, accountStore, pwaAuthRef)
+
+    /** AI 翻译与 AI 上色数据仓库（接口、译文缓存、按需字体下载）。 */
+    val aiRepo = AiRepo(
+        appContext = appContext,
+        service = service,
+        lines = lineManager,
+        accountRepo = accountRepo,
+        downloadClient = downloadClient,
+        json = json,
+    )
 
     /** 书架数据库。升版本要写 `Migration`，**不要 `fallbackToDestructiveMigration()`**。 */
     private val database: LibraryDatabase = Room

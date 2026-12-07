@@ -218,6 +218,8 @@ fun ZoomablePage(
     zoomEnabled: Boolean = true,
     /** 长按这一页，见 [ZoomableBox]。 */
     onLongPress: ((Float) -> Unit)? = null,
+    aiState: ReaderAiState? = null,
+    totalPages: Int = 0,
 ) {
     val aspect = if (page.width > 0 && page.height > 0) {
         page.width.toFloat() / page.height.toFloat()
@@ -237,7 +239,14 @@ fun ZoomablePage(
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.aspectRatio(aspect)),
     ) {
-        PageSlot(page = page, highSpeed = highSpeed, onReload = onReload, colorFilter = colorFilter)
+        PageSlot(
+            page = page,
+            highSpeed = highSpeed,
+            onReload = onReload,
+            colorFilter = colorFilter,
+            aiState = aiState,
+            totalPages = totalPages,
+        )
     }
 }
 
@@ -274,6 +283,8 @@ fun ZoomableSpread(
      * （屏幕左右与 [rtl] 有关，见调用点）。
      */
     onLongPress: ((Float) -> Unit)? = null,
+    aiState: ReaderAiState? = null,
+    totalPages: Int = 0,
 ) {
     ZoomableBox(
         zoom = zoom,
@@ -298,6 +309,8 @@ fun ZoomableSpread(
                         highSpeed = highSpeed,
                         onReload = onReload,
                         colorFilter = colorFilter,
+                        aiState = aiState,
+                        totalPages = totalPages,
                         modifier = Modifier.weight(1f).fillMaxSize(),
                     )
                 }
@@ -307,10 +320,7 @@ fun ZoomableSpread(
 }
 
 /**
- * 一页的内容本身 —— 页码占位或真正的页图。
- *
- * 占位分支在这里而不是在 [ZoomableBox] 里：双页模式下**左右各判各的**，
- * 两半都走同一段逻辑，不需要在外面复制一遍。
+ * 一页的内容本身 —— 页码占位或真正的页图（可叠加 AI 上色图与 AI 翻译气泡层）。
  */
 @Composable
 private fun PageSlot(
@@ -318,6 +328,8 @@ private fun PageSlot(
     highSpeed: Boolean,
     onReload: () -> Unit,
     colorFilter: ColorFilter?,
+    aiState: ReaderAiState? = null,
+    totalPages: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     if (imagesSuppressed(LocalWorkMode.current)) {
@@ -329,14 +341,28 @@ private fun PageSlot(
             )
         }
     } else {
-        // 失败重试 + 等待提示都在里面；**不换图片域名**（域名由设置页决定）
-        PageImage(
-            page = page,
-            highSpeed = highSpeed,
-            onReload = onReload,
-            colorFilter = colorFilter,
-            modifier = modifier,
-        )
+        val colorUrl = aiState?.colorUrlFor(page)
+        val mtrPage = aiState?.mtrPageFor(page, totalPages)
+        Box(modifier = modifier.fillMaxSize()) {
+            PageImage(
+                page = page,
+                highSpeed = highSpeed,
+                onReload = onReload,
+                colorFilter = colorFilter,
+                overrideData = colorUrl,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (mtrPage != null && aiState != null) {
+                MtrOverlay(
+                    page = mtrPage,
+                    natW = page.width,
+                    natH = page.height,
+                    config = aiState.mtr.config,
+                    customTypeface = aiState.mtr.typeface,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
 }
 

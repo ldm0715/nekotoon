@@ -1,0 +1,132 @@
+package com.nekotoon.app.ui.reader
+
+import android.graphics.Typeface
+import com.nekotoon.app.data.api.dto.McolorStyleOption
+import com.nekotoon.app.data.api.dto.MtrPageData
+import com.nekotoon.app.data.api.dto.MtrResultData
+import com.nekotoon.app.data.prefs.McolorConfig
+import com.nekotoon.app.data.prefs.MtrConfig
+import com.nekotoon.app.data.repo.FontLoadState
+import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.data.repo.aiPageKey
+
+/** AI 翻译阅读器状态。 */
+data class MtrUiState(
+    val state: String = "loading",
+    val maint: Int = 0,
+    val ahead: Int = 0,
+    val eta: Int = 0,
+    val progress: String = "",
+    val msg: String = "",
+    val need: Int = 0,
+    val got: Int = 0,
+    val days: Int = 0,
+    val mine: Int = 0,
+    val quota: Int? = null,
+    val limit: Int? = null,
+    val refill: Int = 0,
+    val pages: Int = 0,
+    val vip: Int = 0,
+    val vipUntil: Long = 0L,
+    val busy: Boolean = false,
+    val actionError: String = "",
+    val config: MtrConfig = MtrConfig(),
+    val result: MtrResultData? = null,
+    val byPath: Map<String, MtrPageData> = emptyMap(),
+    val fontState: FontLoadState = FontLoadState.IDLE,
+    val typeface: Typeface? = null,
+) {
+    val isReady: Boolean get() = byPath.isNotEmpty() || (result?.pages?.isNotEmpty() == true)
+    val isWorking: Boolean get() = state == "queued" || state == "running"
+    val needPool: Boolean get() = state == "pool" || (quota != null && pages > 0 && quota < pages)
+}
+
+/** AI 上色阅读器状态。 */
+data class McolorUiState(
+    val state: String = "loading",
+    val donePages: Int = 0,
+    val coloredPages: Int = 0,
+    val skipPages: Int = 0,
+    val pages: Int = 0,
+    val needPages: Int = 0,
+    val ahead: Int = 0,
+    val eta: Int = 0,
+    val prio: Int = 0,
+    val progress: String = "",
+    val msg: String = "",
+    val maint: Int = 0,
+    val maintMsg: String = "",
+    val need: Int = 0,
+    val got: Int = 0,
+    val days: Int = 0,
+    val mine: Int = 0,
+    val hasPaid: Int = 0,
+    val style: String = "default",
+    val styles: List<McolorStyleOption> = emptyList(),
+    val resultVer: Int = 0,
+    // 额度字段（默认值对齐官方 applyQuota）
+    val free: Int = 0,
+    val paid: Int = 0,
+    val total: Int = 0,
+    val eligible: Int = 0,
+    val newAccountWait: Int = 0,
+    val dailyGift: Int = 2,
+    val vipActive: Int = 0,
+    val vipDays: Int = 0,
+    val vipUntil: Long = 0L,
+    val vipDayRate: Int = 10,
+    val paidExpire: Long = 0L,
+    val paidExpireDate: String = "",
+    val paidDaysLeft: Int = 0,
+    val exchangeValidDays: Int = 7,
+    val poolDays: Int = 3,
+    val busy: Boolean = false,
+    val exchanging: Boolean = false,
+    val actionError: String = "",
+    val config: McolorConfig = McolorConfig(),
+    /** 归一化 `pageKey` → 已补全绝对地址的上色图 URL。 */
+    val pagesMap: Map<String, String> = emptyMap(),
+) {
+    val hasColoredData: Boolean get() = coloredPages > 0 || pagesMap.isNotEmpty()
+    val effectiveNeedPages: Int get() = if (needPages > 0) needPages else pages
+    val needPool: Boolean get() = state == "pool" || total < effectiveNeedPages
+    val isWorking: Boolean get() = state == "queued" || state == "running"
+}
+
+/** 阅读器内 AI 翻译与 AI 上色的聚合状态，单独作为一条 `StateFlow` 避免牵连无关重组。 */
+data class ReaderAiState(
+    val hasMtr: Boolean = false,
+    val hasMcolor: Boolean = false,
+    val loggedIn: Boolean = false,
+    val mtr: MtrUiState = MtrUiState(),
+    val mcolor: McolorUiState = McolorUiState(),
+) {
+    val visible: Boolean get() = hasMtr || hasMcolor
+    val mtrActive: Boolean get() = hasMtr && mtr.isReady && mtr.config.on
+    val colorActive: Boolean get() = hasMcolor && mcolor.hasColoredData && mcolor.config.on
+    val anyWorking: Boolean get() = (hasMtr && mtr.isWorking) || (hasMcolor && mcolor.isWorking)
+    val anyReadyInactive: Boolean
+        get() = !anyWorking && (
+            (hasMtr && mtr.state == "done" && !mtr.config.on) ||
+                (hasMcolor && mcolor.hasColoredData && !mcolor.config.on)
+            )
+
+    /** 查某一页的译文数据（先按归一化路径，离线/路径不匹配时若总页数一致则按页序号兜底）。 */
+    fun mtrPageFor(page: ReaderPage, totalPages: Int): MtrPageData? {
+        if (!mtrActive) return null
+        val key = aiPageKey(page.url)
+        if (key.isNotEmpty()) {
+            mtr.byPath[key]?.let { return it }
+        }
+        val list = mtr.result?.pages ?: return null
+        return if (totalPages == list.size) list.getOrNull(page.index) else null
+    }
+
+    /** 查某一页的上色图 URL；原彩/纯字页无映射或 URL 为空时返回 `null` 回落原图。 */
+    fun colorUrlFor(page: ReaderPage): String? {
+        if (!colorActive) return null
+        val key = aiPageKey(page.url)
+        if (key.isEmpty()) return null
+        return mcolor.pagesMap[key]?.takeIf { it.isNotBlank() }
+    }
+}

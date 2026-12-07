@@ -96,6 +96,12 @@ data class AlbumDetail(
     val chapters_total: Int = 0,
     /** 这一本是某个合集的一话时才有（请求带 `sid` 时返回） */
     val series: SeriesRef? = null,
+    /** 是否支持 AI 翻译入口（官方 detail `mtr` 字段）。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val mtr: Boolean = false,
+    /** 是否支持 AI 上色入口（官方 detail `mcolor` 字段）。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val mcolor: Boolean = false,
     /** 已有 AI 翻译成品。 */
     @Serializable(with = FlexibleBooleanSerializer::class)
     val has_mtr: Boolean = false,

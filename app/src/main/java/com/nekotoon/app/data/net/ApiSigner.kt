@@ -134,8 +134,11 @@ class ApiSigner(
     }
 }
 
-/** 给 `ctl=api` 请求加签名头；图片等其余请求原样放行。 */
-class ApiSigningInterceptor(private val signer: ApiSigner) : Interceptor {
+/** 给 `ctl=api` 请求加签名头与登录态头（`X-Pwa-Auth`）；图片等其余请求原样放行。 */
+class ApiSigningInterceptor(
+    private val signer: ApiSigner,
+    private val pwaAuth: () -> String = { "" },
+) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -144,9 +147,11 @@ class ApiSigningInterceptor(private val signer: ApiSigner) : Interceptor {
         val act = url.queryParameter("act") ?: return chain.proceed(request)
 
         val headers = signer.headersFor(url, act)
-        if (headers.isEmpty()) return chain.proceed(request)
+        val auth = pwaAuth()
+        if (headers.isEmpty() && auth.isBlank()) return chain.proceed(request)
         return chain.proceed(
             request.newBuilder().apply {
+                if (auth.isNotBlank()) header("X-Pwa-Auth", auth)
                 headers.forEach { (name, value) -> header(name, value) }
             }.build()
         )

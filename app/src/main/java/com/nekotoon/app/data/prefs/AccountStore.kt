@@ -35,6 +35,7 @@ class AccountStore(private val context: Context) {
     private object Keys {
         val ACCOUNT = stringPreferencesKey("account")
         val PASSWORD = stringPreferencesKey("password")
+        val PWA_AUTH = stringPreferencesKey("pwa_auth")
     }
 
     /**
@@ -49,13 +50,23 @@ class AccountStore(private val context: Context) {
         if (account.isBlank() || password.isBlank()) null else AccountCredential(account, password)
     }
 
-    suspend fun save(account: String, password: String) = context.accountDataStore.edit {
-        it[Keys.ACCOUNT] = account
-        it[Keys.PASSWORD] = password
+    /** 登录返回的 `pwa_auth` 令牌（无则空串）。 */
+    val pwaAuth: Flow<String> = context.accountDataStore.data.map { it[Keys.PWA_AUTH].orEmpty() }
+
+    suspend fun save(account: String, password: String, pwaAuth: String = "") =
+        context.accountDataStore.edit {
+            it[Keys.ACCOUNT] = account
+            it[Keys.PASSWORD] = password
+            if (pwaAuth.isNotBlank()) it[Keys.PWA_AUTH] = pwaAuth
+        }
+
+    suspend fun savePwaAuth(pwaAuth: String) = context.accountDataStore.edit {
+        if (pwaAuth.isBlank()) it.remove(Keys.PWA_AUTH) else it[Keys.PWA_AUTH] = pwaAuth
     }
 
     suspend fun clear() = context.accountDataStore.edit {
         it.remove(Keys.ACCOUNT)
         it.remove(Keys.PASSWORD)
+        it.remove(Keys.PWA_AUTH)
     }
 }

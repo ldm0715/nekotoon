@@ -298,6 +298,8 @@ class SettingsStore(
         val READER_AUTO_SPEED = stringPreferencesKey("reader_auto_speed")
         val START_TAB = stringPreferencesKey("start_tab")
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
+        val MTR_CONFIG = stringPreferencesKey("mtr_cfg")
+        val MCOLOR_CONFIG = booleanPreferencesKey("mcolor_cfg_on")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val THEME_SOURCE = stringPreferencesKey("theme_source")
@@ -439,6 +441,33 @@ class SettingsStore(
                 ?.let { raw -> runCatching { json.decodeFromString<ImageAdjust>(raw) }.getOrNull() }
                 ?: ImageAdjust()
         }
+
+    /** AI 翻译配置（对齐官方 `mtr_cfg`）。解码失败回落默认配置。 */
+    val mtrConfig: Flow<MtrConfig> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.MTR_CONFIG]
+                ?.let { raw -> runCatching { json.decodeFromString<MtrConfig>(raw).clamped() }.getOrNull() }
+                ?: MtrConfig()
+        }
+
+    suspend fun setMtrConfig(config: MtrConfig) = edit { prefs ->
+        val clean = config.clamped()
+        if (clean.isDefault) {
+            prefs.remove(Keys.MTR_CONFIG)
+        } else {
+            prefs[Keys.MTR_CONFIG] = json.encodeToString(clean)
+        }
+    }
+
+    /** AI 上色开关（对齐官方 `mcolor_cfg`，仅落盘开关，默认关）。 */
+    val mcolorConfig: Flow<McolorConfig> =
+        context.dataStore.data.map { prefs ->
+            McolorConfig(on = prefs[Keys.MCOLOR_CONFIG] ?: false)
+        }
+
+    suspend fun setMcolorOn(enabled: Boolean) = edit { prefs ->
+        if (!enabled) prefs.remove(Keys.MCOLOR_CONFIG) else prefs[Keys.MCOLOR_CONFIG] = true
+    }
 
     /** 配色模式，默认跟随系统。 */
     val themeMode: Flow<ThemeMode> =

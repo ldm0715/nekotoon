@@ -1,0 +1,216 @@
+package com.nekotoon.app.data.repo
+
+import android.content.Context
+import android.util.Log
+import com.nekotoon.app.data.api.ApiException
+import com.nekotoon.app.data.api.WnacgService
+import com.nekotoon.app.data.api.apiUrl
+import com.nekotoon.app.data.api.dto.ApiEnvelope
+import com.nekotoon.app.data.api.dto.McolorExchangeData
+import com.nekotoon.app.data.api.dto.McolorResultData
+import com.nekotoon.app.data.api.dto.McolorStatusData
+import com.nekotoon.app.data.api.dto.MtrResultData
+import com.nekotoon.app.data.api.dto.MtrStatusData
+import com.nekotoon.app.data.api.unwrap
+import com.nekotoon.app.data.net.LineManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+
+/** 字体下载状态。 */
+enum class FontLoadState { IDLE, LOADING, READY, FAILED }
+
+/**
+ * AI 翻译与 AI 上色数据仓库：接口调用、译文 JSON 本地缓存、按需字体缓存。
+ *
+ * 遇 `code == 401` 且本地存有凭据时自动静默重登一次（对齐官方 `tryReloginOnce`）。
+ */
+class AiRepo(
+    private val appContext: Context,
+    private val service: WnacgService,
+    private val lines: LineManager,
+    private val accountRepo: AccountRepo,
+    private val downloadClient: OkHttpClient,
+    private val json: Json,
+) {
+    private val mtrCacheDir: File get() = File(appContext.filesDir, MTR_CACHE_DIR)
+    private val mtrFontsDir: File get() = File(appContext.filesDir, MTR_FONTS_DIR)
+
+    // ---------- AI 翻译接口 ----------
+
+    suspend fun mtrStatus(aid: Long): MtrStatusData = withAuthRetry {
+        lines.withLine { base ->
+            service.mtrStatus(apiUrl(base, "mtr_status", mapOf("aid" to aid.toString()))).unwrap()
+        }
+    }
+
+    /** 提交翻译 / 众筹；返回原始信封以便展示服务端文案（`code != 0` 不抛异常）。 */
+    suspend fun mtrRequest(aid: Long, pool: Int): ApiEnvelope<MtrStatusData> = withAuthRetryEnvelope {
+        lines.withLine { base ->
+            service.mtrRequest(apiUrl(base, "mtr_request"), aid.toString(), pool)
+        }
+    }
+
+    /** 拉取整本译文 JSON。HTTP 404 返回 `null`（对齐官方 `rMtrResult`）。 */
+    suspend fun mtrResult(aid: Long): MtrResultData? = withAuthRetry {
+        lines.withLine { base ->
+            val resp = service.mtrResult(apiUrl(base, "mtr_result", mapOf("aid" to aid.toString())))
+            if (resp.code() == 404) return@withLine null
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code()}")
+            val raw = resp.body()?.string() ?: throw IOException("空响应")
+            parseMtrResultJson(raw, json)
+        }
+    }
+
+    // ---------- AI 上色接口 ----------
+
+    suspend fun mcolorStatus(aid: Long): McolorStatusData = withAuthRetry {
+        lines.withLine { base ->
+            service.mcolorStatus(apiUrl(base, "mcolor_status", mapOf("aid" to aid.toString()))).unwrap()
+        }
+    }
+
+    /** 提交上色 / 众筹；返回原始信封。 */
+    suspend fun mcolorRequest(
+        aid: Long,
+        pool: Int,
+        contrib: Int = 0,
+        style: String = "",
+    ): ApiEnvelope<McolorStatusData> = withAuthRetryEnvelope {
+        lines.withLine { base ->
+            service.mcolorRequest(
+                apiUrl(base, "mcolor_request"),
+                mcolorRequestFields(aid, pool, contrib, style),
+            )
+        }
+    }
+
+    /** 拉取已完成页的上色图 URL 映射表，同时补全相对地址。 */
+    suspend fun mcolorResult(aid: Long): McolorResultData = withAuthRetry {
+        lines.withLine { base ->
+            val data = service.mcolorResult(
+                apiUrl(base, "mcolor_result", mapOf("aid" to aid.toString())),
+            ).unwrap()
+            val resolved = data.pages.mapValues { (_, entry) ->
+                entry.copy(url = resolveAiColorUrl(base, entry.url))
+            }
+            data.copy(pages = resolved)
+        }
+    }
+
+    /** 用翻译月卡天数兑换上色额度。 */
+    suspend fun mcolorExchange(days: Int): ApiEnvelope<McolorExchangeData> = withAuthRetryEnvelope {
+        lines.withLine { base ->
+            service.mcolorExchange(apiUrl(base, "mcolor_exchange"), days)
+        }
+    }
+
+    // ---------- 译文 JSON 本地缓存（对齐官方 mtr-cache/{aid}.json） ----------
+
+    suspend fun readMtrCache(aid: Long): MtrResultData? = withContext(Dispatchers.IO) {
+        val file = File(mtrCacheDir, "$aid.json")
+        if (!file.isFile) return@withContext null
+        runCatching {
+            val parsed = json.decodeFromString<MtrResultData>(file.readText())
+            parsed.takeIf { it.pages.isNotEmpty() }
+        }.onFailure {
+            Log.w(TAG, "读取译文缓存失败 aid=$aid: ${it.message}")
+        }.getOrNull()
+    }
+
+    suspend fun saveMtrCache(aid: Long, data: MtrResultData) = withContext(Dispatchers.IO) {
+        if (aid <= 0L || data.pages.isEmpty()) return@withContext
+        runCatching {
+            mtrCacheDir.mkdirs()
+            val target = File(mtrCacheDir, "$aid.json")
+            val tmp = File(mtrCacheDir, "$aid.json.tmp")
+            tmp.writeText(json.encodeToString(MtrResultData.serializer(), data))
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }.onFailure {
+            Log.w(TAG, "写入译文缓存失败 aid=$aid: ${it.message}")
+        }
+    }
+
+    // ---------- 字体按需下载缓存（对齐官方 mtr-fonts/{key}.v1.ttf） ----------
+
+    /** 返回已缓存的字体文件；未下载返回 `null`。 */
+    fun cachedFontFile(fontKey: String): File? {
+        if (fontKey.isBlank()) return null
+        val file = File(mtrFontsDir, "$fontKey.$FONT_VER.ttf")
+        return file.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /** 确保字体就位；已存在直接返回，否则按官方路径原子下载。 */
+    suspend fun ensureFont(fontKey: String): File? = withContext(Dispatchers.IO) {
+        if (fontKey.isBlank()) return@withContext null
+        cachedFontFile(fontKey)?.let { return@withContext it }
+
+        val base = lines.withLine { it }.trimEnd('/')
+        val url = "$base/themes/weitu/mtr-fonts/$fontKey.$FONT_VER.ttf"
+        mtrFontsDir.mkdirs()
+        val target = File(mtrFontsDir, "$fontKey.$FONT_VER.ttf")
+        val part = File(mtrFontsDir, "$fontKey.$FONT_VER.ttf.part")
+        try {
+            val req = Request.Builder().url(url).get().build()
+            downloadClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                val body = resp.body
+                part.outputStream().use { out -> body.byteStream().copyTo(out) }
+            }
+            if (part.length() <= 0L) {
+                part.delete()
+                return@withContext null
+            }
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+            target
+        } catch (e: CancellationException) {
+            part.delete()
+            throw e
+        } catch (e: Exception) {
+            part.delete()
+            Log.w(TAG, "下载译文字体失败 key=$fontKey: ${e.message}")
+            null
+        }
+    }
+
+    // ---------- 401 静默重登重试 ----------
+
+    private suspend fun <T> withAuthRetry(block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (e: ApiException) {
+            if (e.code == UNAUTHORIZED && accountRepo.reloginOnce()) block() else throw e
+        }
+    }
+
+    private suspend fun <T> withAuthRetryEnvelope(block: suspend () -> ApiEnvelope<T>): ApiEnvelope<T> {
+        val first = block()
+        if (first.code == UNAUTHORIZED && accountRepo.reloginOnce()) return block()
+        return first
+    }
+
+    companion object {
+        private const val TAG = "AiRepo"
+        private const val UNAUTHORIZED = 401
+        private const val MTR_CACHE_DIR = "mtr-cache"
+        private const val MTR_FONTS_DIR = "mtr-fonts"
+        private const val FONT_VER = "v1"
+
+        val FONT_SIZE_HINT: Map<String, String> = mapOf(
+            "serif-tc" to "7.2MB",
+            "serif-sc" to "3.5MB",
+            "round" to "3.8MB",
+        )
+    }
+}

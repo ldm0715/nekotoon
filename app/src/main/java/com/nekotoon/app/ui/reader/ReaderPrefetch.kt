@@ -88,43 +88,34 @@ internal fun rememberPageWidthPx(pagesPerScreen: Int = 1): Int =
 fun rememberPrefetcher(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
-    /**
-     * 一屏几页。**对开时每页只有半宽**，解码尺寸必须跟着减半 —— 否则预热出来的条目与
-     * 显示时的尺寸对不上，而 Coil 的内存缓存按 `(data, size, extras)` 找，等于一页都没预热到。
-     */
     pagesPerScreen: Int = 1,
+    aiState: ReaderAiState? = null,
 ): (Int) -> Unit {
     val workMode = LocalWorkMode.current
     val context = LocalPlatformContext.current
     val imageLoader = context.imageLoader
 
-    // ⚠️ 必须在组合期取，不能放进滚动回调里现算 —— 那样每次滚动都要过一遍 density。
     val pageWidthPx = rememberPageWidthPx(pagesPerScreen)
+    val colorActive = aiState?.colorActive == true
+    val colorPagesMap = if (colorActive) aiState?.mcolor?.pagesMap else null
 
-    // 返回的 lambda 以 pages / highSpeed / workMode 这几个值为键 `remember`，所以换书 /
-    // 换画质 / 换工作模式时，**已预热集合与 lambda 一起作废**，调用方的
-    // `LaunchedEffect(prefetch)` 也随之重启。两者必须同生共死，否则会出现
-    // 「换画质之后同一页再也不预热」。
-    return remember(pages, highSpeed, workMode, pageWidthPx) {
-        // snapshotFlow 在滚动中连续发值，没有它同一页会被反复 enqueue
+    return remember(pages, highSpeed, workMode, pageWidthPx, colorActive, colorPagesMap) {
         val prefetched = mutableSetOf<Int>()
 
         val prefetch: (Int) -> Unit = prefetch@{ center ->
             if (imagesSuppressed(workMode)) return@prefetch
             val first = (center - PREFETCH_BEHIND).coerceAtLeast(0)
             val last = (center + PREFETCH_AHEAD).coerceAtMost(pages.lastIndex)
-            // center 可能是尾页那一项（页码 ≥ pages.size），夹完之后上界可能压到下界底下。
-            // 实测算下来最多差 2，所以这里只是保险，不是主要的正确性来源。
             if (first > last) return@prefetch
             for (index in first..last) {
                 if (index in prefetched) continue
                 val page = pages[index]
                 prefetched += index
-                // 本地页解码是瞬时磁盘读，预热只会白占一份内存缓存
-                if (page.isLocal) continue
+                val colorUrl = if (colorActive) aiState?.colorUrlFor(page) else null
+                if (colorUrl == null && page.isLocal) continue
                 val request = buildWorkSafeRequest(
                     context = context,
-                    data = page.dataFor(highSpeed),
+                    data = colorUrl ?: page.dataFor(highSpeed),
                     mode = workMode,
                     size = Size(pageWidthPx, prefetchHeightPx(page, pageWidthPx)),
                 ) ?: continue

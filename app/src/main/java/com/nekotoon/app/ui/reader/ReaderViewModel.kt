@@ -8,16 +8,22 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
+import com.nekotoon.app.data.prefs.MtrBg
+import com.nekotoon.app.data.prefs.MtrFont
+import com.nekotoon.app.data.prefs.MtrLang
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.AccountRepo
+import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.FavoriteGroupItem
@@ -208,6 +214,8 @@ data class ReaderUiState(
 class ReaderViewModel(
     private val repo: ReaderRepo,
     private val detailRepo: DetailRepo,
+    private val aiRepo: AiRepo,
+    private val accountRepo: AccountRepo,
     private val library: LibraryRepo,
     private val downloads: DownloadRepo,
     /** 「长按页图 → 保存这一张到相册」，见 [savePageToGallery]。 */
@@ -220,15 +228,18 @@ class ReaderViewModel(
     private val aid: Long,
     /** 所属合集（打开的是合集的某一话时才有）。收藏 / 浏览记录记在它上面。 */
     private val sid: Long? = null,
-    /**
-     * 目标页下标（从 0 起）。从详情页预览缩略图点进来时带 ——
-     * 那时用户要看的就是这一页，不该被阅读进度拽回上次的位置。
-     *
-     * **只用一次**：见 [load] 里消费它的地方。之后「重新加载整本」应当停在
-     * 当前位置，而不是又跳回起始页。
-     */
     startPage: Int? = null,
 ) : ViewModel() {
+
+    private val aiController = ReaderAiController(
+        aid = aid,
+        aiRepo = aiRepo,
+        settings = settings,
+        accountRepo = accountRepo,
+        scope = viewModelScope,
+    )
+    val aiState: StateFlow<ReaderAiState> = aiController.state
+    val aiNotice: SharedFlow<String> = aiController.notice
 
     /** 收藏开关作用的对象：合集的一话收藏的是整个合集。 */
     private val favoriteAid: Long = sid ?: aid
@@ -337,8 +348,9 @@ class ReaderViewModel(
                 _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(GroupFilter.In(g.id), g.name) }) }
             }
         }
+        aiController.start()
+        viewModelScope.launch { loadRemoteDetail() }
         if (sid != null) {
-            viewModelScope.launch { loadSeriesNav(sid) }
             viewModelScope.launch {
                 downloads.observeSeries(sid).collect { rows ->
                     _state.update { it.copy(seriesDownloads = rows) }
@@ -575,15 +587,17 @@ class ReaderViewModel(
     }
 
     /**
-     * 这一话在合集里的位置。先问 `detail&sid=`（它给相邻两话），拿不到就从已缓存的各话里推 ——
-     * 离线读缓存时也能上一话 / 下一话。
+     * 并行拉一次 `act=detail`：一份响应同时喂给 AI 入口（`mtr`/`mcolor`）与合集相邻话导航，
+     * 避免重复请求；离线或失败时静默降级（本地译文缓存与本地章节照常可用）。
      */
-    private suspend fun loadSeriesNav(sid: Long) {
-        val remote = runCatching { detailRepo.detail(aid, sid) }.getOrNull()
+    private suspend fun loadRemoteDetail() {
+        val remote: AlbumDetail? = runCatching { detailRepo.detail(aid, sid) }.getOrNull()
+        if (remote != null) aiController.onDetailLoaded(remote)
+        val seriesId = sid ?: return
         val ref = remote?.series
         val nav = if (ref != null && (ref.prev_aid > 0 || ref.next_aid > 0 || ref.idx > 0)) {
             SeriesNav(
-                sid = sid,
+                sid = seriesId,
                 idx = ref.idx,
                 total = ref.total,
                 title = remote.title,
@@ -591,12 +605,28 @@ class ReaderViewModel(
                 nextAid = ref.next_aid.takeIf { it > 0 },
             )
         } else {
-            val cached = runCatching { downloads.seriesOnce(sid) }.getOrDefault(emptyList())
+            val cached = runCatching { downloads.seriesOnce(seriesId) }.getOrDefault(emptyList())
                 .map { ChapterBrief(id = it.aid, title = it.title, idx = it.chapterIdx, pages = it.pageCount) }
-            seriesNavOf(sid, cached, aid)
+            seriesNavOf(seriesId, cached, aid)
         }
         if (nav != null) _state.update { it.copy(series = nav) }
     }
+
+    // ---------- AI 翻译 / AI 上色操作代理 ----------
+
+    fun setMtrOn(on: Boolean) = aiController.setMtrOn(on)
+    fun setMtrLang(lang: MtrLang) = aiController.setMtrLang(lang)
+    fun setMtrFont(font: MtrFont) = aiController.setMtrFont(font)
+    fun setMtrBg(bg: MtrBg) = aiController.setMtrBg(bg)
+    fun stepMtrScaleDown() = aiController.stepMtrScaleDown()
+    fun resetMtrScale() = aiController.resetMtrScale()
+    fun stepMtrScaleUp() = aiController.stepMtrScaleUp()
+    fun retryMtrFont() = aiController.retryFontDownload()
+    fun requestMtr() = aiController.requestMtr()
+    fun setMcolorOn(on: Boolean) = aiController.setMcolorOn(on)
+    fun setMcolorStyle(style: String) = aiController.setMcolorStyle(style)
+    fun requestMcolor() = aiController.requestMcolor()
+    fun exchangeMcolor(days: Int) = aiController.exchangeMcolor(days)
 
     /** 目录弹层打开时调。网络不可用时回落到本地已缓存章节列表，离线仍可切话。 */
     fun loadChapters() {
@@ -810,10 +840,11 @@ class ReaderViewModel(
      * ⚠️ 工作场合模式的门禁在 [GalleryRepo] 里判 —— 那里是**唯一**的导出入口。
      */
     fun savePageToGallery(index: Int) {
-        val page = _state.value.pages.getOrNull(index) ?: return
+        val rawPage = _state.value.pages.getOrNull(index) ?: return
+        val colorUrl = aiState.value.colorUrlFor(rawPage)
+        val page = if (colorUrl != null) rawPage.copy(url = colorUrl, localModel = null) else rawPage
         val title = _state.value.album?.title.orEmpty()
         appScope.launch {
-            // 现读一次模式，而不是用进门时的快照：用户可能在阅读途中切了显示级别
             val mode = runCatching { settings.workMode.first() }.getOrDefault(WorkMode.OFF)
             _export.emit(gallery.save(page, title, aid, mode))
         }
@@ -830,6 +861,8 @@ class ReaderViewModel(
                 ReaderViewModel(
                     repo = container.readerRepo,
                     detailRepo = container.detailRepo,
+                    aiRepo = container.aiRepo,
+                    accountRepo = container.accountRepo,
                     library = container.libraryRepo,
                     downloads = container.downloadRepo,
                     gallery = container.galleryRepo,

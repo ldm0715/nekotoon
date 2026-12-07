@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.reader
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Pause
@@ -42,10 +45,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.ui.common.AiColorIcon
+import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalSpeedColors
 import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -135,6 +141,8 @@ private const val SEEK_SETTLE_MS = 120L
 fun ReaderTopBar(
     /** 合集才有：打开章节目录 */
     onOpenToc: (() -> Unit)?,
+    aiState: ReaderAiState,
+    onOpenAi: () -> Unit,
     favorite: Boolean,
     download: DownloadEntity?,
     pageCount: Int,
@@ -195,6 +203,9 @@ fun ReaderTopBar(
                 Icon(SeriesIcon, contentDescription = "章节目录", tint = readerChromeTint())
             }
         }
+        if (aiState.visible) {
+            AiTopBarButton(aiState = aiState, onClick = onOpenAi)
+        }
         AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
         FavoriteToggle(
             favorite = favorite,
@@ -221,6 +232,45 @@ fun ReaderTopBar(
  * ⚠️ 不用 `IconButtonSurface` —— 那种是「一枚图标坐在自己的底上」（工具栏 / 浮起舱）。
  * 顶栏这一条**本身就是**浮起面，再放一枚带底的键就是一层底套一层底。
  */
+@Composable
+private fun AiTopBarButton(aiState: ReaderAiState, onClick: () -> Unit) {
+    val active = aiState.mtrActive || aiState.colorActive
+    val icon = if (aiState.hasMtr && !(aiState.colorActive && !aiState.mtrActive)) {
+        AiTranslateIcon
+    } else {
+        AiColorIcon
+    }
+    val label = when {
+        aiState.hasMtr && aiState.hasMcolor -> "AI 翻译与上色"
+        aiState.hasMcolor -> "AI 上色"
+        else -> "AI 翻译"
+    }
+    val dotColor = when {
+        aiState.anyWorking -> LocalSpeedColors.current.medium
+        aiState.anyReadyInactive -> MaterialTheme.colorScheme.primary
+        else -> null
+    }
+    IconButton(onClick = onClick) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) MaterialTheme.colorScheme.primary else readerChromeTint(muted = true),
+            )
+            if (dotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = Spacing.xs, y = -Spacing.xs)
+                        .size(Sizes.AiStatusDot)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun AutoScrollToggle(active: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {

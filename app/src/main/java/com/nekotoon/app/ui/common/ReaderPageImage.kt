@@ -112,58 +112,33 @@ fun ReaderPageImage(
     contentScale: ContentScale = ContentScale.Fit,
     waitHint: Boolean = false,
     colorFilter: ColorFilter? = null,
+    /** 可选覆盖数据源（如 AI 上色图 URL）。非空时取代原图，仍走 `workSafeImageModel`。 */
+    overrideData: Any? = null,
 ) {
-    // 换了页或换了画质就从头试。调用方重新拉页列表时通常会整块离开组合，
-    // 所以这里不需要额外的 generation 计数。
-    var attempt by remember(page.index, highSpeed) { mutableIntStateOf(0) }
+    val effectiveData: Any = overrideData ?: page.dataFor(highSpeed)
+    val isLocalModel = overrideData == null && page.isLocal
 
-    // 退避等待期间不再排程。`AsyncImage` 对同一次失败可能连报多次 `onError`，
-    // 不挡一下会叠出一串并行的等待协程。
-    var backingOff by remember(page.index, highSpeed) { mutableStateOf(false) }
+    // 换了页、画质或原图/上色图时重置重试与加载状态。
+    var attempt by remember(page.index, effectiveData) { mutableIntStateOf(0) }
+    var backingOff by remember(page.index, effectiveData) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var loaded by remember(page.index, effectiveData) { mutableStateOf(false) }
+    var started by remember(page.index, effectiveData) { mutableStateOf(false) }
+    var waitedSeconds by remember(page.index, effectiveData) { mutableIntStateOf(0) }
 
-    // 已经拿到图了。拿到之前那块区域显示页码占位（见下面的渲染段）。
-    var loaded by remember(page.index, highSpeed) { mutableStateOf(false) }
-
-    /**
-     * 请求**已经发出去**了。
-     *
-     * 只用来决定「要不要开始计时」—— 页码占位是**无条件**显示的，不看这个。
-     */
-    var started by remember(page.index, highSpeed) { mutableStateOf(false) }
-
-    /**
-     * 已等待秒数。**按页累计，不随 attempt 归零** —— 官方那句「已等待 {s} 秒」
-     * 说的是这一页总共等了多久，不是某一次重试等了多久。
-     */
-    var waitedSeconds by remember(page.index, highSpeed) { mutableIntStateOf(0) }
-
-    // 动图才拿得到的 `Animatable`（静态图是 null）。非 null 时由下面那段接管播放/暂停。
     val context = LocalPlatformContext.current
-    var animated by remember(page.index, highSpeed, LocalWorkMode.current) {
+    var animated by remember(page.index, effectiveData, LocalWorkMode.current) {
         mutableStateOf<Animatable?>(null)
     }
 
-    // 当前这一页该不该动。见 [LocalPlayingPages] 的说明。
     val playing = LocalPlayingPages.current?.let { page.index in it } ?: true
 
-    // ⚠️ 只切 `start()` / `stop()`，**绝不重建 drawable** —— 重建等于重新解一遍。
-    // 静态图 `animated` 是 null，直接返回，不付任何代价。
-    //
-    // 恢复位置两边不一样，别写成一句「接着播」：28+ 的 `AnimatedImageDrawable` 从当前帧继续；
-    // 26/27 的 `MovieDrawable.start()` 会把 `startTimeMillis` 重置，是从头播。
     LaunchedEffect(animated, playing) {
         val animatable = animated ?: return@LaunchedEffect
         if (playing) animatable.start() else animatable.stop()
     }
 
-    // ⚠️ **`started` 必须在 key 里，且 `!started` 时必须直接返回。**
-    //
-    // 这个 `while (true)` 每秒写一次 `waitedSeconds`，而 `waitedSeconds` 是在本
-    // composable 的**函数体内**读的 —— 等于每秒把整棵（含 `AsyncImage` 的）子树
-    // 重组一次。请求还没发出去的那一档只写页码、根本不读它，让它空转就是纯亏：
-    // 快速滚动时每个刚组合出来的格子都会挂上一个这样的常驻协程。
-    LaunchedEffect(page.index, highSpeed, waitHint, started, loaded) {
+    LaunchedEffect(page.index, effectiveData, waitHint, started, loaded) {
         if (!waitHint || !started || loaded) return@LaunchedEffect
         waitedSeconds = 0
         while (true) {
@@ -173,7 +148,7 @@ fun ReaderPageImage(
     }
 
     // 本地副本只有一次机会：不在就是不在，重试没有意义
-    val maxAttempts = if (page.isLocal) 1 else MAX_ATTEMPTS
+    val maxAttempts = if (isLocalModel) 1 else MAX_ATTEMPTS
 
     if (attempt >= maxAttempts) {
         onExhausted(page.displayNumber) { attempt = 0 }
@@ -181,16 +156,9 @@ fun ReaderPageImage(
     }
 
     Box(modifier = modifier) {
-        // ⚠️ `key(workMode)`：换显示级别时**重建**图片节点，理由同 `AlbumCover`
-        // 里那段 —— 不能指望 Coil 每次都自己认出"请求变了、要重画"。
-        //
-        // ⚠️⚠️ **`attempt` 必须在 key 里，否则退避重试是空的。** 重试只改了 `attempt`，
-        //    `ImageRequest` 的数据没变，`AsyncImagePainter` 认为「输入没变」不会重启 ——
-        //    一次失败之后这一页就再也不会重发，退避计数停在 1，连「重新加载整本」都出不来。
-        //    换 key = 重建节点 = 新 painter = 真的重发。
-        key(LocalWorkMode.current, attempt) {
+        key(LocalWorkMode.current, effectiveData, attempt) {
             AsyncImage(
-                model = workSafeImageModel(page.dataFor(highSpeed)),
+                model = workSafeImageModel(effectiveData),
                 contentDescription = null,
                 contentScale = contentScale,
                 colorFilter = colorFilter,

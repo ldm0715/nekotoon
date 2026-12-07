@@ -46,6 +46,8 @@ class AccountRepo(
     private val service: WnacgService,
     private val lines: LineManager,
     private val store: AccountStore,
+    private val pwaAuthRef: java.util.concurrent.atomic.AtomicReference<String> =
+        java.util.concurrent.atomic.AtomicReference(""),
 ) {
 
     private val _state = MutableStateFlow<AccountState>(AccountState.Unknown)
@@ -56,6 +58,13 @@ class AccountRepo(
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     private var bootstrapped = false
+
+    /** 内存中的 `X-Pwa-Auth`，由拦截器同步读取；登出时清空。 */
+    var pwaAuth: String
+        get() = pwaAuthRef.get()
+        private set(value) {
+            pwaAuthRef.set(value)
+        }
 
     /**
      * 冷启动静默重登。
@@ -72,6 +81,9 @@ class AccountRepo(
         bootstrapped = true
         if (_state.value !is AccountState.Unknown) return
 
+        runCatching { store.pwaAuth.first() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+            pwaAuth = it
+        }
         val credential = runCatching { store.credentials.first() }.getOrNull()
         if (credential == null) {
             _state.value = AccountState.LoggedOut
@@ -81,19 +93,27 @@ class AccountRepo(
             .onFailure { if (_state.value is AccountState.Unknown) _state.value = AccountState.LoggedOut }
     }
 
-    /** 账号密码登录。成功后落盘凭据，供 [bootstrap] 静默重登。 */
+    /** 账号密码登录。成功后落盘凭据与 `pwa_auth`，供 [bootstrap] 静默重登。 */
     suspend fun login(account: String, password: String): AccountUser {
         _busy.value = true
         try {
-            val user = lines.withLine { base ->
-                service.login(loginUrl(base), account, password).unwrap().toUser(base)
+            val (user, auth) = lines.withLine { base ->
+                val data = service.login(loginUrl(base), account, password).unwrap()
+                data.toUser(base) to data.pwa_auth
             }
-            runCatching { store.save(account, password) }
+            if (auth.isNotBlank()) pwaAuth = auth
+            runCatching { store.save(account, password, auth) }
             _state.value = AccountState.LoggedIn(user)
             return user
         } finally {
             _busy.value = false
         }
+    }
+
+    /** 遇 401 时拿本地凭据静默重登一次（对应官方 `tryReloginOnce`）。 */
+    suspend fun reloginOnce(): Boolean {
+        val credential = runCatching { store.credentials.first() }.getOrNull() ?: return false
+        return runCatching { login(credential.account, credential.password); true }.getOrDefault(false)
     }
 
     /**
@@ -112,6 +132,10 @@ class AccountRepo(
             }
             throw e
         }
+        if (data.pwa_auth.isNotBlank()) {
+            pwaAuth = data.pwa_auth
+            runCatching { store.savePwaAuth(data.pwa_auth) }
+        }
         data.toUser(base).also { _state.value = AccountState.LoggedIn(it) }
     }
 
@@ -121,6 +145,7 @@ class AccountRepo(
      */
     suspend fun logout() {
         runCatching { lines.withLine { base -> service.logout(apiUrl(base, "logout")) } }
+        pwaAuth = ""
         runCatching { store.clear() }
         _state.value = AccountState.LoggedOut
     }

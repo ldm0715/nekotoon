@@ -24,6 +24,8 @@ data class AccountData(
      */
     @Serializable(with = FlexibleIntSerializer::class)
     val is_cn: Int = 0,
+    /** 登录接口返回的会话凭据，后续 `ctl=api` 请求经 `X-Pwa-Auth` 头携带。 */
+    val pwa_auth: String = "",
 )
 
 /**

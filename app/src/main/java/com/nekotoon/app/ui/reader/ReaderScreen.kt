@@ -138,15 +138,23 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
     val pageIndex by viewModel.pageIndex.collectAsStateWithLifecycle()
     val seek by viewModel.seek.collectAsStateWithLifecycle()
     val turn by viewModel.turn.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
     var tocOpen by remember { mutableStateOf(false) }
+    var aiSheetOpen by remember { mutableStateOf(false) }
+    var aiSheetTab by rememberSaveable { mutableStateOf(AiSheetTab.TRANSLATE) }
 
     // ---- 长按页图 → 保存这一张原图到相册 ----
 
     val notify = LocalNotifier.current
+
+    // AI 完成 / 提交反馈提示
+    LaunchedEffect(viewModel) {
+        viewModel.aiNotice.collect { msg -> notify(msg) }
+    }
 
     // 导出结果 → 提示条。真正干活的协程在 ViewModel 的 `appScope` 上（用户可能点完保存
     // 立刻返回上一页），页面这里只负责把结果念出来。
@@ -286,6 +294,7 @@ fun ReaderScreen(
                     ErrorBox(UiError("没有取到任何页"), onRetry = { viewModel.load() })
                 else -> ReaderContent(
                     state = state,
+                    aiState = aiState,
                     pageIndex = pageIndex,
                     seek = seek,
                     turn = turn,
@@ -314,8 +323,35 @@ fun ReaderScreen(
                         viewModel.loadChapters()
                         tocOpen = true
                     },
+                    onOpenAi = {
+                        if (!aiState.hasMtr && aiState.hasMcolor) aiSheetTab = AiSheetTab.COLOR
+                        else if (aiState.hasMtr && !aiState.hasMcolor) aiSheetTab = AiSheetTab.TRANSLATE
+                        aiSheetOpen = true
+                    },
                 )
             }
+        }
+
+        if (aiSheetOpen && aiState.visible) {
+            ReaderAiSheet(
+                aiState = aiState,
+                activeTab = aiSheetTab,
+                onTabChange = { aiSheetTab = it },
+                onMtrOnChange = viewModel::setMtrOn,
+                onMtrLangChange = viewModel::setMtrLang,
+                onMtrFontChange = viewModel::setMtrFont,
+                onMtrBgChange = viewModel::setMtrBg,
+                onMtrScaleDown = viewModel::stepMtrScaleDown,
+                onMtrScaleReset = viewModel::resetMtrScale,
+                onMtrScaleUp = viewModel::stepMtrScaleUp,
+                onRetryFont = viewModel::retryMtrFont,
+                onRequestMtr = viewModel::requestMtr,
+                onMcolorOnChange = viewModel::setMcolorOn,
+                onMcolorStyleChange = viewModel::setMcolorStyle,
+                onRequestMcolor = viewModel::requestMcolor,
+                onExchangeMcolor = viewModel::exchangeMcolor,
+                onDismiss = { aiSheetOpen = false },
+            )
         }
 
         if (tocOpen) {
@@ -361,6 +397,7 @@ private const val TURN_OVERLAP = 0.9f
 @Composable
 private fun ReaderContent(
     state: ReaderUiState,
+    aiState: ReaderAiState,
     pageIndex: Int,
     seek: SeekRequest?,
     turn: TurnRequest?,
@@ -386,6 +423,7 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onOpenChapter: (aid: Long, page: Int?) -> Unit,
     onOpenToc: () -> Unit,
+    onOpenAi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
@@ -579,6 +617,7 @@ private fun ReaderContent(
             when (mode) {
                 ReaderMode.VERTICAL -> VerticalReader(
                     pages = pages,
+                    aiState = aiState,
                     endPage = endPage,
                     highSpeed = state.highSpeed,
                     initialIndex = pageIndex,
@@ -599,6 +638,7 @@ private fun ReaderContent(
 
                 ReaderMode.SINGLE -> PagedReader(
                     pages = pages,
+                    aiState = aiState,
                     endPage = endPage,
                     highSpeed = state.highSpeed,
                     direction = state.direction,
@@ -620,6 +660,7 @@ private fun ReaderContent(
 
                 ReaderMode.DOUBLE -> DoubleReader(
                     pages = pages,
+                    aiState = aiState,
                     endPage = endPage,
                     highSpeed = state.highSpeed,
                     direction = state.direction,
@@ -642,14 +683,7 @@ private fun ReaderContent(
             }
         }
 
-        // 浮起层：上下滚动模式放大时，把当前页**换个全屏容器**画出来。
-        //
-        // 位置是刻意的 —— 在内容层**之后**、两条控制栏**之前**：浮层盖住列表，
-        // 但底栏仍然点得到（「缩放」开关还得够得着，那是这个模式唯一的出口之一）。
-        //
-        // ⚠️ 这里 `zoom` 是列表项那个实例本身，不是拷贝。见 `floating` 的声明处。
         floating?.let { (index, zoom) ->
-            // 现取而不是用快照：`onReload` 换过 `pages` 之后这里要拿到新的 URL
             pages.getOrNull(index)?.let { page ->
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     ZoomablePage(
@@ -658,15 +692,15 @@ private fun ReaderContent(
                         zoom = zoom,
                         fillHeight = true,
                         colorFilter = colorFilter,
-                        // 浮层里左右点击不翻页 —— 放大状态下用户的意图是看细节
                         onClickLeft = {},
                         onClickRight = {},
                         onClickCenter = { chromeVisible = !chromeVisible },
                         onZoomChanged = { z -> onZoomChanged(index, z) },
                         zoomEnabled = true,
-                        // 浮层是**同一页**的放大容器，长按弹的还是这一页
                         onLongPress = { pageMenu = index },
                         onReload = onReload,
+                        aiState = aiState,
+                        totalPages = pages.size,
                     )
                 }
             }
@@ -706,6 +740,8 @@ private fun ReaderContent(
         ) {
             ReaderTopBar(
                 onOpenToc = if (nav != null) onOpenToc else null,
+                aiState = aiState,
+                onOpenAi = onOpenAi,
                 favorite = state.favorite,
                 download = state.download,
                 pageCount = pages.size,
@@ -794,6 +830,7 @@ private fun ReaderContent(
 @Composable
 private fun VerticalReader(
     pages: List<ReaderPage>,
+    aiState: ReaderAiState,
     /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
     endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
@@ -845,9 +882,7 @@ private fun VerticalReader(
         if (viewport > 0) listState.scrollBy(viewport * TURN_OVERLAP * delta)
     }
 
-    // 预热：三种模式共用同一个 helper。返回的 lambda 变了（换书 / 换画质 / 换工作模式）
-    // 就整条 effect 重启，已预热集合随之作废。
-    val prefetch = rememberPrefetcher(pages, highSpeed)
+    val prefetch = rememberPrefetcher(pages, highSpeed, aiState = aiState)
     LaunchedEffect(prefetch, listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -892,9 +927,10 @@ private fun VerticalReader(
                 onClickCenter = onToggleChrome,
                 onZoomChanged = { onZoomChanged(position, it) },
                 zoomEnabled = zoomEnabled,
-                // 纵向模式一屏就是一页，按在哪都算这一页
                 onLongPress = { onLongPressPage(position) },
                 onReload = onReload,
+                aiState = aiState,
+                totalPages = pages.size,
             )
         }
         item(key = END_PAGE_KEY, contentType = "end") {
@@ -912,6 +948,7 @@ private fun VerticalReader(
 @Composable
 private fun PagedReader(
     pages: List<ReaderPage>,
+    aiState: ReaderAiState,
     /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
     endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
@@ -966,8 +1003,7 @@ private fun PagedReader(
         pagerState.step(scope, delta, pages.size)
     }
 
-    // 预热：单页模式同样需要。`prefetch` 自己会把落在尾页上的 center 夹回 `pages` 范围。
-    val prefetch = rememberPrefetcher(pages, highSpeed)
+    val prefetch = rememberPrefetcher(pages, highSpeed, aiState = aiState)
     LaunchedEffect(prefetch, pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
@@ -1015,9 +1051,10 @@ private fun PagedReader(
                     onClickCenter = onToggleChrome,
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
-                    // 单页模式一屏就是一页
                     onLongPress = { onLongPressPage(index) },
                     onReload = onReload,
+                    aiState = aiState,
+                    totalPages = pages.size,
                 )
             }
         }
@@ -1036,6 +1073,7 @@ private fun PagedReader(
 @Composable
 private fun DoubleReader(
     pages: List<ReaderPage>,
+    aiState: ReaderAiState,
     /** 结尾页：普通作品 [ReaderEndPage]，合集是章节卡 */
     endPage: @Composable (Modifier) -> Unit,
     highSpeed: Boolean,
@@ -1098,7 +1136,7 @@ private fun DoubleReader(
     // 上一屏和下一屏，比自己算跨页边界简单且不会漏。
     // ⚠️ `pagesPerScreen = 2`：一屏两页、每页只有半宽 —— 解码尺寸必须跟着减半，
     // 否则预热出来的条目与显示时的尺寸对不上，等于一页都没预热到。
-    val prefetch = rememberPrefetcher(pages, highSpeed, pagesPerScreen = 2)
+    val prefetch = rememberPrefetcher(pages, highSpeed, pagesPerScreen = 2, aiState = aiState)
     LaunchedEffect(prefetch, pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
@@ -1165,6 +1203,8 @@ private fun DoubleReader(
                         target?.let(onLongPressPage)
                     },
                     onReload = onReload,
+                    aiState = aiState,
+                    totalPages = pages.size,
                 )
             }
         }
