@@ -71,6 +71,7 @@ import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountState
+import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
@@ -378,15 +379,9 @@ fun SettingsScreen(
 }
 
 /**
- * 设置页顶部的**账号卡**：头像 + 用户名 + 登录 / 退出。
+ * 设置页顶部的账号卡：头像 + 用户名 + 登录 / 退出。
  *
- * 替换了原来那张「应用名 + 版本号 + 插画」信息卡 —— 版本号与检查更新都在「关于」页，
- * 这一格留给身份。
- *
- * ⚠️ 未登录时头像走 [UserAvatar] 的默认「人」图标（它同时是加载失败态），
- * 不要自己再画一个占位圆，否则与投稿者页的头像长相不一致。
- *
- * ⚠️ 整张卡可点（进账号页）；「登录 / 退出」是独立的胶囊，点它不会冒泡到卡片。
+ * 未登录时点击卡片或「登录」胶囊弹出登录弹窗；已登录时点击卡片进入账号详情页。
  */
 @Composable
 private fun AccountHeaderCard(
@@ -395,8 +390,14 @@ private fun AccountHeaderCard(
     viewModel: SettingsViewModel,
     onOpenAccount: () -> Unit,
 ) {
+    var showLogin by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     val cardShape = AppShapes.GroupCard
+    val onCardClick: (() -> Unit)? = when (account) {
+        AccountState.Unknown -> null
+        AccountState.LoggedOut -> { { showLogin = true } }
+        is AccountState.LoggedIn -> onOpenAccount
+    }
 
     Surface(
         modifier = Modifier
@@ -413,7 +414,9 @@ private fun AccountHeaderCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpenAccount),
+                .then(
+                    if (onCardClick != null) Modifier.clickable(onClick = onCardClick) else Modifier,
+                ),
         ) {
             Row(
                 modifier = Modifier
@@ -461,7 +464,7 @@ private fun AccountHeaderCard(
                     AccountState.Unknown -> Unit
                     AccountState.LoggedOut -> PillButton(
                         text = "登录",
-                        onClick = onOpenAccount,
+                        onClick = { showLogin = true },
                     )
                     is AccountState.LoggedIn -> PillButton(
                         text = "退出",
@@ -479,6 +482,13 @@ private fun AccountHeaderCard(
                 AccountQuotaStrip(aiQuota)
             }
         }
+    }
+
+    if (showLogin) {
+        AccountLoginDialog(
+            viewModel = viewModel,
+            onDismiss = { showLogin = false },
+        )
     }
 
     if (confirmLogout) {

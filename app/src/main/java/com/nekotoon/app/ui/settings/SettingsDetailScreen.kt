@@ -3,7 +3,6 @@ package com.nekotoon.app.ui.settings
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -24,11 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -37,14 +33,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,18 +56,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
-import com.nekotoon.app.R
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
@@ -92,12 +77,14 @@ import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.AccountUser
+import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.FilterChipButton
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.PageActionButton
@@ -128,7 +115,6 @@ import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.forUiStyle
 import com.nekotoon.app.ui.theme.isClean
-import com.nekotoon.app.ui.theme.isLightScheme
 import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -188,32 +174,31 @@ fun SettingsDetailScreen(
 // ---------------- 账号 ----------------
 
 /**
- * 账号页。
- *
- * ⚠️ **登录只服务于需要账号的能力**（AI 翻译 / AI 上色）。本地书架（收藏 / 分组 /
- * 阅读进度）完全独立 —— 页面第一句就要写清楚，否则用户会以为登录会接管书架。
- *
- * ⚠️ 账号密码存在单独的 `AccountStore`（独立 DataStore），只用于冷启动静默重登，
- * 已从云备份 / 换机迁移里排除。
+ * 账号详情页（已登录态展示账号信息与 AI 额度，未登录兜底经登录弹窗完成登录）。
  */
 @Composable
 private fun AccountSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val state by viewModel.account.collectAsStateWithLifecycle()
+    var showLogin by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         AppTopBar(
             onBack = onBack,
-            // 未登录时这一页就是登录页，标题直说；登录后回到「账号」。
-            title = if (state is AccountState.LoggedIn) {
-                SettingsSection.ACCOUNT.title
-            } else {
-                "登录"
-            },
+            title = SettingsSection.ACCOUNT.title,
         )
 
         when (val current = state) {
             AccountState.Unknown -> AccountLoading()
-            AccountState.LoggedOut -> LoginPanel(viewModel)
+            AccountState.LoggedOut -> EmptyBox(
+                icon = Icons.Outlined.PersonOutline,
+                title = "未登录",
+                description = "登录后使用 AI 翻译与 AI 上色",
+                action = {
+                    PrimaryButton(onClick = { showLogin = true }) {
+                        Text("登录")
+                    }
+                },
+            )
             is AccountState.LoggedIn -> Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -222,9 +207,16 @@ private fun AccountSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     .padding(bottom = Spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
             ) {
-                LoggedInPanel(current.user, viewModel)
+                LoggedInPanel(current.user, viewModel, onLoggedOut = onBack)
             }
         }
+    }
+
+    if (showLogin) {
+        AccountLoginDialog(
+            viewModel = viewModel,
+            onDismiss = { showLogin = false },
+        )
     }
 }
 
@@ -246,139 +238,11 @@ private fun AccountLoading() {
 }
 
 @Composable
-private fun LoginPanel(viewModel: SettingsViewModel) {
-    val busy by viewModel.accountBusy.collectAsStateWithLifecycle()
-    val error by viewModel.accountError.collectAsStateWithLifecycle()
-    var account by rememberSaveable { mutableStateOf("") }
-    // ⚠️ 密码**不 saveable**：`rememberSaveable` 会进 saved instance state，
-    // 进程被回收时可能落进系统保存的 Bundle。旋转丢一次输入可以接受。
-    var password by remember { mutableStateOf("") }
-    var revealed by rememberSaveable { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val logo = painterResource(
-        if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
-    )
-
-    fun submit() {
-        if (busy || account.isBlank() || password.isBlank()) return
-        focus.clearFocus()
-        viewModel.loginAccount(account, password)
-    }
-
-    // 登录卡**居中**，宽度收在 [Sizes.LoginCardWidth]：整页宽的表单在小屏上会把
-    // 输入框拉得过长，宽屏上更空。外层可滚，键盘弹起时卡片能跟着缩。
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = Spacing.lg),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = Sizes.LoginCardWidth)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.GroupCard,
-                color = MaterialTheme.colorScheme.cardContainer,
-                border = if (LocalUiStyle.current.isClean) {
-                    null
-                } else {
-                    BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant)
-                },
-            ) {
-                Column(
-                    modifier = Modifier.padding(Spacing.xl),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(
-                        painter = logo,
-                        contentDescription = null,
-                        modifier = Modifier.size(Sizes.InfoCardArtwork),
-                    )
-                    Spacer(Modifier.height(Spacing.xl))
-
-                    OutlinedTextField(
-                        value = account,
-                        onValueChange = {
-                            account = it
-                            viewModel.dismissAccountError()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = !busy,
-                        shape = AppShapes.Chip,
-                        label = { Text("用户名") },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction = ImeAction.Next,
-                        ),
-                    )
-                    Spacer(Modifier.height(Spacing.md))
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            viewModel.dismissAccountError()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = !busy,
-                        shape = AppShapes.Chip,
-                        label = { Text("密码") },
-                        visualTransformation = if (revealed) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                        trailingIcon = {
-                            IconButton(onClick = { revealed = !revealed }) {
-                                Icon(
-                                    imageVector = if (revealed) {
-                                        Icons.Outlined.VisibilityOff
-                                    } else {
-                                        Icons.Outlined.Visibility
-                                    },
-                                    contentDescription = if (revealed) "隐藏密码" else "显示密码",
-                                )
-                            }
-                        },
-                    )
-
-                    // 登录失败**内联**显示在表单里；提示条在键盘弹起时容易被盖住。
-                    error?.let {
-                        Spacer(Modifier.height(Spacing.md))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    Spacer(Modifier.height(Spacing.xl))
-                    PrimaryButton(
-                        onClick = { submit() },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy && account.isNotBlank() && password.isNotBlank(),
-                    ) {
-                        Text(if (busy) "登录中…" else "登录")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
+private fun LoggedInPanel(
+    user: AccountUser,
+    viewModel: SettingsViewModel,
+    onLoggedOut: () -> Unit,
+) {
     val quota by viewModel.aiQuota.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     var pendingExchangeDays by remember { mutableStateOf<Int?>(null) }
@@ -444,6 +308,7 @@ private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
             onConfirm = {
                 confirmLogout = false
                 viewModel.logoutAccount()
+                onLoggedOut()
             },
             dismissText = "取消",
             onDismiss = { confirmLogout = false },
