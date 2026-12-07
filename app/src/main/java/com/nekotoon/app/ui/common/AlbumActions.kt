@@ -1,14 +1,21 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -25,11 +32,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.ui.theme.Sizes
 
 
 /**
@@ -143,6 +155,44 @@ data class AlbumMenuActions(
 }
 
 /**
+ * 非 State 的按压坐标容器：滑动浏览时不触发重组或重新布局，只在真正长按时读取。
+ */
+internal class PressPoint(var offset: Offset = Offset.Zero)
+
+/**
+ * 只观察按下坐标、不消费任何事件（不碰 MOVE），用于给长按菜单提供精确锚点。
+ */
+internal fun Modifier.trackPressPoint(point: PressPoint): Modifier = pointerInput(point) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        point.offset = down.position
+    }
+}
+
+/**
+ * 将 0x0 锚点放到按压坐标处，让 Material 3 的 DropdownMenuPositionProvider
+ * 以手指位置为基准展开，并在靠近屏幕右边缘或底边缘时自动向左或向上翻转。
+ */
+@Composable
+internal fun AnchoredMenuBox(
+    anchor: IntOffset,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier = Modifier.offset { anchor }) {
+        content()
+    }
+}
+
+@Composable
+internal fun MenuLeadingIcon(icon: ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.size(Sizes.IconRow),
+    )
+}
+
+/**
  * 作品列表行与网格卡片共用的长按操作菜单（含取消收藏与大体积下载确认框）。
  *
  * @param onBeforeOpenDetail 打开详情前触发，供调用方提交封面形变起飞矩形。
@@ -168,6 +218,7 @@ internal fun AlbumContextMenu(
         actions.onOpenDetail?.let { openDetail ->
             DropdownMenuItem(
                 text = { Text("查看详情") },
+                leadingIcon = { MenuLeadingIcon(Icons.Outlined.Info) },
                 onClick = {
                     onDismiss()
                     onBeforeOpenDetail()
@@ -179,6 +230,7 @@ internal fun AlbumContextMenu(
         actions.onManageGroups?.let { manageGroups ->
             DropdownMenuItem(
                 text = { Text("分组管理") },
+                leadingIcon = { MenuLeadingIcon(Icons.Outlined.Folder) },
                 onClick = {
                     onDismiss()
                     manageGroups(album)
@@ -191,6 +243,7 @@ internal fun AlbumContextMenu(
             actions.onAddFavorite?.let { addFavorite ->
                 DropdownMenuItem(
                     text = { Text("收藏") },
+                    leadingIcon = { MenuLeadingIcon(Icons.Filled.FavoriteBorder) },
                     onClick = {
                         onDismiss()
                         addFavorite(album)
@@ -206,18 +259,21 @@ internal fun AlbumContextMenu(
                 when {
                     cached -> DropdownMenuItem(
                         text = { Text("已下载") },
+                        leadingIcon = { MenuLeadingIcon(Icons.Filled.DownloadDone) },
                         enabled = false,
                         onClick = {},
                     )
 
                     queued -> DropdownMenuItem(
                         text = { Text("已加入队列") },
+                        leadingIcon = { MenuLeadingIcon(Icons.Outlined.HourglassEmpty) },
                         enabled = false,
                         onClick = {},
                     )
 
                     else -> DropdownMenuItem(
                         text = { Text("加入下载") },
+                        leadingIcon = { MenuLeadingIcon(Icons.Outlined.Download) },
                         onClick = {
                             onDismiss()
                             if (album.pages > BIG_ALBUM_PAGES) {
@@ -236,6 +292,7 @@ internal fun AlbumContextMenu(
             actions.onRemoveFavorite?.let {
                 DropdownMenuItem(
                     text = { Text("取消收藏") },
+                    leadingIcon = { MenuLeadingIcon(Icons.Filled.HeartBroken) },
                     onClick = {
                         onDismiss()
                         confirmRemoveFavorite = true

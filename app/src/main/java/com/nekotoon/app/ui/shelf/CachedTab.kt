@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DoneRow
@@ -45,15 +51,19 @@ import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AlbumRowBody
 import com.nekotoon.app.ui.common.AlbumRowMeta
+import com.nekotoon.app.ui.common.AnchoredMenuBox
 import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.MenuLeadingIcon
+import com.nekotoon.app.ui.common.PressPoint
 import com.nekotoon.app.ui.common.RowMetric
 import com.nekotoon.app.ui.common.RowMetricIcon
 import com.nekotoon.app.ui.common.RowTag
 import com.nekotoon.app.ui.common.SeriesGroup
+import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.formatDate
@@ -62,6 +72,7 @@ import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.seriesReadProgress
 import com.nekotoon.app.ui.common.takeCoverOff
+import com.nekotoon.app.ui.common.trackPressPoint
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -282,6 +293,8 @@ private fun CachedRow(
     val meta = remember(row, chapterText) { cachedRowMeta(row, chapterText) }
 
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(IntOffset.Zero) }
+    val pressPoint = remember { PressPoint() }
     var coverRect by remember { mutableStateOf<Rect?>(null) }
     val flight = LocalMorphFlight.current
 
@@ -292,10 +305,18 @@ private fun CachedRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .then(if (selected == null) Modifier.trackPressPoint(pressPoint) else Modifier)
                 .combinedClickable(
                     onClick = onTap,
                     onLongClickLabel = if (selected == null) LONG_CLICK_LABEL else null,
-                    onLongClick = if (selected == null) ({ menuOpen = true }) else null,
+                    onLongClick = if (selected == null) {
+                        {
+                            menuAnchor = pressPoint.offset.round()
+                            menuOpen = true
+                        }
+                    } else {
+                        null
+                    },
                 ),
             shape = shape,
             color = if (selected == true) {
@@ -345,17 +366,19 @@ private fun CachedRow(
             }
         }
 
-        CachedContextMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            onRead = onRead,
-            onPickChapter = onPickChapter,
-            onOpenDetail = {
-                flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
-                onOpenDetail()
-            },
-            onDelete = onDelete,
-        )
+        AnchoredMenuBox(menuAnchor) {
+            CachedContextMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
+                onRead = onRead,
+                onPickChapter = onPickChapter,
+                onOpenDetail = {
+                    flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
+                    onOpenDetail()
+                },
+                onDelete = onDelete,
+            )
+        }
     }
 }
 
@@ -377,6 +400,7 @@ private fun CachedCard(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(IntOffset.Zero) }
     var coverRect by remember { mutableStateOf<Rect?>(null) }
     val flight = LocalMorphFlight.current
     LaunchedEffect(selected) { if (selected != null) menuOpen = false }
@@ -386,7 +410,14 @@ private fun CachedCard(
             album = item.toCardAlbum(),
             imgDomains = imgDomains,
             onClick = onTap,
-            onLongClick = if (selected == null) ({ menuOpen = true }) else null,
+            onLongClickAt = if (selected == null) {
+                { pos ->
+                    menuAnchor = pos
+                    menuOpen = true
+                }
+            } else {
+                null
+            },
             clickMorph = false,
             longClickMorph = false,
             onCoverRect = { coverRect = it },
@@ -397,17 +428,19 @@ private fun CachedCard(
             topStart = caption ?: pagesLabel(item.pageCount, false),
         )
 
-        CachedContextMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            onRead = onRead,
-            onPickChapter = onPickChapter,
-            onOpenDetail = {
-                flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
-                onOpenDetail()
-            },
-            onDelete = onDelete,
-        )
+        AnchoredMenuBox(menuAnchor) {
+            CachedContextMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
+                onRead = onRead,
+                onPickChapter = onPickChapter,
+                onOpenDetail = {
+                    flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
+                    onOpenDetail()
+                },
+                onDelete = onDelete,
+            )
+        }
     }
 }
 
@@ -425,6 +458,7 @@ private fun CachedContextMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(if (isSeries) "继续阅读" else "阅读", maxLines = 1) },
+            leadingIcon = { MenuLeadingIcon(Icons.AutoMirrored.Outlined.MenuBook) },
             onClick = {
                 onDismiss()
                 onRead()
@@ -433,6 +467,7 @@ private fun CachedContextMenu(
         if (onPickChapter != null) {
             DropdownMenuItem(
                 text = { Text("选择章节", maxLines = 1) },
+                leadingIcon = { MenuLeadingIcon(SeriesIcon) },
                 onClick = {
                     onDismiss()
                     onPickChapter()
@@ -441,6 +476,7 @@ private fun CachedContextMenu(
         }
         DropdownMenuItem(
             text = { Text("查看详情") },
+            leadingIcon = { MenuLeadingIcon(Icons.Outlined.Info) },
             onClick = {
                 onDismiss()
                 onOpenDetail()
@@ -448,6 +484,7 @@ private fun CachedContextMenu(
         )
         DropdownMenuItem(
             text = { Text(if (isSeries) "删除全部缓存" else "删除", maxLines = 1) },
+            leadingIcon = { MenuLeadingIcon(Icons.Outlined.DeleteOutline) },
             onClick = {
                 onDismiss()
                 onDelete()

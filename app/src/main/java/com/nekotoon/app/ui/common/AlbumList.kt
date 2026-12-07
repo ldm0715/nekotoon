@@ -35,6 +35,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.theme.AppShapes
@@ -79,6 +81,8 @@ fun AlbumRow(
 
     var coverRect by remember { mutableStateOf<Rect?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(IntOffset.Zero) }
+    val pressPoint = remember { PressPoint() }
     val flight = LocalMorphFlight.current
 
     LaunchedEffect(selected) { if (selected != null) menuOpen = false }
@@ -88,6 +92,7 @@ fun AlbumRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .then(if (canOpenMenu) Modifier.trackPressPoint(pressPoint) else Modifier)
                 .combinedClickable(
                     onClick = {
                         if (clickMorph) {
@@ -96,7 +101,14 @@ fun AlbumRow(
                         onClick()
                     },
                     onLongClickLabel = if (canOpenMenu) LONG_CLICK_LABEL else null,
-                    onLongClick = if (canOpenMenu) ({ menuOpen = true }) else null,
+                    onLongClick = if (canOpenMenu) {
+                        {
+                            menuAnchor = pressPoint.offset.round()
+                            menuOpen = true
+                        }
+                    } else {
+                        null
+                    },
                 ),
             shape = shape,
             color = if (selected == true) {
@@ -149,15 +161,17 @@ fun AlbumRow(
         }
 
         if (menuActions != null) {
-            AlbumContextMenu(
-                album = album,
-                expanded = menuOpen,
-                actions = menuActions,
-                onDismiss = { menuOpen = false },
-                onBeforeOpenDetail = {
-                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
-                },
-            )
+            AnchoredMenuBox(menuAnchor) {
+                AlbumContextMenu(
+                    album = album,
+                    expanded = menuOpen,
+                    actions = menuActions,
+                    onDismiss = { menuOpen = false },
+                    onBeforeOpenDetail = {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    },
+                )
+            }
         }
     }
 }

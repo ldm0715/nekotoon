@@ -38,7 +38,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.theme.AppShapes
@@ -92,13 +93,13 @@ fun AlbumCard(
     showFavoriteBadge: Boolean = true,
     /** 多选态。`null` = 不在多选态；否则封面左下角出现选中标记。 */
     selected: Boolean? = null,
-    /** 自定义长按回调（如缓存页自管菜单）。与 [menuActions] 二选一，前者优先。 */
-    onLongClick: (() -> Unit)? = null,
+    /** 自定义长按回调（如缓存页自管菜单），带按压相对坐标。与 [menuActions] 二选一，前者优先。 */
+    onLongClickAt: ((IntOffset) -> Unit)? = null,
     /** 长按操作菜单动作；多选态下自动禁用。 */
     menuActions: AlbumMenuActions? = null,
     /** 点击时封面要不要飞（书架点击进阅读器传 false）。 */
     clickMorph: Boolean = true,
-    /** 直接走 [onLongClick] 时封面要不要飞。 */
+    /** 直接走 [onLongClickAt] 时封面要不要飞。 */
     longClickMorph: Boolean = true,
     /** 封面在窗口里的矩形，每次定位后回调。 */
     onCoverRect: (Rect) -> Unit = {},
@@ -114,25 +115,33 @@ fun AlbumCard(
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
     val favorite = album.id in ids.favorites
-    val useMenu = onLongClick == null && selected == null && menuActions?.hasAnyFor(album, favorite) == true
+    val useMenu = onLongClickAt == null && selected == null && menuActions?.hasAnyFor(album, favorite) == true
+    val tracksPress = onLongClickAt != null || useMenu
 
     var coverRect by remember { mutableStateOf<Rect?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var menuAnchor by remember { mutableStateOf(IntOffset.Zero) }
+    val pressPoint = remember { PressPoint() }
     val flight = LocalMorphFlight.current
 
     LaunchedEffect(selected) { if (selected != null) menuOpen = false }
 
     val resolvedLongClick: (() -> Unit)? = when {
-        onLongClick != null -> {
+        onLongClickAt != null -> {
             {
                 if (longClickMorph) {
                     flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
                 }
-                onLongClick()
+                onLongClickAt(pressPoint.offset.round())
             }
         }
 
-        useMenu -> ({ menuOpen = true })
+        useMenu -> {
+            {
+                menuAnchor = pressPoint.offset.round()
+                menuOpen = true
+            }
+        }
 
         else -> null
     }
@@ -142,6 +151,7 @@ fun AlbumCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .then(if (tracksPress) Modifier.trackPressPoint(pressPoint) else Modifier)
                 .combinedClickable(
                     onClick = {
                         if (clickMorph) {
@@ -217,16 +227,18 @@ fun AlbumCard(
             }
         }
 
-        if (menuActions != null && onLongClick == null) {
-            AlbumContextMenu(
-                album = album,
-                expanded = menuOpen,
-                actions = menuActions,
-                onDismiss = { menuOpen = false },
-                onBeforeOpenDetail = {
-                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
-                },
-            )
+        if (menuActions != null && onLongClickAt == null) {
+            AnchoredMenuBox(menuAnchor) {
+                AlbumContextMenu(
+                    album = album,
+                    expanded = menuOpen,
+                    actions = menuActions,
+                    onDismiss = { menuOpen = false },
+                    onBeforeOpenDetail = {
+                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                    },
+                )
+            }
         }
     }
 }
