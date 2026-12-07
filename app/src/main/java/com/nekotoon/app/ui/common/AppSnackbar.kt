@@ -16,29 +16,26 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.glassSolidBorder
-import com.nekotoon.app.ui.theme.glassSolidColor
 import com.nekotoon.app.ui.theme.isClean
 
+/**
+ * 全局提示条（「已复制」「已删除」等）：
+ * 实心不透明胶囊，亮色为纯白 `cardContainer`、暗色为暖炭 `cardContainer`，配 `outlineVariant` 细描边，
+ * 与弹窗和下拉菜单保持同一材质，不走反色黑底也不走无源层半透明玻璃。
+ */
 @Composable
 fun AppSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
     val clean = LocalUiStyle.current.isClean
     val shape = if (clean) AppShapes.Button else AppShapes.Chip
+    val borderWidth = if (clean) Spacing.divider else Sizes.Stroke
+
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
         Surface(
-            modifier = Modifier.appGlass(
-                shape = shape,
-                bodyColor = MaterialTheme.colorScheme.cardContainer,
-                minDimension = Sizes.ToolbarHeight,
-            ),
             shape = shape,
-            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            color = MaterialTheme.colorScheme.cardContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = glassSolidBorder(
-                BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-            ),
+            border = BorderStroke(borderWidth, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Text(
                 text = data.visuals.message,
