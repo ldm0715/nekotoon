@@ -49,13 +49,7 @@ fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(
                         title = "最近任务隐藏内容",
-                        // 开关本身已表达状态。不可用时改说原因 —— 那时最需要知道的
-                        // 是「为什么开不了」，而不是「它本来能干什么」。
-                        subtitle = if (recentsAvailable) {
-                            "不显示 App 内的画面"
-                        } else {
-                            "需要 Android 13"
-                        },
+                        subtitle = if (recentsAvailable) null else "需要 Android 13",
                         checked = hideRecents,
                         onCheckedChange = viewModel::setHideRecents,
                         enabled = recentsAvailable,
@@ -64,9 +58,6 @@ fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.LAST) {
                     SettingsSwitchRow(
                         title = "禁止截图",
-                        // 代价必须写出来：自己按截屏键也拍不到，藏起来用户会以为坏了。
-                        // 「保存图片 / 分享」不在其中 —— 那是应用自己写文件，不走系统截屏。
-                        subtitle = "截屏、录屏与投屏一律黑屏",
                         checked = blockScreenshots,
                         onCheckedChange = viewModel::setBlockScreenshots,
                     )

@@ -57,6 +57,7 @@ fun SettingsRow(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
+        hasSubtitle = !subtitle.isNullOrBlank(),
         morphKey = morphKey,
         // 窗口里那份替身照这一行的样子画 —— 就是这一行自己的参数，不用调用方再给一遍
         morphGhost = morphKey?.let {
@@ -86,10 +87,9 @@ fun SettingsRow(
             )
         }
 
-        // 简洁档原地弹抽屉的枚举项用上下双箭头（UnfoldMore），进二级页（带 morphKey 或无 valueText）用 ChevronRight。
+        // 跳转行统一用向右尖括号，下拉枚举项单独走 SettingsDropdownRow。
         if (onClick != null) {
-            val isPicker = LocalUiStyle.current.isClean && morphKey == null && !valueText.isNullOrBlank()
-            RowChevron(enabled = enabled, isPicker = isPicker)
+            RowChevron(enabled = enabled)
         }
     }
 }
@@ -193,6 +193,7 @@ fun SettingsActionRow(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
+        hasSubtitle = !subtitle.isNullOrBlank(),
         onLongClick = onLongClick,
         onLongClickLabel = onLongClickLabel,
     ) {

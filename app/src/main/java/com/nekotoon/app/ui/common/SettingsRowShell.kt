@@ -62,6 +62,8 @@ internal fun SettingsRowShell(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     minHeight: Dp = Sizes.SettingsRowMin,
+    /** 是否带副标题。有副标题时恢复正常上下留白，避免两行文字贴边发挤。 */
+    hasSubtitle: Boolean = false,
     /** 长按动作。目前只有书架「标签」列的「移入分组」用。 */
     onLongClick: (() -> Unit)? = null,
     /** 长按的无障碍说明；不传时 TalkBack 只说「长按」。 */
@@ -103,6 +105,7 @@ internal fun SettingsRowShell(
         onClick?.invoke()
     }
 
+    val clean = LocalUiStyle.current.isClean
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -121,8 +124,17 @@ internal fun SettingsRowShell(
                     Modifier.clickable(enabled = enabled, onClick = handleClick)
                 },
             )
-            .heightIn(min = minHeight)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            .heightIn(
+                min = if (clean && !hasSubtitle && minHeight == Sizes.SettingsRowMin) {
+                    Sizes.TouchTarget
+                } else {
+                    minHeight
+                },
+            )
+            .padding(
+                horizontal = Spacing.lg,
+                vertical = if (clean && !hasSubtitle) Spacing.xs else Spacing.md,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -252,6 +264,11 @@ internal fun disabledAware(color: Color, enabled: Boolean): Color =
  */
 @Composable
 internal fun SettingsValueBadge(text: String, modifier: Modifier = Modifier) {
+    // 简洁档去掉胶囊底，改用与右侧当前值一致的弱色纯文字（对齐滑杆行与存储页）。
+    if (LocalUiStyle.current.isClean) {
+        RowValue(text = text, enabled = true, modifier = modifier)
+        return
+    }
     Surface(
         modifier = modifier,
         shape = AppShapes.Chip,

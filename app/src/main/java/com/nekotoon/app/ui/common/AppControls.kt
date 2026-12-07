@@ -210,14 +210,14 @@ fun AppSlider(
                 cornerRadius = corner,
             )
 
-            // 离散刻度圆点
-            if (steps in 1..20) {
+            // 刻度圆点：仅在离散滑块（steps > 0）时绘制，且一颗点严格对应一个真实档位
+            if (steps in 1..40) {
                 val segments = steps + 1
                 val dotR = Sizes.SliderTickDot.toPx() / 2f
                 for (i in 0..segments) {
                     val f = i.toFloat() / segments
                     val cx = thumbR + usable * f
-                    if (kotlin.math.abs(cx - thumbCx) > thumbR * 0.9f) {
+                    if (kotlin.math.abs(cx - thumbCx) > thumbR * 0.85f) {
                         drawCircle(
                             color = if (f <= fraction) activeDot else inactiveDot,
                             radius = dotR,
@@ -239,5 +239,42 @@ fun AppSlider(
                 center = Offset(thumbCx, centerY),
             )
         }
+    }
+}
+
+/**
+ * 极简单选圆环：选中态为粗主色环 + 白心，未选中为细轮廓环。
+ * 与 [AppSwitch] / [AppSlider] 组成简洁档表单三件套。
+ */
+@Composable
+fun AppRadio(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.outline
+    val ringWidth by animateDpAsState(
+        targetValue = if (selected) 6.dp else 1.5.dp,
+        animationSpec = Motion.SnappyDp,
+        label = "radioRing",
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (selected) activeColor else inactiveColor,
+        animationSpec = Motion.fade(Motion.Duration.Fast),
+        label = "radioColor",
+    )
+    Canvas(
+        modifier = modifier
+            .size(Sizes.IconBar)
+            .alpha(if (enabled) 1f else 0.38f),
+    ) {
+        val stroke = ringWidth.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        drawCircle(
+            color = ringColor,
+            radius = radius.coerceAtLeast(1f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+        )
     }
 }

@@ -231,9 +231,7 @@ fun StorageScreen(
                         SettingsActionRow(
                             title = "清除图片缓存",
                             icon = Icons.Outlined.DeleteSweep,
-                            // 规则写在说明里：大小挂在右上角，不说明「为什么点不动」就是自相矛盾
-                            subtitle = "小于 $MIN_CLEAR_MB MB 就不能清。",
-                            // 大小与下面「容量」那颗药丸是**同一个件**，位置也一样（标题行右端）
+                            subtitle = if (!canClear && !clearing) "小于 $MIN_CLEAR_MB MB" else null,
                             titleTrailing = { SettingsValueBadge(formatBytes(cacheBytes)) },
                             enabled = canClear,
                             trailing = { RowChevron(enabled = canClear) },
@@ -241,12 +239,9 @@ fun StorageScreen(
                         )
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
-                        // 下载内容不属于缓存，此处仅提供入口；删除操作保留在下载页
-                        // （该处具备完整的逐条 / 多选链路与二次确认）。
                         SettingsActionRow(
                             title = "去下载页管理",
                             icon = Icons.Outlined.Download,
-                            subtitle = "跳转到下载界面",
                             trailing = { RowChevron() },
                             onClick = onOpenDownloads,
                         )

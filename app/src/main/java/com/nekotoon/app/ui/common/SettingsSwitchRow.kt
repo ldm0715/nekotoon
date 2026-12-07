@@ -36,6 +36,7 @@ fun SettingsSwitchRow(
         onClick = { onCheckedChange(!checked) },
         enabled = enabled,
         modifier = modifier,
+        hasSubtitle = !subtitle.isNullOrBlank(),
     ) {
         if (icon != null) {
             SettingsIconBadge(icon)

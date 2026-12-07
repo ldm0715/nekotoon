@@ -99,7 +99,6 @@ fun AboutSection(
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "自动检查更新",
-                        subtitle = "启动时检查是否有新版本",
                         checked = autoCheckUpdate,
                         onCheckedChange = updateViewModel::setAutoCheck,
                     )
@@ -108,15 +107,9 @@ fun AboutSection(
 
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.FIRST) {
-                    // 跳转外部浏览器。**不给 `valueText`** —— 行尾写完整 URL 会被截成
-                    // `https://github.com/ldm0715/nekot…`，截掉的正是仓库名。
                     SettingsRow(
                         title = "GitHub 仓库",
                         icon = Icons.Outlined.Code,
-                        subtitle = "访问 GitHub 代码仓库",
-                        // ⚠️ 必须捕获异常：`AndroidUriHandler.openUri` 直接调用
-                        // `startActivity`、**不预先 resolve**，设备无浏览器时抛出
-                        // `ActivityNotFoundException`。
                         onClick = { runCatching { uriHandler.openUri(REPO_URL) } },
                     )
                 }
@@ -124,7 +117,6 @@ fun AboutSection(
                     SettingsRow(
                         title = SettingsSection.ERROR_LOG.title,
                         icon = Icons.Outlined.BugReport,
-                        subtitle = "崩溃与严重错误的本地记录",
                         valueText = if (errorLogCount == 0) "无记录" else "$errorLogCount 条",
                         onClick = { onOpenSection(SettingsSection.ERROR_LOG) },
                     )
@@ -133,7 +125,6 @@ fun AboutSection(
                     SettingsRow(
                         title = SettingsSection.LICENSE.title,
                         icon = Icons.Outlined.Description,
-                        subtitle = "本应用与第三方组件的授权协议",
                         onClick = { onOpenSection(SettingsSection.LICENSE) },
                     )
                 }
@@ -185,7 +176,7 @@ private fun AboutHero(version: String, checking: Boolean, onCheckUpdate: () -> U
         }
 
         Text(
-            text = "使用Material3重新设计的无广告的第三方阅读器",
+            text = "无广告第三方阅读器",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

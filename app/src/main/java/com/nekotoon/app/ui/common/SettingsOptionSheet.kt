@@ -12,8 +12,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 
 /** 抽屉内的单个选项。[description] 用于承载原本置于二级页的说明文字。 */
 data class SettingsOption(
@@ -132,6 +134,7 @@ fun SettingsOptionRow(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
+        hasSubtitle = !description.isNullOrBlank(),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -156,6 +159,10 @@ fun SettingsOptionRow(
                 )
             }
         }
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        if (LocalUiStyle.current.isClean) {
+            AppRadio(selected = selected, enabled = enabled)
+        } else {
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
+        }
     }
 }

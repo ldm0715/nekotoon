@@ -809,7 +809,11 @@ fun AppNavHost(
                             // （rail 是浮在左侧的独立件，不吃这个 backdrop。）
                             .then(
                                 if (glassOn && !wide) {
-                                    Modifier.layerBackdrop(glassBackdrop, glassBandBounds)
+                                    Modifier.layerBackdrop(
+                                        backdrop = glassBackdrop,
+                                        recordBounds = glassBandBounds,
+                                        pauseRecording = { pagerState.isScrollInProgress || !atTabLevel },
+                                    )
                                 } else {
                                     Modifier
                                 },

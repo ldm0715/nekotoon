@@ -16,8 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 页面顶栏：可选返回键、标题与右侧动作。由设置主页与全部设置二级页共用，
@@ -58,15 +60,15 @@ fun AppTopBar(
     titleAlpha: Float = 1f,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val clean = LocalUiStyle.current.isClean
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
             .padding(
-                // 30dp 圆底在 40dp 槽位里左右各内缩 5dp，加 Spacing.md(12dp) 后贴近 16dp 页面竖线
-                start = if (onBack == null) Spacing.lg else Spacing.md,
-                end = Spacing.md,
-                // 在 heightIn 之后，故不压缩 48dp 的触达区，只是把整条顶栏撑高
+                // 简洁档返回键是 40dp 圆钮，左侧直接贴 16dp 页面竖线；Material 档 30dp 圆底在 40dp 槽位里内缩 5dp，取 12dp。
+                start = if (onBack == null || clean) Spacing.lg else Spacing.md,
+                end = if (clean) Spacing.lg else Spacing.md,
                 bottom = Spacing.md,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -76,6 +78,8 @@ fun AppTopBar(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "返回",
                 onClick = onBack,
+                size = if (clean) Sizes.IconButtonSlot else Sizes.ChipHeight,
+                iconSize = if (clean) Sizes.IconBar else Sizes.IconRow,
             )
         }
 
@@ -89,7 +93,11 @@ fun AppTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = if (onBack == null) 0.dp else Spacing.xs)
+                    .padding(start = when {
+                        onBack == null -> 0.dp
+                        clean -> Spacing.md
+                        else -> Spacing.xs
+                    })
                     .alpha(titleAlpha),
             )
         }

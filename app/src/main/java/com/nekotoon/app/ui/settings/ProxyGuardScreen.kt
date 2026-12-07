@@ -74,7 +74,7 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "启动时检查代理",
-                        subtitle = "没开代理就拦一道提醒。下次启动才生效。",
+                        subtitle = "下次启动生效",
                         checked = enabled,
                         onCheckedChange = viewModel::setProxyGuard,
                     )
@@ -125,10 +125,8 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     }
                 }
 
-                // ⚠️ 保留：这是功能**检测不到的范围**。路由器上做的代理这里会显示「未开启」，
-                // 不说明会被理解为「我没走代理」。
                 Text(
-                    text = "只能读到系统的 VPN 与 HTTP 代理，路由器上的代理检测不到。",
+                    text = "仅检测系统 VPN 与 HTTP 代理",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = Spacing.lg),

@@ -20,6 +20,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 //      上游把 45° 硬编码在 `createShader` 里。默认值 45f 与上游一致，不传即行为不变。
 //   ⑥ `internal/Shaders.kt` 的 `AmbientHighlightShaderString` 背光侧改全透明（同上）——
 //      ⚠️ 这一处**会改变上游 Ambient 的既有观感**（上游的下缘是一根细硬暗线），合并时必须保留。
+//   ⑦ `internal/RenderEffectCache.kt` + `DrawBackdropNode` 相同引用跳过写入 + `layerBackdrop(..., pauseRecording)`
+//      （同步自 AVBox `a984c97`，避免按压/翻页期间每帧重建 native RenderEffect 造成掉帧）。
 //
 // ⚠️ 编号只对本文件有效：AVBox 的清单把 ⑤⑥ 编成它的 ④⑤，而且**没有**我们的 ④ ——
 //    对上游时不要按编号对表。

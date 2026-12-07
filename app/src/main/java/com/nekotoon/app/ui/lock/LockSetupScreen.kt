@@ -407,9 +407,7 @@ private fun ChooseStage(
             SettingsCard(SettingsCardPosition.SINGLE) {
                 SettingsSwitchRow(
                     title = "开启启动密码",
-                    // ⚠️ 必须写明「下次启动才生效」：门禁读的是冷启动快照（见 `AppLockGate`），
-                    // 本次会话内开关不会改变已经进来的这趟 —— 不写用户会以为它没生效。
-                    subtitle = "打开应用时验证身份。下次启动才生效。",
+                    subtitle = "下次启动生效",
                     checked = lockEnabled,
                     onCheckedChange = onToggleEnabled,
                 )
@@ -420,7 +418,6 @@ private fun ChooseStage(
             SettingsCard(settingsCardPosition(0, 2)) {
                 SettingsOptionRow(
                     title = "数字密码",
-                    description = "六位数字。不能是全同或连号。",
                     selected = current?.lockMethod == LockMethod.PIN,
                     enabled = lockEnabled,
                     onClick = { onPick(LockMethod.PIN) },
@@ -429,7 +426,6 @@ private fun ChooseStage(
             SettingsCard(settingsCardPosition(1, 2)) {
                 SettingsOptionRow(
                     title = "手势密码",
-                    description = "九宫格，至少连 $PATTERN_MIN_DOTS 个点。",
                     selected = current?.lockMethod == LockMethod.PATTERN,
                     enabled = lockEnabled,
                     onClick = { onPick(LockMethod.PATTERN) },

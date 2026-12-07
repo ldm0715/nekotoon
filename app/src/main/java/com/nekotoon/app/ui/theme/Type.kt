@@ -102,6 +102,44 @@ private val NekoToonSerif = FontFamily(
     Font(R.font.nekotoon_serif, FontWeight.Bold, variationSettings = wght(760)),
 )
 
+/**
+ * 全局字号与行高令牌。全 App 所有排版阶梯统一从此对象取值，便于集中调整比例。
+ */
+object FontSizes {
+    val DisplayTitle = 28.sp
+    val DisplayTitleLine = 36.sp
+
+    val PageTitle = 20.sp
+    val PageTitleLine = 28.sp
+
+    val CardTitle = 16.sp
+    val CardTitleLine = 22.sp
+
+    val SectionTitle = 15.sp
+    val SectionTitleLine = 21.sp
+
+    val TabLabel = 13.sp
+    val TabLabelLine = 18.sp
+
+    val BodyLarge = 15.sp
+    val BodyLargeLine = 22.sp
+
+    val BodyMedium = 13.5.sp
+    val BodyMediumLine = 19.sp
+
+    val BodySmall = 12.sp
+    val BodySmallLine = 16.sp
+
+    val ButtonLabel = 13.5.sp
+    val ButtonLabelLine = 18.sp
+
+    val PillLabel = 11.5.sp
+    val PillLabelLine = 15.sp
+
+    val BadgeLabel = 10.sp
+    val BadgeLabelLine = 14.sp
+}
+
 /** `family` 传 `null` 即跟随系统字体。两套除字体族外完全一致，所以只有这一条产线。 */
 private fun appTypography(family: FontFamily?) = Typography(
     displayLarge = Base.displayLarge.cjk(family),
@@ -109,60 +147,69 @@ private fun appTypography(family: FontFamily?) = Typography(
     displaySmall = Base.displaySmall.cjk(family),
 
     headlineLarge = Base.headlineLarge.cjk(family),
-    // 一级页 / 设置页顶部大标题（Editorial 呼吸感）
     headlineMedium = TextStyle(
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
+        fontSize = FontSizes.DisplayTitle,
+        lineHeight = FontSizes.DisplayTitleLine,
         fontWeight = FontWeight.Bold,
         fontFamily = family,
     ),
-    // 二级页顶栏标题
     headlineSmall = TextStyle(
-        fontSize = 20.sp,
-        lineHeight = 28.sp,
+        fontSize = FontSizes.PageTitle,
+        lineHeight = FontSizes.PageTitleLine,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
 
-    // 顶栏标题 / 卡片大标题
     titleLarge = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = FontSizes.CardTitle,
+        lineHeight = FontSizes.CardTitleLine,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
     titleMedium = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontSize = FontSizes.SectionTitle,
+        lineHeight = FontSizes.SectionTitleLine,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
     titleSmall = TextStyle(
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = FontSizes.TabLabel,
+        lineHeight = FontSizes.TabLabelLine,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
 
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontFamily = family),
-    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, fontFamily = family),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = family),
+    bodyLarge = TextStyle(
+        fontSize = FontSizes.BodyLarge,
+        lineHeight = FontSizes.BodyLargeLine,
+        fontFamily = family,
+    ),
+    bodyMedium = TextStyle(
+        fontSize = FontSizes.BodyMedium,
+        lineHeight = FontSizes.BodyMediumLine,
+        fontFamily = family,
+    ),
+    bodySmall = TextStyle(
+        fontSize = FontSizes.BodySmall,
+        lineHeight = FontSizes.BodySmallLine,
+        fontFamily = family,
+    ),
 
     labelLarge = TextStyle(
-        fontSize = 13.5.sp,
-        lineHeight = 18.sp,
+        fontSize = FontSizes.ButtonLabel,
+        lineHeight = FontSizes.ButtonLabelLine,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
     labelMedium = TextStyle(
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+        fontSize = FontSizes.PillLabel,
+        lineHeight = FontSizes.PillLabelLine,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
     labelSmall = TextStyle(
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
+        fontSize = FontSizes.BadgeLabel,
+        lineHeight = FontSizes.BadgeLabelLine,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),

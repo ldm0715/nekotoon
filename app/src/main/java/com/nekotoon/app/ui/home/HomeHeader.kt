@@ -172,7 +172,7 @@ fun HomeHeader(
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(min = Sizes.TouchTarget)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppTabRow(

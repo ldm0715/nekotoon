@@ -205,8 +205,7 @@ fun WebdavBackupScreen(
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "启用 WebDAV 备份",
-                        // ⚠️ 保留「明文」：数据以明文放在用户自己的服务器上，是数据后果。
-                        subtitle = "收藏与分组，每天一份，明文存放。",
+                        subtitle = "明文备份",
                         checked = settings.enabled,
                         onCheckedChange = viewModel::setWebdavEnabled,
                     )
@@ -218,10 +217,6 @@ fun WebdavBackupScreen(
                     SettingsActionRow(
                         title = "配置",
                         icon = Icons.Outlined.Tune,
-                        // 这一行的副标题说它是干什么的，不承担连接状态 ——
-                        // 连不上会在目录页 / 恢复页 / 备份结果里当场报出来
-                        subtitle = "服务器地址、账号与密码",
-                        // 进弹窗也是「去别处」，照样给尖括号
                         enabled = on,
                         trailing = { RowChevron(enabled = on) },
                         onClick = ::openConfig,

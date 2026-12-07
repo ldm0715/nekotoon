@@ -135,6 +135,11 @@ private fun <T> CapsuleSegment(
             )
             Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
         }
-        Text(text = option.label, overflow = TextOverflow.Ellipsis, maxLines = 1)
+        Text(
+            text = option.label,
+            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+        )
     }
 }

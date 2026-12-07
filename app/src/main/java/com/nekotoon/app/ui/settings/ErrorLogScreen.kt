@@ -206,9 +206,7 @@ fun ErrorLogScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         SettingsHeaderCard(
                             position = SettingsCardPosition.FIRST,
                             title = "记录",
-                            // 规则必须和数字同屏可见
-                            subtitle = "只保留最近 20 条。抓不到 native 崩溃、" +
-                                "系统杀进程与 ANR，那些不会出现在这里。",
+                            subtitle = "保留最近 20 条",
                         )
                         current.forEachIndexed { index, item ->
                             LogCard(
@@ -273,30 +271,21 @@ private fun DeviceCard(
                 onClick = onToggle,
             )
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.md),
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = Motion.settleSize, expandFrom = Alignment.Top) +
+                fadeIn(animationSpec = Motion.fade()),
+            exit = shrinkVertically(animationSpec = Motion.settleSize, shrinkTowards = Alignment.Top) +
+                fadeOut(animationSpec = Motion.fade()),
         ) {
-            RowSubtitle(
-                text = "当前这台机器的型号、系统版本与构建号。不含任何账号或设备标识。",
-                enabled = true,
+            Text(
+                text = report.ifBlank { "设备信息不可用。" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
             )
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(animationSpec = Motion.settleSize, expandFrom = Alignment.Top) +
-                    fadeIn(animationSpec = Motion.fade()),
-                exit = shrinkVertically(animationSpec = Motion.settleSize, shrinkTowards = Alignment.Top) +
-                    fadeOut(animationSpec = Motion.fade()),
-            ) {
-                Text(
-                    text = report.ifBlank { "设备信息不可用。" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Spacing.md),
-                )
-            }
         }
     }
 }

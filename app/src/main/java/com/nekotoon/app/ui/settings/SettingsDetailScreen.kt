@@ -104,10 +104,10 @@ import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
+import com.nekotoon.app.ui.common.SettingsDropdownRow
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsOption
-import com.nekotoon.app.ui.common.SettingsOptionSheet
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
@@ -276,7 +276,11 @@ private fun LoginPanel(viewModel: SettingsViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 shape = AppShapes.GroupCard,
                 color = MaterialTheme.colorScheme.cardContainer,
-                border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+                border = if (LocalUiStyle.current.isClean) {
+                    null
+                } else {
+                    BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant)
+                },
             ) {
                 Column(
                     modifier = Modifier.padding(Spacing.xl),
@@ -298,6 +302,7 @@ private fun LoginPanel(viewModel: SettingsViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         enabled = !busy,
+                        shape = AppShapes.Chip,
                         label = { Text("用户名") },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
@@ -315,6 +320,7 @@ private fun LoginPanel(viewModel: SettingsViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         enabled = !busy,
+                        shape = AppShapes.Chip,
                         label = { Text("密码") },
                         visualTransformation = if (revealed) {
                             VisualTransformation.None
@@ -376,12 +382,7 @@ private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
     }
 
     SettingsGroup {
-        SettingsHeaderCard(
-            position = SettingsCardPosition.FIRST,
-            title = "已登录",
-            subtitle = "AI 翻译与 AI 上色使用这个账号的额度。",
-        )
-        SettingsCard(SettingsCardPosition.MIDDLE) {
+        SettingsCard(SettingsCardPosition.FIRST) {
             SettingsRow(title = "用户名", valueText = user.username)
         }
         SettingsCard(SettingsCardPosition.LAST) {
@@ -474,8 +475,8 @@ private fun AiQuotaGroup(
             title = "AI 额度",
             subtitle = when {
                 quota.error != null -> quota.error
-                quota.loading && !quota.loaded -> "正在读取额度…"
-                else -> "翻译与上色共用当前账号的每日与兑换额度"
+                quota.loading && !quota.loaded -> "读取中…"
+                else -> null
             },
             action = {
                 PillButton(
@@ -488,9 +489,9 @@ private fun AiQuotaGroup(
         )
         SettingsContentCard(SettingsCardPosition.MIDDLE) {
             val mtrSubtitle = when {
-                quota.mtrMaint != 0 -> "AI 翻译服务维护中"
-                mtr?.refill != null && mtr.refill > 0 -> "每天恢复 ${mtr.refill} 页 · 已翻译作品不限次数阅读"
-                else -> "已翻译作品不限次数阅读"
+                quota.mtrMaint != 0 -> "维护中"
+                mtr?.refill != null && mtr.refill > 0 -> "每日恢复 ${mtr.refill} 页"
+                else -> null
             }
             AiQuotaMetricBlock(
                 icon = AiTranslateIcon,
@@ -503,34 +504,22 @@ private fun AiQuotaGroup(
         SettingsContentCard(
             position = if (canExchange) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST,
         ) {
-            val colorSubtitle = buildString {
-                if (quota.colorMaint != 0) {
-                    append("AI 上色服务维护中")
-                } else if (color != null) {
+            val colorSubtitle = when {
+                quota.colorMaint != 0 -> "维护中"
+                color != null -> buildString {
                     val free = color.free ?: 0
                     val paid = color.paid ?: 0
-                    val daily = color.daily_gift ?: 2
-                    append("今日免费 $free 页 + 兑换 $paid 页")
-                    if ((color.new_account_wait ?: 0) > 0) {
-                        append(" · 新注册次日起每日获赠 $daily 页")
-                    } else {
-                        append(" · 每日 00:00 重置 $daily 页免费")
-                    }
+                    append("免费 $free · 兑换 $paid")
                     if (paid > 0) {
                         val expireDate = color.paid_expire_date.orEmpty()
                         val daysLeft = color.paid_days_left ?: 0
                         when {
-                            expireDate.isNotBlank() && daysLeft > 0 ->
-                                append(" · 兑换有效期至 $expireDate（剩 $daysLeft 天）")
-                            expireDate.isNotBlank() ->
-                                append(" · 兑换有效期至 $expireDate")
-                            color.paid_expire == 0L ->
-                                append(" · 额外额度永久有效")
+                            daysLeft > 0 -> append(" · 剩 $daysLeft 天")
+                            expireDate.isNotBlank() -> append(" · 至 $expireDate")
                         }
                     }
-                } else {
-                    append("原彩 / 纯字页自动保留原图不退额")
                 }
+                else -> null
             }
             AiQuotaMetricBlock(
                 icon = AiColorIcon,
@@ -547,7 +536,7 @@ private fun AiQuotaGroup(
             SettingsContentCard(SettingsCardPosition.LAST) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     RowSubtitle(
-                        text = "翻译月卡剩余 $vipDays 天 · 1 天可换 $rate 页上色额度（$validDays 天有效）",
+                        text = "月卡剩 $vipDays 天 · 1 天换 $rate 页（$validDays 天）",
                         enabled = true,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -568,14 +557,14 @@ private fun AiQuotaGroup(
     }
 }
 
-/** 账号页单条额度进度块：图标 + 标题 + 右侧数值、进度条、底部说明。 */
+/** 账号页单条额度进度块：图标 + 标题 + 右侧数值、进度条、底部简短说明。 */
 @Composable
 private fun AiQuotaMetricBlock(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     valueText: String,
     progress: Float?,
-    subtitle: String,
+    subtitle: String?,
 ) {
     Column(
         modifier = Modifier
@@ -609,7 +598,9 @@ private fun AiQuotaMetricBlock(
             )
         }
         AiQuotaProgressBar(progress = progress)
-        RowSubtitle(text = subtitle, enabled = true)
+        if (!subtitle.isNullOrBlank()) {
+            RowSubtitle(text = subtitle, enabled = true)
+        }
     }
 }
 
@@ -689,7 +680,6 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.MIDDLE) {
                     SettingsSwitchRow(
                         title = "自定义主题",
-                        subtitle = if (isCustom) "用下面选的颜色" else "跟随系统壁纸取色",
                         checked = isCustom,
                         onCheckedChange = { checked ->
                             viewModel.setThemeSource(
@@ -725,20 +715,11 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
             GlassBlock(viewModel = viewModel)
 
-            // 底部导航。与配色、玻璃都无关，独立一组。
             SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "底部导航",
-                    subtitle = "往下读的时候把底栏收起来，往回拉再带出来。",
-                )
-                SettingsCard(SettingsCardPosition.LAST) {
+                SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "随滚动收起底栏",
                         checked = chromeAutoHide,
-                        // ⚠️ 代价必须写出来：底栏是切页签的唯一入口，它藏起来时
-                        // 用户会一时找不到怎么切 —— 得先往回拉一下。
-                        subtitle = "底栏是切页签的唯一入口，收起来时要往回拉一下才能切。",
                         onCheckedChange = viewModel::setChromeAutoHide,
                     )
                 }
@@ -844,16 +825,9 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "翻页",
-                    subtitle = "音量键在阅读器里做什么",
-                )
-                SettingsCard(SettingsCardPosition.LAST) {
+                SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
                         title = "音量键翻页",
-                        // 「不再调音量」必须写出来 —— 那是这个开关的代价，藏起来用户会以为坏了
-                        subtitle = "按音量键翻一屏。开启后阅读器内音量键不再调音量。",
                         checked = volumeKey,
                         onCheckedChange = viewModel::setReaderVolumeKey,
                     )
@@ -861,31 +835,19 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.FIRST,
-                    title = "启动",
-                    // ⚠️ 「下次启动生效」只写这一次，不要再往下面那行搬。
-                    subtitle = "下次启动生效",
-                )
-                SettingsCard(SettingsCardPosition.LAST) {
-                    SettingsRow(
+                SettingsCard(SettingsCardPosition.SINGLE) {
+                    SettingsDropdownRow(
                         title = "默认打开的页面",
-                        valueText = startTab.label,
-                        onClick = { startSheet = true },
+                        subtitle = "下次启动生效",
+                        options = StartTab.entries.map { SettingsOption(label = it.label) },
+                        selectedIndex = StartTab.entries.indexOf(startTab),
+                        onSelect = { viewModel.setStartTab(StartTab.entries[it]) },
+                        expanded = startSheet,
+                        onExpandedChange = { startSheet = it },
                     )
                 }
             }
         }
-    }
-
-    if (startSheet) {
-        SettingsOptionSheet(
-            title = "默认打开的页面",
-            options = StartTab.entries.map { SettingsOption(label = it.label) },
-            selectedIndex = StartTab.entries.indexOf(startTab),
-            onSelect = { viewModel.setStartTab(StartTab.entries[it]) },
-            onDismiss = { startSheet = false },
-        )
     }
 }
 
@@ -997,33 +959,8 @@ private fun StyleTile(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (style == UiStyle.CLEAN) StylePreviewBadge()
             }
-            Text(
-                text = when (style) {
-                    UiStyle.MATERIAL -> "水波纹按压、圆弧圆角；可跟随壁纸取色。"
-                    UiStyle.CLEAN -> "按下下沉、连续曲率圆角；大面积保持中性。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
         }
-    }
-}
-
-@Composable
-private fun StylePreviewBadge() {
-    Surface(
-        shape = AppShapes.Button,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Text(
-            text = "预览",
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.hairline),
-        )
     }
 }
 
@@ -1139,7 +1076,6 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
         SettingsHeaderCard(
             position = SettingsCardPosition.FIRST,
             title = "液态玻璃",
-            subtitle = "模糊底下的内容。Android 12 及以上支持模糊，13 起才有折射。",
             action = {
                 PillButton(
                     text = "恢复默认",
@@ -1151,6 +1087,7 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
         SettingsCard(SettingsCardPosition.MIDDLE) {
             SettingsSwitchRow(
                 title = "液态玻璃效果",
+                subtitle = if (supported) null else "需要 Android 12",
                 checked = enabled,
                 enabled = supported,
                 onCheckedChange = viewModel::setLiquidGlass,
@@ -1162,6 +1099,8 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 value = blurDraft,
                 valueText = "${blurDraft.roundToInt()}dp",
                 valueRange = GLASS_BLUR_RANGE,
+                // 0..40dp 每 2dp 一档（21 个档位 = 19 steps），默认 14dp 正好落在档位点上
+                steps = 19,
                 enabled = slidersEnabled,
                 onValueChange = { blurDraft = it },
                 onValueChangeFinished = { viewModel.setGlassBlur(blurDraft) },
@@ -1173,6 +1112,8 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 value = distortionDraft,
                 valueText = "${distortionDraft.roundToInt()}dp",
                 valueRange = GLASS_DISTORTION_RANGE,
+                // 0..30dp 每 3dp 一档（11 个档位 = 9 steps），默认 18dp 正好落在档位点上
+                steps = 9,
                 enabled = slidersEnabled,
                 onValueChange = { distortionDraft = it },
                 onValueChangeFinished = { viewModel.setGlassDistortion(distortionDraft) },
@@ -1182,9 +1123,10 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
             SettingsSliderRow(
                 title = "通透度",
                 value = translucencyDraft,
-                // 照 AVBox 的显示口径：滑杆值本身就是 0~1，读数按百分比给。
+                // 0..100% 每 10% 一档（11 个档位 = 9 steps），默认 50% 正好落在档位点上
                 valueText = "${(translucencyDraft * 100f).roundToInt()}%",
                 valueRange = GLASS_TRANSLUCENCY_RANGE,
+                steps = 9,
                 enabled = slidersEnabled,
                 onValueChange = { translucencyDraft = it },
                 onValueChangeFinished = { viewModel.setGlassTranslucency(translucencyDraft) },
@@ -1196,8 +1138,6 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 options = GlassHighlight.entries.map { SegmentOption(it.label, it) },
                 selected = highlight,
                 enabled = slidersEnabled,
-                // 说明跟着**当前选中**的那一档走，见 `GlassHighlight.hint`。
-                subtitle = highlight.hint,
                 onSelect = viewModel::setGlassHighlight,
             )
         }
@@ -1206,7 +1146,6 @@ private fun GlassBlock(viewModel: SettingsViewModel) {
                 title = "边缘色散",
                 checked = dispersion,
                 enabled = slidersEnabled,
-                subtitle = "边缘上一道很淡的彩色描边，只有底栏与阅读器两条栏会用到。",
                 onCheckedChange = viewModel::setGlassDispersion,
             )
         }

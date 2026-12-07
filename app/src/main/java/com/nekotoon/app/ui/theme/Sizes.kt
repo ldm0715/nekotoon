@@ -101,8 +101,8 @@ object Sizes {
 
     // ---------- 设置页 ----------
 
-    /** 56dp：设置页所有行的最小高度。 */
-    val SettingsRowMin = 56.dp
+    /** 52dp：设置页单行的最小高度（去副标题后紧凑但不低于 48dp 触达下限）。 */
+    val SettingsRowMin = 52.dp
 
     /** 36dp：设置行行首圆形图标底的直径（Material 档使用）。 */
     val SettingsBadge = 36.dp

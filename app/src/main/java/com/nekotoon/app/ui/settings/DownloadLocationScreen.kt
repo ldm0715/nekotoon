@@ -126,10 +126,7 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     SettingsActionRow(
                         title = "恢复默认位置",
                         icon = Icons.Outlined.Restore,
-                        // ⚠️ 保留：卸载即删除是数据后果，从「应用私有目录」这个名字看不出来。
-                        // 挂在**这一行**上而不是另起一张说明卡：这一行就是「搬去私有目录」
-                        // 这个动作本身。
-                        subtitle = "卸载应用会一并删除已下载的作品。",
+                        subtitle = "卸载会删除已下载作品",
                         enabled = migrat == null && !isPrivate,
                         trailing = { RowChevron(enabled = migrat == null && !isPrivate) },
                         onClick = { confirmTo = PendingChoice.ToPrivate },

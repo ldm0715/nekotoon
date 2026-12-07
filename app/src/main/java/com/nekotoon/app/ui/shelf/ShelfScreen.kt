@@ -81,7 +81,9 @@ import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.settings.BackupOverwriteDialog
 import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.settings.webdavSyncHint
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -454,14 +456,13 @@ fun ShelfScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        // 与首页共用：Material 档下划线 tab，简洁档浅底胶囊 + 更亮的选中块。
-        // 离状态栏取页面边距 `lg`，与左右边距同值。
+        // 简洁档与首页顶栏统一 top = Spacing.sm，两页切换时顶部胶囊在同一水平线上。
+        val topPad = if (LocalUiStyle.current.isClean) Spacing.sm else Spacing.lg
         AppTabRow(
             labels = SHELF_TABS,
             selectedIndex = tabPager.index,
             onSelect = tabPager::select,
-            // 左右必须跟页面边距走：`AppTabRow` 的胶囊自带底，通栏会顶到屏幕边缘。
-            modifier = Modifier.padding(top = Spacing.lg, start = Spacing.lg, end = Spacing.lg),
+            modifier = Modifier.padding(top = topPad, start = Spacing.lg, end = Spacing.lg),
         )
 
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。

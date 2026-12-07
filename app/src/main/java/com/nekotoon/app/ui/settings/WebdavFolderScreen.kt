@@ -119,10 +119,7 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     SettingsGroup {
                         SettingsHeaderCard(
                             position = SettingsCardPosition.FIRST,
-                            title = "存到哪个文件夹",
-                            // ⚠️ 没有「用入口目录」这条出路：备份必须有自己的一层目录，
-                            // 见 `webdavConfigured`
-                            subtitle = "只列入口目录下的文件夹。备份要放在其中一层里。",
+                            title = "选择文件夹",
                         )
                         folders.forEachIndexed { index, folder ->
                             SettingsCard(settingsCardPosition(index + 1, count)) {

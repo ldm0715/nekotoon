@@ -170,9 +170,7 @@ private fun RowScope.SegmentLabel(
     ) {
         Text(
             text = label,
-            // 中文标签比参照里的英文长（「浏览记录」四字），用 `labelMedium`(12sp)
-            // 而不是 `titleSmall`(14sp)，三段平分宽度时才不会挤到省略号。
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) {
                 MaterialTheme.colorScheme.onSurface

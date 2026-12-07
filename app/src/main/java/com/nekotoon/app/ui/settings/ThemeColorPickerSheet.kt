@@ -34,9 +34,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.PrimaryButton
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -96,12 +99,21 @@ fun ThemeColorPickerSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Slider(
-                value = hsv[2],
-                onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
-                valueRange = 0f..1f,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (LocalUiStyle.current.isClean) {
+                AppSlider(
+                    value = hsv[2],
+                    onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Slider(
+                    value = hsv[2],
+                    onValueChange = { v -> hsv = floatArrayOf(hsv[0], hsv[1], v) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(Spacing.md))
 
             Row(
