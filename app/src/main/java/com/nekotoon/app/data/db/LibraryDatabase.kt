@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FavoriteTagEntity::class,
         FavoriteTagGroupEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
@@ -168,6 +168,14 @@ abstract class LibraryDatabase : RoomDatabase() {
                         "`createdAt` INTEGER NOT NULL)",
                 )
                 db.execSQL("ALTER TABLE `favorite_tags` ADD COLUMN `groupId` INTEGER")
+            }
+        }
+
+        /** v7 → v8：`albums` 加 AI 翻译 / AI 上色成品标记。 */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `albums` ADD COLUMN `hasMtr` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `albums` ADD COLUMN `hasMcolor` INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

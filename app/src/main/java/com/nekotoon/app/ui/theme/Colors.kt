@@ -60,6 +60,22 @@ internal val SpeedFastDark = Color(0xFF81C784)
 internal val SpeedMediumDark = Color(0xFFFFB74D)
 internal val SpeedSlowDark = Color(0xFFE57373)
 
+// ---------- 语义状态色：AI 翻译 / AI 上色 ----------
+// 对齐官方客户端 1.2.5 OTA 的紫 / 玫粉语义色，不随种子色板变化。
+
+val AiTranslateOverlay = Color(0xE07C3AED)
+val AiColorOverlay = Color(0xE0EC4899)
+
+internal val AiTranslateLight = Color(0xFF7C3AED)
+internal val AiTranslateBgLight = Color(0x187C3AED)
+internal val AiColorLight = Color(0xFFEC4899)
+internal val AiColorBgLight = Color(0x18EC4899)
+
+internal val AiTranslateDark = Color(0xFFC4B5FD)
+internal val AiTranslateBgDark = Color(0x2E7C3AED)
+internal val AiColorDark = Color(0xFFF9A8D4)
+internal val AiColorBgDark = Color(0x2EEC4899)
+
 // ---------- 设置卡片底色 ----------
 //
 // ⚠️ **对齐 AVBox**：AVBox 的 `SettingsCard` 取 `cardContainer`（= `surfaceBright`，

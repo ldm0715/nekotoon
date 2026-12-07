@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nekotoon.app.data.net.RetryBackoff
+import com.nekotoon.app.ui.theme.AiColorOverlay
+import com.nekotoon.app.ui.theme.AiTranslateOverlay
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -157,6 +159,12 @@ fun AlbumCover(
     bottomStartText: String? = null,
     /** 左下角胶囊的行首图标（如推荐卡片把合集话数移至左下角时使用）。 */
     bottomStartIcon: ImageVector? = null,
+    /** 已有 AI 翻译成品。 */
+    hasMtr: Boolean = false,
+    /** 已有 AI 上色成品。 */
+    hasMcolor: Boolean = false,
+    /** AI 图标徽章落位：推荐卡与列表缩略图在左上，常规网格卡在左下。 */
+    aiPosition: AiBadgePosition = AiBadgePosition.BOTTOM_START,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -246,7 +254,12 @@ fun AlbumCover(
         // ⚠️ 角标都**不画空位**：没收藏就不占宽。用占位保持对齐的话，
         // 一张什么都没有的封面角上会挂一块看不见的空隙，反而更怪。
 
-        if (topStart != null || topEnd != null) {
+        val hasAi = hasMtr || hasMcolor
+        val showTopAi = hasAi && aiPosition == AiBadgePosition.TOP_START
+        // 多选态下左下角让位给勾选标记，避免叠满
+        val showBottomAi = hasAi && aiPosition == AiBadgePosition.BOTTOM_START && selected == null
+
+        if (topStart != null || showTopAi || topEnd != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,8 +268,8 @@ fun AlbumCover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 左上只剩页码。⚠️ 这一层嵌套 `Row` 可能是**空的** —— 不能删：
-                // `SpaceBetween` 只有一个子项时会把它放在**开头**，删了它类别就被推到左边去了。
+                // 这一层嵌套 `Row` 可能是空的 —— 不能删：
+                // `SpaceBetween` 只有一个子项时会把它放在开头，删了它类别就被推到左边去了。
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -264,16 +277,18 @@ fun AlbumCover(
                     if (topStart != null) {
                         CoverCaption(topStart, icon = topStartIcon)
                     }
+                    if (showTopAi) {
+                        AiCoverBadges(hasMtr = hasMtr, hasMcolor = hasMcolor, size = badgeSize)
+                    }
                 }
                 if (topEnd != null) {
-                    // `weight(1f, fill = false)`：类别正常时贴右边缘；左边那组太宽时
-                    // 先截它自己，而不是把左边顶出去、或和它叠在一起。
+                    // `weight(1f, fill = false)`：类别正常时贴右边缘；左边太宽时先截类别自己。
                     CoverCaption(topEnd, Modifier.weight(1f, fill = false))
                 }
             }
         }
 
-        if (selected != null || bottomStartText != null || favorite || cached || queued) {
+        if (selected != null || showBottomAi || bottomStartText != null || favorite || cached || queued) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -282,22 +297,23 @@ fun AlbumCover(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // `weight` 挂在**这一层**：它同时兜住「多选标记 + 分组名」两块，
-                // 两块一起放不下时才轮到分组名自己省略号（标记是不能截的）。
                 Row(
                     modifier = Modifier.weight(1f, fill = false),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 多选标记在**左下角最左**，分组名跟在它右边。
-                    // ⚠️ 它原来在左上角，2026-09-21 搬到这里 —— 左上那一格要同时容下
-                    // 「标记 + 页码 + 类别」三样，而标记是其中唯一**不能截断**的，
-                    // 另外两样都能省略号。搬下来之后上面只剩两个可截的胶囊。
                     if (selected != null) {
                         CoverCheckMark(checked = selected, size = badgeSize)
                     }
+                    if (showBottomAi) {
+                        AiCoverBadges(hasMtr = hasMtr, hasMcolor = hasMcolor, size = badgeSize)
+                    }
                     if (bottomStartText != null) {
-                        CoverCaption(bottomStartText, icon = bottomStartIcon)
+                        CoverCaption(
+                            text = bottomStartText,
+                            modifier = Modifier.weight(1f, fill = false),
+                            icon = bottomStartIcon,
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -357,12 +373,37 @@ private fun CoverCheckMark(checked: Boolean, size: Dp, modifier: Modifier = Modi
  * 浅色主题下和深色主题下看到的是同一张图，角标就该是同一个样子。
  */
 @Composable
-private fun CoverBadge(icon: ImageVector, contentDescription: String, size: Dp) {
+private fun AiCoverBadges(hasMtr: Boolean, hasMcolor: Boolean, size: Dp) {
+    if (hasMtr) {
+        CoverBadge(
+            icon = AiTranslateIcon,
+            contentDescription = "AI翻译",
+            size = size,
+            containerColor = AiTranslateOverlay,
+        )
+    }
+    if (hasMcolor) {
+        CoverBadge(
+            icon = AiColorIcon,
+            contentDescription = "AI上色",
+            size = size,
+            containerColor = AiColorOverlay,
+        )
+    }
+}
+
+@Composable
+private fun CoverBadge(
+    icon: ImageVector,
+    contentDescription: String,
+    size: Dp,
+    containerColor: Color = Color.Black.copy(alpha = 0.55f),
+) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f)),
+            .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

@@ -30,6 +30,12 @@ data class AlbumEntity(
     /** 1 连载中 / 2 完结 / 0 未知 */
     @ColumnInfo(defaultValue = "0")
     val seriesStatus: Int = 0,
+    /** 已有 AI 翻译成品。`defaultValue` 与 `MIGRATION_7_8` 对齐，不能删。 */
+    @ColumnInfo(defaultValue = "0")
+    val hasMtr: Boolean = false,
+    /** 已有 AI 上色成品。`defaultValue` 与 `MIGRATION_7_8` 对齐，不能删。 */
+    @ColumnInfo(defaultValue = "0")
+    val hasMcolor: Boolean = false,
 )
 
 /** 收藏。写入者只有详情页 / 阅读器的收藏按钮，以及 `setGroups` 的补写。 */

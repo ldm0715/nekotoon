@@ -47,9 +47,13 @@ fun addAlbumToQueue(container: AppContainer, scope: CoroutineScope, album: Album
 fun addAlbumFavorite(container: AppContainer, scope: CoroutineScope, album: AlbumBrief) {
     scope.launch {
         runCatching {
+            val existing = container.libraryRepo.albumOf(album.id)
             container.libraryRepo.setFavorite(
                 aid = album.id,
-                album = container.libraryRepo.albumOf(album.id) ?: album.toEntity(),
+                album = existing?.copy(
+                    hasMtr = album.has_mtr || existing.hasMtr,
+                    hasMcolor = album.has_mcolor || existing.hasMcolor,
+                ) ?: album.toEntity(),
                 favorite = true,
             )
         }
@@ -86,4 +90,6 @@ private fun AlbumBrief.toEntity(now: Long = System.currentTimeMillis()) = AlbumE
     updatedAt = now,
     isSeries = is_series,
     seriesStatus = series_status,
+    hasMtr = has_mtr,
+    hasMcolor = has_mcolor,
 )

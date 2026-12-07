@@ -44,6 +44,12 @@ data class AlbumBrief(
     /** 1 连载中 / 2 完结 / 其余未知 */
     @Serializable(with = FlexibleIntSerializer::class)
     val series_status: Int = 0,
+    /** 已有 AI 翻译成品。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mtr: Boolean = false,
+    /** 已有 AI 上色成品。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mcolor: Boolean = false,
 )
 
 /** `user_albums` 响应里的投稿者信息。 */
@@ -90,6 +96,14 @@ data class AlbumDetail(
     val chapters_total: Int = 0,
     /** 这一本是某个合集的一话时才有（请求带 `sid` 时返回） */
     val series: SeriesRef? = null,
+    /** 已有 AI 翻译成品。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mtr: Boolean = false,
+    /** 已有 AI 上色成品。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mcolor: Boolean = false,
+    /** AI 上色风格（lighting 光影 / default 或空 厚涂），仅详情接口返回。 */
+    val mcolor_style: String = "",
 ) {
     /** 合集的话数：优先 `chapters_total`，没给就用 [pages]（官方卡片也是读 `pages`） */
     val chapterCount: Int get() = if (chapters_total > 0) chapters_total else pages

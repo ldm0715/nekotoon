@@ -28,6 +28,8 @@ fun AlbumDetail.toEntity(now: Long) = AlbumEntity(
     updatedAt = now,
     isSeries = is_series,
     seriesStatus = series_status,
+    hasMtr = has_mtr,
+    hasMcolor = has_mcolor,
 )
 
 /** 落库实体 → 列表项，喂给 `AlbumGrid` / `AlbumCard`。 */
@@ -39,6 +41,8 @@ fun AlbumEntity.toBrief() = AlbumBrief(
     pages = pages,
     is_series = isSeries,
     series_status = seriesStatus,
+    has_mtr = hasMtr,
+    has_mcolor = hasMcolor,
 )
 
 /**

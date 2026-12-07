@@ -152,6 +152,8 @@ data class DoneRow(
     val seriesTitle: String? = null,
     val seriesCover: String? = null,
     val seriesTotal: Int? = null,
+    val hasMtr: Boolean = false,
+    val hasMcolor: Boolean = false,
 ) {
     /** 读过至少一页。「还没开始读」和「读到第 0 页」是两回事，同 `ShelfRow`。 */
     val hasProgress: Boolean get() = (readPageIndex ?: 0) > 0

@@ -71,6 +71,7 @@ import com.nekotoon.app.ui.series.ChapterSheet
 import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
@@ -646,6 +647,14 @@ private fun DetailContent(
                                     onClick = item.onClick,
                                 )
                             }
+                        }
+                        if (detail.has_mtr || detail.has_mcolor) {
+                            AiInlineBadges(
+                                hasMtr = detail.has_mtr,
+                                hasMcolor = detail.has_mcolor,
+                                mcolorStyle = detail.mcolor_style,
+                                showStyle = true,
+                            )
                         }
                     }
                 }

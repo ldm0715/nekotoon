@@ -132,6 +132,9 @@ fun AlbumRow(
                         queued = album.id in ids.queued,
                         badgeSize = Sizes.BadgeList,
                         selected = selected,
+                        hasMtr = album.has_mtr,
+                        hasMcolor = album.has_mcolor,
+                        aiPosition = AiBadgePosition.TOP_START,
                         modifier = Modifier
                             .width(Sizes.ThumbRowTall)
                             .aspectRatio(Sizes.CoverAspect)

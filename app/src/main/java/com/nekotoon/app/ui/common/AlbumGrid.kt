@@ -195,6 +195,13 @@ fun AlbumCard(
                         topEnd = category,
                         bottomStartText = if (pagesAtBottomStart) topStart else groupLabel,
                         bottomStartIcon = if (pagesAtBottomStart) pagesIcon else null,
+                        hasMtr = album.has_mtr,
+                        hasMcolor = album.has_mcolor,
+                        aiPosition = if (pagesAtBottomStart) {
+                            AiBadgePosition.TOP_START
+                        } else {
+                            AiBadgePosition.BOTTOM_START
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

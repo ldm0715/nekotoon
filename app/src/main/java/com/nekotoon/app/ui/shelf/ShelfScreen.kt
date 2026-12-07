@@ -429,7 +429,13 @@ fun ShelfScreen(
         return aids.mapNotNull { aid ->
             // 分类只有 `DoneRow` 有（`downloads` 表里没有这一列），而且可能为空；
             // 作者彻底没有 —— 靠 `insertAlbums` 的「只增不改」保住库里已有的那份。
-            byAid[aid]?.let { row -> row.download.toAlbumEntity().copy(category = row.category.orEmpty()) }
+            byAid[aid]?.let { row ->
+                row.download.toAlbumEntity().copy(
+                    category = row.category.orEmpty(),
+                    hasMtr = row.hasMtr,
+                    hasMcolor = row.hasMcolor,
+                )
+            }
         }
     }
 

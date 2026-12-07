@@ -52,6 +52,7 @@ import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupScroll
@@ -351,13 +352,28 @@ private fun ChapterRow(
                 chapter.time.takeIf { it.isNotBlank() },
                 chapter.pages.takeIf { it > 0 }?.let { "${it}P" },
             )
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta.joinToString("   "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+            if (meta.isNotEmpty() || chapter.has_mtr || chapter.has_mcolor) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta.joinToString("   "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (chapter.has_mtr || chapter.has_mcolor) {
+                        AiInlineBadges(
+                            hasMtr = chapter.has_mtr,
+                            hasMcolor = chapter.has_mcolor,
+                        )
+                    }
+                }
             }
         }
         // 目录（单选）行尾只标当前话；已缓存标在封面右下角。下载模式里行尾标队列状态。

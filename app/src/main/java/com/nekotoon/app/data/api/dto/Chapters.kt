@@ -33,6 +33,10 @@ data class ChapterBrief(
     val idx: Int = 0,
     val pages: Int = 0,
     val time: String = "",
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mtr: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mcolor: Boolean = false,
 )
 
 /** 章节详情里的 `series`：所属合集与相邻两话。 */

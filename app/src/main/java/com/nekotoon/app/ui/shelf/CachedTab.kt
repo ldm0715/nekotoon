@@ -45,8 +45,8 @@ import androidx.compose.ui.unit.round
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DoneRow
-import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.prefs.AlbumViewMode
+import com.nekotoon.app.ui.common.AiBadgePosition
 import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AlbumRowBody
@@ -237,9 +237,8 @@ fun CachedTab(
         ) {
             items(entries, key = { it.card.download.aid }) { entry ->
                 CachedCard(
-                    item = entry.card.download,
+                    row = entry.card,
                     caption = entry.card.seriesCaption(),
-                    category = entry.card.category,
                     progress = entry.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(entry.card.download.aid),
@@ -338,6 +337,9 @@ private fun CachedRow(
                         badgeSize = Sizes.BadgeList,
                         selected = selected,
                         favorite = item.aid in favorites,
+                        hasMtr = row.hasMtr,
+                        hasMcolor = row.hasMcolor,
+                        aiPosition = AiBadgePosition.TOP_START,
                         modifier = Modifier
                             .width(Sizes.ThumbRowTall)
                             .aspectRatio(Sizes.CoverAspect)
@@ -387,9 +389,8 @@ private fun CachedRow(
  */
 @Composable
 private fun CachedCard(
-    item: DownloadEntity,
+    row: DoneRow,
     caption: String?,
-    category: String?,
     progress: Float?,
     imgDomains: List<String>,
     selected: Boolean?,
@@ -399,6 +400,7 @@ private fun CachedCard(
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val item = row.download
     var menuOpen by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf(IntOffset.Zero) }
     var coverRect by remember { mutableStateOf<Rect?>(null) }
@@ -407,7 +409,7 @@ private fun CachedCard(
 
     Box {
         AlbumCard(
-            album = item.toCardAlbum(),
+            album = row.toCardAlbum(),
             imgDomains = imgDomains,
             onClick = onTap,
             onLongClickAt = if (selected == null) {
@@ -423,7 +425,7 @@ private fun CachedCard(
             onCoverRect = { coverRect = it },
             selected = selected,
             progress = progress,
-            category = category?.takeIf { it.isNotBlank() },
+            category = row.category?.takeIf { it.isNotBlank() },
             showDownloadBadge = false,
             topStart = caption ?: pagesLabel(item.pageCount, false),
         )
@@ -531,12 +533,14 @@ internal fun cachedRowMeta(
     return AlbumRowMeta(tags = tags, metrics = metrics, date = date)
 }
 
-private fun DownloadEntity.toCardAlbum() = AlbumBrief(
-    id = aid,
-    title = title,
-    cover = cover,
-    pages = pageCount,
-    is_series = seriesId == SERIES_CARD,
+private fun DoneRow.toCardAlbum() = AlbumBrief(
+    id = download.aid,
+    title = download.title,
+    cover = download.cover,
+    pages = download.pageCount,
+    is_series = download.seriesId == SERIES_CARD,
+    has_mtr = hasMtr,
+    has_mcolor = hasMcolor,
 )
 
 /** 合集卡的标记：借用 `seriesId` 这一格，真实数据里不会出现这个值。 */
@@ -555,6 +559,8 @@ private fun SeriesGroup.Series<DoneRow>.asCard(): DoneRow {
         ),
         category = first.category,
         seriesTotal = first.seriesTotal,
+        hasMtr = rows.any { it.hasMtr },
+        hasMcolor = rows.any { it.hasMcolor },
     )
 }
 
