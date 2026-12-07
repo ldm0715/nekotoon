@@ -1,6 +1,8 @@
 package com.nekotoon.app.ui.reader
 
 import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 
 /** [ReaderViewModel.openChapter] 的起始页哨兵：落在这一话的最后一页（进上一话时用）。 */
 internal const val LAST_PAGE = Int.MAX_VALUE
@@ -37,4 +39,20 @@ internal fun seriesNavOf(sid: Long, chapters: List<ChapterBrief>, aid: Long, tot
         nextAid = sorted.getOrNull(i + 1)?.id,
     )
 }
+
+/**
+ * 离线目录兜底：从本地下载表筛出已缓存完成的章节并按话序排好，供阅读器目录切换。
+ */
+internal fun offlineChaptersOf(rows: List<DownloadEntity>): List<ChapterBrief> =
+    rows.filter { it.status == DownloadStatus.DONE }
+        .sortedWith(compareBy({ if (it.chapterIdx > 0) it.chapterIdx else Int.MAX_VALUE }, { it.aid }))
+        .map {
+            ChapterBrief(
+                id = it.aid,
+                title = it.title,
+                cover = it.cover,
+                idx = it.chapterIdx,
+                pages = it.pageCount,
+            )
+        }
 

@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -65,17 +63,10 @@ internal fun QueueActionsMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     allRunning: Boolean,
-    /** `null` = 不显示这一枚（合集页里没有可操作的话时）。 */
-    onToggleQueue: (() -> Unit)?,
-    /** `null` = 不显示这一枚（同上）。 */
-    onSelectMode: (() -> Unit)?,
+    onToggleQueue: () -> Unit,
+    onSelectMode: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 合集下载页才有：打开选话弹窗。`null` = 不显示这一枚。 */
-    onDownload: (() -> Unit)? = null,
-    /** 合集下载页才有：查看合集详情。`null` = 不显示这一枚。 */
-    onOpenDetail: (() -> Unit)? = null,
 ) {
-    // 图标旋转是小元素的位移，取不过冲的 Snappy（同底栏那个选中指示器）
     val turn by animateFloatAsState(
         targetValue = if (expanded) GLYPH_TURN else 0f,
         animationSpec = Motion.Snappy,
@@ -84,20 +75,9 @@ internal fun QueueActionsMenu(
 
     Column(
         modifier = modifier,
-        // 右对齐：两枚圆钮与触发钮共用一条竖轴
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        // ⚠️ 声明在触发钮**之前**：`Column` 的绘制顺序跟着子项顺序，
-        // 于是圆钮是从触发钮**背后**钻出来的，不盖住它的点击区。
-        //
-        // 这里的 `AnimatedVisibility` 是 `ColumnScope` 版，除了 slide 还会叠一段
-        // `expandVertically` 的**尺寸**动画 —— 正好：容器边长边升，比单纯位移更像
-        // 「从钮背后长出来」。容器下沿钉住（外层 `align(BottomEnd)`），所以触发钮不动。
-        //
-        // ⚠️ 淡入淡出不交给 `fadeIn` / `fadeOut`：它们在 alpha < 1 时给这一列开离屏层，
-        // 层的边界就是这一列，画在按钮外侧的玻璃外阴影会被裁掉，浅色下那圈要等淡入结束才出现。
-        // 这里改用 `ModulateAlpha` 逐条绘制乘透明度，不开离屏层，也就不裁边。
         AnimatedVisibility(
             visible = expanded,
             enter = slideInVertically(Motion.settleOffset) { it },
@@ -115,48 +95,20 @@ internal fun QueueActionsMenu(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                // 合集下载页多出来的那一枚：查看合集详情。放在最上（离拇指最远），
-                // 它是一个低频的「去别处看看」。
-                if (onOpenDetail != null) {
-                    RoundAction(
-                        icon = Icons.Filled.ChevronRight,
-                        contentDescription = "查看合集详情",
-                        onClick = onOpenDetail,
-                    )
-                }
+                RoundAction(
+                    icon = if (allRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (allRunning) "全部暂停" else "全部开始",
+                    onClick = onToggleQueue,
+                )
 
-                // 合集下载页多出来的那一枚：打开选话弹窗。低频，排在详情下面、
-                // 队列开关上面，不挤掉下面两枚高频动作。
-                if (onDownload != null) {
-                    RoundAction(
-                        icon = Icons.Outlined.Download,
-                        contentDescription = "下载",
-                        onClick = onDownload,
-                    )
-                }
-
-                // 队列开关。离手指最远的那一格。
-                if (onToggleQueue != null) {
-                    RoundAction(
-                        icon = if (allRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (allRunning) "全部暂停" else "全部开始",
-                        onClick = onToggleQueue,
-                    )
-                }
-
-                // 下：多选。它是**模式开关**不是动作，点完这一舱就收起来（调用方负责收）
-                if (onSelectMode != null) {
-                    RoundAction(
-                        icon = Icons.Filled.Checklist,
-                        contentDescription = "多选",
-                        onClick = onSelectMode,
-                    )
-                }
+                RoundAction(
+                    icon = Icons.Filled.Checklist,
+                    contentDescription = "多选",
+                    onClick = onSelectMode,
+                )
             }
         }
 
-        // 触发钮。三枚**同尺寸**（一律取触达下限 48dp），只靠图标分谁是谁 ——
-        // 形状本来就全一样，尺寸再分档会把「哪一枚是开合开关」变成一个要读的问题。
         RoundAction(
             icon = Icons.Filled.Add,
             contentDescription = if (expanded) "收起队列操作" else "队列操作",

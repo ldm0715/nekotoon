@@ -1,6 +1,8 @@
 package com.nekotoon.app.ui.reader
 
 import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.SeriesGroup
 import com.nekotoon.app.ui.common.expandKeys
 import com.nekotoon.app.ui.common.groupBySeries
@@ -68,5 +70,19 @@ class ChapterNavTest {
         assertEquals("24P", pagesLabel(24, false))
         assertEquals("5话", pagesLabel(5, true))
         assertNull(pagesLabel(0, true))
+    }
+
+    @Test
+    fun offlineChaptersFilterDoneAndSortByIndex() {
+        val rows = listOf(
+            DownloadEntity(aid = 30L, title = "c3", cover = "3", pageCount = 10, doneCount = 10, status = DownloadStatus.DONE, chapterIdx = 3),
+            DownloadEntity(aid = 20L, title = "c2", cover = "2", pageCount = 10, doneCount = 4, status = DownloadStatus.PAUSED, chapterIdx = 2),
+            DownloadEntity(aid = 10L, title = "c1", cover = "1", pageCount = 12, doneCount = 12, status = DownloadStatus.DONE, chapterIdx = 1),
+            DownloadEntity(aid = 40L, title = "c0", cover = "0", pageCount = 8, doneCount = 8, status = DownloadStatus.DONE, chapterIdx = 0),
+        )
+        val result = offlineChaptersOf(rows)
+        assertEquals(listOf(10L, 30L, 40L), result.map { it.id })
+        assertEquals(listOf(1, 3, 0), result.map { it.idx })
+        assertEquals(listOf(12, 10, 8), result.map { it.pages })
     }
 }

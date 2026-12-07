@@ -118,8 +118,6 @@ import com.nekotoon.app.ui.home.HomeScreen
 import com.nekotoon.app.ui.reader.ReaderScreen
 import com.nekotoon.app.ui.reader.ReaderViewModel
 import com.nekotoon.app.ui.reader.SeriesSession
-import com.nekotoon.app.ui.series.SeriesDownloadsScreen
-import com.nekotoon.app.ui.series.SeriesDownloadsViewModel
 import com.nekotoon.app.ui.search.SearchScreen
 import com.nekotoon.app.ui.search.SearchViewModel
 import com.nekotoon.app.ui.settings.SettingsDetailScreen
@@ -197,11 +195,6 @@ object Routes {
     const val DOWNLOADS_PAGE = "downloads_page"
 
     fun detail(aid: Long) = "detail/$aid"
-
-    /** 一个合集的下载管理（下载页 / 缓存页的合集卡点进来） */
-    const val SERIES_DOWNLOADS = "downloads/series/{sid}"
-
-    fun seriesDownloads(sid: Long) = "downloads/series/$sid"
 
     fun settingsSection(section: SettingsSection) = "settings/${section.id}"
 
@@ -841,7 +834,6 @@ fun AppNavHost(
                                     // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
                                     onContinueReading = { navController.navigate(Routes.reader(it)) },
                                     onReadChapter = { aid, sid -> navController.navigate(Routes.reader(aid, sid = sid)) },
-                                    onOpenSeriesDownloads = { navController.navigate(Routes.seriesDownloads(it)) },
                                     // 与详情页点标签同一条路径：普通关键词搜索
                                     onTagSearch = { tag -> navController.navigate(Routes.search(tag)) },
                                     // 未配置时的出口。设置二级页是同一个 destination，
@@ -859,7 +851,6 @@ fun AppNavHost(
                                     viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
                                     imgDomains = imgDomains,
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                                    onOpenSeries = { navController.navigate(Routes.seriesDownloads(it)) },
                                 )
                             }
 
@@ -1194,25 +1185,6 @@ fun AppNavHost(
                         imgDomains = imgDomains,
                         modifier = Modifier.pageChrome(),
                         onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                        onOpenSeries = { navController.navigate(Routes.seriesDownloads(it)) },
-                    )
-                }
-
-                composable(
-                    route = Routes.SERIES_DOWNLOADS,
-                    arguments = listOf(navArgument(Routes.ARG_SID) { type = NavType.LongType }),
-                ) { entry ->
-                    val sid = entry.arguments?.getLong(Routes.ARG_SID) ?: return@composable
-                    SeriesDownloadsScreen(
-                        viewModel = viewModel(
-                            key = "series-downloads-$sid",
-                            factory = SeriesDownloadsViewModel.factory(container, sid),
-                        ),
-                        imgDomains = imgDomains,
-                        modifier = Modifier.pageChrome(),
-                        onBack = { navController.popBackStack() },
-                        onRead = { aid -> navController.navigate(Routes.reader(aid, sid = sid)) },
-                        onOpenDetail = { navController.navigate(Routes.detail(sid)) },
                     )
                 }
 

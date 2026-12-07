@@ -100,6 +100,20 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** 多选态下点击合集卡：组内已全选则全部取消，否则全部选中。 */
+    fun toggleSelectionMany(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        val targets = aids.toSet()
+        local.update { current ->
+            val next = if (current.selected.containsAll(targets)) {
+                current.selected - targets
+            } else {
+                current.selected + targets
+            }
+            current.copy(selected = next)
+        }
+    }
+
     fun toggleSelectAll() {
         val all = state.value.queue.map { it.download.aid }.toSet()
         local.update { it.copy(selected = if (it.selected.size == all.size) emptySet() else all) }
@@ -107,7 +121,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---- 队列操作 ----
 
-    /** 全部开始。名单按**页面卡片顺序 → 合集内话序**交给调度器 —— 见 [downloadOrder]。 */
+    /** 全部开始，顺序按页面卡片顺序到合集内话序排列。 */
     fun startAll() {
         val aids = downloadOrder(state.value.queue)
         if (aids.isEmpty()) return
@@ -119,6 +133,27 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     fun start(aid: Long) = DownloadScheduler.start(container.appContext, repo, container.appScope, aid)
 
     fun pause(aid: Long) = DownloadScheduler.pause(container.appContext, repo, container.appScope, aid)
+
+    /** 按话序启动指定合集里可开始的章节。 */
+    fun startMany(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        val targets = aids.toSet()
+        val startable = state.value.queue
+            .filter { it.download.aid in targets && it.download.status.canStart }
+            .mapTo(HashSet()) { it.download.aid }
+        if (startable.isEmpty()) return
+        val ordered = downloadOrder(state.value.queue).filter { it in startable }
+        DownloadScheduler.startMany(container.appContext, repo, container.appScope, ordered)
+    }
+
+    /** 只暂停指定合集里正在下载或排队的章节，不影响其他作品。 */
+    fun pauseMany(aids: List<Long>) {
+        if (aids.isEmpty()) return
+        val targets = aids.toSet()
+        state.value.queue
+            .filter { it.download.aid in targets && it.download.status.canPause }
+            .forEach { DownloadScheduler.pause(container.appContext, repo, container.appScope, it.download.aid) }
+    }
 
     /**
      * ⚠️ **不可逆**，删记录 + 删已下的文件。调用方必须先弹 `AlertDialog` 二次确认。

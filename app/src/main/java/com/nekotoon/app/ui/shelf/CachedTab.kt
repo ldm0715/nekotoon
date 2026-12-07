@@ -68,7 +68,7 @@ import com.nekotoon.app.ui.theme.Spacing
 
 /**
  * 一张缓存卡的显示数据。
- * [seriesId] / [resumeAid] 只在合集组上有值，分别对应「点卡片进下载管理」和「阅读打开哪一话」。
+ * 合集卡保留 [chapters] 供长按「选择章节」弹层展示和单话删除。
  */
 private data class CachedEntry(
     val card: DoneRow,
@@ -76,13 +76,13 @@ private data class CachedEntry(
     val resumeAid: Long?,
     val progress: Float?,
     val chapterText: String?,
+    val chapters: List<DoneRow> = emptyList(),
 )
 
 /**
- * 书架「已缓存」tab。
- *
- * 单本点击继续阅读，合集卡点击进合集下载管理；列表视图与网格视图统一长按弹出操作菜单
- * （阅读 / 查看详情 / 删除）。
+ * 书架「已缓存」tab：
+ * 单本与合集点击一律直接续读（多选态下勾选），长按弹出统一操作菜单，
+ * 合集可通过长按菜单中的「选择章节」打开轻量弹层切话或单话删除。
  */
 @Composable
 fun CachedTab(
@@ -91,14 +91,18 @@ fun CachedTab(
     viewMode: AlbumViewMode,
     empty: @Composable () -> Unit,
     onRead: (DoneRow) -> Unit,
-    onManageSeries: (Long) -> Unit,
     onReadChapter: (aid: Long, sid: Long) -> Unit,
+    onToggleSelect: (key: Long) -> Unit,
     selectedOf: (Long) -> Boolean?,
-    onRequestDelete: (List<Long>) -> Unit,
+    /** 请求删除真实的下载 aid 列表；isChapter 为 true 表示单话删除。 */
+    onRequestDelete: (aids: List<Long>, isChapter: Boolean) -> Unit,
     onOpenDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var sheetSeriesId by remember { mutableStateOf<Long?>(null) }
+
     if (groups.isEmpty()) {
+        sheetSeriesId = null
         empty()
         return
     }
@@ -135,21 +139,28 @@ fun CachedTab(
                     chapterText = resume.download.chapterIdx
                         .takeIf { it > 0 && resume.readUpdatedAt != null }
                         ?.let(::chapterLabel),
+                    chapters = group.rows,
                 )
             }
         }
     }
-    val open: (CachedEntry) -> Unit = { entry ->
-        val sid = entry.seriesId
-        if (sid != null) onManageSeries(sid) else onRead(entry.card)
-    }
+
     val read: (CachedEntry) -> Unit = { entry ->
         val sid = entry.seriesId
         val aid = entry.resumeAid
         if (sid != null && aid != null) onReadChapter(aid, sid) else onRead(entry.card)
     }
-    val deleteKey: (CachedEntry) -> Unit = { entry ->
-        onRequestDelete(listOf(entry.card.download.aid))
+    val tap: (CachedEntry) -> Unit = { entry ->
+        val key = entry.card.download.aid
+        if (selectedOf(key) != null) onToggleSelect(key) else read(entry)
+    }
+    val deleteEntry: (CachedEntry) -> Unit = { entry ->
+        val aids = if (entry.seriesId != null) {
+            entry.chapters.map { it.download.aid }
+        } else {
+            listOf(entry.card.download.aid)
+        }
+        onRequestDelete(aids, false)
     }
 
     if (viewMode == AlbumViewMode.LIST) {
@@ -187,10 +198,11 @@ fun CachedTab(
                                     chapterText = entry.chapterText,
                                     imgDomains = imgDomains,
                                     selected = selectedOf(entry.card.download.aid),
-                                    onOpen = { open(entry) },
+                                    onTap = { tap(entry) },
                                     onRead = { read(entry) },
+                                    onPickChapter = entry.seriesId?.let { sid -> { sheetSeriesId = sid } },
                                     onOpenDetail = { onOpenDetail(entry.card.download.aid) },
-                                    onDelete = { deleteKey(entry) },
+                                    onDelete = { deleteEntry(entry) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -220,13 +232,29 @@ fun CachedTab(
                     progress = entry.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(entry.card.download.aid),
-                    onOpen = { open(entry) },
+                    onTap = { tap(entry) },
                     onRead = { read(entry) },
+                    onPickChapter = entry.seriesId?.let { sid -> { sheetSeriesId = sid } },
                     onOpenDetail = { onOpenDetail(entry.card.download.aid) },
-                    onDelete = { deleteKey(entry) },
+                    onDelete = { deleteEntry(entry) },
                 )
             }
         }
+    }
+
+    val sheetEntry = sheetSeriesId?.let { sid -> entries.firstOrNull { it.seriesId == sid } }
+    if (sheetEntry != null && sheetEntry.seriesId != null) {
+        CachedChaptersSheet(
+            sid = sheetEntry.seriesId,
+            seriesTitle = sheetEntry.card.download.title,
+            seriesTotal = sheetEntry.card.seriesTotal,
+            chapters = sheetEntry.chapters,
+            onReadChapter = { aid -> onReadChapter(aid, sheetEntry.seriesId) },
+            onDeleteChapter = { aid -> onRequestDelete(listOf(aid), true) },
+            onDismiss = { sheetSeriesId = null },
+        )
+    } else if (sheetSeriesId != null) {
+        sheetSeriesId = null
     }
 }
 
@@ -241,8 +269,9 @@ private fun CachedRow(
     chapterText: String?,
     imgDomains: List<String>,
     selected: Boolean?,
-    onOpen: () -> Unit,
+    onTap: () -> Unit,
     onRead: () -> Unit,
+    onPickChapter: (() -> Unit)?,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -264,7 +293,7 @@ private fun CachedRow(
                 .fillMaxWidth()
                 .clip(shape)
                 .combinedClickable(
-                    onClick = onOpen,
+                    onClick = onTap,
                     onLongClickLabel = if (selected == null) LONG_CLICK_LABEL else null,
                     onLongClick = if (selected == null) ({ menuOpen = true }) else null,
                 ),
@@ -320,6 +349,7 @@ private fun CachedRow(
             expanded = menuOpen,
             onDismiss = { menuOpen = false },
             onRead = onRead,
+            onPickChapter = onPickChapter,
             onOpenDetail = {
                 flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
                 onOpenDetail()
@@ -340,8 +370,9 @@ private fun CachedCard(
     progress: Float?,
     imgDomains: List<String>,
     selected: Boolean?,
-    onOpen: () -> Unit,
+    onTap: () -> Unit,
     onRead: () -> Unit,
+    onPickChapter: (() -> Unit)?,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -354,7 +385,7 @@ private fun CachedCard(
         AlbumCard(
             album = item.toCardAlbum(),
             imgDomains = imgDomains,
-            onClick = onOpen,
+            onClick = onTap,
             onLongClick = if (selected == null) ({ menuOpen = true }) else null,
             clickMorph = false,
             longClickMorph = false,
@@ -370,6 +401,7 @@ private fun CachedCard(
             expanded = menuOpen,
             onDismiss = { menuOpen = false },
             onRead = onRead,
+            onPickChapter = onPickChapter,
             onOpenDetail = {
                 flight.takeCoverOff(coverRect, coverUrl(item.cover, imgDomains), item.aid)
                 onOpenDetail()
@@ -385,17 +417,28 @@ private fun CachedContextMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onRead: () -> Unit,
+    onPickChapter: (() -> Unit)?,
     onOpenDetail: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val isSeries = onPickChapter != null
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
-            text = { Text("阅读", maxLines = 1) },
+            text = { Text(if (isSeries) "继续阅读" else "阅读", maxLines = 1) },
             onClick = {
                 onDismiss()
                 onRead()
             },
         )
+        if (onPickChapter != null) {
+            DropdownMenuItem(
+                text = { Text("选择章节", maxLines = 1) },
+                onClick = {
+                    onDismiss()
+                    onPickChapter()
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text("查看详情") },
             onClick = {
@@ -404,7 +447,7 @@ private fun CachedContextMenu(
             },
         )
         DropdownMenuItem(
-            text = { Text("删除", maxLines = 1) },
+            text = { Text(if (isSeries) "删除全部缓存" else "删除", maxLines = 1) },
             onClick = {
                 onDismiss()
                 onDelete()

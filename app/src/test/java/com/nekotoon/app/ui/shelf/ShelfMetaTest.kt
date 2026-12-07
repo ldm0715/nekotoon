@@ -170,4 +170,24 @@ class ShelfMetaTest {
             cachedRowMeta(series, chapterText = "第 2 话"),
         )
     }
+
+    @Test
+    fun cachedChapterDetailTextFormatsProgressAndBytes() {
+        val read = DoneRow(
+            download = DownloadEntity(
+                aid = 10L,
+                title = "ch1",
+                cover = "c",
+                pageCount = 24,
+                doneCount = 24,
+                status = DownloadStatus.DONE,
+                bytes = 1024L * 1024L * 8L,
+            ),
+            readPageIndex = 11,
+        )
+        assertEquals("读到 12/24 · 8.0M", cachedChapterDetailText(read))
+
+        val unread = read.copy(readPageIndex = null)
+        assertEquals("24P · 8.0M", cachedChapterDetailText(unread))
+    }
 }

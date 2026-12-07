@@ -131,7 +131,12 @@ private fun DeleteKind.confirmLabel(): String = when (this) {
     DeleteKind.UNFAVORITE -> "取消全部收藏"
 }
 
-private data class PendingDelete(val kind: DeleteKind, val aids: List<Long>)
+private data class PendingDelete(
+    val kind: DeleteKind,
+    val aids: List<Long>,
+    val displayCount: Int = aids.size,
+    val isChapter: Boolean = false,
+)
 
 /**
  * 待归组的 aid，非空即弹分组弹层。
@@ -187,9 +192,7 @@ fun ShelfScreen(
     onContinueReading: (Long) -> Unit,
     /** 合集：续读某一话（章节 aid, 合集 sid） */
     onReadChapter: (aid: Long, sid: Long) -> Unit,
-    /** 缓存页的合集卡：进这个合集的下载管理 */
-    onOpenSeriesDownloads: (Long) -> Unit,
-    /** 同步键在未配置 WebDAV 时的出口：设置 → WebDAV 备份。 */
+    /** 同步键在未配置 WebDAV 时的出口：设置 WebDAV 备份。 */
     onOpenWebdavSettings: () -> Unit,
     /** 「标签」列点一行 = 用这个标签去搜。 */
     onTagSearch: (String) -> Unit,
@@ -684,22 +687,17 @@ fun ShelfScreen(
                                 )
                             }
                         },
-                        onRead = { row ->
-                            if (selecting) {
-                                toggleSelect(row.download.aid)
-                            } else {
-                                onContinueReading(row.download.aid)
-                            }
-                        },
-                        onManageSeries = { sid ->
-                            if (selecting) toggleSelect(sid) else onOpenSeriesDownloads(sid)
-                        },
+                        onRead = { row -> onContinueReading(row.download.aid) },
                         onReadChapter = { aid, sid -> onReadChapter(aid, sid) },
+                        onToggleSelect = ::toggleSelect,
                         selectedOf = { key -> if (selecting) key in effectiveSelected else null },
-                        // 单条删除（行内按钮 / 网格长按菜单）和批量删除走**同一个确认框**，
-                        // 所以这里只是把「要删哪几个」交给上面
-                        onRequestDelete = { aids ->
-                            pendingDelete = PendingDelete(DeleteKind.CACHED, aids)
+                        onRequestDelete = { aids, isChapter ->
+                            pendingDelete = PendingDelete(
+                                kind = DeleteKind.CACHED,
+                                aids = aids,
+                                displayCount = if (isChapter) 1 else 1,
+                                isChapter = isChapter,
+                            )
                         },
                         onOpenDetail = onOpenDetail,
                     )
@@ -761,7 +759,17 @@ fun ShelfScreen(
                             icon = Icons.Outlined.DeleteOutline,
                             contentDescription = "删除",
                             onClick = {
-                                pendingDelete = PendingDelete(kind, effectiveSelected.toList())
+                                val keys = effectiveSelected.toList()
+                                val targetAids = if (kind == DeleteKind.CACHED) {
+                                    cachedGroups.expandKeys(keys) { it.download.aid }
+                                } else {
+                                    keys
+                                }
+                                pendingDelete = PendingDelete(
+                                    kind = kind,
+                                    aids = targetAids,
+                                    displayCount = keys.size,
+                                )
                             },
                             enabled = anySelected,
                         )
@@ -814,35 +822,34 @@ fun ShelfScreen(
     }
 
     pendingDelete?.let { pending ->
-        val count = pending.aids.size
-        // 分组名进确认文案 —— 「移出分组」不点名的话用户不知道移出的是哪个
+        val count = pending.displayCount
         val groupName = groups.firstOrNull { it.filter == filter }?.name.orEmpty()
         val filteredGroupId = (filter as? GroupFilter.In)?.groupId
 
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(pending.kind.title(count)) },
+            title = {
+                Text(
+                    if (pending.isChapter) "删除这一话缓存？" else pending.kind.title(count),
+                )
+            },
             text = {
                 Text(
                     when (pending.kind) {
-                        // 已缓存删的是本机文件 —— 这可能是用户唯一留存的一份内容
-                        DeleteKind.CACHED ->
+                        DeleteKind.CACHED -> if (pending.isChapter) {
+                            "会删掉这一话本机上的全部页图，删了要重新下。"
+                        } else {
                             "会删掉这 $count 本本机上的全部页图，删了要重新下。"
+                        }
 
-                        // ⚠️ 「阅读进度也一起清掉」必须写出来。用户确认的就是这件事，
-                        // 含糊成「从浏览记录里删掉」等于骗人 —— 详情页那句
-                        // 「继续阅读（第 13 / 67 页）」会跟着消失。
                         DeleteKind.HISTORY ->
                             "会把这 $count 本从浏览记录里删掉，阅读进度也一起清掉，" +
                                 "下次打开从第 1 页开始。"
 
-                        // 说清楚「只是移出」，否则用户会以为连收藏一起没了
                         DeleteKind.REMOVE_FROM_GROUP ->
                             "会把这 $count 本从「$groupName」里移出，" +
                                 "收藏和其他分组都不受影响。"
 
-                        // ⚠️ 最后半句是用户真正在赌的东西：他可能只是想清空分组，
-                        // 以为再收一次就回来了，而实际上分组归属已经被一起清掉了。
                         DeleteKind.UNFAVORITE ->
                             "会取消这 $count 本的收藏，所有分组里都会消失，" +
                                 "重新收藏不会回到原来的分组。"
@@ -853,13 +860,16 @@ fun ShelfScreen(
                 TextButton(onClick = {
                     val aids = pending.aids
                     val kind = pending.kind
+                    val isChapter = pending.isChapter
                     pendingDelete = null
-                    // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
                     exitSelection()
                     when (kind) {
                         DeleteKind.CACHED -> {
-                            viewModel.deleteDownloads(cachedGroups.expandKeys(aids) { it.download.aid })
-                            notify("已删除 ${aids.size} 本的本地文件")
+                            viewModel.deleteDownloads(aids)
+                            notify(
+                                if (isChapter) "已删除这一话的本地文件"
+                                else "已删除 $count 本的本地文件",
+                            )
                         }
 
                         DeleteKind.HISTORY -> {

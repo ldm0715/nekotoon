@@ -598,13 +598,18 @@ class ReaderViewModel(
         if (nav != null) _state.update { it.copy(series = nav) }
     }
 
-    /** 目录弹层打开时调。拉过就不再拉。 */
+    /** 目录弹层打开时调。网络不可用时回落到本地已缓存章节列表，离线仍可切话。 */
     fun loadChapters() {
         val sid = sid ?: return
         if (_state.value.chapters != null) return
         viewModelScope.launch {
-            val list = runCatching { detailRepo.allChapters(sid) }.getOrNull() ?: return@launch
-            _state.update { it.copy(chapters = list) }
+            val remote = runCatching { detailRepo.allChapters(sid) }.getOrNull()
+            val list = if (!remote.isNullOrEmpty()) {
+                remote
+            } else {
+                offlineChaptersOf(runCatching { downloads.seriesOnce(sid) }.getOrDefault(emptyList()))
+            }
+            if (list.isNotEmpty()) _state.update { it.copy(chapters = list) }
         }
     }
 

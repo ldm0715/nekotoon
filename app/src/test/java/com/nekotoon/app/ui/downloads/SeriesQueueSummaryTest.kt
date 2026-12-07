@@ -3,7 +3,9 @@ package com.nekotoon.app.ui.downloads
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeriesQueueSummaryTest {
@@ -77,5 +79,14 @@ class SeriesQueueSummaryTest {
     @Test
     fun `空列表按零话等待处理`() {
         assertEquals("0 话等待下载", seriesQueueSummary(emptyList()).text)
+    }
+
+    @Test
+    fun hasActiveReflectsRunningOrQueuedChapters() {
+        assertTrue(seriesQueueSummary(listOf(row(1, DownloadStatus.RUNNING))).hasActive)
+        assertTrue(seriesQueueSummary(listOf(row(1, DownloadStatus.QUEUED))).hasActive)
+        assertFalse(seriesQueueSummary(listOf(row(1, DownloadStatus.PAUSED))).hasActive)
+        assertFalse(seriesQueueSummary(listOf(row(1, DownloadStatus.FAILED))).hasActive)
+        assertFalse(seriesQueueSummary(emptyList()).hasActive)
     }
 }

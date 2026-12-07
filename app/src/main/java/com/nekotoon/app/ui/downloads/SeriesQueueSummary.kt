@@ -15,11 +15,10 @@ internal data class SeriesQueueSummary(
     val pausedCount: Int,
     val failedCount: Int,
 ) {
-    /**
-     * 卡片状态行。**优先报正在下载的那一话**。
-     *
-     * 只说「N 话在队列中」看不出在做什么 —— 用户要的是「现在在下载什么、到哪了」。
-     */
+    /** 组内是否存在正在下载或排队的章节，决定合集卡主按钮显示暂停还是开始。 */
+    val hasActive: Boolean get() = running != null || queuedCount > 0
+
+    /** 卡片状态行，优先报正在下载的那一话。 */
     val text: String
         get() = when {
             running != null ->
