@@ -197,9 +197,23 @@ object HttpClients {
             .writeTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
 
-    private fun logger() = HttpLoggingInterceptor { Log.d("Http", it) }
+    private fun logger() = HttpLoggingInterceptor { Log.d("Http", redactCredentials(it)) }
         .apply { level = HttpLoggingInterceptor.Level.BASIC }
 }
+
+/**
+ * 打日志前抹掉凭据类查询参数。
+ *
+ * ⚠️ `Level.BASIC` 打的是**完整 URL**，而 `act=login` 把账号密码放在 query 里
+ * （官方协议如此，不是我们能改的）。不抹的话 release 包也会把密码写进 logcat ——
+ * `apiClient` 的 `debugLogging` 是常量 `true`。
+ *
+ * 只认这三个参数名：`account` / `password` / `slider_pass`。`internal` 是为了单测能钉住。
+ */
+internal fun redactCredentials(message: String): String =
+    CREDENTIAL_PARAM.replace(message) { m -> m.groupValues[1] + "***" }
+
+private val CREDENTIAL_PARAM = Regex("((?:account|password|slider_pass)=)[^&\\s]*")
 
 /**
  * 限并发 + 同域名最小间隔。

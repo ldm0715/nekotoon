@@ -24,4 +24,6 @@
     <exclude domain="file" path="logs/" />
     <exclude domain="file" path="datastore/app_lock.preferences_pb" />
     <exclude domain="file" path="datastore/webdav.preferences_pb" />
+    <!-- 官方站点账号密码。同属凭据，且换机后由用户在账号页重新登录即可。 -->
+    <exclude domain="file" path="datastore/account.preferences_pb" />
 </full-backup-content>

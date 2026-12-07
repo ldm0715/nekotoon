@@ -25,12 +25,14 @@ import com.nekotoon.app.data.net.HttpClients
 import com.nekotoon.app.data.net.ImageDomainProbe
 import com.nekotoon.app.data.net.LineManager
 import com.nekotoon.app.data.prefs.AppLockState
+import com.nekotoon.app.data.prefs.AccountStore
 import com.nekotoon.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
 import com.nekotoon.app.data.prefs.LockStore
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.WebdavStore
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.AccountRepo
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
@@ -104,6 +106,12 @@ class AppContainer(
      * 这样备份排除规则才能只排它一个，理由见 `LockStore` 的类注释。
      */
     val lockStore = LockStore(appContext, json)
+
+    /**
+     * 官方站点账号的凭据。**独立 DataStore** —— 账号密码是凭据，
+     * 要从云备份里单独排掉，理由见 `AccountStore` 的类注释。
+     */
+    val accountStore = AccountStore(appContext)
 
     /**
      * 图片磁盘缓存的上限，来自设置页（「存储管理」里那五个档位）。
@@ -298,6 +306,12 @@ class AppContainer(
     val browseRepo = BrowseRepo(service, lineManager)
     val detailRepo = DetailRepo(service, lineManager)
     val readerRepo = ReaderRepo(service, lineManager)
+
+    /**
+     * 官方账号。**只服务于需要登录的能力**（AI 翻译 / AI 上色），
+     * 本地书架（收藏 / 分组 / 进度）完全不动。
+     */
+    val accountRepo = AccountRepo(service, lineManager, accountStore)
 
     /** 书架数据库。升版本要写 `Migration`，**不要 `fallbackToDestructiveMigration()`**。 */
     private val database: LibraryDatabase = Room
@@ -608,6 +622,23 @@ class AppContainer(
 
     /** [bootstrapDownloads] 的一次性护栏。见那边的说明。 */
     private val bootstrapped = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 冷启动静默重登（拿本地保存的账号密码重新换一次登录态）。
+     *
+     * ⚠️ **调用点必须与 [bootstrapDownloads] 一样在 `ProxyGate` 放行之后** ——
+     * 代理检测门禁还没放行时不能发任何请求。没有本地凭据时它只读一次 DataStore、
+     * 不入网。
+     */
+    fun bootstrapAccount() {
+        if (!accountBootstrapped.compareAndSet(false, true)) return
+        scope.launch {
+            runCatching { accountRepo.bootstrap() }
+                .onFailure { ErrorLog.record("Account.bootstrap", it) }
+        }
+    }
+
+    private val accountBootstrapped = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private companion object {
         const val MEMORY_CACHE_FRACTION = 0.25

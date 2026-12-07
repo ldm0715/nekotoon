@@ -1,8 +1,10 @@
 package com.nekotoon.app.data.api
 
+import com.nekotoon.app.data.api.dto.AccountData
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
+import com.nekotoon.app.data.api.dto.EmptyData
 import com.nekotoon.app.data.api.dto.AppConfigData
 import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChaptersData
@@ -10,7 +12,10 @@ import com.nekotoon.app.data.api.dto.CommentsData
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.PagesData
 import com.nekotoon.app.data.api.dto.SuggestData
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Url
 
 /**
@@ -80,6 +85,31 @@ interface WnacgService {
     /** `act=pages&aid=` ★ 阅读器核心。每次进阅读器都要重拉，URL 不可长期缓存。 */
     @GET
     suspend fun pages(@Url url: String): ApiEnvelope<PagesData>
+
+    /**
+     * `POST {base}/?ctl=api&act=login`，body 为 `account=&password=[&slider_pass=]`。
+     *
+     * ⚠️ **不是 GET。** 官方 1.2.5 bundle 的 `api(act, params)` 统一用
+     * `method: 'POST'` + `Content-Type: application/x-www-form-urlencoded`，
+     * 参数在 body 里。用 GET query 时服务端拿不到参数，会返回「未输入账号密码」。
+     *
+     * ⚠️ `slider_login_app = 1` 时服务端会要求 `slider_pass`（滑块验证），本版未实现滑块。
+     */
+    @FormUrlEncoded
+    @POST
+    suspend fun login(
+        @Url url: String,
+        @Field("account") account: String,
+        @Field("password") password: String,
+    ): ApiEnvelope<AccountData>
+
+    /** `act=me` — 当前账号资料。**未登录时 body 返回 `code=401`。** */
+    @GET
+    suspend fun me(@Url url: String): ApiEnvelope<AccountData>
+
+    /** `act=logout` — 注销当前设备上的登录态。响应内容不读。 */
+    @GET
+    suspend fun logout(@Url url: String): ApiEnvelope<EmptyData>
 
     /** `act=comments&aid=&page=` */
     @GET

@@ -11,6 +11,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.data.download.DownloadScheduler
+import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.log.ErrorLogEntry
 import com.nekotoon.app.data.net.DohProvider
@@ -39,12 +40,14 @@ import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.prefs.WebdavSettings
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.prefs.createCredential
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.BackupPreview
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.Notice
 import com.nekotoon.app.ui.common.brief
+import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -121,6 +124,43 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     /** 生物识别快捷解锁的开关。 */
     val lockBiometric: StateFlow<Boolean> = container.lockStore.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /**
+     * 官方站点登录态。
+     *
+     * ⚠️ 初值取 [AccountState.Unknown]（同 `lockState`）：把「还没读回凭据」当成
+     * 「未登录」，账号页会先闪一下登录表单再变成已登录。
+     */
+    val account: StateFlow<AccountState> = container.accountRepo.state
+
+    /** 正在提交登录。 */
+    val accountBusy: StateFlow<Boolean> = container.accountRepo.busy
+
+    /** 登录失败的原因。内联显示在表单里，成功后由新状态顶掉。 */
+    private val _accountError = MutableStateFlow<String?>(null)
+    val accountError: StateFlow<String?> = _accountError
+
+    fun dismissAccountError() {
+        _accountError.value = null
+    }
+
+    fun loginAccount(account: String, password: String) {
+        if (account.isBlank() || password.isBlank()) return
+        _accountError.value = null
+        viewModelScope.launch {
+            runCatching { container.accountRepo.login(account.trim(), password) }
+                .onSuccess { postNotice("已登录") }
+                .onFailure { _accountError.value = accountErrorText(it) }
+        }
+    }
+
+    fun logoutAccount() {
+        _accountError.value = null
+        viewModelScope.launch {
+            container.accountRepo.logout()
+            postNotice("已退出登录")
+        }
+    }
 
     /** DoH 服务商。系统 DNS 优先，失败时才用它兜底。 */
     val dohProvider: StateFlow<DohProvider> = container.settings.dohProvider
@@ -807,4 +847,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             initializer { SettingsViewModel(container) }
         }
     }
+}
+
+/**
+ * 登录失败的人话。
+ *
+ * `401` 是官方接口的「未登入」—— 在登录场景里它的实际含义就是账号密码不对。
+ * 服务端给了 `msg` 就直接用（例如「密碼錯誤」），其余走全 App 同一套 [toUiError]。
+ */
+private fun accountErrorText(e: Throwable): String {
+    if (e is ApiException) {
+        if (e.code == 401) return "账号或密码不对"
+        e.serverMsg?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return e.toUiError().message
 }

@@ -4,11 +4,8 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CloudSync
@@ -34,9 +30,11 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,16 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nekotoon.app.R
 import com.nekotoon.app.data.net.DohProvider
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.data.download.notificationsAllowed
@@ -68,10 +62,11 @@ import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
-import com.nekotoon.app.data.update.UpdateDownload
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.sectionMorphKey
@@ -80,15 +75,12 @@ import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsOptionSheet
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
+import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
-import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
-import com.nekotoon.app.ui.theme.isLightScheme
-import com.nekotoon.app.ui.update.UpdateUiState
 import com.nekotoon.app.ui.update.UpdateViewModel
 
 /**
@@ -120,7 +112,7 @@ fun SettingsScreen(
     val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
-    val version = rememberAppVersion()
+    val account by viewModel.account.collectAsStateWithLifecycle()
 
     // 「下载进度通知」那一行。状态的真源在系统里（权限 + 应用级开关 + 渠道开关），
     // 所以**从系统设置回来必须重算** —— 见 `rememberNotificationsAllowed`。
@@ -130,9 +122,7 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission(),
     ) { /* 状态由 `rememberNotificationsAllowed` 在 ON_RESUME 重算，这里不用管 */ }
 
-    // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读它的形态。
-    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
-    val updateDownload by updateViewModel.download.collectAsStateWithLifecycle()
+    // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读提示文案。
     val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
 
     // 「已是最新版本」「检查更新失败」走全局提示条。⚠️ 更新弹层是独立 window，
@@ -168,16 +158,11 @@ fun SettingsScreen(
             // 组间 28dp，与组内 2dp 缝隙共同构成分组的唯一间距信号。
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            item("app") {
-                AppInfoCard(
-                    version = version,
-                    // ⚠️ 只有**手动**那次才显示「检查中…」—— 冷启动的自动检查不许改变药丸，
-                    // 理由见 `UpdateUiState.Checking`
-                    checking = (updateState as? UpdateUiState.Checking)?.manual == true,
-                    // 下载中 / 待安装时药丸报进度 / 状态。这里只是**读数**了 ——
-                    // 手动查更新与「把更新弹层调回来」都在「关于」页那枚按钮上。
-                    downloadProgress = (updateDownload as? UpdateDownload.Running)?.progress,
-                    awaitInstall = updateDownload is UpdateDownload.Ready,
+            item("account") {
+                AccountHeaderCard(
+                    account = account,
+                    viewModel = viewModel,
+                    onOpenAccount = { onOpenSection(SettingsSection.ACCOUNT) },
                 )
             }
 
@@ -452,126 +437,112 @@ private const val HISTORY_LIMIT_HELP =
     "调小档位会立刻删掉超出的记录，删的是最早搜过的那些。"
 
 /**
- * 药丸上那行字。四态互斥，优先级：待安装 > 下载中 > 检查中 > 版本号。
+ * 设置页顶部的**账号卡**：头像 + 用户名 + 登录 / 退出。
  *
- * 文案要短：药丸是 `labelMedium` + 左右 12dp，长了会把信息卡顶宽。
- */
-private fun pillText(
-    version: String,
-    checking: Boolean,
-    downloadProgress: Float?,
-    awaitInstall: Boolean,
-): String = when {
-    awaitInstall -> "待安装"
-    downloadProgress == null -> if (checking) "检查中…" else "v$version"
-    downloadProgress < 0f -> "下载中"
-    else -> "下载中 ${(downloadProgress * 100).toInt()}%"
-}
-
-/**
- * 顶部**渐变信息卡**：应用名 + 一句话定位 + 版本号药丸，右侧一张插画。**取自 AVBox**。
+ * 替换了原来那张「应用名 + 版本号 + 插画」信息卡 —— 版本号与检查更新都在「关于」页，
+ * 这一格留给身份。
  *
- * ⚠️ 圆角必须与相邻分组卡同值（[AppShapes.GroupCard]），圆角不一致会在同屏产生冲突；
- * 文字色必须使用 `onPrimaryContainer`，使用 `onSurface` 在浅色主题下对比度不足。
+ * ⚠️ 未登录时头像走 [UserAvatar] 的默认「人」图标（它同时是加载失败态），
+ * 不要自己再画一个占位圆，否则与投稿者页的头像长相不一致。
  *
- * ⚠️ **不能用 `isSystemInDarkTheme()` 挑插画**，要用 [isLightScheme]：本 App 的深浅色
- * 可以钉死成和系统相反，读系统那一套会取反。
- *
- * ⚠️ 药丸是**纯读数**（不可点）。手动查更新与「把更新弹层调回来」都在「关于」页那枚
- * 「检查更新」按钮上 —— 药丸这一处原来兼着「通知被拒时的兜底入口」，那个角色已经交出去。
- *
- * @param version 取不到时版本药丸整块不绘制，其余内容照常绘制。
- * @param downloadProgress 非空 = 正在下载（负值 = 服务器没给长度）。这时药丸报进度
- *   而不是版本号。
+ * ⚠️ 整张卡可点（进账号页）；「登录 / 退出」是独立的胶囊，点它不会冒泡到卡片。
  */
 @Composable
-private fun AppInfoCard(
-    version: String,
-    checking: Boolean,
-    downloadProgress: Float?,
-    awaitInstall: Boolean,
+private fun AccountHeaderCard(
+    account: AccountState,
+    viewModel: SettingsViewModel,
+    onOpenAccount: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val clean = LocalUiStyle.current.isClean
-    val artwork = painterResource(
-        if (isLightScheme()) R.drawable.ic_app_logo_light else R.drawable.ic_app_logo_dark
-    )
+    var confirmLogout by remember { mutableStateOf(false) }
     val cardShape = AppShapes.GroupCard
 
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            // 左右 16dp 已由页面提供，此处不自带。
-            .clip(cardShape)
-            .then(
-                if (clean) {
-                    // 简洁档不铺色卡渐变：中性卡片 + 一圈描边，同设置分组卡。
-                    Modifier
-                        .background(scheme.cardContainer)
-                        .border(Sizes.Stroke, scheme.outlineVariant, cardShape)
-                } else {
-                    Modifier.background(
-                        Brush.linearGradient(
-                            colors = listOf(scheme.primaryContainer, scheme.tertiaryContainer),
-                        ),
-                    )
-                },
-            )
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .clip(cardShape),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.cardContainer,
+        border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "NekoToon",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (clean) scheme.onSurface else scheme.onPrimaryContainer,
-                )
-                Text(
-                    text = "使用Material3重新设计的无广告的第三方阅读器",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (clean) {
-                        scheme.onSurfaceVariant
-                    } else {
-                        scheme.onPrimaryContainer.copy(alpha = 0.75f)
-                    },
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                if (version.isNotBlank()) {
-                    // 版本药丸：**不可点**的读数。Material 档反色压在渐变卡上；
-                    // 简洁档回到中性胶囊 + 描边。
-                    Surface(
-                        modifier = Modifier.padding(top = Spacing.sm),
-                        shape = CircleShape,
-                        color = if (clean) scheme.cardContainer else scheme.onPrimaryContainer,
-                        contentColor = if (clean) scheme.onSurface else scheme.primaryContainer,
-                        border = if (clean) {
-                            BorderStroke(Sizes.Stroke, scheme.outlineVariant)
-                        } else {
-                            null
-                        },
-                    ) {
-                        Text(
-                            text = pillText(version, checking, downloadProgress, awaitInstall),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(
-                                horizontal = Spacing.md,
-                                vertical = Spacing.xs,
-                            ),
-                        )
-                    }
-                }
-            }
-            // 插画自带圆角底板（品牌色，不跟用户选的配色走），所以整块直接用，
-            // 不套 tint —— AVBox 那边 tint 的是单色矢量，全彩位图 tint 会糊成一片。
-            Image(
-                painter = artwork,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = Spacing.md)
-                    .size(Sizes.InfoCardArtwork),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenAccount)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UserAvatar(
+                url = (account as? AccountState.LoggedIn)?.user?.avatar,
+                modifier = Modifier.size(Sizes.Avatar),
             )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = Spacing.lg),
+            ) {
+                Text(
+                    text = when (account) {
+                        AccountState.Unknown -> "账号"
+                        AccountState.LoggedOut -> "未登录"
+                        is AccountState.LoggedIn -> account.user.username
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when (account) {
+                        AccountState.Unknown -> "正在读取账号状态…"
+                        AccountState.LoggedOut -> "登录后使用 AI 翻译与 AI 上色"
+                        // 标题已经是用户名，这里补上 id —— 比一句「点按管理账号」有用。
+                        is AccountState.LoggedIn -> account.user.uid
+                            .takeIf { it > 0 }
+                            ?.let { "ID：$it" }
+                            ?: account.user.account
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when (account) {
+                AccountState.Unknown -> Unit
+                AccountState.LoggedOut -> PillButton(
+                    text = "登录",
+                    onClick = onOpenAccount,
+                )
+                is AccountState.LoggedIn -> PillButton(
+                    text = "退出",
+                    onClick = { confirmLogout = true },
+                )
+            }
         }
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("退出登录") },
+            text = {
+                Text(
+                    "退出后 AI 翻译与 AI 上色需要重新登录才能使用。" +
+                        "本机的收藏、分组和阅读进度不受影响。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLogout = false
+                        viewModel.logoutAccount()
+                    },
+                ) { Text("退出") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+            },
+        )
     }
 }
 

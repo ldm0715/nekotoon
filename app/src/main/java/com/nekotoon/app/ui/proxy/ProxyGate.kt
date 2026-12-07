@@ -94,7 +94,11 @@ fun ProxyGate(
     // 否则冷启动时排队中的下载会在用户还没点之前就开始发图片请求。
     // `bootstrapDownloads` 自己带一次性护栏，配置变更导致这里重跑也没关系。
     LaunchedEffect(gate) {
-        if (gate == GateState.Allowed) container.bootstrapDownloads()
+        if (gate == GateState.Allowed) {
+            container.bootstrapDownloads()
+            // 静默重登同理：没放行之前不发请求。没有本地凭据时它只读一次 DataStore。
+            container.bootstrapAccount()
+        }
     }
 
     Box(modifier.fillMaxSize()) {
