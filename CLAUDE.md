@@ -6,6 +6,7 @@ NekoToon —— Kotlin + Jetpack Compose 的第三方 Android 客户端。
 ## 红线操作
 
 - 自己去请求接口
+- 将函数名写成中文，在注释中加emoji等奇怪的符号
 
 ## 核心规则
 
