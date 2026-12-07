@@ -81,7 +81,6 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `AlbumCover` | **所有封面**。工作场合模式三分支、角标、类别/页数胶囊都在这里 |
 | `ReaderPageImage` | **所有页图**。失败退避重试 + 等待提示 |
 | `AlbumCard` / `AlbumRow` | 网格卡 / 列表行 |
-| `AlbumCarousel` | **所有作品轮播**（`ui/common/AlbumCarousel.kt`，含窥视量 / 侧卡缩放与遮罩 / 吸附 / 循环）。⚠️ 横向手势的隔离（`isolateHorizontalScroll()`）长在它里面 —— 换任何横向组件都得带上，别挪回调用点 |
 | `SettingsCard` 系列 | 设置页全部卡片与行 |
 | `Buttons.kt` | 全部按钮（列表行尾那一对走 `RowActionButton`：胶囊 + 12sp，三处列表行共用） |
 | `AlbumPages.kt` | **页数 / 话数的唯一写法**（`pagesLabel`：`24P` / `5话`）、连载状态、「第 N 话」、章节副标题 |
@@ -97,7 +96,7 @@ alpha 之间 API 会变，升级必须**逐个 alpha** 手动改，不要用版�
 | `LockDisc` | **全部锁屏圆盘**（数字键盘的键 / 九宫格的九点 / 那枚「重试圆盘」，`ui/lock/PinPad.kt`）。玻璃开着时它就是玻璃壳，关着时是不透明那一档 —— 三处不许各画一个圆 |
 | `OutlinedText` / `OutlinedIcon` | **全部压在页图上的文字与图标**（`ui/reader/ReaderOverlayText.kt`）。白填充 + 深描边，见 `ui-design.md` §二 |
 | `Motion` / `Spacing` / `Sizes` / `AppShapes` / `AppTypography` | 全部尺度常量 |
-| `WindowSize` / `LocalWindowWidth` | **窗口宽度分档**的唯一来源（`ui/theme/WindowSize.kt`，两档：< 840 / ≥ 840）。页面不许自己写宽度比较 —— `LayoutGuardTest` 扫源码守着这条。⚠️ 分档只管**形态**（导航、阅读器对开、详情页两栏）；网格列数 / 列表分列 / 轮播张数按**可用宽度**自适应，别拿 `LocalWindowWidth` 去定尺寸 |
+| `WindowSize` / `LocalWindowWidth` | **窗口宽度分档**的唯一来源（`ui/theme/WindowSize.kt`，两档：< 840 / ≥ 840）。页面不许自己写宽度比较 —— `LayoutGuardTest` 扫源码守着这条。⚠️ 分档只管**形态**（导航、阅读器对开、详情页两栏）；网格列数 / 列表分列按**可用宽度**自适应，别拿 `LocalWindowWidth` 去定尺寸 |
 | `Modifier.contentFrame()` / `pageChrome()` / `Modifier.sheetAlign()` | 宽屏的三种收窄：tab 层**内容**居中（`contentFrame`）、二级页**整页**限宽（`pageChrome` 内置）、弹层居中基线（`sheetAlign`） |
 | `PagerSwitch.switchTo` | 切换 pager 的统一入口 |
 

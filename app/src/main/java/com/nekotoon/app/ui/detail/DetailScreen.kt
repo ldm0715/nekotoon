@@ -809,10 +809,8 @@ private fun DetailContent(
 }
 
 /**
- * 详情页的一块推荐。三块共用同一套渲染：有内容画轮播，失败给一行重试，
+ * 详情页的一块推荐。三块共用同一套渲染：有内容画横向推荐行，失败给一行重试，
  * 两者都没有就整块不出现。
- *
- * 标题 / 图标由调用方给 —— 它们是这一块的身份，不该藏在渲染件里。
  */
 private data class RecommendSectionData(
     val title: String,
@@ -829,7 +827,7 @@ private fun RecommendSection(
     onAlbumClick: (AlbumBrief) -> Unit,
 ) {
     if (section.albums.isNotEmpty()) {
-        // ⚠️ **不传边距** —— 轮播自己收进页面边距，得通栏，见 `RecommendRow` 的说明。
+        // 不传左右边距：RecommendRow 内部通栏滑动，左右页边距在 contentPadding 里处理
         RecommendRow(
             title = section.title,
             icon = section.icon,

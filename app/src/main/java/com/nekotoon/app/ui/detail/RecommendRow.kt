@@ -2,42 +2,25 @@ package com.nekotoon.app.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.data.api.dto.AlbumBrief
-import com.nekotoon.app.ui.common.AlbumCarousel
+import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.SectionTitle
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
 /**
- * 详情页的一块推荐：标题 + 一条**轮播**的作品行，点了进那本的详情页。
+ * 详情页推荐区块：标题 + 一排自由横滑的作品卡。
  * 三块共用：看过这本的人也看了 / 相似标签推荐 / 热门推荐。
- *
- * 和 `PreviewGrid` 一样，它是**增值信息** —— 拿不到就整块不出现。这块显不显示由调用方决定，
- * 这里只管画。
- *
- * ## 为什么和首页用同一种形态
- *
- * 原来是横向 `LazyRow`。改成轮播是为了**全 App 的作品行只有一种长相** ——
- * 用户不用在「这一条是横滑还是轮播」上再学一遍。
- *
- * ⚠️ 代价是可见的：轮播一次只完整显示一本，一屏能扫到的本数比 `LazyRow` 少，
- * 而卡片也更高（约 291dp 对 220dp）。这一块是页面底部的退场坡道、不是主视觉，
- * 按说更该省地方 —— **这次是拿扫视效率和页面长度换形态一致性，是刻意的。**
- * 真要收回，先把 `AlbumCarousel` 那条窥视比例调大（卡片会跟着变小）。
- *
- * ## 边距
- *
- * ⚠️ **轮播自己收进页面边距**（见 `AlbumCarousel` 类头「行宽」那节），这里**不要**再给它留边。
- * 标题仍自己带 `Spacing.lg`，于是标题与轮播两端落在同一条 16dp 竖线上。
- *
- * 条数由 `DetailViewModel` 给（见那边的 `RECOMMEND_LIMIT`）；两张以上首尾无限循环。
- *
- * 封面和标题分别走 `AlbumCover` / `maskedTitle`（在 `AlbumCard` 内部），
- * **工作场合模式自动生效**，这里不需要再判断 `LocalWorkMode`。
+ * 封面和标题在 [AlbumCard] 内部过工作场合模式门禁。
  */
 @Composable
 fun RecommendRow(
@@ -52,17 +35,25 @@ fun RecommendRow(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        // 这一段自己带回页面边距 —— 通栏的是下面那条轮播，标题仍要对齐页面的 16dp 竖线
         SectionTitle(
             icon = icon,
             text = title,
             modifier = Modifier.padding(horizontal = Spacing.lg),
         )
 
-        AlbumCarousel(
-            items = albums,
-            imgDomains = imgDomains,
-            onAlbumClick = onAlbumClick,
-        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            items(albums, key = { it.id }) { album ->
+                AlbumCard(
+                    album = album,
+                    imgDomains = imgDomains,
+                    onClick = { onAlbumClick(album) },
+                    modifier = Modifier.width(Sizes.CardRow),
+                )
+            }
+        }
     }
 }
