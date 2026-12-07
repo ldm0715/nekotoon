@@ -155,6 +155,8 @@ fun AlbumCover(
      * 谁也认不出谁（2026-09-21 去掉；原来那边挂的是一个文件夹图标）。
      */
     bottomStartText: String? = null,
+    /** 左下角胶囊的行首图标（如推荐卡片把合集话数移至左下角时使用）。 */
+    bottomStartIcon: ImageVector? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -295,7 +297,7 @@ fun AlbumCover(
                         CoverCheckMark(checked = selected, size = badgeSize)
                     }
                     if (bottomStartText != null) {
-                        CoverCaption(bottomStartText)
+                        CoverCaption(bottomStartText, icon = bottomStartIcon)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {

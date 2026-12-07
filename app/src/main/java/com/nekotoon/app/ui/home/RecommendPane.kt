@@ -187,6 +187,7 @@ private fun SectionGrid(
                                             album = album,
                                             imgDomains = imgDomains,
                                             onClick = { onAlbumClick(album) },
+                                            pagesAtBottomStart = true,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }

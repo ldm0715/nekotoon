@@ -51,6 +51,7 @@ fun RecommendRow(
                     album = album,
                     imgDomains = imgDomains,
                     onClick = { onAlbumClick(album) },
+                    pagesAtBottomStart = true,
                     modifier = Modifier.width(Sizes.CardRow),
                 )
             }

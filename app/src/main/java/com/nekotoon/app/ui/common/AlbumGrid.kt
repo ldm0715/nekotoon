@@ -111,6 +111,8 @@ fun AlbumCard(
     showDownloadBadge: Boolean = true,
     /** 封面左上角胶囊：默认页数/话数。 */
     topStart: String? = pagesLabel(album.pages, album.is_series),
+    /** 将页数/话数胶囊挪到封面左下角，避免较窄的推荐卡片顶部挤占类别显示。 */
+    pagesAtBottomStart: Boolean = false,
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
@@ -180,6 +182,7 @@ fun AlbumCard(
                             onCoverRect(rect)
                         },
                 ) {
+                    val pagesIcon = seriesIconOf(album.is_series)
                     AlbumCover(
                         coverUrl = coverUrl(album.cover, imgDomains),
                         albumId = album.id,
@@ -187,10 +190,11 @@ fun AlbumCard(
                         cached = showDownloadBadge && album.id in ids.cached,
                         queued = showDownloadBadge && album.id in ids.queued,
                         selected = selected,
-                        topStart = topStart,
-                        topStartIcon = seriesIconOf(album.is_series),
+                        topStart = if (pagesAtBottomStart) null else topStart,
+                        topStartIcon = if (pagesAtBottomStart) null else pagesIcon,
                         topEnd = category,
-                        bottomStartText = groupLabel,
+                        bottomStartText = if (pagesAtBottomStart) topStart else groupLabel,
+                        bottomStartIcon = if (pagesAtBottomStart) pagesIcon else null,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
