@@ -112,7 +112,7 @@ private fun CleanTabRow(
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val segmentShape = AppShapes.Button
     val topBackdrop = LocalTopBarBackdrop.current
-    val glassOn = glassActive() && topBackdrop != null
+    val glassOn = glassActive()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()

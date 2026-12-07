@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -83,6 +85,7 @@ import com.nekotoon.app.ui.settings.BackupOverwriteDialog
 import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.settings.webdavSyncHint
 import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.isClean
 import java.time.ZoneId
@@ -456,15 +459,32 @@ fun ShelfScreen(
         }
     }
 
+    val isClean = LocalUiStyle.current.isClean
     Column(modifier.fillMaxSize()) {
-        // 简洁档与首页顶栏统一 top = Spacing.sm，两页切换时顶部胶囊在同一水平线上。
-        val topPad = if (LocalUiStyle.current.isClean) Spacing.sm else Spacing.lg
-        AppTabRow(
-            labels = SHELF_TABS,
-            selectedIndex = tabPager.index,
-            onSelect = tabPager::select,
-            modifier = Modifier.padding(top = topPad, start = Spacing.lg, end = Spacing.lg),
-        )
+        // 简洁档与首页顶栏保持逐像素一致的槽位高度与边距，切 tab 时顶部玻璃胶囊不跳动、样式完全统一。
+        if (isClean) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Sizes.TouchTarget)
+                    .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppTabRow(
+                    labels = SHELF_TABS,
+                    selectedIndex = tabPager.index,
+                    onSelect = tabPager::select,
+                    cleanHeight = Sizes.ToolbarHeight,
+                )
+            }
+        } else {
+            AppTabRow(
+                labels = SHELF_TABS,
+                selectedIndex = tabPager.index,
+                onSelect = tabPager::select,
+                modifier = Modifier.padding(top = Spacing.lg, start = Spacing.lg, end = Spacing.lg),
+            )
+        }
 
         // 收藏 tab：顶部一条**常驻的**分组条（左边 ⌕ + 横向滚动的胶囊 + 右边视图切换）。
         // 换分组是这个页面最高频的动作，收进弹层要多走两步并吃一次全屏遮罩。
