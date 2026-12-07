@@ -2,13 +2,14 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 内联开关行：仅含单个布尔值的设置就地开关，不进入二级页。几何与 [SettingsRow] 一致。
@@ -48,6 +49,10 @@ fun SettingsSwitchRow(
             }
         }
 
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        if (LocalUiStyle.current.isClean) {
+            AppSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+        } else {
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        }
     }
 }

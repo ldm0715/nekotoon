@@ -134,17 +134,17 @@ internal data class AppShapeSet(
     val sheet: CornerBasedShape,
 )
 
-private val CoverCorner = 8.dp
-private val CardCorner = 10.dp
-private val GroupCardCorner = 20.dp
-private val SheetCorner = 18.dp
+private val CoverCorner = 12.dp
+private val CardCorner = 16.dp
+private val GroupCardCorner = 24.dp
+private val SheetCorner = 28.dp
 
-/** 简洁档圆角档位。 */
+/** 简洁档圆角档位（Editorial Glass 连续曲率）。 */
 internal val CleanChipCorner = 10.dp
-internal val CleanCoverCorner = 14.dp
+internal val CleanCoverCorner = 12.dp
 internal val CleanCardCorner = 16.dp
-private val CleanGroupCardCorner = 20.dp
-internal val CleanSheetCorner = 26.dp
+private val CleanGroupCardCorner = 24.dp
+internal val CleanSheetCorner = 28.dp
 
 private val MaterialShapeSet = AppShapeSet(
     chip = RoundedCornerShape(AppShapes.ChipCorner),

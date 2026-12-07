@@ -3,23 +3,33 @@ package com.nekotoon.app.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * 简洁档设置行图标的底色。**固定的一组装饰色，不跟配色走**，也不属于「强调色」——
- * 它模仿的是 NeriPlayer 设置页那种彩色图标块（白字形压饱和色），底色与种子色无关。
- *
- * ⚠️ 只给 [com.nekotoon.app.ui.common.SettingsIconBadge] 用；Material 档仍走
- * `primaryContainer` / `onPrimaryContainer`。
+ * 设置行图标的低饱和画册装饰色（Editorial Glass 档），不跟种子色走。
+ * 浅色下明度适中不刺眼，深色下提亮以保对比度。
  */
-private val SettingsIconColors = listOf(
-    Color(0xFF3F51B5), // 靛蓝
-    Color(0xFFE53935), // 红
-    Color(0xFFF57C00), // 橙
-    Color(0xFF00897B), // 青
-    Color(0xFF8E24AA), // 紫
-    Color(0xFFD81B60), // 粉
-    Color(0xFF43A047), // 绿
-    Color(0xFF1E88E5), // 蓝
+private val SettingsIconColorsLight = listOf(
+    Color(0xFF3D6CB9), // 靛青
+    Color(0xFFC85A53), // 砖红
+    Color(0xFFD17A2F), // 琥珀
+    Color(0xFF2E856E), // 松绿
+    Color(0xFF7B5EA7), // 紫藤
+    Color(0xFFBC547D), // 绯梅
+    Color(0xFF4F8A5B), // 竹青
+    Color(0xFF4A7CA5), // 霁蓝
+)
+
+private val SettingsIconColorsDark = listOf(
+    Color(0xFF7AA7F0),
+    Color(0xFFE6857E),
+    Color(0xFFE8A464),
+    Color(0xFF63B8A2),
+    Color(0xFFA98FD4),
+    Color(0xFFE084A8),
+    Color(0xFF7EB88A),
+    Color(0xFF7FAFD4),
 )
 
 /** 按图标名稳定取色：同一个图标每次进设置页都是同一块颜色。 */
-internal fun settingsIconColor(iconName: String): Color =
-    SettingsIconColors[(iconName.hashCode() and 0x7fffffff) % SettingsIconColors.size]
+internal fun settingsIconColor(iconName: String, dark: Boolean = false): Color {
+    val palette = if (dark) SettingsIconColorsDark else SettingsIconColorsLight
+    return palette[(iconName.hashCode() and 0x7fffffff) % palette.size]
+}

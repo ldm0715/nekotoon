@@ -119,6 +119,27 @@ internal fun Modifier.pressScale(
     }
 }
 
+/**
+ * 玻璃浮层按压微膨（1.04f），与纸卡的微缩按压形成材质触觉反差。
+ */
+@Composable
+internal fun Modifier.glassPressExpand(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+): Modifier {
+    if (!enabled) return this
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 1.04f else 1f,
+        animationSpec = Motion.glassPress,
+        label = "glassPressExpand",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
 private val TransparentRipple = RippleConfiguration(color = Color.Transparent)
 
 /** 「简洁」档的水波纹配置：透明（只留下沉），Material 档沿用当前值。 */

@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,7 @@ import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.icon
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.common.next
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -56,6 +59,7 @@ import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.roundToInt
 
 /**
@@ -162,6 +166,34 @@ fun HomeHeader(
     onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 简洁 / Editorial 档：搜索已独立移至底栏右侧，顶栏收为单行「Tab 胶囊 + 隐私圆钮」，不折叠。
+    if (LocalUiStyle.current.isClean) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = Sizes.TouchTarget)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppTabRow(
+                labels = labels,
+                selectedIndex = selectedIndex,
+                onSelect = onSelectTab,
+                modifier = Modifier.weight(1f),
+                cleanHeight = Sizes.ToolbarHeight,
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            IconButtonSurface(
+                icon = workMode.icon,
+                contentDescription = "显示级别：${workMode.label}（点击切换到${workMode.next().label}）",
+                onClick = onCycleWorkMode,
+                size = Sizes.ToolbarHeight,
+                iconSize = Sizes.IconBar,
+            )
+        }
+        return
+    }
+
     val state = behavior.state
     val density = LocalDensity.current
 

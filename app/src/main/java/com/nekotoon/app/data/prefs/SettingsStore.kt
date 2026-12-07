@@ -179,8 +179,8 @@ const val DEFAULT_THEME_STYLE: String = "TonalSpot"
  * 开关本身默认**关**：玻璃每帧要离屏录制源层并跑一遍 AGSL 折射 shader，
  * 代价只应该由愿意承担的用户付。
  */
-const val DEFAULT_GLASS_BLUR_DP: Float = 20f
-const val DEFAULT_GLASS_DISTORTION_DP: Float = 30f
+const val DEFAULT_GLASS_BLUR_DP: Float = 14f
+const val DEFAULT_GLASS_DISTORTION_DP: Float = 18f
 val GLASS_BLUR_RANGE: ClosedFloatingPointRange<Float> = 0f..40f
 val GLASS_DISTORTION_RANGE: ClosedFloatingPointRange<Float> = 0f..30f
 

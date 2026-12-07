@@ -46,6 +46,8 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 import com.nekotoon.app.ui.theme.pressScale
@@ -387,9 +389,11 @@ fun IconButtonSurface(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val glass = glassActive()
         Surface(
             modifier = Modifier
                 .size(size)
+                .glassPressExpand(interactionSource, enabled = enabled && !busy && glass)
                 .appGlass(
                     shape = shape,
                     bodyColor = MaterialTheme.colorScheme.cardContainer,

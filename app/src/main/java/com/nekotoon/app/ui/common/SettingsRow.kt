@@ -8,21 +8,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
-import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 
 /**
  * 设置页的通用行：可选图标底、标题与副标题、右侧当前值、尾部尖括号。取自 AVBox。
@@ -90,22 +86,14 @@ fun SettingsRow(
             )
         }
 
-        // ⚠️ 必须使用 `ChevronRight`（粗 V 形），不得改用 `KeyboardArrowRight`（细箭头带竖线）。
+        // 简洁档原地弹抽屉的枚举项用上下双箭头（UnfoldMore），进二级页（带 morphKey 或无 valueText）用 ChevronRight。
         if (onClick != null) {
-            RowChevron(enabled = enabled)
+            val isPicker = LocalUiStyle.current.isClean && morphKey == null && !valueText.isNullOrBlank()
+            RowChevron(enabled = enabled, isPicker = isPicker)
         }
     }
 }
 
-/**
- * 卡片内一行**滑杆**设置：标题 + 右侧取值药丸 + 下方滑杆。取自 AVBox `SettingsSliderRow`。
- *
- * 用于取值连续、档位多的设置 —— 档位少（≤5）时应改用 [SettingsOptionRow] 逐个列出：
- * 滑杆看不见「都有哪些档」，选项行能。
- *
- * ⚠️ 拖动期间**不要**调 `onValueChangeFinished` 之外的回调去落盘：取值来自
- * `onValueChange`，落盘只在松手时发生（由调用方持有草稿值，见 StorageScreen）。
- */
 @Composable
 fun SettingsSliderRow(
     title: String,
@@ -132,22 +120,38 @@ fun SettingsSliderRow(
             RowTitle(title = title, enabled = enabled, modifier = Modifier.weight(1f))
             if (valueText != null) {
                 Spacer(Modifier.width(Spacing.lg))
-                SettingsValueBadge(valueText)
+                if (LocalUiStyle.current.isClean) {
+                    RowValue(text = valueText, enabled = enabled)
+                } else {
+                    SettingsValueBadge(valueText)
+                }
             }
         }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            // ⚠️ 必须真的把 `enabled` 传给滑杆：卡片那层 alpha 0.45 只改观感，
-            // 不拦输入，灰掉的滑杆照样能拖。
-            enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.sm),
-        )
+        if (LocalUiStyle.current.isClean) {
+            AppSlider(
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
+                valueRange = valueRange,
+                steps = steps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg),
+            )
+        } else {
+            Slider(
+                value = value,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
+                valueRange = valueRange,
+                steps = steps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.sm),
+            )
+        }
     }
 }
 

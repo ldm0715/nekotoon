@@ -36,6 +36,7 @@ import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.isClean
 
 /**
@@ -134,7 +135,7 @@ private fun CleanTabRow(
                 .fillMaxHeight()
                 .padding(horizontal = Spacing.xs)
                 .clip(segmentShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.cardContainer),
         )
 
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {

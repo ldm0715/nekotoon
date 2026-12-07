@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
@@ -27,7 +26,6 @@ import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
-import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_BLUR_DP
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
@@ -148,8 +146,11 @@ fun glassSolidColor(solid: Color): Color = if (glassActive()) Color.Transparent 
  * 用法：`border = glassSolidBorder(BorderStroke(Sizes.Stroke, ...))`。
  */
 @Composable
-fun glassSolidBorder(border: BorderStroke?): BorderStroke? =
-    if (glassActive() && isLightScheme()) null else border
+fun glassSolidBorder(border: BorderStroke?): BorderStroke? = when {
+    !glassActive() -> border
+    isLightScheme() -> null
+    else -> border?.copy(width = Spacing.divider)
+}
 
 /**
  * 玻璃边饰的参照尺寸 —— **48dp，也就是下载页浮起舱那几枚圆钮的直径**（`Sizes.TouchTarget`）。
@@ -172,90 +173,42 @@ private val GlassEdgeReference = Sizes.TouchTarget
 private fun edgeScale(minDimension: Dp): Float =
     (minDimension / GlassEdgeReference).coerceIn(0.5f, 1f)
 
-/**
- * 玻璃**体**的不透明度。
- *
- * 体永远是半透明的 —— 不透明的那一档叫实心，不叫玻璃。AVBox 用的就是 0.45。
- */
-private const val GLASS_BODY_ALPHA = 0.45f
+/** 玻璃体的基础不透明度（浅色 62% / 深色 58%），保证压在彩色漫画封面上文字锐利不发灰。 */
+private const val GLASS_BODY_ALPHA_LIGHT = 0.62f
+private const val GLASS_BODY_ALPHA_DARK = 0.58f
 
-/**
- * 玻璃底色里那层「配色」的强度。
- *
- * ## 为什么需要它
- *
- * 体色一般是**中性族**的槽位（`cardContainer` / `surfaceBright`），而 `remapNeutrals`
- * 把整个中性族钉在彩度 6 上 —— 于是换「配色风格」时玻璃纹丝不动，成了整套 UI 里
- * 唯一不带配色的面。项目里同一个坑有过先例，见 `SettingsValueBadge` 的 KDoc。
- *
- * ## 为什么用 `surfaceTint` 而不是容器色
- *
- * `surfaceTint` 就是配色的强调色（= `primary`），而且它**不是**底栏那块
- * 「选中 tab」指示器用的 `secondaryContainer` —— 否则两者同色，选中态会看不出来。
- * 用它的本义也正好是「给表面染色」（项目禁止的是 `tonalElevation` 暗中染它，不是禁它本身）。
- *
- * ⚠️ 这是整个实现里**唯一没有参照出处**的数字：AVBox 的玻璃底色是纯中性的。
- * 调它只影响玻璃的「配色味道」浓淡，不动别的。
- */
-private const val GLASS_TINT_ALPHA = 0.10f
+/** 玻璃底色里的配色染色强度（0 = 纯中性薄晶，避免暖色主题把玻璃染黄）。 */
+private const val GLASS_TINT_ALPHA = 0.00f
 
-/**
- * 折射的衰减深度占位移量的比例。照抄 AVBox。
- *
- * `lens()` 的第一个参数是**衰减深度**、第二个才是**位移量**，传同一个值会让变形铺满整个
- * 控件（30dp 在 64dp 高的底栏上占 47%），只剩「整体糊」、读不出透镜环。所以只缩前者。
- */
-private const val GLASS_REFRACTION_DEPTH_RATIO = 0.4f
+/** 折射衰减深度与位移量之比，集中在边缘窄带形成干净的薄晶光晕。 */
+private const val GLASS_REFRACTION_DEPTH_RATIO = 0.35f
 
-/**
- * 方向性高光的强度与光源角度。照抄 AVBox —— 它称这一层是「立体感的主来源」。
- *
- * `-90` 是**正上方受光**（亮上缘、下缘无暗线）；库的默认 45 是「右下受光」。
- */
-private const val GLASS_AMBIENT_INTENSITY = 0.55f
+/** 方向性高光：正上方 -90° 受光，浅色 0.75 / 深色 0.28。 */
+private const val GLASS_AMBIENT_INTENSITY_LIGHT = 0.75f
+private const val GLASS_AMBIENT_INTENSITY_DARK = 0.28f
 private const val GLASS_LIGHT_ANGLE = -90f
 
-/** 文件级实例 —— `highlight()` 每次绘制都会求值，别在它里面新建。 */
-private val GlassAmbientStyle = HighlightStyle.Ambient(
-    intensity = GLASS_AMBIENT_INTENSITY,
+private val GlassAmbientStyleLight = HighlightStyle.Ambient(
+    intensity = GLASS_AMBIENT_INTENSITY_LIGHT,
     angle = GLASS_LIGHT_ANGLE,
 )
 
-/**
- * 浅色下小件的高光边：混合模式从 `Plus` 换成 `SrcOver`，颜色从白 50% 提到纯白。
- *
- * ⚠️ `Plus` 是和**画布上已有的像素**相加。滚动容器触底拉伸时，系统把内容录进一个
- * 透明底的离屏层再整体画回来，相加的对象从「页面底色」变成了「透明」，结果不同 ——
- * 真机诊断：Plus 色块平时看不见、只在拉伸时出现。`SrcOver` 与画布底无关，两条路径一致。
- *
- * ⚠️ 颜色必须同时提到纯白：浅色下这圈边能看见，靠的是白 50% `Plus` 把近白的体色**加爆到纯白**。
- * 只换混合模式、保留 50% 的话，`SrcOver` 只把体色往白推一半，那圈边就没了（踩过）。
- * 纯白 `SrcOver` 在受光处同样到顶，与原来的观感对得上。
- *
- * 深色下有 `glassSolidBorder` 那圈描边兜底，保留原样。
- */
+private val GlassAmbientStyleDark = HighlightStyle.Ambient(
+    intensity = GLASS_AMBIENT_INTENSITY_DARK,
+    angle = GLASS_LIGHT_ANGLE,
+)
+
 private val GlassLightRimStyle = HighlightStyle.Default(
     color = Color.White,
     blendMode = BlendMode.SrcOver,
 )
 
 /** 方向性高光。亮上缘、下缘无暗线。 */
-private fun AmbientHighlight(width: Dp) = Highlight.Ambient.copy(
+private fun AmbientHighlight(width: Dp, isLightTheme: Boolean) = Highlight.Ambient.copy(
     width = width,
     blurRadius = width / 2f,
-    style = GlassAmbientStyle,
+    style = if (isLightTheme) GlassAmbientStyleLight else GlassAmbientStyleDark,
 )
-
-/**
- * 内阴影（「体积带」）的厚度与不透明度。照抄 AVBox。
- *
- * ⚠️ **这一档不要再往上调**。AVBox 的实机记录：黑度到 12% 时用户报「下半部分有很明显的
- * 偏色阴影」，根因是「黑压在半透明玻璃底上，玻璃自身的色相被压出来」，它降到这一档才修好。
- * 本项目比 AVBox 还多一层 [GLASS_TINT_ALPHA] 的染色，玻璃底本来带色，同一个黑度在这里
- * 更容易把底色带出来。
- */
-private const val GLASS_THICKNESS_DP = 4f
-private const val GLASS_THICKNESS_ALPHA = 0.3f
 
 
 /**
@@ -400,7 +353,7 @@ fun Modifier.appGlass(
             }
             // 换 style 会一并换 `blendMode`（Default 是 `Plus`、Ambient 是 `SrcOver`），照搬 AVBox。
             if (directional) {
-                AmbientHighlight(highlightWidth)
+                AmbientHighlight(highlightWidth, isLightTheme)
             } else {
                 Highlight.Default.copy(
                     width = highlightWidth,
@@ -411,34 +364,18 @@ fun Modifier.appGlass(
         },
         shadow = {
             Shadow(
-                radius = 8.dp * edge,
-                color = Color.Black.copy(if (isLightTheme) 0.08f else 0.16f),
+                radius = 12.dp * edge,
+                color = Color.Black.copy(if (isLightTheme) 0.07f else 0.22f),
             )
         },
-        innerShadow = {
-            InnerShadow(
-                radius = GLASS_THICKNESS_DP.dp * edge,
-                // 暗带翻到下缘。库里 `offset` 默认 = `+radius`，而 `InnerShadowNode` 是
-                // 「填满形状 → translate(offset) → Clear 挖掉」，月牙落在平移的**反方向** ——
-                // 默认值把暗带放在上缘，与本项目那条向下投的外阴影方向相反。
-                // `offset` 跟 `radius` 一起缩：它决定月牙的最大厚度，绝对 4dp 在 32dp 面上
-                // 占掉 1/8 高（64dp 面上只占 6%），会变成「上半部分整体发灰」。
-                offset = DpOffset(0.dp, -GLASS_THICKNESS_DP.dp * edge),
-                // `alpha` 是乘在 `color`（默认仅 `Black@0.15f`）之上的图层不透明度 ——
-                // 原来的 0.1 实际只有 1.5% 黑，等于没画。
-                alpha = GLASS_THICKNESS_ALPHA,
-            )
-        },
-        // 体色铺一遍，再把配色的强调色淡淡叠一层 —— 换「配色风格」时玻璃才跟着走。
-        // 两层都乘 `containerAlphaScale`：通透度调的是**体色**的浓淡，而染色本来就是体色的
-        // 一部分（见 `GLASS_TINT_ALPHA`）。只缩前者的话，拉到 1 会剩一片 10% 的色斑 ——
-        // 那不叫全透明。
-        // 取 `.value`（绘制期快照读）而不是闭包里的值，见 `bodyState` 的说明。
+        innerShadow = null,
         onDrawSurface = {
-            // 通透度同样按绘制期快照读 —— 滑杆一变就重绘。
             val scale = glassState.value.containerAlphaScale
-            drawRect(bodyState.value.copy(alpha = GLASS_BODY_ALPHA * scale))
-            drawRect(tintState.value.copy(alpha = tintState.value.alpha * scale))
+            val baseAlpha = if (isLightTheme) GLASS_BODY_ALPHA_LIGHT else GLASS_BODY_ALPHA_DARK
+            drawRect(bodyState.value.copy(alpha = (baseAlpha * scale).coerceIn(0f, 1f)))
+            if (GLASS_TINT_ALPHA > 0f) {
+                drawRect(tintState.value.copy(alpha = (tintState.value.alpha * scale).coerceIn(0f, 1f)))
+            }
         },
     )
 }

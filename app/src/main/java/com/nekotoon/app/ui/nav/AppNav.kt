@@ -41,6 +41,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -143,6 +147,8 @@ import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.glassSolidColor
@@ -886,6 +892,7 @@ fun AppNavHost(
                     TabBar(
                         selected = pagerState.currentPage,
                         onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
+                        onSearchClick = { navController.navigate(Routes.search()) },
                         backdrop = glassBackdrop.takeIf { glassOn },
                     )
                 }
@@ -1447,41 +1454,34 @@ private fun NoticeLayer(
 private fun TabBar(
     selected: Int,
     onSelect: (Int) -> Unit,
+    onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
 ) {
     val shape = RoundedCornerShape(percent = 50)
-    // 简洁档：选中胶囊改中性（比底栏亮 / 暗一档），强调色只落在图标与文字上。
-    // ⚠️ 不要全局改 `secondaryContainer` —— 那个 token 还喂给 TonalButton 与 Caution。
     val clean = LocalUiStyle.current.isClean
+    val glass = glassActive()
 
-    // 外面这层留白就是「浮起」的全部：左右至少 16dp、离底边 12dp，胶囊本身按 NavBarMaxWidth 居中收窄。
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(Sizes.NavBarSearchGap, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ⚠️ `Surface` 的 `color`/`border` 在玻璃那一路要**让位**（`glassSolidColor` /
-        // `glassSolidBorder`）：`appGlass` 自己画半透明底色与高光边，`Surface` 再垫一层
-        // 不透明底会画在玻璃之上，等于玻璃白做。
         Surface(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .widthIn(max = Sizes.NavBarMaxWidth)
                 .fillMaxWidth()
                 .height(Sizes.NavBarHeight)
-                // 整胶囊。`percent = 50` 在 64dp 高的条上就是两端半圆，
-                // 与 Kyant 的 `ContinuousCapsule`（超椭圆）肉眼无差，不值得为它引一个库。
-                // 有源层时是真模糊；没有时是玻璃壳。
                 .appGlass(
                     shape = shape,
                     bodyColor = MaterialTheme.colorScheme.cardContainer,
                     backdrop = backdrop,
                 ),
             shape = shape,
-            // 浮起来靠的是明度差（`surfaceBright` 深色下比页面底亮一整档）+ 这一圈细描边。
-            // **玻璃那一路没有描边**（它的分界来自高光边与外阴影），只有关着时才有。
             color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
             border = glassSolidBorder(
                 BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
@@ -1490,12 +1490,6 @@ private fun TabBar(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tabWidth = maxWidth / TABS.size
 
-                // 高亮胶囊。动画用 `Motion.Snappy` —— 它的 KDoc 点名了这档是给
-                // ⚠️ **`Motion.tabIndicator`，不是 `Motion.Snappy`。** 这颗胶囊的全部
-                // 讲究就是那点过冲 —— `Snappy` 的阻尼是 1.0，过冲恒为 0，胶囊只会
-                // 「移过去」不会「弹过去」。理由写在那条 token 的 KDoc 里。
-                // 动的是**0..n 的比例**再乘 `tabWidth`，因为 `Motion` 里那几个 spec
-                // 都是 `SpringSpec<Float>`，而 `animateDpAsState` 要的是 `Dp` 的 spec。
                 val progress by animateFloatAsState(
                     targetValue = selected.toFloat(),
                     animationSpec = Motion.tabIndicator,
@@ -1507,15 +1501,10 @@ private fun TabBar(
                         .offset(x = tabWidth * progress)
                         .width(tabWidth)
                         .fillMaxHeight()
-                        // 四周比格子小一圈，胶囊才不会顶到容器边
                         .padding(Spacing.xs)
-                        // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在胶囊圆角外面
                         .clip(RoundedCornerShape(percent = 50))
                         .background(
                             if (clean) {
-                                // 底栏本身是 cardContainer（浅色即白），选中块必须用
-                                // 更暗一档的灰才看得见 —— `surfaceContainerHigh` 在浅色下
-                                // 也是白，会和底栏融成一片（真机报过）。
                                 MaterialTheme.colorScheme.surfaceContainerHighest
                             } else {
                                 MaterialTheme.colorScheme.secondaryContainer
@@ -1531,6 +1520,43 @@ private fun TabBar(
                             onClick = { onSelect(index) },
                         )
                     }
+                }
+            }
+        }
+
+        // 简洁 / Editorial 档：右侧分离式悬浮玻璃圆形搜索钮（与底栏胶囊等高）。
+        if (clean) {
+            val searchInteraction = remember { MutableInteractionSource() }
+            Surface(
+                modifier = Modifier
+                    .size(Sizes.NavBarHeight)
+                    .glassPressExpand(searchInteraction, enabled = glass)
+                    .appGlass(
+                        shape = CircleShape,
+                        bodyColor = MaterialTheme.colorScheme.cardContainer,
+                        backdrop = backdrop,
+                        minDimension = Sizes.NavBarHeight,
+                    )
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = searchInteraction,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onSearchClick,
+                    ),
+                shape = CircleShape,
+                color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+                border = glassSolidBorder(
+                    BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+                ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "搜索",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(Sizes.IconBar),
+                    )
                 }
             }
         }

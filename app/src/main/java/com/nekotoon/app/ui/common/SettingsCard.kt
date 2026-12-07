@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -17,10 +18,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.styleRoundedShape
 
 /**
@@ -50,14 +54,10 @@ fun settingsCardPosition(index: Int, count: Int): SettingsCardPosition = when {
     else -> SettingsCardPosition.MIDDLE
 }
 
-/**
- * 按位置算圆角：外圈大、内部近直角。取自 AVBox 的设置分组卡尺度。
- * 曲率跟随界面风格（`styleRoundedShape`），半径不变。
- */
 @Composable
 private fun shapeFor(position: SettingsCardPosition): Shape {
     val outer = AppShapes.GroupCardCorner
-    val inner = AppShapes.GroupCardInnerCorner
+    val inner = if (LocalUiStyle.current.isClean) 0.dp else AppShapes.GroupCardInnerCorner
     return when (position) {
         SettingsCardPosition.SINGLE -> styleRoundedShape(
             topStart = outer,
@@ -89,26 +89,8 @@ private fun shapeFor(position: SettingsCardPosition): Shape {
     }
 }
 
-/**
- * 整卡禁用时的透明度。取自 AVBox。
- *
- * ⚠️ 与行内文字的 `0.38` 档不同：该档仅降低文字透明度，本档降低整张卡片。
- * 不得应用于整行，否则行首的彩色图标底会被一并冲淡（见 [SettingsRowShell]）。
- */
 internal const val DisabledCardAlpha = 0.45f
 
-/**
- * 设置页的单张卡片：形状与底色（`surfaceContainerLow`）。取自 AVBox。
- *
- * ⚠️ 本组件不含左右边距，页面边距由调用方提供，因此必须置于通栏父容器内。
- *
- * ⚠️ 行组件不绘制底色，底色的唯一来源是本组件的 `Surface`。该 `Surface` 同时将
- * 子元素裁剪到卡片形状，涟漪效果因此与圆角一致。
- *
- * 底色取 `cardContainer`（= `surfaceBright`）以对齐 AVBox：深色下卡片会较页面底浮起。
- *
- * @param position 该行在分组内的位置。单行分组传 [SettingsCardPosition.SINGLE]。
- */
 @Composable
 fun SettingsCard(
     position: SettingsCardPosition,
@@ -116,36 +98,42 @@ fun SettingsCard(
     color: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val clean = LocalUiStyle.current.isClean
+    val showTopDivider = clean &&
+        (position == SettingsCardPosition.MIDDLE || position == SettingsCardPosition.LAST)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shapeFor(position),
         color = color ?: MaterialTheme.colorScheme.cardContainer,
     ) {
-        Column(content = content)
+        Column {
+            if (showTopDivider) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                    thickness = Spacing.divider,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
+            content()
+        }
     }
 }
 
-/**
- * 一组卡片的容器：`Column` 与卡片间 2dp 间隙。取自 AVBox。
- *
- * ⚠️ `title` 应始终传 `null`。AVBox 全部设置页（含二级页）均不绘制组标题，
- * 分区标题由 [SettingsHeaderCard] 置于组内第一张卡片。组间间距由页面级
- * `Arrangement.spacedBy(Spacing.xxl)` 提供。
- */
 @Composable
 fun SettingsGroup(
     title: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val gap = if (LocalUiStyle.current.isClean) 0.dp else Spacing.hairline
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.hairline),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         if (title != null) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(
                     start = Spacing.lg,

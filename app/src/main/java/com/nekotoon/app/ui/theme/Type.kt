@@ -109,12 +109,18 @@ private fun appTypography(family: FontFamily?) = Typography(
     displaySmall = Base.displaySmall.cjk(family),
 
     headlineLarge = Base.headlineLarge.cjk(family),
-    headlineMedium = Base.headlineMedium.cjk(family),
-    // 页面大标题：全局唯一一档
-    headlineSmall = TextStyle(
-        fontSize = 21.sp,
-        lineHeight = 28.sp,
+    // 一级页 / 设置页顶部大标题（Editorial 呼吸感）
+    headlineMedium = TextStyle(
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = family,
+    ),
+    // 二级页顶栏标题
+    headlineSmall = TextStyle(
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
 
@@ -126,8 +132,8 @@ private fun appTypography(family: FontFamily?) = Typography(
         fontFamily = family,
     ),
     titleMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
@@ -138,18 +144,18 @@ private fun appTypography(family: FontFamily?) = Typography(
         fontFamily = family,
     ),
 
-    bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = family),
-    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = family),
-    bodySmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontFamily = family),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontFamily = family),
+    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 19.sp, fontFamily = family),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = family),
 
     labelLarge = TextStyle(
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
     labelMedium = TextStyle(
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,

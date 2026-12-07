@@ -147,12 +147,13 @@ object Motion {
     val Floor: SpringSpec<Float> =
         spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)
 
-    /**
-     * 「简洁」档按下 / 松手的缩放。参数取自 NeriPlayer 的 `CleanPressIndication`：
-     * 按下**不过冲**且收得很快，松手允许极轻的回落 —— 读起来像按在实体上。
-     */
+    /** 「简洁」档按下 / 松手的缩放：卡片微缩，像按在实体画册上。 */
     val pressIn: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 1400f)
     val pressOut: SpringSpec<Float> = spring(dampingRatio = 0.62f, stiffness = 420f)
+
+    /** 玻璃浮层按压微膨（1.04f）与胶囊开关滑块弹簧。 */
+    val glassPress: SpringSpec<Float> = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+    val switchThumb: SpringSpec<Float> = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
 
     /**
      * tab 之间切换的时长：**跟着跨过的页数走**（[distance] 是相隔几页）。

@@ -88,10 +88,12 @@ import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.update.UpdateViewModel
 
 /**
@@ -158,24 +160,29 @@ fun SettingsScreen(
     var dohSheet by remember { mutableStateOf(false) }
     var historyLimitSheet by remember { mutableStateOf(false) }
 
+    val isClean = LocalUiStyle.current.isClean
     Column(modifier.fillMaxSize()) {
-        // ⚠️ **没有页面标题**（曾经有一条 `AppTopBar(title = "设置")`）。
-        //    底栏那枚「设置」已经说明了当前在哪一页，页面内再来一条是同一件事说两遍；
-        //    `ui-design.md` 的标题档位写的也是「tab 页不设大标题」。
         LazyColumn(
             modifier = Modifier.weight(1f),
-            // ⚠️ 左右 16dp 由**页面**提供，`SettingsCard` 不自带边距。
-            // 顶部 16dp 顶上原来那条标题栏留下的位置 —— 不加的话内容会贴着状态栏。
-            // 底部再加一层底栏浮层压住的高度（二级页里是 0）。
             contentPadding = PaddingValues(
                 start = Spacing.lg,
                 top = Spacing.lg,
                 end = Spacing.lg,
                 bottom = Spacing.xl + LocalBottomBarOverlap.current,
             ),
-            // 组间 28dp，与组内 2dp 缝隙共同构成分组的唯一间距信号。
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
+            if (isClean) {
+                item("title") {
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
+                    )
+                }
+            }
+
             item("account") {
                 AccountHeaderCard(
                     account = account,

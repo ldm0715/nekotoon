@@ -26,6 +26,12 @@ object Spacing {
     /** 20dp：设置页分组之间的间距。 */
     val xxl = 20.dp
 
+    /** 28dp：大标题下方与重要分区呼吸留白。 */
+    val section = 28.dp
+
     /** 2dp：同一分组内相邻卡片之间的间隙，用于替代分割线。 */
     val hairline = 2.dp
+
+    /** 0.5dp：整组设置卡片内部行间发丝分割线。 */
+    val divider = 0.5.dp
 }

@@ -28,6 +28,8 @@ import com.nekotoon.app.ui.common.next
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.ranking.RankingScreen
 import com.nekotoon.app.ui.ranking.RankingViewModel
+import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.isClean
 import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String) {
@@ -126,8 +128,9 @@ fun HomeScreen(
         )
     }
 
-    // 三个 pane 都在 HomeScreen 的子树里；搜索页与书架不在，它们读到的是默认的 null。
-    CompositionLocalProvider(LocalListTopConnection provides listTop) {
+    val isClean = LocalUiStyle.current.isClean
+    // 三个 pane 都在 HomeScreen 的子树里；简洁档顶栏不折叠，不挂嵌套滚动。
+    CompositionLocalProvider(LocalListTopConnection provides if (isClean) null else listTop) {
         Column(modifier.fillMaxSize()) {
             HomeHeader(
                 behavior = behavior,
@@ -148,7 +151,7 @@ fun HomeScreen(
                 key = { HomeTab.entries[it].name },
                 modifier = Modifier
                     .weight(1f)
-                    .nestedScroll(behavior.nestedScrollConnection),
+                    .then(if (isClean) Modifier else Modifier.nestedScroll(behavior.nestedScrollConnection)),
             ) { page ->
                 if (page !in tabPager.visited) {
                     // 没访问过：不组合内容 = 不创建 ViewModel = 不发请求

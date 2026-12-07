@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +42,7 @@ import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.isClean
+import com.nekotoon.app.ui.theme.isLightScheme
 import com.nekotoon.app.ui.theme.settingsIconColor
 
 /**
@@ -138,23 +140,28 @@ internal fun SettingsRowShell(
 @Composable
 internal fun SettingsIconBadge(icon: ImageVector) {
     val clean = LocalUiStyle.current.isClean
+    if (clean) {
+        // 简洁 / Editorial 档去底：22dp 裸线性图标配低饱和画册色，整屏更轻盈。
+        val dark = !isLightScheme()
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = settingsIconColor(icon.name, dark = dark),
+            modifier = Modifier.size(Sizes.SettingsLeadingIcon),
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .size(Sizes.SettingsBadge)
             .clip(CircleShape)
-            .background(
-                if (clean) {
-                    settingsIconColor(icon.name)
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
-            ),
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (clean) Color.White else MaterialTheme.colorScheme.onPrimaryContainer,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.size(Sizes.SettingsBadgeGlyph),
         )
     }
@@ -270,11 +277,15 @@ internal fun SettingsValueBadge(text: String, modifier: Modifier = Modifier) {
  * ⚠️ 不设 `size` 与 `padding`，与 AVBox 一致，用 Material 图标的默认边长。
  */
 @Composable
-internal fun RowChevron(enabled: Boolean = true, modifier: Modifier = Modifier) {
+internal fun RowChevron(
+    enabled: Boolean = true,
+    isPicker: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     Icon(
-        imageVector = Icons.Filled.ChevronRight,
+        imageVector = if (isPicker) Icons.Outlined.UnfoldMore else Icons.Filled.ChevronRight,
         contentDescription = null,
         tint = disabledAware(MaterialTheme.colorScheme.onSurfaceVariant, enabled),
-        modifier = modifier,
+        modifier = if (isPicker) modifier.padding(start = Spacing.xs).size(Sizes.IconInline) else modifier,
     )
 }

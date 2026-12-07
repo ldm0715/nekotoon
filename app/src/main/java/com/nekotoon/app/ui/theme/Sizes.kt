@@ -68,13 +68,16 @@ object Sizes {
     /** 26dp：区块标题行右侧附件胶囊的高度。 */
     val ChipSmall = 26.dp
 
-    /** 56dp：底栏浮动胶囊的高度。 */
-    val NavBarHeight = 56.dp
+    /** 58dp：底栏浮动胶囊的高度（与右侧独立搜索圆钮等高）。 */
+    val NavBarHeight = 58.dp
 
-    /** 272dp：底栏浮动胶囊的宽度上限（4 格每格 68dp，与 56dp 高度保持紧凑比例）。 */
-    val NavBarMaxWidth = 272.dp
+    /** 268dp：底栏浮动胶囊的宽度上限（4 格每格 67dp，右侧留出独立搜索圆钮空间）。 */
+    val NavBarMaxWidth = 268.dp
 
-    /** 68dp：底栏胶囊压在页面内容之上的高度（NavBarHeight + Spacing.md）。 */
+    /** 10dp：底栏胶囊与右侧独立搜索圆钮之间的水平间距。 */
+    val NavBarSearchGap = 10.dp
+
+    /** 70dp：底栏胶囊压在页面内容之上的高度（NavBarHeight + Spacing.md）。 */
     val NavBarOverlap = NavBarHeight + Spacing.md
 
     /**
@@ -98,14 +101,28 @@ object Sizes {
 
     // ---------- 设置页 ----------
 
-    /** 54dp：设置页所有行的最小高度。与 SettingsBadge(36dp) 绑定，确保上下余量。 */
-    val SettingsRowMin = 54.dp
+    /** 56dp：设置页所有行的最小高度。 */
+    val SettingsRowMin = 56.dp
 
-    /** 36dp：设置行行首圆形图标底的直径。 */
+    /** 36dp：设置行行首圆形图标底的直径（Material 档使用）。 */
     val SettingsBadge = 36.dp
 
     /** 18dp：圆形图标底内图标的边长，与 IconRow 同档。 */
     val SettingsBadgeGlyph = IconRow
+
+    /** 22dp：简洁 / Editorial 档设置行去底裸图标边长。 */
+    val SettingsLeadingIcon = IconBar
+
+    /** 50dp × 30dp：胶囊开关轨道尺寸与 24dp 滑块直径。 */
+    val SwitchWidth = 50.dp
+    val SwitchHeight = 30.dp
+    val SwitchThumb = 24.dp
+    val SwitchThumbPressedWidth = 28.dp
+
+    /** 12dp：粗胶囊滑块轨道高度与 20dp 滑块直径。 */
+    val SliderTrackHeight = 12.dp
+    val SliderThumb = 20.dp
+    val SliderTickDot = 4.dp
 
     /**
      * 120dp：设置行右侧**当前值**的宽度上限。
