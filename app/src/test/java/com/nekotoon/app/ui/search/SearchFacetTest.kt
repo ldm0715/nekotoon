@@ -1,8 +1,10 @@
 package com.nekotoon.app.ui.search
 
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.CategoryNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -139,5 +141,107 @@ class SearchFacetTest {
         // 条数打平时按名称（码点序）排，所以「日語」在「漢化」前面。
         assertEquals(listOf(FacetOption("日語", 1), FacetOption("漢化", 1)), facets.variants.options)
         assertEquals(3, facets.types.total)
+    }
+
+    private fun sampleTree(): List<CategoryNode> = listOf(
+        CategoryNode(0, "全部分類"),
+        CategoryNode(
+            5,
+            "同人誌",
+            listOf(CategoryNode(1, "漢化"), CategoryNode(12, "日語"), CategoryNode(2, "CG畫集")),
+        ),
+        CategoryNode(
+            6,
+            "單行本",
+            listOf(CategoryNode(9, "漢化"), CategoryNode(13, "日語")),
+        ),
+        CategoryNode(3, "寫真&Cosplay"),
+    )
+
+    @Test
+    fun resolveCateIdsCoversTypeVariantAndCombination() {
+        val tree = sampleTree()
+
+        assertEquals(emptyList<Int>(), resolveCateIds(tree, SearchFilter()))
+        assertEquals(listOf(5), resolveCateIds(tree, SearchFilter(type = "同人誌")))
+        assertEquals(listOf(1, 9), resolveCateIds(tree, SearchFilter(variant = "漢化")))
+        assertEquals(listOf(1), resolveCateIds(tree, SearchFilter(type = "同人誌", variant = "漢化")))
+    }
+
+    @Test
+    fun coerceFilterForTreeClearsIncompatibleDimension() {
+        val tree = sampleTree()
+
+        val afterType = coerceFilterForTree(
+            tree,
+            SearchFilter(type = "寫真&Cosplay", variant = "漢化"),
+            FacetKind.TYPE,
+        )
+        assertEquals(SearchFilter(type = "寫真&Cosplay", variant = null), afterType)
+
+        val afterVariant = coerceFilterForTree(
+            tree,
+            SearchFilter(type = "單行本", variant = "CG畫集"),
+            FacetKind.VARIANT,
+        )
+        assertEquals(SearchFilter(type = null, variant = "CG畫集"), afterVariant)
+    }
+
+    @Test
+    fun serverSearchFacetsAggregatesFullCountsAndCrossFilters() {
+        val tree = sampleTree()
+        val raw = mapOf("5" to 2, "1" to 30, "12" to 10, "9" to 15, "3" to 5)
+
+        val all = serverSearchFacets(tree, raw, SearchFilter(), totalCount = 62)
+        assertEquals(62, all.types.total)
+        assertEquals(
+            listOf(
+                FacetOption("同人誌", 42),
+                FacetOption("單行本", 15),
+                FacetOption("寫真&Cosplay", 5),
+            ),
+            all.types.options,
+        )
+        assertEquals(62, all.variants.total)
+        assertEquals(
+            listOf(FacetOption("漢化", 45), FacetOption("日語", 10)),
+            all.variants.options,
+        )
+
+        val cnOnly = serverSearchFacets(tree, raw, SearchFilter(variant = "漢化"), totalCount = 62)
+        assertEquals(45, cnOnly.types.total)
+        assertEquals(
+            listOf(FacetOption("同人誌", 30), FacetOption("單行本", 15)),
+            cnOnly.types.options,
+        )
+        assertEquals(62, cnOnly.variants.total)
+
+        val doujinOnly = serverSearchFacets(tree, raw, SearchFilter(type = "同人誌"), totalCount = 62)
+        assertEquals(42, doujinOnly.variants.total)
+        assertEquals(
+            listOf(FacetOption("漢化", 30), FacetOption("日語", 10)),
+            doujinOnly.variants.options,
+        )
+    }
+
+    @Test
+    fun serverSearchFacetsFallsBackToTreeWhenFacetsNull() {
+        val tree = sampleTree()
+        val res = serverSearchFacets(tree, facets = null, filter = SearchFilter())
+
+        assertNull(res.types.total)
+        assertEquals(listOf("同人誌", "單行本", "寫真&Cosplay"), res.types.options.map { it.label })
+        assertTrue(res.types.options.all { it.count == null })
+        assertEquals(listOf("漢化", "日語", "CG畫集"), res.variants.options.map { it.label })
+    }
+
+    @Test
+    fun hasOtherCategoryFacetsDetectsCrossCategoryStats() {
+        val tree = sampleTree()
+        val covered = coveredCateIds(tree, SearchFilter(type = "同人誌"))
+        assertEquals(setOf(5, 1, 12, 2), covered)
+
+        assertFalse(hasOtherCategoryFacets(mapOf("1" to 10, "12" to 5), covered))
+        assertTrue(hasOtherCategoryFacets(mapOf("1" to 10, "9" to 3), covered))
     }
 }

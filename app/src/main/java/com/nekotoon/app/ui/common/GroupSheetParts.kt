@@ -210,7 +210,7 @@ internal fun GroupPickRow(
 @Composable
 internal fun GroupSelectRow(
     label: String,
-    count: Int,
+    count: Int? = null,
     selected: Boolean,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
@@ -237,12 +237,14 @@ internal fun GroupSelectRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = Spacing.sm),
-            )
+            if (count != null) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.sm),
+                )
+            }
             if (selected) {
                 Icon(
                     imageVector = Icons.Filled.Check,

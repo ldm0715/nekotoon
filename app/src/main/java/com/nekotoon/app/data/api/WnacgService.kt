@@ -47,7 +47,7 @@ interface WnacgService {
     @GET
     suspend fun albums(@Url url: String): ApiEnvelope<AlbumListData>
 
-    /** `act=search&kw=&page=` —— ⚠️ 参数名是 **`kw`**，用 `q` 会返回 openresty 404。 */
+    /** `act=search&kw=&page=&sort=[&cate=][&c=]` —— ⚠️ 参数名是 **`kw`**，用 `q` 会返回 openresty 404。 */
     @GET
     suspend fun search(@Url url: String): ApiEnvelope<AlbumListData>
 

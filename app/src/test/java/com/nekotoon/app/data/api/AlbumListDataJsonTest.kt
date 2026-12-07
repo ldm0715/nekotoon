@@ -51,4 +51,40 @@ class AlbumListDataJsonTest {
         assertTrue(data.nextCursor > 0)
         assertFalse(data.ended)
     }
+
+    @Test
+    fun searchFacetsObjectAndNextCursor() {
+        val data = json.decodeFromString<AlbumListData>(
+            """{
+                "list":[],
+                "count":120,
+                "next":"cursor_2",
+                "ended":false,
+                "facets":{"1":80,"12":40}
+            }""",
+        )
+
+        assertEquals(120, data.count)
+        assertEquals("cursor_2", data.next)
+        assertFalse(data.ended)
+        assertEquals(mapOf("1" to 80, "12" to 40), data.facets)
+    }
+
+    @Test
+    fun searchFacetsEmptyPhpArray() {
+        val data = json.decodeFromString<AlbumListData>(
+            """{"list":[],"count":0,"facets":[]}""",
+        )
+
+        assertEquals(emptyMap<String, Int>(), data.facets)
+    }
+
+    @Test
+    fun searchFacetsNullOrMissing() {
+        val nullData = json.decodeFromString<AlbumListData>("""{"list":[],"facets":null}""")
+        val missingData = json.decodeFromString<AlbumListData>("""{"list":[]}""")
+
+        assertEquals(null, nullData.facets)
+        assertEquals(null, missingData.facets)
+    }
 }

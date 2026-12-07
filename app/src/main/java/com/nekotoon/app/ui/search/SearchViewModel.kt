@@ -6,12 +6,16 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.AlbumListData
+import com.nekotoon.app.data.api.dto.CategoryNode
+import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
 import com.nekotoon.app.ui.common.AlbumsPageState
+import com.nekotoon.app.ui.common.SearchAlbumsSource
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
 import com.nekotoon.app.ui.common.isIdQuery
@@ -24,7 +28,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
@@ -41,80 +44,126 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _submitted = MutableStateFlow("")
     val submitted: StateFlow<String> = _submitted.asStateFlow()
 
-    val pager = AlbumsPager(viewModelScope) { page -> repo.search(_submitted.value, page) }
+    /** 时间范围 / 排序（对应服务端 `sort` 参数），默认最新。 */
+    private val _sort = MutableStateFlow(SearchSort.NEW)
+    val sort: StateFlow<SearchSort> = _sort.asStateFlow()
 
-    /**
-     * 筛选条件（类型 / 语言两维，相乘）。两个都为 `null` = 不过滤。
-     *
-     * ⚠️ **服务端没有筛选参数** —— `act=search` 只接 `kw` + `page`，多塞的参数会被
-     * 静默忽略。这两维是从列表项自带的 `category`（`"同人誌／漢化"`）里拆出来的，
-     * 见 `SearchFacet.kt`。所以它**只作用于已加载的那批结果**。
-     */
+    /** 分类筛选（类型 / 语言两维相乘，经 `category_tree` 转成服务端 `cate=` ID 列表）。 */
     private val _filter = MutableStateFlow(SearchFilter())
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
-    /**
-     * **过滤后**的分页态，直接喂 `AlbumListPane`。[pager] 本身不动 ——
-     * 它手里始终是服务端原样返回的那一整摞，筛选只是投影。
-     *
-     * 代价是 `albums.isEmpty()` 的含义变成了「筛完什么都不剩」，界面那边的空态
-     * 要跟着分支（见 `SearchScreen` 的 `emptyContent`）。
-     */
-    val page: StateFlow<AlbumsPageState> = combine(pager.state, _filter) { state, filter ->
-        state.copy(albums = state.albums.filter { matchesFilter(it, filter) })
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, AlbumsPageState())
+    private val _tree = MutableStateFlow<List<CategoryNode>>(emptyList())
+    val treeReady: StateFlow<Boolean> = _tree
+        .combine(MutableStateFlow(Unit)) { list, _ -> list.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /** 两维各自的选项与条数。每维按**另一维的当前取值**统计，见 `searchFacets`。 */
-    val facets: StateFlow<SearchFacets> = combine(pager.state, _filter) { state, filter ->
-        searchFacets(state.albums, filter)
+    private data class FacetsScope(val keyword: String, val sort: SearchSort)
+    private data class FacetsSnapshot(
+        val scope: FacetsScope? = null,
+        val map: Map<String, Int>? = null,
+        val total: Int? = null,
+    )
+
+    /** 服务端首屏返回的全量分类统计，用于驱动类型 / 语言弹层的选项与全量篇数。 */
+    private val _facetsSnapshot = MutableStateFlow(FacetsSnapshot())
+
+    val pager = AlbumsPager(
+        viewModelScope,
+        SearchAlbumsSource { page, cursor ->
+            val kw = _submitted.value
+            val sort = _sort.value
+            val filter = _filter.value
+            val tree = _tree.value
+            val cateIds = resolveCateIds(tree, filter)
+            repo.search(
+                keyword = kw,
+                page = page,
+                sort = sort,
+                cateIds = cateIds,
+                cursor = cursor,
+            ).also { data ->
+                if (page == 1) onFirstPageLoaded(kw, sort, filter, tree, cateIds, data)
+            }
+        },
+    )
+
+    /** 服务端已按条件过滤并排序后的分页态。 */
+    val page: StateFlow<AlbumsPageState> = pager.state
+
+    /** 两维各自的选项与全量篇数。 */
+    val facets: StateFlow<SearchFacets> = combine(_tree, _facetsSnapshot, _filter) { tree, snap, filter ->
+        serverSearchFacets(tree, snap.map, filter, snap.total)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchFacets())
 
-    /**
-     * 首页返回的条数 = 「一页的量」。续拉的目标拿它当尺子，不写死数字。
-     */
-    private var pageSize = 0
+    /** 当前是否持有有效的服务端全量分类统计（用于决定弹层底部是否展示口径说明）。 */
+    val hasServerFacets: StateFlow<Boolean> = _facetsSnapshot
+        .combine(MutableStateFlow(Unit)) { snap, _ -> snap.map != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /**
-     * 筛选生效时的**续拉循环** —— 补上「滚到底自动加载更多」漏掉的那一段。
-     *
-     * 那个触发是**边沿触发**的（`derivedStateOf` + `snapshotFlow` 只在布尔值
-     * false→true 时发一次）。筛出 4 条时列表填不满一屏、滚不动，`shouldLoadMore`
-     * 恒为 true，追一页之后仍是 true，于是不再发射 —— 停在 7 条，永久死路。
-     *
-     * 这里改成**水平触发**：只要筛出的条数还不足一页，就继续拉下一页，凑够或
-     * 没有更多为止。上限由 [AlbumsPager.hasMore] 兜住（`search` 的 hasMore 走
-     * `count` 那一支，拿到空列表即为 false，不会空转）。
-     *
-     * ⚠️ **不筛时不跑** —— 普通滚动行为已经够用，那会儿预取就是白打请求。
-     */
+    private var treeLoading = false
+
     init {
+        ensureCategoryTree()
+    }
+
+    /** 加载分类树（命中进程内缓存时不发请求），供类型 / 语言映射到 `cate=` ID。 */
+    fun ensureCategoryTree() {
+        if (_tree.value.isNotEmpty() || treeLoading) return
+        treeLoading = true
         viewModelScope.launch {
-            combine(pager.state, _filter) { state, filter -> state to filter }
-                .collect { (state, filter) ->
-                    if (state.page == 1) pageSize = state.albums.size
-                    val enough = state.albums.count { matchesFilter(it, filter) } >= pageSize
-                    if (filter.active && state.loadedOnce && !enough && state.hasMore &&
-                        !state.loading && !state.refreshing && state.error == null
-                    ) {
-                        pager.loadMore()
-                    }
-                }
+            runCatching { repo.categoryTreeCached() }
+                .onSuccess { list -> if (list.isNotEmpty()) _tree.value = list }
+            treeLoading = false
         }
     }
 
-    /**
-     * 选一个类型（`null` = 全部）。**纯本地重新投影，不 [AlbumsPager.refresh]**
-     * —— 条件变了但请求没变，重打一遍是白费。
-     */
-    fun selectType(value: String?) {
-        if (_filter.value.type == value) return
-        _filter.update { it.copy(type = value) }
+    private fun onFirstPageLoaded(
+        kw: String,
+        sort: SearchSort,
+        filter: SearchFilter,
+        tree: List<CategoryNode>,
+        cateIds: List<Int>,
+        data: AlbumListData,
+    ) {
+        if (kw != _submitted.value || sort != _sort.value) return
+        val scope = FacetsScope(kw, sort)
+        if (cateIds.isEmpty()) {
+            _facetsSnapshot.value = FacetsSnapshot(scope, data.facets, data.count)
+            return
+        }
+        val prev = _facetsSnapshot.value
+        if (prev.scope == scope && prev.map != null) return
+        val incoming = data.facets
+        val crossCategory = incoming != null &&
+            hasOtherCategoryFacets(incoming, coveredCateIds(tree, filter))
+        _facetsSnapshot.value = if (crossCategory) {
+            FacetsSnapshot(scope, incoming, total = null)
+        } else {
+            FacetsSnapshot(scope, map = null, total = null)
+        }
     }
 
-    /** 选一个语言（`null` = 全部）。同上。 */
+    /** 切换时间范围 / 排序，走服务端重新搜索。 */
+    fun selectSort(value: SearchSort) {
+        if (_sort.value == value) return
+        _sort.value = value
+        if (_submitted.value.isNotBlank()) pager.refresh()
+    }
+
+    /** 选一个类型（`null` = 全部），走服务端重新搜索。 */
+    fun selectType(value: String?) {
+        if (_filter.value.type == value) return
+        val next = coerceFilterForTree(_tree.value, _filter.value.copy(type = value), FacetKind.TYPE)
+        _filter.value = next
+        if (_submitted.value.isNotBlank()) pager.refresh()
+    }
+
+    /** 选一个语言（`null` = 全部），走服务端重新搜索。 */
     fun selectVariant(value: String?) {
         if (_filter.value.variant == value) return
-        _filter.update { it.copy(variant = value) }
+        val next = coerceFilterForTree(_tree.value, _filter.value.copy(variant = value), FacetKind.VARIANT)
+        _filter.value = next
+        if (_submitted.value.isNotBlank()) pager.refresh()
     }
 
     /**
@@ -201,9 +250,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         _keyword.value = trimmed
         _submitted.value = trimmed
         _suggestions.value = emptyList()
-        // 换词就清掉筛选：新结果集里旧取值可能压根不存在，留着会筛出一片空白。
-        // （下拉刷新不走这里 —— 同一个词，筛选当然要留着。）
+        // 换词就清掉筛选与时间范围：新结果集里旧取值可能压根不存在，留着会筛出一片空白。
+        // （下拉刷新不走这里 —— 同一个词，筛选与时间当然要留着。）
         _filter.value = SearchFilter()
+        _sort.value = SearchSort.NEW
+        _facetsSnapshot.value = FacetsSnapshot()
         // fire-and-forget：搜完立刻返回会让 viewModelScope 取消、这次记录丢掉，
         // 最坏结果就是那一次没被记住，无一致性损害，不值得改用 appScope。
         viewModelScope.launch { container.settings.addSearchHistory(trimmed) }

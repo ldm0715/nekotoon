@@ -2,11 +2,16 @@ package com.nekotoon.app.data.api.dto
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
@@ -72,7 +77,43 @@ data class AlbumListData(
     val ended: Boolean = false,
     /** `user_albums` 的投稿者信息；其余接口不返回。 */
     val user: UserBrief? = null,
+    /** `act=search` 的下一页游标字符串，翻页时作为参数 `c` 传回；无下一页时为空串或 null。 */
+    val next: String? = null,
+    /**
+     * `act=search` 返回的全量分类统计（分类 ID 字符串 → 篇数）。
+     * 兼容服务端 PHP 空数组 `[]` 序列化形态。
+     */
+    @Serializable(with = FlexibleIntMapSerializer::class)
+    val facets: Map<String, Int>? = null,
 )
+
+/**
+ * 接受 JSON 对象 `{"1":10}`、PHP 空数组 `[]` 以及 `null` 的整型映射反序列化器。
+ * 用于 `act=search` 的 `facets` 字段。
+ */
+internal object FlexibleIntMapSerializer : KSerializer<Map<String, Int>?> {
+    private val delegate = MapSerializer(String.serializer(), Int.serializer())
+    override val descriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): Map<String, Int>? {
+        val json = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        return when (val element = json.decodeJsonElement()) {
+            is JsonNull -> null
+            is JsonArray -> emptyMap()
+            is JsonObject -> buildMap(element.size) {
+                element.forEach { (key, value) ->
+                    val count = (value as? JsonPrimitive)?.intOrNull
+                    if (count != null) put(key, count)
+                }
+            }
+            else -> null
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: Map<String, Int>?) {
+        delegate.serialize(encoder, value ?: emptyMap())
+    }
+}
 
 /**
  * 接受 `true` / `false` 与 `1` / `0` 两种写法的布尔。

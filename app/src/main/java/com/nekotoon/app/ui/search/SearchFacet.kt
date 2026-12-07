@@ -1,20 +1,14 @@
 package com.nekotoon.app.ui.search
 
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.CategoryNode
 
 /**
- * 列表的**客户端**筛选：按类型 / 语言两维收窄已加载的那批结果。
- * 搜索页与投稿者页共用 —— 两处的服务端接口都不支持筛选参数。
+ * 列表筛选纯函数（类型 / 语言两维相乘）。
  *
- * 之所以是客户端的：`act=search` 只接 `kw` + `page`，服务端**静默忽略**未知参数
- * （见 `docs/reader-api.md` §3.4 与 `docs/api.md` §2.10）。所以维度只能从列表项
- * 自带的 `category` 字段里拆 —— 实测样本 `"同人誌／漢化"`，全角斜杠分两段。
- *
- * ⚠️ 第二段**不总是语言**：同人誌下有「CG畫集」、3D&漫畫下有「其他」，
- * 而寫真&Cosplay / AI圖集 根本没有第二段。取值一律照实列，不套语言白名单。
- *
- * 全是纯函数，理由同 `ui/shelf/ShelfFilter.kt`：过滤要碰 `album.category`，
- * 不该长在 `SearchScreen.kt` 里。也**不要**把这个文件挪回去。
+ * - 搜索页走**服务端筛选**：把 `SearchFilter` 经 `category_tree` 映射成 `cate=` 分类 ID 列表，
+ *   由 `act=search` 直接返回过滤后的结果与全量 `facets` 计数（[resolveCateIds] / [serverSearchFacets]）。
+ * - 投稿者页（`act=user_albums`）服务端无筛选参数，仍走客户端过滤（[matchesFilter] / [searchFacets]）。
  */
 
 /** 分类的分隔符。站点用的是全角（实测 `"同人誌／漢化"`），半角顺带吃。 */
@@ -32,8 +26,8 @@ data class SearchFilter(val type: String? = null, val variant: String? = null) {
     val active: Boolean get() = type != null || variant != null
 }
 
-/** 一个取值 + 在当前统计口径下的条数。 */
-data class FacetOption(val label: String, val count: Int)
+/** 一个取值 + 在当前统计口径下的条数（服务端未下发 facets 时可为 null）。 */
+data class FacetOption(val label: String, val count: Int?)
 
 /**
  * 一维的全部选项，外加「全部」那一行的条数。
@@ -43,10 +37,10 @@ data class FacetOption(val label: String, val count: Int)
  */
 data class FacetGroup(
     val options: List<FacetOption> = emptyList(),
-    val total: Int = 0,
+    val total: Int? = null,
 )
 
-/** 两维各自的选项与计数，外加统计口径（已加载的条数）—— 弹层要把口径写给用户看。 */
+/** 两维各自的选项与计数，外加统计口径（客户端筛选时为已加载条数，服务端筛选时为全量条数）。 */
 data class SearchFacets(
     val types: FacetGroup = FacetGroup(),
     val variants: FacetGroup = FacetGroup(),
@@ -107,3 +101,175 @@ private fun tally(
     .eachCount()
     .map { FacetOption(it.key, it.value) }
     .sortedWith(compareByDescending<FacetOption> { it.count }.thenBy { it.label })
+
+// ---- 服务端搜索筛选（`category_tree` + `act=search` 的 `facets`）----
+
+/** 过滤掉 `id == 0`（「全部分類」）的有效顶级分类。 */
+private fun validTopNodes(tree: List<CategoryNode>): List<CategoryNode> =
+    tree.filter { it.id > 0 }
+
+/**
+ * 把 [filter] 经 [tree] 映射成发给 `act=search` 的 `cate=` 分类 ID 列表。
+ *
+ * - 只选类型：传该顶级分类自身的 ID（服务端支持顶级 ID 匹配旗下全部子类）。
+ * - 只选语言：收集所有顶级分类下同名的子分类 ID，逗号拼接给 `cate=`。
+ * - 同时选类型与语言：只传该顶级分类下对应子分类 ID。
+ */
+fun resolveCateIds(tree: List<CategoryNode>, filter: SearchFilter): List<Int> {
+    if (!filter.active) return emptyList()
+    val tops = validTopNodes(tree)
+    val type = filter.type
+    val variant = filter.variant
+    return when {
+        type != null && variant == null ->
+            tops.filter { it.name == type }.map { it.id }
+
+        type != null && variant != null ->
+            tops.asSequence()
+                .filter { it.name == type }
+                .flatMap { it.subs.asSequence() }
+                .filter { it.name == variant }
+                .map { it.id }
+                .distinct()
+                .toList()
+
+        variant != null ->
+            tops.asSequence()
+                .flatMap { it.subs.asSequence() }
+                .filter { it.name == variant }
+                .map { it.id }
+                .distinct()
+                .toList()
+
+        else -> emptyList()
+    }
+}
+
+/** 当前 [filter] 覆盖到的全部分类 ID（顶级分类展开包含其全部子分类），用于校验 `facets` 范围。 */
+fun coveredCateIds(tree: List<CategoryNode>, filter: SearchFilter): Set<Int> {
+    if (!filter.active) return emptySet()
+    val tops = validTopNodes(tree)
+    val type = filter.type
+    val variant = filter.variant
+    return when {
+        type != null && variant == null -> buildSet {
+            tops.filter { it.name == type }.forEach { top ->
+                add(top.id)
+                top.subs.forEach { add(it.id) }
+            }
+        }
+
+        else -> resolveCateIds(tree, filter).toSet()
+    }
+}
+
+/** 选定一维后，如果另一维在 [tree] 里不再共存，则自动清掉另一维，避免拼出空 `cate`。 */
+fun coerceFilterForTree(
+    tree: List<CategoryNode>,
+    filter: SearchFilter,
+    changed: FacetKind,
+): SearchFilter {
+    val type = filter.type ?: return filter
+    val variant = filter.variant ?: return filter
+    val tops = validTopNodes(tree)
+    if (tops.isEmpty()) return filter
+    val compatible = tops.any { top ->
+        top.name == type && top.subs.any { it.name == variant }
+    }
+    if (compatible) return filter
+    return when (changed) {
+        FacetKind.TYPE -> filter.copy(variant = null)
+        FacetKind.VARIANT -> filter.copy(type = null)
+    }
+}
+
+/** 判断服务端返回的 [facets] 是否包含 [covered] 之外且篇数大于 0 的分类。 */
+fun hasOtherCategoryFacets(facets: Map<String, Int>, covered: Set<Int>): Boolean =
+    facets.any { (key, count) ->
+        count > 0 && (key.toIntOrNull()?.let { it !in covered } ?: false)
+    }
+
+/**
+ * 基于 `category_tree` 与服务端 `facets` 计算搜索页的类型 / 语言两维选项与全量篇数。
+ *
+ * - 每个顶级分类的篇数 = `facets[top.id] + sum(facets[sub.id])`（对齐官方 `FilterPanel`）。
+ * - 每维按另一维的当前取值做交叉统计；自己那一维始终保留全量选项以便切换。
+ * - [facets] 为 `null` 时（未下发或已失效），退回按 [tree] 列出全部选项，条数留空。
+ */
+fun serverSearchFacets(
+    tree: List<CategoryNode>,
+    facets: Map<String, Int>?,
+    filter: SearchFilter,
+    totalCount: Int? = null,
+): SearchFacets {
+    val tops = validTopNodes(tree)
+    if (tops.isEmpty()) return SearchFacets()
+
+    if (facets == null) {
+        val typeOptions = tops
+            .filter { top ->
+                filter.variant == null ||
+                    top.name == filter.type ||
+                    top.subs.any { it.name == filter.variant }
+            }
+            .map { FacetOption(it.name, null) }
+            .distinctBy { it.label }
+
+        val variantSource = if (filter.type == null) tops else tops.filter { it.name == filter.type }
+        val variantOptions = variantSource
+            .flatMap { it.subs }
+            .map { it.name }
+            .distinct()
+            .map { FacetOption(it, null) }
+
+        return SearchFacets(
+            types = FacetGroup(options = typeOptions, total = null),
+            variants = FacetGroup(options = variantOptions, total = null),
+            loaded = 0,
+        )
+    }
+
+    fun countOf(id: Int): Int = facets[id.toString()] ?: 0
+    fun topTotal(top: CategoryNode): Int = countOf(top.id) + top.subs.sumOf { countOf(it.id) }
+
+    val allTotal = totalCount ?: tops.sumOf(::topTotal)
+
+    // 类型维：按已选语言交叉收敛
+    val typeCounts = LinkedHashMap<String, Int>()
+    tops.forEach { top ->
+        val count = if (filter.variant == null) {
+            topTotal(top)
+        } else {
+            top.subs.filter { it.name == filter.variant }.sumOf { countOf(it.id) }
+        }
+        if (count > 0 || top.name == filter.type) {
+            typeCounts[top.name] = (typeCounts[top.name] ?: 0) + count
+        }
+    }
+    val typeOptions = typeCounts
+        .map { FacetOption(it.key, it.value) }
+        .sortedWith(compareByDescending<FacetOption> { it.count ?: 0 }.thenBy { it.label })
+    val typesTotal = if (filter.variant == null) allTotal else typeCounts.values.sum()
+
+    // 语言维：按已选类型交叉收敛；没有子类的作品不进选项，但「全部」仍算上它们
+    val variantSource = if (filter.type == null) tops else tops.filter { it.name == filter.type }
+    val variantCounts = LinkedHashMap<String, Int>()
+    variantSource.forEach { top ->
+        top.subs.forEach { sub ->
+            val count = countOf(sub.id)
+            if (count > 0 || sub.name == filter.variant) {
+                variantCounts[sub.name] = (variantCounts[sub.name] ?: 0) + count
+            }
+        }
+    }
+    val variantOptions = variantCounts
+        .map { FacetOption(it.key, it.value) }
+        .sortedWith(compareByDescending<FacetOption> { it.count ?: 0 }.thenBy { it.label })
+    val variantsTotal = if (filter.type == null) allTotal else variantSource.sumOf(::topTotal)
+
+    return SearchFacets(
+        types = FacetGroup(options = typeOptions, total = typesTotal),
+        variants = FacetGroup(options = variantOptions, total = variantsTotal),
+        loaded = allTotal,
+    )
+}

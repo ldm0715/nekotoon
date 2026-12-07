@@ -5,11 +5,13 @@ import com.nekotoon.app.data.api.apiUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
+import com.nekotoon.app.data.api.dto.CategoryNode
 import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.RankingType
+import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.api.dto.SuggestData
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.LineManager
@@ -59,10 +61,19 @@ class BrowseRepo(
         .map { it.cover }
         .firstOrNull { it.isNotBlank() }
 
-    /** 分类可能增减，**动态取树**而不是写死 ID 表。 */
+    @Volatile
+    private var cachedTree: List<CategoryNode>? = null
+
+    /** 分类可能增减，**动态取树**而不是写死 ID 表。成功后写入进程内缓存供搜索筛选复用。 */
     suspend fun categoryTree(): CategoryTreeData = lines.withLine { base ->
-        service.categoryTree(apiUrl(base, "category_tree")).unwrap()
+        service.categoryTree(apiUrl(base, "category_tree")).unwrap().also { data ->
+            if (data.tree.isNotEmpty()) cachedTree = data.tree
+        }
     }
+
+    /** 优先返回内存缓存的分类树，避免搜索页每次进入重复请求 `category_tree`。 */
+    suspend fun categoryTreeCached(): List<CategoryNode> =
+        cachedTree ?: categoryTree().tree
 
     /**
      * 分类下的相册列表。
@@ -95,14 +106,20 @@ class BrowseRepo(
     }
 
     /**
-     * 搜索。
+     * 搜索。支持服务端排序/时间范围（`sort`）、分类筛选（`cate`）与游标翻页（`c`）。
      *
      * ⚠️ 参数名是 **`kw`**，不是 `q` —— 用 `q=` 会返回 openresty 的 HTTP 404。
      * 响应体里那个 `"q":""` 是**误导字段**，不是查询词。
      */
-    suspend fun search(keyword: String, page: Int): AlbumListData = lines.withLine { base ->
+    suspend fun search(
+        keyword: String,
+        page: Int,
+        sort: SearchSort = SearchSort.NEW,
+        cateIds: List<Int> = emptyList(),
+        cursor: String? = null,
+    ): AlbumListData = lines.withLine { base ->
         service.search(
-            apiUrl(base, "search", mapOf("kw" to keyword, "page" to page.toString())),
+            apiUrl(base, "search", searchQuery(keyword, page, sort, cateIds, cursor)),
         ).unwrap()
     }
 
@@ -232,6 +249,24 @@ internal fun relatedRecommendQuery(aid: Long): Map<String, String> = mapOf(
     "aid" to aid.toString(),
     "limit" to RECOMMEND_LIMIT.toString(),
 )
+
+/**
+ * [BrowseRepo.search] 的查询参数，独立成函数便于 `ApiUrlsTest` 钉死参数名。
+ * `cate` 非空时以逗号拼接；`c` 为上一页返回的 `next` 游标，空串或 null 时不传。
+ */
+internal fun searchQuery(
+    keyword: String,
+    page: Int,
+    sort: SearchSort = SearchSort.NEW,
+    cateIds: List<Int> = emptyList(),
+    cursor: String? = null,
+): Map<String, String> = buildMap {
+    put("kw", keyword)
+    put("page", page.toString())
+    put("sort", sort.value)
+    if (cateIds.isNotEmpty()) put("cate", cateIds.joinToString(","))
+    if (!cursor.isNullOrBlank()) put("c", cursor)
+}
 
 /**
  * [BrowseRepo.userAlbums] 的查询参数。`cursor` 为 null / 0 时不带 —— 首页本来就不带。

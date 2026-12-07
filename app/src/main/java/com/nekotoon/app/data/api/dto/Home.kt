@@ -42,3 +42,12 @@ enum class RankingType(val value: String) {
     YEAR("year"),
     ALL("all"),
 }
+
+/** `act=search` 的排序与时间范围。取自官方客户端 1.2.5 OTA。 */
+enum class SearchSort(val value: String, val label: String) {
+    NEW("new", "全部"),
+    HEAT_DAY("heat_day", "今日"),
+    HEAT_WEEK("heat_week", "本周"),
+    HEAT_MONTH("heat_month", "本月"),
+    HEAT_YEAR("heat_year", "今年"),
+}

@@ -47,11 +47,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
-import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.tagMorphKey
@@ -114,11 +114,12 @@ fun SearchScreen(
     val keyword by viewModel.keyword.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
-    // ⚠️ 取 VM 上**过滤后**的那一份，不是 `pager.state` —— 工具条上那两枚 chip
-    // 是从它投影出来的，见 `SearchViewModel.page`。
     val page by viewModel.page.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val facets by viewModel.facets.collectAsStateWithLifecycle()
+    val treeReady by viewModel.treeReady.collectAsStateWithLifecycle()
+    val hasServerFacets by viewModel.hasServerFacets.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
@@ -166,8 +167,8 @@ fun SearchScreen(
     var historySelecting by remember { mutableStateOf(false) }
     var selectedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    // 当前开着哪一维的取值弹层。两维各开各的。
-    var openFacet by remember { mutableStateOf<FacetKind?>(null) }
+    // 当前开着哪一枚工具条筛选弹层（时间 / 类型 / 语言）。
+    var openPicker by remember { mutableStateOf<SearchPicker?>(null) }
 
     // 高级查询弹层。**不是常用功能**，所以整块收在弹层里 —— 不放常驻的键排，
     // 那会白占搜索页一条。入口是输入框尾部那枚调节键。
@@ -272,9 +273,10 @@ fun SearchScreen(
      *
      * 顺带也是对的交互：都在挑取值了，输入框没必要还占着键盘。
      */
-    fun openFacetSheet(kind: FacetKind) {
+    fun openPickerSheet(picker: SearchPicker) {
         focusManager.clearFocus()
-        openFacet = kind
+        if (picker != SearchPicker.SORT) viewModel.ensureCategoryTree()
+        openPicker = picker
     }
 
     // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
@@ -406,33 +408,27 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // ⚠️ 服务端**没有**筛选参数（`act=search` 只接 `kw` + `page`，多塞的会被
-            // 静默忽略），所以这两枚 chip 筛的是**已加载的那批结果** —— 维度从列表项
-            // 自带的 `category` 里拆，见 `SearchFacet.kt`。翻页与筛选的配合见
-            // `SearchViewModel` 里那个「续拉循环」。
-            //
-            // ⚠️ 作为**兄弟节点**插进外层 Column，别再套一层 Column：weight 是
-            // ColumnScope 的作用域扩展，套一层就够不着了。
-            //
-            // ⚠️ AlbumListPane 必须给 `weight(1f)`：Column 给非 weight 子项的是
-            // 完整入站高度约束，里面的 `AlbumGrid`/`AlbumList`（`fillMaxSize`）会
-            // 拿满全屏高 —— 加上输入框和工具条的高度，列表底部 ~120dp 被顶出屏幕，
-            // 滑到底也看不到最后的行和加载更多指示（同 `ShelfScreen` 里那条注释）。
+            // 服务端筛选：`sort`（时间范围）与 `cate`（类型 / 语言）直接由 `act=search` 处理，
+            // 首屏同时下发全量 `facets` 计数，切换条件后重新请求第 1 页即可得到完整结果。
             ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
-                // 没选时显示的是维度名而不是「全部」：两枚 chip 并排，写「全部」要写两遍
-                // 才说得清是哪个维度的全部，而「类型 / 语言」两个字自己就说明白了。
+                // 默认态显示维度名（「时间 / 类型 / 语言」），偏离默认态时显示具体取值并高亮。
                 filters = listOf(
+                    ToolbarFilter(
+                        label = if (sort == SearchSort.NEW) "时间" else sort.label,
+                        active = sort != SearchSort.NEW,
+                        onClick = { openPickerSheet(SearchPicker.SORT) },
+                    ),
                     ToolbarFilter(
                         label = filter.type ?: FacetKind.TYPE.title,
                         active = filter.type != null,
-                        onClick = { openFacetSheet(FacetKind.TYPE) },
+                        onClick = { openPickerSheet(SearchPicker.TYPE) },
                     ),
                     ToolbarFilter(
                         label = filter.variant ?: FacetKind.VARIANT.title,
                         active = filter.variant != null,
-                        onClick = { openFacetSheet(FacetKind.VARIANT) },
+                        onClick = { openPickerSheet(SearchPicker.VARIANT) },
                     ),
                 ),
             )
@@ -445,20 +441,12 @@ fun SearchScreen(
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
                 emptyContent = {
-                    // 筛完什么都不剩，和「这个词根本没搜到」是两件事：前者是拿已加载的
-                    // 那批去卡条件卡没了，出路在取值上，不在关键词上。
-                    if (filter.active) {
-                        if (page.loading) {
-                            // 续拉正在跑（`SearchViewModel` 的 init）：这一格马上就会
-                            // 有东西，别闪一下空态。
-                            LoadingBox(Modifier.fillMaxWidth())
-                        } else {
-                            EmptyBox(
-                                icon = Icons.Outlined.FilterAltOff,
-                                title = "已加载的结果里没有符合的",
-                                description = "换个取值试试。",
-                            )
-                        }
+                    if (filter.active || sort != SearchSort.NEW) {
+                        EmptyBox(
+                            icon = Icons.Outlined.FilterAltOff,
+                            title = "没有符合筛选条件的结果",
+                            description = "换个时间范围或分类试试。",
+                        )
                     } else {
                         EmptyBox(
                             icon = Icons.Outlined.SearchOff,
@@ -470,9 +458,7 @@ fun SearchScreen(
                 onAddDownload = viewModel::addToQueue,
                 onAddFavorite = viewModel::addFavorite,
                 onRemoveFavorite = viewModel::removeFavorite,
-                // 换筛选条件不会把列表清空（投的是同一摞结果的另一个投影），
-                // `cleared` 那条兜不住 —— 交给 resetKey 回顶。
-                resetKey = filter,
+                resetKey = filter to sort,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -497,28 +483,43 @@ fun SearchScreen(
         )
     }
 
-    // 两维共用一副弹层，靠 `openFacet` 分派；选项与条数由 VM 按**另一维**的当前取值算好。
-    openFacet?.let { kind ->
-        SearchFacetSheet(
-            kind = kind,
-            group = when (kind) {
-                FacetKind.TYPE -> facets.types
-                FacetKind.VARIANT -> facets.variants
-            },
-            selected = when (kind) {
-                FacetKind.TYPE -> filter.type
-                FacetKind.VARIANT -> filter.variant
-            },
-            loaded = facets.loaded,
+    // 时间 / 类型 / 语言三个筛选弹层分派。
+    when (openPicker) {
+        SearchPicker.SORT -> SearchSortSheet(
+            selected = sort,
             onSelect = { value ->
-                when (kind) {
-                    FacetKind.TYPE -> viewModel.selectType(value)
-                    FacetKind.VARIANT -> viewModel.selectVariant(value)
-                }
-                openFacet = null
+                viewModel.selectSort(value)
+                openPicker = null
             },
-            onDismiss = { openFacet = null },
+            onDismiss = { openPicker = null },
         )
+
+        SearchPicker.TYPE, SearchPicker.VARIANT -> {
+            val kind = if (openPicker == SearchPicker.TYPE) FacetKind.TYPE else FacetKind.VARIANT
+            SearchFacetSheet(
+                kind = kind,
+                group = when (kind) {
+                    FacetKind.TYPE -> facets.types
+                    FacetKind.VARIANT -> facets.variants
+                },
+                selected = when (kind) {
+                    FacetKind.TYPE -> filter.type
+                    FacetKind.VARIANT -> filter.variant
+                },
+                onSelect = { value ->
+                    when (kind) {
+                        FacetKind.TYPE -> viewModel.selectType(value)
+                        FacetKind.VARIANT -> viewModel.selectVariant(value)
+                    }
+                    openPicker = null
+                },
+                onDismiss = { openPicker = null },
+                emptyHint = if (treeReady) "当前搜索结果里没有可选的取值" else "分类目录加载中，请稍候。",
+                hint = if (hasServerFacets) "条数统计当前搜索的全部结果。" else null,
+            )
+        }
+
+        null -> Unit
     }
 
     // 高级查询。⚠️ 它只写 `keyword`（走 `onKeywordChange`），**不触发搜索** ——
@@ -612,4 +613,10 @@ private fun IdDirectCard(id: Long, onClick: () -> Unit) {
             RowChevron()
         }
     }
+}
+
+private enum class SearchPicker {
+    SORT,
+    TYPE,
+    VARIANT,
 }

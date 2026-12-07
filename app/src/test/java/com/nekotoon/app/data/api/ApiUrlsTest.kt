@@ -1,7 +1,9 @@
 package com.nekotoon.app.data.api
 
+import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.repo.recommendQuery
 import com.nekotoon.app.data.repo.relatedRecommendQuery
+import com.nekotoon.app.data.repo.searchQuery
 import com.nekotoon.app.data.repo.userAlbumsQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -144,5 +146,37 @@ class ApiUrlsTest {
         val envelope = com.nekotoon.app.data.api.dto.ApiEnvelope(code = 0, data = "ok")
 
         assertEquals("ok", envelope.unwrap())
+    }
+
+    @Test
+    fun searchQueryDefaults() {
+        val url = apiUrl(base, "search", searchQuery(keyword = "nurse", page = 1))
+
+        assertTrue(url.contains("kw=nurse"))
+        assertTrue(url.contains("page=1"))
+        assertTrue(url.contains("sort=new"))
+        assertFalse(url.contains("cate="))
+        assertFalse(url.contains("&c="))
+    }
+
+    @Test
+    fun searchQueryWithSortCateAndCursor() {
+        val url = apiUrl(
+            base,
+            "search",
+            searchQuery(
+                keyword = "nurse",
+                page = 2,
+                sort = SearchSort.HEAT_WEEK,
+                cateIds = listOf(1, 9, 10),
+                cursor = "abc123",
+            ),
+        )
+
+        assertTrue(url.contains("kw=nurse"))
+        assertTrue(url.contains("page=2"))
+        assertTrue(url.contains("sort=heat_week"))
+        assertTrue(url.contains("cate=1%2C9%2C10") || url.contains("cate=1,9,10"))
+        assertTrue(url.contains("c=abc123"))
     }
 }

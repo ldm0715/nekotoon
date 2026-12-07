@@ -109,6 +109,46 @@ class CursorAlbumsSource(
     }
 }
 
+/** `act=search` 官方默认每页条数，服务端未给 `ended` / `count` / `next` 时据此兜底判断末页。 */
+private const val SEARCH_PAGE_SIZE = 24
+
+/**
+ * 搜索分页（`act=search`）：同时传 `page` 与上一页返回的 `next` 游标（参数 `c`），
+ * 对齐官方 1.2.5 OTA 的 `rSearchPaged`。
+ */
+class SearchAlbumsSource(
+    private val loader: suspend (page: Int, cursor: String?) -> AlbumListData,
+) : AlbumsSource {
+
+    private var nextCursor: String? = null
+    private var loadedCount = 0
+    private var generation = 0
+
+    override suspend fun load(page: Int): AlbumListData {
+        val gen = generation
+        val cursor = if (page == 1) null else nextCursor
+        val data = loader(page, cursor)
+        if (gen == generation) {
+            nextCursor = data.next?.takeIf { it.isNotBlank() }
+            loadedCount = if (page == 1) data.list.size else loadedCount + data.list.size
+        }
+        return data
+    }
+
+    override fun hasMore(data: AlbumListData, page: Int): Boolean {
+        if (data.ended || data.list.isEmpty()) return false
+        if (!data.next.isNullOrBlank()) return true
+        if (data.count != null) return loadedCount < data.count
+        return data.list.size >= SEARCH_PAGE_SIZE
+    }
+
+    override fun reset() {
+        generation++
+        nextCursor = null
+        loadedCount = 0
+    }
+}
+
 /**
  * 相册列表分页。首页 / 分类 / 搜索 / 排行榜共用，区别只在 [AlbumsSource]。
  *
