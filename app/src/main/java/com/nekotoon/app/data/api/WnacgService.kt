@@ -1,6 +1,7 @@
 package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.api.dto.AccountData
+import com.nekotoon.app.data.api.dto.AiCenterSummaryData
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
@@ -162,4 +163,8 @@ interface WnacgService {
         @Url url: String,
         @Field("days") days: Int,
     ): ApiEnvelope<McolorExchangeData>
+
+    /** `act=ai_center_summary&mod=mtr` — 查询当前账号的 AI 翻译与 AI 上色额度。 */
+    @GET
+    suspend fun aiCenterSummary(@Url url: String): ApiEnvelope<AiCenterSummaryData>
 }

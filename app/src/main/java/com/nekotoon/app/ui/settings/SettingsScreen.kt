@@ -3,14 +3,20 @@ package com.nekotoon.app.ui.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +37,8 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +71,8 @@ import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountState
+import com.nekotoon.app.ui.common.AiColorIcon
+import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -78,6 +88,7 @@ import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
@@ -113,6 +124,13 @@ fun SettingsScreen(
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
+    val aiQuota by viewModel.aiQuota.collectAsStateWithLifecycle()
+
+    LaunchedEffect(account) {
+        if (account is AccountState.LoggedIn) {
+            viewModel.loadAiQuotaIfNeeded()
+        }
+    }
 
     // 「下载进度通知」那一行。状态的真源在系统里（权限 + 应用级开关 + 渠道开关），
     // 所以**从系统设置回来必须重算** —— 见 `rememberNotificationsAllowed`。
@@ -161,6 +179,7 @@ fun SettingsScreen(
             item("account") {
                 AccountHeaderCard(
                     account = account,
+                    aiQuota = aiQuota,
                     viewModel = viewModel,
                     onOpenAccount = { onOpenSection(SettingsSection.ACCOUNT) },
                 )
@@ -450,6 +469,7 @@ private const val HISTORY_LIMIT_HELP =
 @Composable
 private fun AccountHeaderCard(
     account: AccountState,
+    aiQuota: AiQuotaUiState,
     viewModel: SettingsViewModel,
     onOpenAccount: () -> Unit,
 ) {
@@ -464,59 +484,72 @@ private fun AccountHeaderCard(
         color = MaterialTheme.colorScheme.cardContainer,
         border = BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpenAccount)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
+                .clickable(onClick = onOpenAccount),
         ) {
-            UserAvatar(
-                url = (account as? AccountState.LoggedIn)?.user?.avatar,
-                modifier = Modifier.size(Sizes.Avatar),
-            )
-            Column(
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = Spacing.lg),
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = when (account) {
-                        AccountState.Unknown -> "账号"
-                        AccountState.LoggedOut -> "未登录"
-                        is AccountState.LoggedIn -> account.user.username
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                UserAvatar(
+                    url = (account as? AccountState.LoggedIn)?.user?.avatar,
+                    modifier = Modifier.size(Sizes.Avatar),
                 )
-                Text(
-                    text = when (account) {
-                        AccountState.Unknown -> "正在读取账号状态…"
-                        AccountState.LoggedOut -> "登录后使用 AI 翻译与 AI 上色"
-                        // 标题已经是用户名，这里补上 id —— 比一句「点按管理账号」有用。
-                        is AccountState.LoggedIn -> account.user.uid
-                            .takeIf { it > 0 }
-                            ?.let { "ID：$it" }
-                            ?: account.user.account
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = Spacing.lg),
+                ) {
+                    Text(
+                        text = when (account) {
+                            AccountState.Unknown -> "账号"
+                            AccountState.LoggedOut -> "未登录"
+                            is AccountState.LoggedIn -> account.user.username
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when (account) {
+                            AccountState.Unknown -> "正在读取账号状态…"
+                            AccountState.LoggedOut -> "登录后使用 AI 翻译与 AI 上色"
+                            // 标题已经是用户名，这里补上 id —— 比一句「点按管理账号」有用。
+                            is AccountState.LoggedIn -> account.user.uid
+                                .takeIf { it > 0 }
+                                ?.let { "ID：$it" }
+                                ?: account.user.account
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                when (account) {
+                    AccountState.Unknown -> Unit
+                    AccountState.LoggedOut -> PillButton(
+                        text = "登录",
+                        onClick = onOpenAccount,
+                    )
+                    is AccountState.LoggedIn -> PillButton(
+                        text = "退出",
+                        onClick = { confirmLogout = true },
+                    )
+                }
             }
-            when (account) {
-                AccountState.Unknown -> Unit
-                AccountState.LoggedOut -> PillButton(
-                    text = "登录",
-                    onClick = onOpenAccount,
+
+            if (account is AccountState.LoggedIn) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                    color = MaterialTheme.colorScheme.outlineVariant,
                 )
-                is AccountState.LoggedIn -> PillButton(
-                    text = "退出",
-                    onClick = { confirmLogout = true },
-                )
+                AccountQuotaStrip(aiQuota)
             }
         }
     }
@@ -543,6 +576,104 @@ private fun AccountHeaderCard(
                 TextButton(onClick = { confirmLogout = false }) { Text("取消") }
             },
         )
+    }
+}
+
+/** 登录后在账号卡底部竖排展示 AI 翻译与 AI 上色可用额度及进度条。 */
+@Composable
+private fun AccountQuotaStrip(quota: AiQuotaUiState) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        QuotaSummaryCell(
+            icon = AiTranslateIcon,
+            label = "AI 翻译",
+            value = quota.mtrSummaryText(),
+            progress = quota.mtrProgress(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        QuotaSummaryCell(
+            icon = AiColorIcon,
+            label = "AI 上色",
+            value = quota.colorSummaryText(),
+            progress = quota.colorProgress(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun QuotaSummaryCell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    progress: Float?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AiQuotaProgressBar(progress = progress)
+    }
+}
+
+/** 额度进度条：胶囊圆角、`Sizes.ProgressSlot` 高，无数据时显示空轨道。 */
+@Composable
+internal fun AiQuotaProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+) {
+    val animated by animateFloatAsState(
+        targetValue = (progress ?: 0f).coerceIn(0f, 1f),
+        animationSpec = Motion.Spatial,
+        label = "ai-quota-progress",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(Sizes.ProgressSlot)
+            .clip(AppShapes.Button)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        if (animated > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .fillMaxHeight()
+                    .clip(AppShapes.Button)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 

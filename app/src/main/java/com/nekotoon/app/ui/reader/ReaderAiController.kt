@@ -371,13 +371,13 @@ internal class ReaderAiController(
     fun setMtrBg(bg: MtrBg) = updateMtrConfig { it.copy(bg = bg) }
 
     fun stepMtrScaleDown() = updateMtrConfig {
-        it.copy(scale = (it.scale * MtrConfig.SCALE_STEP_DOWN).coerceIn(MtrConfig.MIN_SCALE, MtrConfig.MAX_SCALE))
+        it.copy(scale = MtrConfig.stepScale(it.scale, -1))
     }
 
     fun resetMtrScale() = updateMtrConfig { it.copy(scale = MtrConfig.DEFAULT_SCALE) }
 
     fun stepMtrScaleUp() = updateMtrConfig {
-        it.copy(scale = (it.scale * MtrConfig.SCALE_STEP_UP).coerceIn(MtrConfig.MIN_SCALE, MtrConfig.MAX_SCALE))
+        it.copy(scale = MtrConfig.stepScale(it.scale, +1))
     }
 
     fun retryFontDownload() {

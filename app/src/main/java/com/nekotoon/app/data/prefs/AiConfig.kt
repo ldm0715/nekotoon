@@ -56,8 +56,13 @@ data class MtrConfig(
         const val DEFAULT_SCALE = 1f
         const val MIN_SCALE = 0.6f
         const val MAX_SCALE = 1.6f
-        const val SCALE_STEP_DOWN = 0.9f
-        const val SCALE_STEP_UP = 1.1f
+        /** 线性 10% 步进，避免乘法累积出现 99% 这类浮点偏差。 */
+        const val SCALE_STEP = 0.1f
+
+        fun stepScale(current: Float, deltaSteps: Int): Float {
+            val pct = kotlin.math.round(current * 10f).toInt() + deltaSteps
+            return (pct / 10f).coerceIn(MIN_SCALE, MAX_SCALE)
+        }
     }
 }
 

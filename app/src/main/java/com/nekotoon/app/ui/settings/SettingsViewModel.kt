@@ -12,6 +12,9 @@ import androidx.work.WorkManager
 import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.api.ApiException
+import com.nekotoon.app.data.api.dto.AiCenterSummaryData
+import com.nekotoon.app.data.api.dto.McolorQuotaData
+import com.nekotoon.app.data.api.dto.MtrQuotaData
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.log.ErrorLogEntry
 import com.nekotoon.app.data.net.DohProvider
@@ -140,6 +143,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val _accountError = MutableStateFlow<String?>(null)
     val accountError: StateFlow<String?> = _accountError
 
+    /** 当前登录账号的 AI 翻译 / AI 上色额度状态。 */
+    private val _aiQuota = MutableStateFlow(AiQuotaUiState())
+    val aiQuota: StateFlow<AiQuotaUiState> = _aiQuota
+
     fun dismissAccountError() {
         _accountError.value = null
     }
@@ -149,16 +156,81 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _accountError.value = null
         viewModelScope.launch {
             runCatching { container.accountRepo.login(account.trim(), password) }
-                .onSuccess { postNotice("已登录") }
+                .onSuccess {
+                    postNotice("已登录")
+                    refreshAiQuota()
+                }
                 .onFailure { _accountError.value = accountErrorText(it) }
         }
     }
 
     fun logoutAccount() {
         _accountError.value = null
+        _aiQuota.value = AiQuotaUiState()
         viewModelScope.launch {
             container.accountRepo.logout()
             postNotice("已退出登录")
+        }
+    }
+
+    /** 已登录且尚未加载过额度时拉取一次。 */
+    fun loadAiQuotaIfNeeded() {
+        if (account.value !is AccountState.LoggedIn) return
+        val cur = _aiQuota.value
+        if (cur.loading || cur.loaded) return
+        refreshAiQuota()
+    }
+
+    /** 手动刷新 AI 翻译与 AI 上色额度。 */
+    fun refreshAiQuota() {
+        if (account.value !is AccountState.LoggedIn) return
+        if (_aiQuota.value.loading) return
+        _aiQuota.value = _aiQuota.value.copy(loading = true, error = null)
+        viewModelScope.launch {
+            runCatching { container.aiRepo.aiCenterSummary() }
+                .onSuccess { data ->
+                    _aiQuota.value = AiQuotaUiState(
+                        loaded = true,
+                        mtr = data.mtr_quota,
+                        color = data.color_quota,
+                        mtrMaint = data.mtr_maint?.maint ?: 0,
+                        colorMaint = data.color_maint?.maint ?: 0,
+                    )
+                }
+                .onFailure { e ->
+                    _aiQuota.value = _aiQuota.value.copy(
+                        loading = false,
+                        error = e.toUiError().message,
+                    )
+                }
+        }
+    }
+
+    /** 用翻译月卡天数兑换 AI 上色额度。 */
+    fun exchangeMcolorQuota(days: Int) {
+        if (_aiQuota.value.exchanging) return
+        _aiQuota.value = _aiQuota.value.copy(exchanging = true)
+        viewModelScope.launch {
+            runCatching { container.aiRepo.mcolorExchange(days) }
+                .onSuccess { env ->
+                    if (env.code == 0) {
+                        val updated = env.data?.quota
+                        if (updated != null) {
+                            _aiQuota.value = _aiQuota.value.copy(color = updated, exchanging = false)
+                        } else {
+                            _aiQuota.value = _aiQuota.value.copy(exchanging = false)
+                            refreshAiQuota()
+                        }
+                        postNotice(env.data?.msg?.takeIf { it.isNotBlank() } ?: "兑换成功")
+                    } else {
+                        _aiQuota.value = _aiQuota.value.copy(exchanging = false)
+                        postNotice(env.msg?.takeIf { it.isNotBlank() } ?: "兑换失败")
+                    }
+                }
+                .onFailure {
+                    _aiQuota.value = _aiQuota.value.copy(exchanging = false)
+                    postNotice("兑换失败，请稍后再试")
+                }
         }
     }
 
@@ -845,6 +917,57 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer { SettingsViewModel(container) }
+        }
+    }
+}
+
+/** 设置页展示的当前账号 AI 翻译 / AI 上色额度汇总。 */
+data class AiQuotaUiState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val exchanging: Boolean = false,
+    val error: String? = null,
+    val mtr: MtrQuotaData? = null,
+    val color: McolorQuotaData? = null,
+    val mtrMaint: Int = 0,
+    val colorMaint: Int = 0,
+) {
+    /** AI 翻译剩余比例（0..1）；无上限数据时返回 `null`。 */
+    fun mtrProgress(): Float? {
+        val q = mtr?.quota ?: return null
+        val lim = mtr.limit?.takeIf { it > 0 } ?: return null
+        return (q.toFloat() / lim).coerceIn(0f, 1f)
+    }
+
+    /** AI 上色剩余比例（0..1）；无兑换额度时按每日免费上限计算，有兑换额度时按免费上限+兑换计算。 */
+    fun colorProgress(): Float? {
+        val c = color ?: return null
+        val free = (c.free ?: 0).coerceAtLeast(0)
+        val paid = (c.paid ?: 0).coerceAtLeast(0)
+        val total = (c.total ?: (free + paid)).coerceAtLeast(0)
+        val daily = (c.daily_gift ?: 2).coerceAtLeast(1)
+        val cap = (daily + paid).coerceAtLeast(total).coerceAtLeast(1)
+        return (total.toFloat() / cap).coerceIn(0f, 1f)
+    }
+
+    fun mtrSummaryText(compact: Boolean = false): String = when {
+        loading && !loaded -> if (compact) "…" else "读取中…"
+        mtr?.quota != null && mtr.limit != null && mtr.limit > 0 ->
+            if (compact) "${mtr.quota}/${mtr.limit}" else "${mtr.quota} / ${mtr.limit} 页"
+        mtr?.quota != null -> "${mtr.quota} 页"
+        else -> "—"
+    }
+
+    fun colorSummaryText(compact: Boolean = false): String {
+        if (loading && !loaded) return if (compact) "…" else "读取中…"
+        val c = color ?: return "—"
+        val total = c.total ?: ((c.free ?: 0) + (c.paid ?: 0))
+        val paid = c.paid ?: 0
+        val daily = c.daily_gift ?: 2
+        return if (paid == 0 && daily > 0) {
+            if (compact) "$total/$daily" else "$total / $daily 页"
+        } else {
+            "$total 页"
         }
     }
 }

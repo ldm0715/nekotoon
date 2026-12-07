@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,6 +63,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,6 +88,9 @@ import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.AccountUser
+import com.nekotoon.app.ui.common.AiColorIcon
+import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.FilterChipButton
@@ -93,6 +98,7 @@ import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.PageActionButton
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowSubtitle
+import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
@@ -361,7 +367,13 @@ private fun LoginPanel(viewModel: SettingsViewModel) {
 
 @Composable
 private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
+    val quota by viewModel.aiQuota.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
+    var pendingExchangeDays by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(user.uid) {
+        viewModel.loadAiQuotaIfNeeded()
+    }
 
     SettingsGroup {
         SettingsHeaderCard(
@@ -380,12 +392,45 @@ private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
         }
     }
 
+    AiQuotaGroup(
+        quota = quota,
+        onRefresh = viewModel::refreshAiQuota,
+        onAskExchange = { days -> pendingExchangeDays = days },
+    )
+
     PageActionButton(
         text = "退出登录",
         // 破坏性 / 中途取消走 tonal 实心，不用描边（设置页上空心会被读成不可点）。
         primary = false,
         onClick = { confirmLogout = true },
     )
+
+    pendingExchangeDays?.let { days ->
+        val rate = quota.color?.vip_day_rate ?: 10
+        val validDays = quota.color?.exchange_valid_days ?: 7
+        val gain = days * rate
+        AlertDialog(
+            onDismissRequest = { pendingExchangeDays = null },
+            title = { Text("确认兑换上色额度") },
+            text = {
+                Text(
+                    "将消耗 $days 天翻译月卡时长，兑换 $gain 页 AI 上色额度" +
+                        "（有效期 $validDays 天）。兑换后不可撤销。",
+                )
+            },
+            confirmButton = {
+                PrimaryButton(
+                    onClick = {
+                        pendingExchangeDays = null
+                        viewModel.exchangeMcolorQuota(days)
+                    },
+                ) { Text("确认兑换") }
+            },
+            dismissButton = {
+                AppTextButton(onClick = { pendingExchangeDays = null }) { Text("取消") }
+            },
+        )
+    }
 
     if (confirmLogout) {
         AlertDialog(
@@ -409,6 +454,162 @@ private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
                 TextButton(onClick = { confirmLogout = false }) { Text("取消") }
             },
         )
+    }
+}
+
+/** 账号页的 AI 翻译 / AI 上色额度分组。 */
+@Composable
+private fun AiQuotaGroup(
+    quota: AiQuotaUiState,
+    onRefresh: () -> Unit,
+    onAskExchange: (Int) -> Unit,
+) {
+    val color = quota.color
+    val mtr = quota.mtr
+    val canExchange = quota.loaded && quota.colorMaint == 0 && (color?.vip_days ?: 0) >= 1
+
+    SettingsGroup {
+        SettingsHeaderCard(
+            position = SettingsCardPosition.FIRST,
+            title = "AI 额度",
+            subtitle = when {
+                quota.error != null -> quota.error
+                quota.loading && !quota.loaded -> "正在读取额度…"
+                else -> "翻译与上色共用当前账号的每日与兑换额度"
+            },
+            action = {
+                PillButton(
+                    text = if (quota.loading) "刷新中" else "刷新",
+                    onClick = onRefresh,
+                    enabled = !quota.loading,
+                    height = Sizes.ChipSmall,
+                )
+            },
+        )
+        SettingsContentCard(SettingsCardPosition.MIDDLE) {
+            val mtrSubtitle = when {
+                quota.mtrMaint != 0 -> "AI 翻译服务维护中"
+                mtr?.refill != null && mtr.refill > 0 -> "每天恢复 ${mtr.refill} 页 · 已翻译作品不限次数阅读"
+                else -> "已翻译作品不限次数阅读"
+            }
+            AiQuotaMetricBlock(
+                icon = AiTranslateIcon,
+                title = "AI 翻译",
+                valueText = quota.mtrSummaryText(),
+                progress = quota.mtrProgress(),
+                subtitle = mtrSubtitle,
+            )
+        }
+        SettingsContentCard(
+            position = if (canExchange) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST,
+        ) {
+            val colorSubtitle = buildString {
+                if (quota.colorMaint != 0) {
+                    append("AI 上色服务维护中")
+                } else if (color != null) {
+                    val free = color.free ?: 0
+                    val paid = color.paid ?: 0
+                    val daily = color.daily_gift ?: 2
+                    append("今日免费 $free 页 + 兑换 $paid 页")
+                    if ((color.new_account_wait ?: 0) > 0) {
+                        append(" · 新注册次日起每日获赠 $daily 页")
+                    } else {
+                        append(" · 每日 00:00 重置 $daily 页免费")
+                    }
+                    if (paid > 0) {
+                        val expireDate = color.paid_expire_date.orEmpty()
+                        val daysLeft = color.paid_days_left ?: 0
+                        when {
+                            expireDate.isNotBlank() && daysLeft > 0 ->
+                                append(" · 兑换有效期至 $expireDate（剩 $daysLeft 天）")
+                            expireDate.isNotBlank() ->
+                                append(" · 兑换有效期至 $expireDate")
+                            color.paid_expire == 0L ->
+                                append(" · 额外额度永久有效")
+                        }
+                    }
+                } else {
+                    append("原彩 / 纯字页自动保留原图不退额")
+                }
+            }
+            AiQuotaMetricBlock(
+                icon = AiColorIcon,
+                title = "AI 上色",
+                valueText = quota.colorSummaryText(),
+                progress = quota.colorProgress(),
+                subtitle = colorSubtitle,
+            )
+        }
+        if (canExchange && color != null) {
+            val vipDays = color.vip_days ?: 0
+            val rate = color.vip_day_rate ?: 10
+            val validDays = color.exchange_valid_days ?: 7
+            SettingsContentCard(SettingsCardPosition.LAST) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    RowSubtitle(
+                        text = "翻译月卡剩余 $vipDays 天 · 1 天可换 $rate 页上色额度（$validDays 天有效）",
+                        enabled = true,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        SecondaryButton(
+                            onClick = { onAskExchange(1) },
+                            enabled = !quota.exchanging,
+                        ) { Text("换 1 天 (+$rate)") }
+                        if (vipDays >= 3) {
+                            SecondaryButton(
+                                onClick = { onAskExchange(3) },
+                                enabled = !quota.exchanging,
+                            ) { Text("换 3 天 (+${rate * 3})") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 账号页单条额度进度块：图标 + 标题 + 右侧数值、进度条、底部说明。 */
+@Composable
+private fun AiQuotaMetricBlock(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    valueText: String,
+    progress: Float?,
+    subtitle: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(Sizes.IconRow),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        AiQuotaProgressBar(progress = progress)
+        RowSubtitle(text = subtitle, enabled = true)
     }
 }
 

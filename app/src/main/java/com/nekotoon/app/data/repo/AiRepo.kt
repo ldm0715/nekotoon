@@ -5,6 +5,7 @@ import android.util.Log
 import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.api.apiUrl
+import com.nekotoon.app.data.api.dto.AiCenterSummaryData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
 import com.nekotoon.app.data.api.dto.McolorExchangeData
 import com.nekotoon.app.data.api.dto.McolorResultData
@@ -107,6 +108,13 @@ class AiRepo(
     suspend fun mcolorExchange(days: Int): ApiEnvelope<McolorExchangeData> = withAuthRetryEnvelope {
         lines.withLine { base ->
             service.mcolorExchange(apiUrl(base, "mcolor_exchange"), days)
+        }
+    }
+
+    /** 查询当前登录账号的 AI 翻译与 AI 上色额度汇总。 */
+    suspend fun aiCenterSummary(): AiCenterSummaryData = withAuthRetry {
+        lines.withLine { base ->
+            service.aiCenterSummary(apiUrl(base, "ai_center_summary", mapOf("mod" to "mtr"))).unwrap()
         }
     }
 

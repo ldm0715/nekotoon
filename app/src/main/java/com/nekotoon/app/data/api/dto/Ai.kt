@@ -221,6 +221,33 @@ data class McolorExchangeData(
     val quota: McolorQuotaData? = null,
 )
 
+/** `act=ai_center_summary` 中的 AI 翻译额度信息。 */
+@Serializable
+data class MtrQuotaData(
+    val quota: Int? = null,
+    val limit: Int? = null,
+    val refill: Int? = null,
+    val vip: Int? = null,
+    val vip_until: Long? = null,
+)
+
+/** `act=ai_center_summary` 中的服务维护状态。 */
+@Serializable
+data class AiMaintData(
+    @Serializable(with = FlexibleIntSerializer::class)
+    val maint: Int = 0,
+    val msg: String = "",
+)
+
+/** `act=ai_center_summary` 的 `data`，一次返回 AI 翻译与 AI 上色额度。 */
+@Serializable
+data class AiCenterSummaryData(
+    val mtr_quota: MtrQuotaData? = null,
+    val color_quota: McolorQuotaData? = null,
+    val mtr_maint: AiMaintData? = null,
+    val color_maint: AiMaintData? = null,
+)
+
 /** 兼容服务端把空对象序列化成 PHP 空数组 `[]` 或 `null` 的情况。 */
 internal object FlexibleMcolorPagesSerializer : KSerializer<Map<String, McolorPageEntry>> {
     private val delegate = MapSerializer(String.serializer(), McolorPageEntry.serializer())
