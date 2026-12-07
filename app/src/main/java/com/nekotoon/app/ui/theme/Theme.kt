@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import com.materialkolor.PaletteStyle
+import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
 
@@ -41,22 +42,21 @@ import com.nekotoon.app.data.prefs.UiStyle
 @Composable
 fun NekoToonTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    source: ThemeSource = ThemeSource.CUSTOM,
+    source: ThemeSource = ThemeSource.SYSTEM,
     seedArgb: Int = DefaultSeedArgb,
     style: PaletteStyle = DefaultPaletteStyle,
-    glass: GlassConfig = GlassConfig.Disabled,
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+    glass: GlassConfig = GlassConfig.Default,
     /** 用打包进来的字体。关掉即跟随系统字体 —— 两套的差别只在字体族，见 [Type.kt]。 */
     bundledFont: Boolean = true,
-    /** 界面风格。只影响按压反馈与圆角曲率，不动配色。 */
-    uiStyle: UiStyle = UiStyle.MATERIAL,
+    /** 界面风格。默认 Editorial Glass（简洁档）。 */
+    uiStyle: UiStyle = UiStyle.CLEAN,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    // 窗口宽度档。读法收在 `WindowSize.rememberWindowWidth` 里 —— 全 App 只有那一处
-    // 读窗口宽度（`LayoutGuardTest` 守着这条）。
     val windowWidth = rememberWindowWidth()
-    val baseColorScheme = remember(source, seedArgb, style, darkTheme, context) {
-        appColorScheme(context, source, seedArgb, style, darkTheme)
+    val baseColorScheme = remember(source, seedArgb, style, colorSpec, darkTheme, context) {
+        appColorScheme(context, source, seedArgb, style, darkTheme, colorSpec)
     }
     val colorScheme = remember(baseColorScheme, uiStyle, darkTheme) {
         baseColorScheme.forUiStyle(uiStyle, darkTheme)

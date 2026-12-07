@@ -49,6 +49,7 @@ import com.nekotoon.app.data.repo.toBrief
 import com.nekotoon.app.ui.common.AlbumGrid
 import com.nekotoon.app.ui.common.AlbumMenuActions
 import com.nekotoon.app.ui.common.AlbumRowMeta
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTabRow
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
@@ -833,76 +834,66 @@ fun ShelfScreen(
         val groupName = groups.firstOrNull { it.filter == filter }?.name.orEmpty()
         val filteredGroupId = (filter as? GroupFilter.In)?.groupId
 
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingDelete = null },
-            title = {
-                Text(
-                    if (pending.isChapter) "删除这一话缓存？" else pending.kind.title(count),
-                )
-            },
-            text = {
-                Text(
-                    when (pending.kind) {
-                        DeleteKind.CACHED -> if (pending.isChapter) {
-                            "会删掉这一话本机上的全部页图，删了要重新下。"
-                        } else {
-                            "会删掉这 $count 本本机上的全部页图，删了要重新下。"
-                        }
-
-                        DeleteKind.HISTORY ->
-                            "会把这 $count 本从浏览记录里删掉，阅读进度也一起清掉，" +
-                                "下次打开从第 1 页开始。"
-
-                        DeleteKind.REMOVE_FROM_GROUP ->
-                            "会把这 $count 本从「$groupName」里移出，" +
-                                "收藏和其他分组都不受影响。"
-
-                        DeleteKind.UNFAVORITE ->
-                            "会取消这 $count 本的收藏，所有分组里都会消失，" +
-                                "重新收藏不会回到原来的分组。"
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val aids = pending.aids
-                    val kind = pending.kind
-                    val isChapter = pending.isChapter
-                    pendingDelete = null
-                    exitSelection()
-                    when (kind) {
-                        DeleteKind.CACHED -> {
-                            viewModel.deleteDownloads(aids)
-                            notify(
-                                if (isChapter) "已删除这一话的本地文件"
-                                else "已删除 $count 本的本地文件",
-                            )
-                        }
-
-                        DeleteKind.HISTORY -> {
-                            viewModel.forgetHistory(aids)
-                            notify("已从浏览记录删除 ${aids.size} 本")
-                        }
-
-                        // 「移出分组」只有在筛着具体分组时才会被发起，这里再兜一次
-                        DeleteKind.REMOVE_FROM_GROUP -> filteredGroupId?.let {
-                            viewModel.removeFromGroup(it, aids)
-                            notify("已从「$groupName」移出 ${aids.size} 本")
-                        }
-
-                        DeleteKind.UNFAVORITE -> {
-                            viewModel.unfavorite(aids)
-                            // 和「已从「X」移出 N 本」会在同一屏先后出现，
-                            // 用户就是靠这两句区分自己点的是哪一个
-                            notify("已取消 ${aids.size} 本的全部收藏")
-                        }
+            title = if (pending.isChapter) "删除这一话缓存？" else pending.kind.title(count),
+            confirmText = pending.kind.confirmLabel(),
+            destructive = true,
+            onConfirm = {
+                val aids = pending.aids
+                val kind = pending.kind
+                val isChapter = pending.isChapter
+                pendingDelete = null
+                exitSelection()
+                when (kind) {
+                    DeleteKind.CACHED -> {
+                        viewModel.deleteDownloads(aids)
+                        notify(
+                            if (isChapter) "已删除这一话的本地文件"
+                            else "已删除 $count 本的本地文件",
+                        )
                     }
-                }) { Text(pending.kind.confirmLabel()) }
+
+                    DeleteKind.HISTORY -> {
+                        viewModel.forgetHistory(aids)
+                        notify("已从浏览记录删除 ${aids.size} 本")
+                    }
+
+                    DeleteKind.REMOVE_FROM_GROUP -> filteredGroupId?.let {
+                        viewModel.removeFromGroup(it, aids)
+                        notify("已从「$groupName」移出 ${aids.size} 本")
+                    }
+
+                    DeleteKind.UNFAVORITE -> {
+                        viewModel.unfavorite(aids)
+                        notify("已取消 ${aids.size} 本的全部收藏")
+                    }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { pendingDelete = null },
+        ) {
+            Text(
+                text = when (pending.kind) {
+                    DeleteKind.CACHED -> if (pending.isChapter) {
+                        "将删除这一话本机全部页图，删后需重新下载。"
+                    } else {
+                        "将删除这 $count 本本机全部页图，删后需重新下载。"
+                    }
+
+                    DeleteKind.HISTORY ->
+                        "将删除这 $count 本的浏览记录与阅读进度。"
+
+                    DeleteKind.REMOVE_FROM_GROUP ->
+                        "将这 $count 本移出「$groupName」，收藏与其他分组不受影响。"
+
+                    DeleteKind.UNFAVORITE ->
+                        "将取消这 $count 本的收藏并从所有分组移除。"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     // 批量归组 / 批量收藏。「加入收藏」是**非破坏性动作，不弹二次确认**
@@ -992,25 +983,24 @@ fun ShelfScreen(
     // ---- WebDAV 同步的三个弹窗（与设置页共用同一套文案与确认框） ----
     if (shelfVisible) {
         if (syncGuideOpen) {
-            AlertDialog(
+            AppDialog(
                 onDismissRequest = { syncGuideOpen = false },
-                title = { Text("还没配置 WebDAV") },
-                text = {
-                    Text(
-                        webdavSyncHint(webdavSettings)
-                            ?: "先在「设置 → WebDAV 备份」里完成配置。",
-                    )
+                title = "还没配置 WebDAV",
+                confirmText = "去配置",
+                onConfirm = {
+                    syncGuideOpen = false
+                    onOpenWebdavSettings()
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        syncGuideOpen = false
-                        onOpenWebdavSettings()
-                    }) { Text("去配置") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { syncGuideOpen = false }) { Text("取消") }
-                },
-            )
+                dismissText = "取消",
+                onDismiss = { syncGuideOpen = false },
+            ) {
+                Text(
+                    text = webdavSyncHint(webdavSettings)
+                        ?: "先在「设置 → WebDAV 备份」里完成配置。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         backupPreview?.let { preview ->
@@ -1023,14 +1013,20 @@ fun ShelfScreen(
         }
 
         webdavNotice?.let { text ->
-            AlertDialog(
+            AppDialog(
                 onDismissRequest = settingsViewModel::consumeWebdavNotice,
-                title = { Text("WebDAV 备份") },
-                text = { Text(text) },
-                confirmButton = {
-                    TextButton(onClick = settingsViewModel::consumeWebdavNotice) { Text("知道了") }
-                },
-            )
+                title = "WebDAV 备份",
+                confirmText = "知道了",
+                onConfirm = settingsViewModel::consumeWebdavNotice,
+                dismissText = null,
+                onDismiss = null,
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

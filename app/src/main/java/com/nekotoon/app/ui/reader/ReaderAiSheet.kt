@@ -42,6 +42,7 @@ import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.FontLoadState
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppSwitch
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.ImmersiveDialogWindow
@@ -52,9 +53,11 @@ import com.nekotoon.app.ui.common.aiColorStyleLabel
 import com.nekotoon.app.ui.common.disabledAware
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -190,10 +193,17 @@ private fun MtrSection(
             onAction = onRequest,
             trailing = if (canToggle) {
                 {
-                    Switch(
-                        checked = mtr.config.on,
-                        onCheckedChange = onToggleOn,
-                    )
+                    if (LocalUiStyle.current.isClean) {
+                        AppSwitch(
+                            checked = mtr.config.on,
+                            onCheckedChange = onToggleOn,
+                        )
+                    } else {
+                        Switch(
+                            checked = mtr.config.on,
+                            onCheckedChange = onToggleOn,
+                        )
+                    }
                 }
             } else {
                 null
@@ -307,10 +317,17 @@ private fun McolorSection(
             onAction = onRequest,
             trailing = if (mcolor.hasColoredData) {
                 {
-                    Switch(
-                        checked = mcolor.config.on,
-                        onCheckedChange = onToggleOn,
-                    )
+                    if (LocalUiStyle.current.isClean) {
+                        AppSwitch(
+                            checked = mcolor.config.on,
+                            onCheckedChange = onToggleOn,
+                        )
+                    } else {
+                        Switch(
+                            checked = mcolor.config.on,
+                            onCheckedChange = onToggleOn,
+                        )
+                    }
                 }
             } else {
                 null

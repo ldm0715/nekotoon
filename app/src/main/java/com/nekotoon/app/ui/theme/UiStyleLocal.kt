@@ -11,7 +11,7 @@ import com.nekotoon.app.data.prefs.UiStyle
  * 当前界面风格。由 [NekoToonTheme] 提供，页面里只读它来决定**不存在分支**的
  * 尺度参数（形状、按压反馈）；不要拿它写第二套布局。
  */
-internal val LocalUiStyle = staticCompositionLocalOf { UiStyle.MATERIAL }
+internal val LocalUiStyle = staticCompositionLocalOf { UiStyle.CLEAN }
 
 internal val UiStyle.isClean: Boolean get() = this == UiStyle.CLEAN
 

@@ -47,6 +47,7 @@ import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.SeriesIcon
@@ -377,38 +378,42 @@ fun ReaderBottomPanel(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (total > 1) {
-            Slider(
-                // ⚠️ [scrub] 存的是**已经归一化的 0..1**，不能再除一次 total。
-                // 只有没在拖的时候才需要把页下标换算成比例 —— 这里两种语义只差一个
-                // 除数，写错的话跳页依然是对的（`pageOf` 那条路没毛病），
-                // 只有滑块贴在左端不动，看起来像「完全不跟手」。
-                value = scrub ?: (pageIndex.toFloat() / (total - 1)),
-                onValueChange = { fraction ->
-                    // 滑块每帧跟手，不节流。
-                    scrub = fraction
-                    // 实时跳页：前沿节流。尾沿由上面那个 LaunchedEffect 补。
-                    val target = pageOf(fraction)
-                    if (target != pageIndex) {
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - lastSeekAt.longValue >= SEEK_THROTTLE_MS) {
-                            lastSeekAt.longValue = now
-                            onSeek(target)
-                        }
+            val sliderValue = scrub ?: (pageIndex.toFloat() / (total - 1))
+            val onSliderChange: (Float) -> Unit = { fraction ->
+                scrub = fraction
+                val target = pageOf(fraction)
+                if (target != pageIndex) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastSeekAt.longValue >= SEEK_THROTTLE_MS) {
+                        lastSeekAt.longValue = now
+                        onSeek(target)
                     }
-                },
-                onValueChangeFinished = {
-                    scrub?.let { onSeek(pageOf(it)) }
-                    scrub = null
-                },
-                // ⚠️ 未读轨道色必须显式给：M3 默认的 `inactiveTrackColor` 是
-                // `surfaceVariant`，而本主题把那个槽位映射成了**卡片色** ——
-                // 压在同为浅色的 `surfaceContainerHigh` 上等于隐形。
-                // 全 App 的进度条轨道都改用 `outlineVariant`，这里同一条。
-                colors = SliderDefaults.colors(
-                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-                modifier = Modifier.weight(1f),
-            )
+                }
+            }
+            val onSliderFinish: () -> Unit = {
+                scrub?.let { onSeek(pageOf(it)) }
+                scrub = null
+            }
+            if (LocalUiStyle.current.isClean) {
+                AppSlider(
+                    value = sliderValue,
+                    onValueChange = onSliderChange,
+                    onValueChangeFinished = onSliderFinish,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = Spacing.sm),
+                )
+            } else {
+                Slider(
+                    value = sliderValue,
+                    onValueChange = onSliderChange,
+                    onValueChangeFinished = onSliderFinish,
+                    colors = SliderDefaults.colors(
+                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         } else {
             // 只有一页，没有可拖的东西 —— 把页码顶到右边去，位置和有多页时一致。
             Spacer(Modifier.weight(1f))

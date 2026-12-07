@@ -21,6 +21,7 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.browse.BrowseScreen
 import com.nekotoon.app.ui.browse.BrowseViewModel
+import com.nekotoon.app.ui.common.FloatingTopBarScaffold
 import com.nekotoon.app.ui.common.ListTopConnection
 import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.LocalWorkMode
@@ -29,6 +30,8 @@ import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.ranking.RankingScreen
 import com.nekotoon.app.ui.ranking.RankingViewModel
 import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.Sizes
+import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.isClean
 import kotlinx.coroutines.launch
 
@@ -129,73 +132,95 @@ fun HomeScreen(
     }
 
     val isClean = LocalUiStyle.current.isClean
-    // 三个 pane 都在 HomeScreen 的子树里；简洁档顶栏不折叠，不挂嵌套滚动。
-    CompositionLocalProvider(LocalListTopConnection provides if (isClean) null else listTop) {
-        Column(modifier.fillMaxSize()) {
-            HomeHeader(
-                behavior = behavior,
-                labels = HOME_TAB_LABELS,
-                selectedIndex = tabPager.index,
-                onSelectTab = { tabPager.select(it) },
-                workMode = workMode,
-                onCycleWorkMode = {
-                    scope.launch { container.settings.setWorkMode(workMode.next()) }
-                },
-                onSearchClick = onSearchClick,
-            )
+    val pagerContent: @Composable (Modifier) -> Unit = { pagerModifier ->
+        HorizontalPager(
+            state = tabPager.pager,
+            userScrollEnabled = true,
+            beyondViewportPageCount = HomeTab.entries.size - 1,
+            key = { HomeTab.entries[it].name },
+            modifier = pagerModifier,
+        ) { page ->
+            if (page !in tabPager.visited) {
+                Box(Modifier.fillMaxSize())
+                return@HorizontalPager
+            }
+            when (HomeTab.entries[page]) {
+                HomeTab.RECOMMEND -> RecommendPane(
+                    viewModel = viewModel(factory = HomeViewModel.factory(container.browseRepo)),
+                    imgDomains = imgDomains,
+                    onAlbumClick = onAlbumClick,
+                    onMore = { section ->
+                        pendingCateId = section.cate_id
+                        tabPager.select(HomeTab.CATEGORY.ordinal)
+                    },
+                )
 
-            HorizontalPager(
-                state = tabPager.pager,
-                userScrollEnabled = true,
-                beyondViewportPageCount = HomeTab.entries.size - 1,
-                key = { HomeTab.entries[it].name },
-                modifier = Modifier
-                    .weight(1f)
-                    .then(if (isClean) Modifier else Modifier.nestedScroll(behavior.nestedScrollConnection)),
-            ) { page ->
-                if (page !in tabPager.visited) {
-                    // 没访问过：不组合内容 = 不创建 ViewModel = 不发请求
-                    Box(Modifier.fillMaxSize())
-                    return@HorizontalPager
-                }
-                when (HomeTab.entries[page]) {
-                    // 每个 tab 的 ViewModel 只在**首次切到**时创建，之后随 Activity 复用，
-                    // 切回来不重新请求。
-                    HomeTab.RECOMMEND -> RecommendPane(
-                        viewModel = viewModel(factory = HomeViewModel.factory(container.browseRepo)),
-                        imgDomains = imgDomains,
-                        onAlbumClick = onAlbumClick,
-                        onMore = { section ->
-                            pendingCateId = section.cate_id
-                            tabPager.select(HomeTab.CATEGORY.ordinal)
-                        },
-                    )
-
-                    HomeTab.CATEGORY -> {
-                        val browseViewModel: BrowseViewModel =
-                            viewModel(factory = BrowseViewModel.factory(container))
-                        // 从「更多」跳进来时把分类选上；VM 是懒创建的，所以不能直接在外面设。
-                        // 这一页是在 pager 滑过来的过程中才进入组合的，所以 pendingCateId
-                        // 一定还没被消费掉。
-                        LaunchedEffect(pendingCateId) {
-                            pendingCateId?.let {
-                                browseViewModel.selectCate(it)
-                                pendingCateId = null
-                            }
+                HomeTab.CATEGORY -> {
+                    val browseViewModel: BrowseViewModel =
+                        viewModel(factory = BrowseViewModel.factory(container))
+                    LaunchedEffect(pendingCateId) {
+                        pendingCateId?.let {
+                            browseViewModel.selectCate(it)
+                            pendingCateId = null
                         }
-                        BrowseScreen(
-                            viewModel = browseViewModel,
-                            imgDomains = imgDomains,
-                            onAlbumClick = onAlbumClick,
-                        )
                     }
-
-                    HomeTab.RANKING -> RankingScreen(
-                        viewModel = viewModel(factory = RankingViewModel.factory(container)),
+                    BrowseScreen(
+                        viewModel = browseViewModel,
                         imgDomains = imgDomains,
                         onAlbumClick = onAlbumClick,
                     )
                 }
+
+                HomeTab.RANKING -> RankingScreen(
+                    viewModel = viewModel(factory = RankingViewModel.factory(container)),
+                    imgDomains = imgDomains,
+                    onAlbumClick = onAlbumClick,
+                )
+            }
+        }
+    }
+
+    // 三个 pane 都在 HomeScreen 的子树里；简洁档顶栏悬浮并透出下方滚动内容，不折叠。
+    CompositionLocalProvider(LocalListTopConnection provides if (isClean) null else listTop) {
+        if (isClean) {
+            FloatingTopBarScaffold(
+                topBarHeight = Spacing.sm + Sizes.TouchTarget + Spacing.xs,
+                pauseRecording = { tabPager.pager.isScrollInProgress },
+                topBar = {
+                    HomeHeader(
+                        behavior = behavior,
+                        labels = HOME_TAB_LABELS,
+                        selectedIndex = tabPager.index,
+                        onSelectTab = { tabPager.select(it) },
+                        workMode = workMode,
+                        onCycleWorkMode = {
+                            scope.launch { container.settings.setWorkMode(workMode.next()) }
+                        },
+                        onSearchClick = onSearchClick,
+                    )
+                },
+                modifier = modifier,
+            ) {
+                pagerContent(Modifier.fillMaxSize())
+            }
+        } else {
+            Column(modifier.fillMaxSize()) {
+                HomeHeader(
+                    behavior = behavior,
+                    labels = HOME_TAB_LABELS,
+                    selectedIndex = tabPager.index,
+                    onSelectTab = { tabPager.select(it) },
+                    workMode = workMode,
+                    onCycleWorkMode = {
+                        scope.launch { container.settings.setWorkMode(workMode.next()) }
+                    },
+                    onSearchClick = onSearchClick,
+                )
+                pagerContent(
+                    Modifier
+                        .weight(1f)
+                        .nestedScroll(behavior.nestedScrollConnection),
+                )
             }
         }
     }

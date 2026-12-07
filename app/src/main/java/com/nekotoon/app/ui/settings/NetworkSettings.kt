@@ -37,6 +37,7 @@ import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.RouteListItem
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsGroup
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.WarningBanner
 import com.nekotoon.app.ui.common.color
 import com.nekotoon.app.ui.common.disabledAware
@@ -56,21 +57,11 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(
-            onBack = onBack,
-            title = SettingsSection.LINES.title,
-            actions = { HelpDialogButton(LINES_HELP) },
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.LINES.title,
+        onBack = onBack,
+        actions = { HelpDialogButton(LINES_HELP) },
+    ) {
             lines.lastError?.let { WarningBanner(text = it) }
 
             Column {
@@ -132,7 +123,6 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-        }
     }
 }
 

@@ -67,6 +67,7 @@ import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.db.QueueRow
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.EmptyBox
@@ -687,35 +688,33 @@ private fun DeleteDialog(
     val titles = aids.mapNotNull { aid -> items.firstOrNull { it.aid == aid }?.title }
     val mode = LocalWorkMode.current
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when {
-                    seriesTitle != null -> "删除合集的 ${aids.size} 话下载？"
-                    aids.size == 1 -> "删除这条下载？"
-                    else -> "删除这 ${aids.size} 条？"
-                },
-            )
+        title = when {
+            seriesTitle != null -> "删除合集的 ${aids.size} 话下载？"
+            aids.size == 1 -> "删除这条下载？"
+            else -> "删除这 ${aids.size} 条？"
         },
-        text = {
-            Text(
-                when {
-                    seriesTitle != null ->
-                        "会把《${maskedTitle(seriesTitle, seriesAid, mode)}》下这 ${aids.size} 话的下载任务" +
-                            "全部删除，已下好的页图一起删掉，删了要重新下。"
+        confirmText = "删除",
+        destructive = true,
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        Text(
+            text = when {
+                seriesTitle != null ->
+                    "将删除《${maskedTitle(seriesTitle, seriesAid, mode)}》下这 ${aids.size} 话任务及已下载页图。"
 
-                    aids.size == 1 && titles.size == 1 ->
-                        "会把《${maskedTitle(titles.first(), aids.first(), mode)}》移出队列，" +
-                            "已下好的页图一起删掉，删了要重新下。"
+                aids.size == 1 && titles.size == 1 ->
+                    "将移出《${maskedTitle(titles.first(), aids.first(), mode)}》并删除已下载页图。"
 
-                    else -> "会把选中的移出队列，已下好的页图一起删掉，删了要重新下。"
-                },
-            )
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("删除") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+                else -> "将移出选中任务并删除已下载页图。"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 private data class PendingDelete(

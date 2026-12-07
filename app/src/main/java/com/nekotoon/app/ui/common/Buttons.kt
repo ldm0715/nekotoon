@@ -75,6 +75,7 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    colors: androidx.compose.material3.ButtonColors = ButtonDefaults.buttonColors(),
     content: @Composable RowScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -84,6 +85,7 @@ fun PrimaryButton(
             modifier = modifier.pressScale(interactionSource),
             enabled = enabled,
             shape = AppShapes.Button,
+            colors = colors,
             contentPadding = contentPadding,
             interactionSource = interactionSource,
             content = content,
@@ -390,6 +392,7 @@ fun IconButtonSurface(
         contentAlignment = Alignment.Center,
     ) {
         val glass = glassActive()
+        val topBackdrop = LocalTopBarBackdrop.current
         Surface(
             modifier = Modifier
                 .size(size)
@@ -397,6 +400,7 @@ fun IconButtonSurface(
                 .appGlass(
                     shape = shape,
                     bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    backdrop = topBackdrop,
                     minDimension = size,
                 )
                 .clip(shape)

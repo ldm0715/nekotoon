@@ -36,6 +36,7 @@ import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalListTopConnection
+import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.SecondaryButton
@@ -120,7 +121,7 @@ fun RecommendPane(
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(listModifier),
                 contentPadding = PaddingValues(
-                    top = Spacing.lg,
+                    top = Spacing.md + LocalTopBarOverlap.current,
                     bottom = Spacing.lg + LocalBottomBarOverlap.current,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xl),

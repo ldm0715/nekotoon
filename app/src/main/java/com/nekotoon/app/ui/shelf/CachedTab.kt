@@ -52,6 +52,9 @@ import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AlbumRowBody
 import com.nekotoon.app.ui.common.AlbumRowMeta
 import com.nekotoon.app.ui.common.AnchoredMenuBox
+import com.nekotoon.app.ui.common.AppDropdownDivider
+import com.nekotoon.app.ui.common.AppDropdownMenu
+import com.nekotoon.app.ui.common.AppDropdownMenuItem
 import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
@@ -457,36 +460,40 @@ private fun CachedContextMenu(
     onDelete: () -> Unit,
 ) {
     val isSeries = onPickChapter != null
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text(if (isSeries) "继续阅读" else "阅读", maxLines = 1) },
-            leadingIcon = { MenuLeadingIcon(Icons.AutoMirrored.Outlined.MenuBook) },
+    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        AppDropdownMenuItem(
+            label = if (isSeries) "继续阅读" else "阅读",
+            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook,
             onClick = {
                 onDismiss()
                 onRead()
             },
         )
         if (onPickChapter != null) {
-            DropdownMenuItem(
-                text = { Text("选择章节", maxLines = 1) },
-                leadingIcon = { MenuLeadingIcon(SeriesIcon) },
+            AppDropdownDivider()
+            AppDropdownMenuItem(
+                label = "选择章节",
+                leadingIcon = SeriesIcon,
                 onClick = {
                     onDismiss()
                     onPickChapter()
                 },
             )
         }
-        DropdownMenuItem(
-            text = { Text("查看详情") },
-            leadingIcon = { MenuLeadingIcon(Icons.Outlined.Info) },
+        AppDropdownDivider()
+        AppDropdownMenuItem(
+            label = "查看详情",
+            leadingIcon = Icons.Outlined.Info,
             onClick = {
                 onDismiss()
                 onOpenDetail()
             },
         )
-        DropdownMenuItem(
-            text = { Text(if (isSeries) "删除全部缓存" else "删除", maxLines = 1) },
-            leadingIcon = { MenuLeadingIcon(Icons.Outlined.DeleteOutline) },
+        AppDropdownDivider()
+        AppDropdownMenuItem(
+            label = if (isSeries) "删除全部缓存" else "删除",
+            leadingIcon = Icons.Outlined.DeleteOutline,
+            destructive = true,
             onClick = {
                 onDismiss()
                 onDelete()

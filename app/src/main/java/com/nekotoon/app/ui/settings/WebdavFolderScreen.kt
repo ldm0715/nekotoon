@@ -3,13 +3,13 @@ package com.nekotoon.app.ui.settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FolderOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +27,7 @@ import com.nekotoon.app.data.net.RemoteFolder
 import com.nekotoon.app.data.prefs.DEFAULT_WEBDAV_FOLDER
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.EmptyBox
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -39,6 +40,7 @@ import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.brief
 import com.nekotoon.app.ui.common.settingsCardPosition
 import com.nekotoon.app.ui.common.toUiError
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
@@ -211,37 +213,37 @@ private fun NewFolderDialog(
     }
     val isError = localShown || remote != null
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("新建文件夹") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    remoteError = null
-                },
-                singleLine = true,
-                enabled = !busy,
-                isError = isError,
-                supportingText = message?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
-            )
+        title = "新建文件夹",
+        confirmText = if (busy) "新建中…" else "新建",
+        confirmEnabled = localError == null && !busy,
+        onConfirm = {
+            busy = true
+            scope.launch {
+                val failure = onSubmit(text.trim())
+                busy = false
+                if (failure == null) onDismiss() else remoteError = failure
+            }
         },
-        confirmButton = {
-            TextButton(
-                enabled = localError == null && !busy,
-                onClick = {
-                    busy = true
-                    scope.launch {
-                        val failure = onSubmit(text.trim())
-                        busy = false
-                        if (failure == null) onDismiss() else remoteError = failure
-                    }
-                },
-            ) { Text(if (busy) "新建中…" else "新建") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
-        },
-    )
+        dismissText = "取消",
+        dismissEnabled = !busy,
+        onDismiss = onDismiss,
+        dismissOnBackPress = !busy,
+        dismissOnClickOutside = !busy,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                remoteError = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            enabled = !busy,
+            isError = isError,
+            shape = AppShapes.Chip,
+            supportingText = message?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+        )
+    }
 }

@@ -73,6 +73,7 @@ import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -481,27 +482,24 @@ private fun AccountHeaderCard(
     }
 
     if (confirmLogout) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("退出登录") },
-            text = {
-                Text(
-                    "退出后 AI 翻译与 AI 上色需要重新登录才能使用。" +
-                        "本机的收藏、分组和阅读进度不受影响。",
-                )
+            title = "退出登录？",
+            confirmText = "退出",
+            destructive = true,
+            onConfirm = {
+                confirmLogout = false
+                viewModel.logoutAccount()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmLogout = false
-                        viewModel.logoutAccount()
-                    },
-                ) { Text("退出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { confirmLogout = false },
+        ) {
+            Text(
+                text = "退出后 AI 翻译与上色需重新登录，本机收藏与进度不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

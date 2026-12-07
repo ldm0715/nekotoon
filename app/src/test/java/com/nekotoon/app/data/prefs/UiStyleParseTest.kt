@@ -3,7 +3,7 @@ package com.nekotoon.app.data.prefs
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 界面风格字符串的解析。存量设备读不到这个键，必须回落 Material 3。 */
+/** 界面风格字符串的解析。新默认回落 Editorial Glass（简洁档）。 */
 class UiStyleParseTest {
 
     @Test
@@ -13,14 +13,14 @@ class UiStyleParseTest {
     }
 
     @Test
-    fun `没存过时回落 Material 3`() {
-        assertEquals(UiStyle.MATERIAL, parseUiStyle(null))
+    fun `没存过时回落简洁档`() {
+        assertEquals(UiStyle.CLEAN, parseUiStyle(null))
     }
 
     @Test
-    fun `无法识别的值回落 Material 3`() {
-        assertEquals(UiStyle.MATERIAL, parseUiStyle(""))
-        assertEquals(UiStyle.MATERIAL, parseUiStyle("clean"))
-        assertEquals(UiStyle.MATERIAL, parseUiStyle("SIMPLE"))
+    fun `无法识别的值回落简洁档`() {
+        assertEquals(UiStyle.CLEAN, parseUiStyle(""))
+        assertEquals(UiStyle.CLEAN, parseUiStyle("clean"))
+        assertEquals(UiStyle.CLEAN, parseUiStyle("SIMPLE"))
     }
 }

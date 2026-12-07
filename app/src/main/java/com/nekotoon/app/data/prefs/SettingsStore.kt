@@ -158,9 +158,19 @@ enum class UiStyle(val label: String) {
     CLEAN("简洁"),
 }
 
-/** [UiStyle] 的字符串还原。读不回来一律落 [UiStyle.MATERIAL]。 */
+/** [UiStyle] 的字符串还原。读不回来一律落 [UiStyle.CLEAN]（Editorial Glass 默认）。 */
 fun parseUiStyle(raw: String?): UiStyle =
-    UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.MATERIAL
+    UiStyle.entries.firstOrNull { it.name == raw } ?: UiStyle.CLEAN
+
+/** 色彩规范版本，映射到 MaterialKolor 的 `ColorSpec.SpecVersion`。 */
+enum class ThemeColorSpec(val label: String) {
+    SPEC_2021("2021 经典"),
+    SPEC_2025("2025 现代"),
+}
+
+/** [ThemeColorSpec] 的字符串还原。默认 [ThemeColorSpec.SPEC_2025]。 */
+fun parseThemeColorSpec(raw: String?): ThemeColorSpec =
+    ThemeColorSpec.entries.firstOrNull { it.name == raw } ?: ThemeColorSpec.SPEC_2025
 
 /**
  * 默认种子色 `#528AD2`。改造前那个固定强调色，保证「没动过设置」的观感不变。
@@ -305,6 +315,8 @@ class SettingsStore(
         val THEME_SOURCE = stringPreferencesKey("theme_source")
         val THEME_SEED = intPreferencesKey("theme_seed")
         val THEME_STYLE = stringPreferencesKey("theme_style")
+        val THEME_COLOR_SPEC = stringPreferencesKey("theme_color_spec")
+        val THEME_CUSTOM_SEEDS = stringPreferencesKey("theme_custom_seeds")
         val UI_STYLE = stringPreferencesKey("ui_style")
         val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
@@ -481,14 +493,11 @@ class SettingsStore(
         edit { it[Keys.THEME_MODE] = mode.name }
     }
 
-    /**
-     * 配色来源。默认 [ThemeSource.CUSTOM] —— 不让壁纸接管 App 的辨识度，
-     * 要系统取色得用户自己去主题页关掉「自定义主题」。
-     */
+    /** 配色来源。默认 [ThemeSource.SYSTEM]（自动取色 / 莫奈取色）。 */
     val themeSource: Flow<ThemeSource> =
         context.dataStore.data.map { prefs ->
             runCatching { ThemeSource.valueOf(prefs[Keys.THEME_SOURCE].orEmpty()) }
-                .getOrDefault(ThemeSource.CUSTOM)
+                .getOrDefault(ThemeSource.SYSTEM)
         }
 
     suspend fun setThemeSource(source: ThemeSource) {
@@ -523,28 +532,73 @@ class SettingsStore(
         edit { it[Keys.THEME_STYLE] = name }
     }
 
-    /** 界面风格。默认 [UiStyle.MATERIAL]；写默认值时移除 key，与其它设置一致。 */
+    /** 色彩规范版本。默认 [ThemeColorSpec.SPEC_2025]。 */
+    val themeColorSpec: Flow<ThemeColorSpec> =
+        context.dataStore.data.map { prefs -> parseThemeColorSpec(prefs[Keys.THEME_COLOR_SPEC]) }
+
+    suspend fun setThemeColorSpec(spec: ThemeColorSpec) {
+        mirror(colorSpec = spec.name)
+        edit {
+            if (spec == ThemeColorSpec.SPEC_2025) {
+                it.remove(Keys.THEME_COLOR_SPEC)
+            } else {
+                it[Keys.THEME_COLOR_SPEC] = spec.name
+            }
+        }
+    }
+
+    /** 用户通过「+」添加的自定义颜色预设列表（ARGB 列表）。 */
+    val customThemeSeeds: Flow<List<Int>> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.THEME_CUSTOM_SEEDS]
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.distinct()
+                .orEmpty()
+        }
+
+    suspend fun addCustomThemeSeed(argb: Int) {
+        edit { prefs ->
+            val current = prefs[Keys.THEME_CUSTOM_SEEDS]
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull() }
+                .orEmpty()
+            val updated = (current + argb).distinct()
+            prefs[Keys.THEME_CUSTOM_SEEDS] = updated.joinToString(",")
+        }
+    }
+
+    suspend fun removeCustomThemeSeed(argb: Int) {
+        edit { prefs ->
+            val current = prefs[Keys.THEME_CUSTOM_SEEDS]
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull() }
+                .orEmpty()
+            val updated = current.filterNot { it == argb }
+            if (updated.isEmpty()) {
+                prefs.remove(Keys.THEME_CUSTOM_SEEDS)
+            } else {
+                prefs[Keys.THEME_CUSTOM_SEEDS] = updated.joinToString(",")
+            }
+        }
+    }
+
+    /** 界面风格。默认 [UiStyle.CLEAN]；写默认值时移除 key，与其它设置一致。 */
     val uiStyle: Flow<UiStyle> =
         context.dataStore.data.map { prefs -> parseUiStyle(prefs[Keys.UI_STYLE]) }
 
     suspend fun setUiStyle(style: UiStyle) {
         mirror(uiStyle = style.name)
         edit {
-            if (style == UiStyle.MATERIAL) it.remove(Keys.UI_STYLE) else it[Keys.UI_STYLE] = style.name
+            if (style == UiStyle.CLEAN) it.remove(Keys.UI_STYLE) else it[Keys.UI_STYLE] = style.name
         }
     }
 
     // ---------- 液态玻璃 ----------
 
-    /**
-     * 液态玻璃总开关，默认**关**。
-     *
-     * 与 [themeSource] 那三个不同，它不影响窗口底色 —— 但它决定底栏、顶栏、阅读器两条栏
-     * 是用玻璃画还是用实心画，冷启动时先按实心画几帧再跳成玻璃比配色闪一帧显眼得多，
-     * 所以照样进了同步镜像（见 [mirroredGlass]）。
-     */
+    /** 液态玻璃默认开启（薄晶默认参数）。 */
     val liquidGlass: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.LIQUID_GLASS] ?: false }
+        context.dataStore.data.map { it[Keys.LIQUID_GLASS] ?: true }
 
     suspend fun setLiquidGlass(enabled: Boolean) {
         mirror(glass = enabled)
@@ -697,6 +751,7 @@ class SettingsStore(
         source: String? = null,
         seed: Int? = null,
         style: String? = null,
+        colorSpec: String? = null,
         uiStyle: String? = null,
         glass: Boolean? = null,
         glassBlur: Float? = null,
@@ -712,6 +767,7 @@ class SettingsStore(
             source?.let { putString(MIRROR_SOURCE, it) }
             seed?.let { putInt(MIRROR_SEED, it) }
             style?.let { putString(MIRROR_STYLE, it) }
+            colorSpec?.let { putString(MIRROR_COLOR_SPEC, it) }
             uiStyle?.let { putString(MIRROR_UI_STYLE, it) }
             glass?.let { putBoolean(MIRROR_GLASS, it) }
             glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
@@ -724,23 +780,16 @@ class SettingsStore(
         }.apply()
     }
 
-    /** 冷启动时同步读回的主题四元组。 */
+    /** 冷启动时同步读回的主题配置。 */
     data class MirroredTheme(
         val mode: ThemeMode,
         val source: ThemeSource,
         val seedArgb: Int,
         val styleName: String,
+        val colorSpec: ThemeColorSpec,
         val uiStyle: UiStyle,
     )
 
-    /**
-     * 同步读回主题选择。**只给 `MainActivity.onCreate` 的窗口底色用** ——
-     * 界面上的主题状态一律走 [themeMode] / [themeSource] / [themeSeed] / [themeStyle]
-     * 四个 Flow，不要读这里，否则会出现「界面用 Flow、底色用镜像」两套状态。
-     *
-     * ⚠️ 镜像里没有种子色时（首装 / 刚从旧版升级），回落到旧色板 id 的迁移结果，
-     * 与 [themeSeed] 保持一致。旧版的镜像里存过 `palette` 这个键，正好拿来当 id 用。
-     */
     fun mirroredTheme(): MirroredTheme {
         val mode = runCatching {
             ThemeMode.valueOf(themeMirror.getString(MIRROR_MODE, null).orEmpty())
@@ -748,7 +797,7 @@ class SettingsStore(
 
         val source = runCatching {
             ThemeSource.valueOf(themeMirror.getString(MIRROR_SOURCE, null).orEmpty())
-        }.getOrDefault(ThemeSource.CUSTOM)
+        }.getOrDefault(ThemeSource.SYSTEM)
 
         val legacyId = themeMirror.getString(MIRROR_LEGACY_PALETTE, null)
         val seed = themeMirror.getInt(MIRROR_SEED, 0)
@@ -761,6 +810,7 @@ class SettingsStore(
             source = source,
             seedArgb = seed,
             styleName = style,
+            colorSpec = parseThemeColorSpec(themeMirror.getString(MIRROR_COLOR_SPEC, null)),
             uiStyle = parseUiStyle(themeMirror.getString(MIRROR_UI_STYLE, null)),
         )
     }
@@ -775,15 +825,8 @@ class SettingsStore(
         val dispersion: Boolean,
     )
 
-    /**
-     * 同步读回液态玻璃设置。只给 `MainActivity` 的 `collectAsStateWithLifecycle(initialValue = …)` 用，
-     * 与 [mirroredTheme] 同一角色。镜像为空时就是默认值（关 + 20 + 30 + 0.5 + 仅大面 + 关）。
-     *
-     * ⚠️ 通透度必须进镜像：它从 0.5 跳到 1 会让玻璃体的 alpha 从 45% 掉到 0，
-     * 冷启动先按 0.5 画几帧再跳过去，比配色闪一帧显眼。
-     */
     fun mirroredGlass(): MirroredGlass = MirroredGlass(
-        enabled = themeMirror.getBoolean(MIRROR_GLASS, false),
+        enabled = themeMirror.getBoolean(MIRROR_GLASS, true),
         blurDp = themeMirror.getFloat(MIRROR_GLASS_BLUR, DEFAULT_GLASS_BLUR_DP)
             .coerceIn(GLASS_BLUR_RANGE),
         distortionDp = themeMirror.getFloat(MIRROR_GLASS_DISTORTION, DEFAULT_GLASS_DISTORTION_DP)
@@ -812,6 +855,7 @@ class SettingsStore(
         const val MIRROR_SOURCE = "source"
         const val MIRROR_SEED = "seed"
         const val MIRROR_STYLE = "style"
+        const val MIRROR_COLOR_SPEC = "color_spec"
         const val MIRROR_UI_STYLE = "ui_style"
         const val MIRROR_GLASS = "glass"
         const val MIRROR_GLASS_BLUR = "glass_blur"

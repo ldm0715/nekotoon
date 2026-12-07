@@ -2,40 +2,46 @@ package com.nekotoon.app.ui.shelf
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.GroupFilter
+import com.nekotoon.app.ui.common.AppDialog
+import com.nekotoon.app.ui.common.AppDialogShell
+import com.nekotoon.app.ui.common.AppDropdownDivider
+import com.nekotoon.app.ui.common.AppDropdownMenu
+import com.nekotoon.app.ui.common.AppDropdownMenuItem
 import com.nekotoon.app.ui.common.GROUP_SEARCH_THRESHOLD
-import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.GroupNameDialog
-import com.nekotoon.app.ui.common.GroupScroll
+import com.nekotoon.app.ui.common.GroupRowDivider
 import com.nekotoon.app.ui.common.GroupSearchField
 import com.nekotoon.app.ui.common.GroupSelectRow
-import com.nekotoon.app.ui.common.GroupSheetBody
-import com.nekotoon.app.ui.common.GroupSheetDivider
-import com.nekotoon.app.ui.common.GroupSheetEmpty
-import com.nekotoon.app.ui.common.GroupSheetTitle
 import com.nekotoon.app.ui.common.NewGroupRow
+import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Spacing
 
 /**
  * 「找分组」弹层。书架顶部那个筛选 chip 打开的，**不是**换分组的常规路径。
@@ -76,7 +82,6 @@ import com.nekotoon.app.ui.common.NewGroupRow
  * ⚠️ 行**必须**装进 [GroupCard]。第一版把行裸铺在弹层底色上，文字飘着像没写完的
  * HTML 列表 —— `SettingsCard` 的 KDoc 早就记过这个坑，只是当时没意识到它也适用于弹层。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoriteGroupSheet(
     groups: List<FavoriteGroupItem>,
@@ -87,7 +92,6 @@ fun FavoriteGroupSheet(
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // 前两行恒为「全部」「未分组」（见 buildGroupItems），它们不参与搜索，也没有管理入口
     val syntheticItems = remember(groups) { groups.filter { it.id == null } }
@@ -108,62 +112,83 @@ fun FavoriteGroupSheet(
     val selfName = renaming?.name
     val existingNames = userGroups.map { it.name }.filter { it != selfName }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            GroupSheetTitle("收藏分组")
-            GroupSheetDivider()
+    val listMaxHeight = (LocalConfiguration.current.screenHeightDp * 0.48f).dp
 
-            GroupSheetBody {
-                GroupSearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    show = userGroups.size >= GROUP_SEARCH_THRESHOLD,
-                )
+    AppDialogShell(onDismissRequest = onDismiss) {
+        Text(
+            text = "收藏分组",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
 
-                GroupScroll {
-                    GroupCard {
-                        // 搜索时藏起合成的两行 —— 它们是取值不是用户分组，不该出现在搜索结果里
-                        if (query.isBlank()) {
-                            syntheticItems.forEach { item ->
-                                GroupSelectRow(
-                                    label = item.name,
-                                    count = item.count,
-                                    selected = item.filter == selected,
-                                    onClick = { onSelect(item.filter) },
-                                )
-                            }
-                        }
+        if (userGroups.size >= GROUP_SEARCH_THRESHOLD) {
+            Spacer(Modifier.height(Spacing.md))
+            GroupSearchField(
+                query = query,
+                onQueryChange = { query = it },
+                show = true,
+            )
+        }
 
-                        visible.forEach { item ->
-                            GroupSelectRow(
-                                label = item.name,
-                                count = item.count,
-                                selected = item.filter == selected,
-                                onClick = { onSelect(item.filter) },
-                                trailing = {
-                                    ManageMenu(
-                                        name = item.name,
-                                        onRename = { renaming = item },
-                                        onDelete = { deleting = item },
-                                    )
-                                },
-                            )
-                        }
-
-                        NewGroupRow(
-                            draftName = query.takeIf { it.isNotBlank() },
-                            onClick = { naming = true },
+        Spacer(Modifier.height(Spacing.md))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppShapes.Card,
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                var hasRows = false
+                if (query.isBlank()) {
+                    syntheticItems.forEach { item ->
+                        if (hasRows) GroupRowDivider()
+                        hasRows = true
+                        GroupSelectRow(
+                            label = item.name,
+                            count = item.count,
+                            selected = item.filter == selected,
+                            onClick = { onSelect(item.filter) },
                         )
                     }
-
-                    if (query.isNotBlank() && visible.isEmpty()) {
-                        GroupSheetEmpty("没有匹配的分组")
-                    }
                 }
+
+                visible.forEach { item ->
+                    if (hasRows) GroupRowDivider()
+                    hasRows = true
+                    GroupSelectRow(
+                        label = item.name,
+                        count = item.count,
+                        selected = item.filter == selected,
+                        onClick = { onSelect(item.filter) },
+                        trailing = {
+                            ManageMenu(
+                                name = item.name,
+                                onRename = { renaming = item },
+                                onDelete = { deleting = item },
+                            )
+                        },
+                    )
+                }
+
+                if (hasRows) GroupRowDivider()
+                NewGroupRow(
+                    draftName = query.takeIf { it.isNotBlank() },
+                    onClick = { naming = true },
+                )
             }
+        }
+
+        if (query.isNotBlank() && visible.isEmpty()) {
+            Text(
+                text = "没有匹配的分组",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.sm),
+            )
         }
     }
 
@@ -195,25 +220,24 @@ fun FavoriteGroupSheet(
     }
 
     deleting?.let { item ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("删除分组「${item.name}」？") },
-            text = {
-                Text(
-                    "只是解散这个分组，里面的 ${item.count} 本作品不会取消收藏，" +
-                        "只是不再属于任何分组。",
-                )
+            title = "删除分组「${item.name}」？",
+            confirmText = "删除",
+            destructive = true,
+            onConfirm = {
+                onDelete(item.id!!)
+                deleting = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete(item.id!!)
-                        deleting = null
-                    },
-                ) { Text("删除") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
-        )
+            dismissText = "取消",
+            onDismiss = { deleting = null },
+        ) {
+            Text(
+                text = "仅解散分组，里面的 ${item.count} 本作品仍保留在收藏中。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -241,21 +265,26 @@ private fun ManageMenu(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("重命名") },
+        AppDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            alignEnd = true,
+        ) {
+            AppDropdownMenuItem(
+                label = "重命名",
                 onClick = {
                     menuOpen = false
                     onRename()
                 },
             )
-            DropdownMenuItem(
-                text = { Text("删除") },
+            AppDropdownDivider()
+            AppDropdownMenuItem(
+                label = "删除",
+                destructive = true,
                 onClick = {
                     menuOpen = false
                     onDelete()
                 },
-                colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
             )
         }
     }

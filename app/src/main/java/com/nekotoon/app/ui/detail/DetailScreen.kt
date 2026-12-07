@@ -85,6 +85,10 @@ import com.nekotoon.app.ui.shelf.TagGroupPickerSheet
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.LocalTopBarOverlap
+import com.nekotoon.app.ui.common.FloatingTopBarScaffold
+import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.coverMorphKey
@@ -197,36 +201,23 @@ fun DetailScreen(
         notify("已复制「$label」")
     }
 
-    Column(modifier.fillMaxSize()) {
-        // 返回入口必须在**所有**状态下都在 —— 错误态的 ErrorBox 是全屏的，
-        // 没有它用户只能靠系统返回手势，而这个页面本来就是从列表点进来的，
-        // 用户的心理模型是「有个返回按钮」。
-        // 标题不传：作品标题在内容区里已经是 titleLarge，顶栏再来一个会打架。
+    val clean = LocalUiStyle.current.isClean
+    val topBarBlock: @Composable () -> Unit = {
         AppTopBar(
             onBack = onBack,
             actions = {
-                // 「回到首页」**无条件显示**，和下面那两个不一样 ——
-                // 它的用途是「从任意深度一次出来」，详情没加载出来时（转圈/报错）
-                // 恰恰是最想一键脱身的时候，这时候把它藏掉等于没有。
                 IconButtonSurface(
                     icon = Icons.Outlined.Home,
                     contentDescription = "回到首页",
                     onClick = onBackToHome,
                 )
-                // 收藏和下载都是纯本地的，但入队要拿 title / 封面 / 页数构造记录，
-                // 详情没读出来之前这些都没有，所以加载完再显示。
-                //
-                // `container = true`：详情页顶栏是普通 `Row`，按钮要自己的圆形底。
-                // 阅读器那处**不传** —— 它顶栏本身已经是一条浮起胶囊。
                 state.detail?.let { detail ->
-                    // 分享面板要的标题 / 编号同样得等详情回来，所以和下面两个一起显示
                     IconButtonSurface(
                         icon = Icons.Outlined.Share,
                         contentDescription = "分享",
                         onClick = { shareOpen = true },
                     )
                     if (detail.is_series) {
-                        // 合集不能整本入队，下载键改为打开章节多选
                         IconButtonSurface(
                             icon = Icons.Outlined.Download,
                             contentDescription = "下载章节",
@@ -244,41 +235,27 @@ fun DetailScreen(
                     FavoriteToggle(
                         favorite = state.favorite,
                         onToggle = viewModel::toggleFavorite,
-                        // 长按 = 组织到分组。**不在这里写收藏** —— 写入统一在弹层确认时完成，
-                        // 否则「打开弹层又点取消」会留下一次用户没要的收藏。
                         onLongClick = { groupPickerOpen = true },
                         container = true,
                     )
                 }
             },
         )
+    }
 
+    val bodyBlock: @Composable (Modifier) -> Unit = { bodyModifier ->
         when {
-            // ⚠️ 三个分支都必须 `weight(1f)`：Column 给非 weight 子项的是完整入站
-            // 高度约束，内容区（fillMaxSize）会拿满全屏高 —— 加上顶栏的高度，
-            // 滚动区底部 ~56dp 被顶出屏幕，滑到底也看不到最后的预览行
-            // （同 `ShelfScreen` 里那条注释）。加载 / 错误态给了 weight，
-            // 居中点才落在顶栏以下的可视区中心。
-            state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.weight(1f))
-            // ⚠️ **数据没回来时也要先把封面画上**，不能用一片 LoadingBox 顶着。
-            //
-            // 理由不是好看，是**封面形变**：它得在第一帧就量到「该落到哪儿」。
-            // 早先这里直接给了 `LoadingBox`，封面要等详情数据（约 0.4~0.6s）才组合，
-            // 而形变那条弹簧 0.5s 就跑完了 —— 落点永远赶不上，用户看到的是「什么都没发生」。
-            //
-            // 封面 URL 在**点卡片的那一刻**就已知（`MorphFlight` 里带着），没必要等网络。
-            // 位置也是稳的：封面 126×168dp，而卡片右栏通常比它矮（见首屏卡那段注释），
-            // **卡片高度由封面决定**，所以提前画出来不会等数据回来时跳一下。
+            state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = bodyModifier)
             state.detail == null -> {
                 val stub = LocalMorphFlight.current
                 if (stub != null) {
-                    DetailCoverStub(modifier = Modifier.weight(1f), flight = stub)
+                    DetailCoverStub(modifier = bodyModifier, flight = stub)
                 } else {
-                    LoadingBox(modifier = Modifier.weight(1f))
+                    LoadingBox(modifier = bodyModifier)
                 }
             }
             else -> DetailContent(
-                modifier = Modifier.weight(1f),
+                modifier = bodyModifier,
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
@@ -326,7 +303,6 @@ fun DetailScreen(
                 onTagClick = onTagClick,
                 onManageTags = {
                     state.detail?.let { detail ->
-                        // 进来时先勾上这本已经收藏的标签；取消勾选 = 取消收藏（全局）
                         selectedTags = detail.tags.filter { it in state.favoriteTags.keys }.toSet()
                         tagSelecting = true
                     }
@@ -343,7 +319,6 @@ fun DetailScreen(
                 onCancelTagSelection = { tagSelecting = false },
                 onConfirmTagSelection = {
                     if (selectedTags.isEmpty()) {
-                        // 一个都没勾：把这一本上的标签全部取消收藏，不需要选分组
                         viewModel.setFavoriteTags(emptySet(), emptyMap())
                         tagSelecting = false
                     } else {
@@ -352,13 +327,27 @@ fun DetailScreen(
                 },
                 onAlbumClick = onAlbumClick,
                 onUploaderClick = onUploaderClick,
-                // 隐蔽 / 不出图档里标题是「作品 #id」，看全与拿去搜都没有意义，长按不响应。
                 onTitleLongPress = if (workMode == WorkMode.OFF) {
                     { titleDialogOpen = true }
                 } else {
                     null
                 },
             )
+        }
+    }
+
+    if (clean) {
+        FloatingTopBarScaffold(
+            topBarHeight = Sizes.TouchTarget + Spacing.md,
+            topBar = topBarBlock,
+            modifier = modifier,
+        ) {
+            bodyBlock(Modifier.fillMaxSize())
+        }
+    } else {
+        Column(modifier.fillMaxSize()) {
+            topBarBlock()
+            bodyBlock(Modifier.weight(1f))
         }
     }
 
@@ -472,7 +461,12 @@ private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
     val cover = flight.content as? MorphContent.Cover ?: return
     val key = flight.key ?: return
 
-    Column(modifier = modifier.padding(vertical = Spacing.sm)) {
+    Column(
+        modifier = modifier.padding(
+            top = Spacing.sm + LocalTopBarOverlap.current,
+            bottom = Spacing.sm,
+        ),
+    ) {
         Column(
             modifier = Modifier.padding(horizontal = Spacing.lg),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -552,7 +546,10 @@ private fun DetailContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = Spacing.sm),
+            .padding(
+                top = Spacing.sm + LocalTopBarOverlap.current,
+                bottom = Spacing.sm,
+            ),
         // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
         //
         // 设置页是「组间 28 / 组内 2」、列表是「行间 8」—— 详情页这条是同一套思路的第三档，

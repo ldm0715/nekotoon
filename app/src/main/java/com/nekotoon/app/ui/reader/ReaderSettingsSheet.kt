@@ -27,14 +27,18 @@ import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.ui.common.AppSlider
+import com.nekotoon.app.ui.common.AppSwitch
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
+import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.isClean
 import kotlin.math.roundToInt
 
 /** 三种阅读方式的分段控件文案。顺序即展示顺序。 */
@@ -394,7 +398,11 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = { onToggle() })
+        if (LocalUiStyle.current.isClean) {
+            AppSwitch(checked = checked, onCheckedChange = { onToggle() })
+        } else {
+            Switch(checked = checked, onCheckedChange = { onToggle() })
+        }
     }
 }
 
@@ -432,11 +440,20 @@ private fun AdjustSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = value,
-            onValueChange = onPreview,
-            onValueChangeFinished = onCommit,
-            valueRange = range,
-        )
+        if (LocalUiStyle.current.isClean) {
+            AppSlider(
+                value = value,
+                onValueChange = onPreview,
+                onValueChangeFinished = onCommit,
+                valueRange = range,
+            )
+        } else {
+            Slider(
+                value = value,
+                onValueChange = onPreview,
+                onValueChangeFinished = onCommit,
+                valueRange = range,
+            )
+        }
     }
 }

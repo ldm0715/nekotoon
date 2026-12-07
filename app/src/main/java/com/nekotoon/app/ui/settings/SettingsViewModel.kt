@@ -37,6 +37,7 @@ import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.StartTab
+import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
@@ -81,9 +82,17 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     val themeStyle: StateFlow<String> = container.settings.themeStyle
         .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_THEME_STYLE)
 
-    /** 界面风格。默认 Material 3。 */
+    /** 色彩规范版本（2021 / 2025）。 */
+    val themeColorSpec: StateFlow<ThemeColorSpec> = container.settings.themeColorSpec
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeColorSpec.SPEC_2025)
+
+    /** 用户通过「+」添加的自定义颜色预设列表。 */
+    val customThemeSeeds: StateFlow<List<Int>> = container.settings.customThemeSeeds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 界面风格。默认 Editorial Glass（简洁档）。 */
     val uiStyle: StateFlow<UiStyle> = container.settings.uiStyle
-        .stateIn(viewModelScope, SharingStarted.Eagerly, UiStyle.MATERIAL)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UiStyle.CLEAN)
 
     /** 工作场合模式。默认 MOSAIC。 */
     val workMode: StateFlow<WorkMode> = container.settings.workMode
@@ -290,6 +299,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setThemeStyle(name: String) {
         viewModelScope.launch { container.settings.setThemeStyle(name) }
+    }
+
+    fun setThemeColorSpec(spec: ThemeColorSpec) {
+        viewModelScope.launch { container.settings.setThemeColorSpec(spec) }
+    }
+
+    fun addCustomThemeSeed(argb: Int) {
+        viewModelScope.launch {
+            container.settings.addCustomThemeSeed(argb)
+            container.settings.setThemeSeed(argb)
+            container.settings.setThemeSource(ThemeSource.CUSTOM)
+        }
+    }
+
+    fun removeCustomThemeSeed(argb: Int) {
+        viewModelScope.launch { container.settings.removeCustomThemeSeed(argb) }
     }
 
     fun setUiStyle(style: UiStyle) {

@@ -45,6 +45,7 @@ import com.nekotoon.app.data.storage.StorageUsage
 import com.nekotoon.app.data.storage.measureStorage
 import com.nekotoon.app.data.storage.percentText
 import com.nekotoon.app.data.storage.shareOf
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -275,29 +276,30 @@ fun StorageScreen(
 
     if (confirming && usage != null) {
         val cacheBytes = usage!!.bytesOf(StorageKind.IMAGE_CACHE)
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("清除图片缓存？") },
-            // ⚠️ 「已下载的作品不受影响」不得省略：不写会被理解为下载的书也一起没了。
-            text = { Text("删掉 ${formatBytes(cacheBytes)} 缓存图片。已下载的作品不受影响。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirming = false
-                        scope.launch {
-                            clearing = true
-                            viewModel.clearImageCache()
-                            remeasure()
-                            clearing = false
-                            notify("已清理图片缓存")
-                        }
-                    },
-                ) { Text("清除") }
+            title = "清除图片缓存？",
+            confirmText = "清除",
+            destructive = true,
+            onConfirm = {
+                confirming = false
+                scope.launch {
+                    clearing = true
+                    viewModel.clearImageCache()
+                    remeasure()
+                    clearing = false
+                    notify("已清理图片缓存")
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { confirming = false },
+        ) {
+            Text(
+                text = "删掉 ${formatBytes(cacheBytes)} 缓存图片，已下载的作品不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

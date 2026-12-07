@@ -214,11 +214,15 @@ internal fun AlbumContextMenu(
     var confirmRemoveFavorite by remember { mutableStateOf(false) }
     var confirmBigDownload by remember { mutableStateOf(false) }
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        var hasItem = false
+
         actions.onOpenDetail?.let { openDetail ->
-            DropdownMenuItem(
-                text = { Text("查看详情") },
-                leadingIcon = { MenuLeadingIcon(Icons.Outlined.Info) },
+            if (hasItem) AppDropdownDivider()
+            hasItem = true
+            AppDropdownMenuItem(
+                label = "查看详情",
+                leadingIcon = Icons.Outlined.Info,
                 onClick = {
                     onDismiss()
                     onBeforeOpenDetail()
@@ -228,9 +232,11 @@ internal fun AlbumContextMenu(
         }
 
         actions.onManageGroups?.let { manageGroups ->
-            DropdownMenuItem(
-                text = { Text("分组管理") },
-                leadingIcon = { MenuLeadingIcon(Icons.Outlined.Folder) },
+            if (hasItem) AppDropdownDivider()
+            hasItem = true
+            AppDropdownMenuItem(
+                label = "分组管理",
+                leadingIcon = Icons.Outlined.Folder,
                 onClick = {
                     onDismiss()
                     manageGroups(album)
@@ -238,12 +244,13 @@ internal fun AlbumContextMenu(
             )
         }
 
-        // 未收藏时「收藏」放常规位置；已收藏时「取消收藏」放末尾（破坏性动作远离顶部）
         if (!favorite) {
             actions.onAddFavorite?.let { addFavorite ->
-                DropdownMenuItem(
-                    text = { Text("收藏") },
-                    leadingIcon = { MenuLeadingIcon(Icons.Filled.FavoriteBorder) },
+                if (hasItem) AppDropdownDivider()
+                hasItem = true
+                AppDropdownMenuItem(
+                    label = "收藏",
+                    leadingIcon = Icons.Filled.FavoriteBorder,
                     onClick = {
                         onDismiss()
                         addFavorite(album)
@@ -253,27 +260,28 @@ internal fun AlbumContextMenu(
             }
         }
 
-        // 合集不能整本入队（按话在详情页目录挑选）
         if (!album.is_series) {
             actions.onAddDownload?.let { addDownload ->
+                if (hasItem) AppDropdownDivider()
+                hasItem = true
                 when {
-                    cached -> DropdownMenuItem(
-                        text = { Text("已下载") },
-                        leadingIcon = { MenuLeadingIcon(Icons.Filled.DownloadDone) },
+                    cached -> AppDropdownMenuItem(
+                        label = "已下载",
+                        leadingIcon = Icons.Filled.DownloadDone,
                         enabled = false,
                         onClick = {},
                     )
 
-                    queued -> DropdownMenuItem(
-                        text = { Text("已加入队列") },
-                        leadingIcon = { MenuLeadingIcon(Icons.Outlined.HourglassEmpty) },
+                    queued -> AppDropdownMenuItem(
+                        label = "已加入队列",
+                        leadingIcon = Icons.Outlined.HourglassEmpty,
                         enabled = false,
                         onClick = {},
                     )
 
-                    else -> DropdownMenuItem(
-                        text = { Text("加入下载") },
-                        leadingIcon = { MenuLeadingIcon(Icons.Outlined.Download) },
+                    else -> AppDropdownMenuItem(
+                        label = "加入下载",
+                        leadingIcon = Icons.Outlined.Download,
                         onClick = {
                             onDismiss()
                             if (album.pages > BIG_ALBUM_PAGES) {
@@ -290,9 +298,12 @@ internal fun AlbumContextMenu(
 
         if (favorite) {
             actions.onRemoveFavorite?.let {
-                DropdownMenuItem(
-                    text = { Text("取消收藏") },
-                    leadingIcon = { MenuLeadingIcon(Icons.Filled.HeartBroken) },
+                if (hasItem) AppDropdownDivider()
+                hasItem = true
+                AppDropdownMenuItem(
+                    label = "取消收藏",
+                    leadingIcon = Icons.Filled.HeartBroken,
+                    destructive = true,
                     onClick = {
                         onDismiss()
                         confirmRemoveFavorite = true
@@ -426,27 +437,23 @@ internal fun ConfirmAddDownload(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("加入下载队列？") },
-        text = {
-            ImmersiveDialogWindow()
-            Text(
-                "这本有 $pageCount 页，按每页平均 0.5 MB 估算约 " +
-                    "${formatBytes(estimatedBytes(pageCount))}，会存进应用私有目录。",
-            )
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("加入队列") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+        title = "加入下载队列？",
+        confirmText = "加入队列",
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        ImmersiveDialogWindow()
+        Text(
+            text = "共 $pageCount 页，估算约 ${formatBytes(estimatedBytes(pageCount))}。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
-/**
- * 移除下载条目 / 删除本地缓存的二次确认。
- *
- * ⚠️ 文案按「有没有东西可删」分两种：对一个刚加入队列、一个字节都还没下的本
- * 说「会删掉 N 页」是假话。
- */
 @Composable
 private fun ConfirmRemoveDownload(
     item: DownloadEntity,
@@ -454,20 +461,24 @@ private fun ConfirmRemoveDownload(
     onDismiss: () -> Unit,
 ) {
     val downloaded = item.status == DownloadStatus.DONE
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (downloaded) "删除已下载的缓存？" else "从下载队列移除？") },
-        text = {
-            ImmersiveDialogWindow()
-            Text(
-                if (downloaded) {
-                    "这本的 ${item.pageCount} 页会从本机删掉，删了要重新下。"
-                } else {
-                    "已下载的 ${item.doneCount} 页缓存会一起删掉，删了要重新下。"
-                },
-            )
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("删除") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+        title = if (downloaded) "删除已下载缓存？" else "移出下载队列？",
+        confirmText = "删除",
+        destructive = true,
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        ImmersiveDialogWindow()
+        Text(
+            text = if (downloaded) {
+                "将删除本机 ${item.pageCount} 页图片，删后需重新下载。"
+            } else {
+                "已下载的 ${item.doneCount} 页缓存会一并删除。"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

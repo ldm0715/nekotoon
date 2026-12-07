@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.repo.RestorePreview
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
@@ -147,24 +148,23 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 
     notice?.let { text ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = viewModel::consumeWebdavNotice,
-            title = { Text("从备份恢复") },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = viewModel::consumeWebdavNotice) { Text("知道了") }
-            },
-        )
+            title = "从备份恢复",
+            confirmText = "知道了",
+            onConfirm = viewModel::consumeWebdavNotice,
+            dismissText = null,
+            onDismiss = null,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
-/**
- * 恢复确认框。各行数字**全部来自该文件的真实内容**（[RestorePreview]），不由文件名推断。
- *
- * 版式与覆盖确认框同构：两边存量 → 方向箭头 → 「恢复后」差异表。
- * ⚠️ 恢复是**合并（只增不删）**，所以差异表里本机独有的那部分是中性的「保留」，
- * 不是红色减少 —— 把它画成红色等于说了一句不会发生的事。
- */
 @Composable
 private fun RestoreConfirmDialog(
     preview: RestorePreview,
@@ -172,41 +172,41 @@ private fun RestoreConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("从这份备份恢复？") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                Text(
-                    text = "${preview.name}（${formatBytes(preview.sizeBytes)}）",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                BackupSnapshotCard(
-                    title = "本机现在",
-                    note = null,
-                    counts = preview.local.counts(),
-                    deltas = restoreDeltas(preview.diff),
-                )
-                BackupDirectionArrow(label = "恢复", upward = true)
-                BackupSnapshotCard(
-                    title = "云端这份",
-                    note = null,
-                    counts = preview.file.counts(),
-                )
-                Text(
-                    // ⚠️ 不得省略：用户真正关心的是「会不会删我的东西」。
-                    text = "恢复只增不删：云端多出来的会加进本机，本机独有的内容会保留。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy) { Text("恢复") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+        title = "从这份备份恢复？",
+        confirmText = "恢复",
+        confirmEnabled = !busy,
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Text(
+                text = "${preview.name}（${formatBytes(preview.sizeBytes)}）",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            BackupSnapshotCard(
+                title = "本机现在",
+                note = null,
+                counts = preview.local.counts(),
+                deltas = restoreDeltas(preview.diff),
+            )
+            BackupDirectionArrow(label = "恢复", upward = true)
+            BackupSnapshotCard(
+                title = "云端这份",
+                note = null,
+                counts = preview.file.counts(),
+            )
+            Text(
+                text = "恢复只增不删：云端多出来的会加进本机，本机独有的内容会保留。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

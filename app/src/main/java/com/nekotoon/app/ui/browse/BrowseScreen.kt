@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.browse
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.ToolbarFilter
 
 /**
@@ -42,7 +44,7 @@ fun BrowseScreen(
 
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().padding(top = LocalTopBarOverlap.current)) {
         ListToolbar(
             viewMode = viewMode,
             onViewModeChange = viewModel::setViewMode,

@@ -56,6 +56,10 @@ import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.repo.TagDrawer
 import com.nekotoon.app.data.repo.buildTagDrawers
+import com.nekotoon.app.ui.common.AppDialog
+import com.nekotoon.app.ui.common.AppDropdownDivider
+import com.nekotoon.app.ui.common.AppDropdownMenu
+import com.nekotoon.app.ui.common.AppDropdownMenuItem
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.GroupNameDialog
@@ -315,55 +319,48 @@ fun TagShelfTab(
 
     deletingGroup?.let { group ->
         val count = tags.count { it.groupId == group.id }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { deletingGroup = null },
-            title = { Text("解散「${group.name}」？") },
-            text = {
-                Text(
-                    "这个分组里的 $count 个标签会退回「未分组」。标签本身和收藏都保留。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            title = "解散「${group.name}」？",
+            confirmText = "解散分组",
+            destructive = true,
+            onConfirm = {
+                onDeleteGroup(group.id)
+                deletingGroup = null
             },
-            confirmButton = {
-                TonalButton(
-                    onClick = {
-                        onDeleteGroup(group.id)
-                        deletingGroup = null
-                    },
-                ) { Text("解散分组") }
-            },
-            dismissButton = {
-                AppTextButton(onClick = { deletingGroup = null }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { deletingGroup = null },
+        ) {
+            Text(
+                text = "分组里的 $count 个标签会退回「未分组」，收藏保留。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     pendingTagDelete?.let { names ->
         val preview = names.take(4).joinToString("、")
         val suffix = if (names.size > 4) " 等 ${names.size} 个" else ""
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingTagDelete = null },
-            title = { Text("删除这 ${names.size} 个标签？") },
-            text = {
-                Text(
-                    "将删除：$preview$suffix\n\n" +
-                        "只从「收藏标签」列表移除，作品本身和它们的收藏都不受影响。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            title = "删除这 ${names.size} 个标签？",
+            confirmText = "删除",
+            destructive = true,
+            onConfirm = {
+                onRemoveTags(names)
+                pendingTagDelete = null
+                exitEdit()
             },
-            confirmButton = {
-                TonalButton(
-                    onClick = {
-                        onRemoveTags(names)
-                        pendingTagDelete = null
-                        exitEdit()
-                    },
-                ) { Text("删除") }
-            },
-            dismissButton = {
-                AppTextButton(onClick = { pendingTagDelete = null }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { pendingTagDelete = null },
+        ) {
+            Text(
+                text = "将从收藏标签移除：$preview$suffix，作品本身不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     addingTagTo?.let { drawer ->
@@ -523,16 +520,18 @@ private fun ShelfTagChip(
             onLongClickLabel = if (editing) null else "标签操作",
         )
         if (!editing) {
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("移入分组") },
+            AppDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                AppDropdownMenuItem(
+                    label = "移入分组",
                     onClick = {
                         menuOpen = false
                         onAssign(tag)
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("取消收藏") },
+                AppDropdownDivider()
+                AppDropdownMenuItem(
+                    label = "取消收藏",
+                    destructive = true,
                     onClick = {
                         menuOpen = false
                         onRemove(tag.name)
@@ -623,10 +622,17 @@ private fun TagGroupHeader(
                         contentDescription = "分组操作",
                         onClick = { menuOpen = true },
                     )
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    AppDropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        alignEnd = true,
+                    ) {
+                        var hasItem = false
                         if (onAddTag != null) {
-                            DropdownMenuItem(
-                                text = { Text("添加标签") },
+                            if (hasItem) AppDropdownDivider()
+                            hasItem = true
+                            AppDropdownMenuItem(
+                                label = "添加标签",
                                 onClick = {
                                     menuOpen = false
                                     onAddTag()
@@ -634,8 +640,10 @@ private fun TagGroupHeader(
                             )
                         }
                         if (onRename != null) {
-                            DropdownMenuItem(
-                                text = { Text("重命名分组") },
+                            if (hasItem) AppDropdownDivider()
+                            hasItem = true
+                            AppDropdownMenuItem(
+                                label = "重命名分组",
                                 onClick = {
                                     menuOpen = false
                                     onRename()
@@ -643,8 +651,10 @@ private fun TagGroupHeader(
                             )
                         }
                         if (onBatchDelete != null) {
-                            DropdownMenuItem(
-                                text = { Text("删除标签") },
+                            if (hasItem) AppDropdownDivider()
+                            hasItem = true
+                            AppDropdownMenuItem(
+                                label = "删除标签",
                                 onClick = {
                                     menuOpen = false
                                     onBatchDelete()
@@ -652,8 +662,11 @@ private fun TagGroupHeader(
                             )
                         }
                         if (onDelete != null) {
-                            DropdownMenuItem(
-                                text = { Text("解散分组") },
+                            if (hasItem) AppDropdownDivider()
+                            hasItem = true
+                            AppDropdownMenuItem(
+                                label = "解散分组",
+                                destructive = true,
                                 onClick = {
                                     menuOpen = false
                                     onDelete()

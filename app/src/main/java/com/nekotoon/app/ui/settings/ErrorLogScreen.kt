@@ -41,6 +41,10 @@ import androidx.compose.ui.platform.LocalContext
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.log.ErrorLogEntry
 import com.nekotoon.app.data.log.ErrorLogKind
+import com.nekotoon.app.ui.common.AppDialog
+import com.nekotoon.app.ui.common.AppDropdownDivider
+import com.nekotoon.app.ui.common.AppDropdownMenu
+import com.nekotoon.app.ui.common.AppDropdownMenuItem
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.IconButtonSurface
@@ -127,9 +131,13 @@ fun ErrorLogScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         onClick = { menuOpen = true },
                     )
                     val hasAny = !items.isNullOrEmpty()
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("复制所有日志") },
+                    AppDropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        alignEnd = true,
+                    ) {
+                        AppDropdownMenuItem(
+                            label = "复制所有日志",
                             enabled = hasAny,
                             onClick = {
                                 menuOpen = false
@@ -139,9 +147,11 @@ fun ErrorLogScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                                 )
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text("清空日志") },
+                        AppDropdownDivider()
+                        AppDropdownMenuItem(
+                            label = "清空日志",
                             enabled = hasAny,
+                            destructive = true,
                             onClick = {
                                 menuOpen = false
                                 confirming = true
@@ -223,21 +233,24 @@ fun ErrorLogScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 
     if (confirming) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("清空日志？") },
-            // 「删了什么」与「什么不受影响」都要写出来
-            text = { Text("删掉全部 ${items?.size ?: 0} 条记录，删掉之后找不回来。不影响收藏、下载与其他设置。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    scope.launch { viewModel.clearErrorLogs(); reload() }
-                }) { Text("清空") }
+            title = "清空日志？",
+            confirmText = "清空",
+            destructive = true,
+            onConfirm = {
+                confirming = false
+                scope.launch { viewModel.clearErrorLogs(); reload() }
             },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { confirming = false },
+        ) {
+            Text(
+                text = "删掉全部 ${items?.size ?: 0} 条记录，不影响收藏、下载与其他设置。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

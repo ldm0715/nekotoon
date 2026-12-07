@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.ranking
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
+import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.ToolbarFilter
 
 internal val TYPE_LABELS = mapOf(
@@ -52,7 +54,7 @@ fun RankingScreen(
     // fillMaxSize + weight(1f)：Column 给非 weight 子项的是完整入站高度约束，
     // 不加 weight 的话 `AlbumListPane` 里的 fillMaxSize 列表会拿满全屏高，
     // 底部被工具条顶出屏幕（同 `ShelfScreen` 里那条注释）。
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().padding(top = LocalTopBarOverlap.current)) {
         ListToolbar(
             viewMode = viewMode,
             onViewModeChange = viewModel::setViewMode,

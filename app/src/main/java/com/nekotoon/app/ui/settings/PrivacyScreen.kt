@@ -15,6 +15,7 @@ import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -33,18 +34,10 @@ fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     // 禁止截图（`FLAG_SECURE`）没有门槛，全版本可用。
     val recentsAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.PRIVACY.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 内边距由**页面**提供，卡片自身不带；底部保留一档间距
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.PRIVACY.title,
+        onBack = onBack,
+    ) {
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(
@@ -63,6 +56,5 @@ fun PrivacySection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-        }
     }
 }

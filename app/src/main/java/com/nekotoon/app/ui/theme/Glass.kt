@@ -63,6 +63,15 @@ data class GlassConfig(
     val contentContrast: Float get() = 1f + (translucency - 0.5f) * 0.5f
 
     companion object {
+        val Default = GlassConfig(
+            enabled = true,
+            blurDp = DEFAULT_GLASS_BLUR_DP,
+            distortionDp = DEFAULT_GLASS_DISTORTION_DP,
+            translucency = DEFAULT_GLASS_TRANSLUCENCY,
+            highlight = GlassHighlight.LARGE_ONLY,
+            dispersion = false,
+        )
+
         val Disabled = GlassConfig(
             enabled = false,
             blurDp = DEFAULT_GLASS_BLUR_DP,

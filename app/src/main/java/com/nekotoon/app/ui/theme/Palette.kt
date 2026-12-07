@@ -11,9 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
+import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
 import com.materialkolor.palettes.TonalPalette
 import com.nekotoon.app.data.prefs.DEFAULT_THEME_SEED_ARGB
+import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
 import java.util.concurrent.ConcurrentHashMap
@@ -42,7 +44,7 @@ val PresetSeeds: List<Pair<String, Int>> = listOf(
     "蓝" to DefaultSeedArgb,
     "红" to 0xFFD02020.toInt(),
     "橙" to 0xFFE07A00.toInt(),
-    "黄" to 0xFFB08000.toInt(),
+    "黄" to 0xFF9E9D24.toInt(),
     "绿" to 0xFF208040.toInt(),
     "青" to 0xFF008080.toInt(),
     "紫" to 0xFF6750A4.toInt(),
@@ -132,73 +134,65 @@ private const val TONE_BRIGHT_DARK = 24
  *
  * 用 `ConcurrentHashMap` 是因为生成可能发生在组合线程以外的调用点。
  */
-private val schemeCache = ConcurrentHashMap<Triple<Int, PaletteStyle, Boolean>, ColorScheme>()
+private data class SchemeKey(
+    val seedArgb: Int,
+    val style: PaletteStyle,
+    val dark: Boolean,
+    val spec: ThemeColorSpec,
+)
 
-private val rawSchemeCache = ConcurrentHashMap<Triple<Int, PaletteStyle, Boolean>, ColorScheme>()
+private val schemeCache = ConcurrentHashMap<SchemeKey, ColorScheme>()
+
+private val rawSchemeCache = ConcurrentHashMap<SchemeKey, ColorScheme>()
+
+private fun ThemeColorSpec.toKolorSpec(): ColorSpec.SpecVersion = when (this) {
+    ThemeColorSpec.SPEC_2021 -> ColorSpec.SpecVersion.SPEC_2021
+    ThemeColorSpec.SPEC_2025 -> ColorSpec.SpecVersion.SPEC_2025
+}
 
 /**
  * 从种子色派生整套配色。纯函数 + 缓存，可在任意线程调用。
- *
- * @param seedArgb 种子色。整套色板的色相由它决定。
- * @param style 生成风格，见 [PaletteStyles]。
  */
 internal fun appColorSchemeFor(
     seedArgb: Int,
     style: PaletteStyle,
     dark: Boolean,
-): ColorScheme = schemeCache.getOrPut(Triple(seedArgb, style, dark)) {
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+): ColorScheme = schemeCache.getOrPut(SchemeKey(seedArgb, style, dark, colorSpec)) {
     remapNeutrals(
-        base = rawColorSchemeFor(seedArgb, style, dark),
+        base = rawColorSchemeFor(seedArgb, style, dark, colorSpec),
         dark = dark,
         hue = Hct.fromInt(seedArgb).hue,
     )
 }
 
-/**
- * 未经 [remapNeutrals] 处理的**原始** M3 配色，供预设色卡缩略图使用。
- *
- * ⚠️ 色卡不能改用 [appColorSchemeFor]：它的 `surfaceContainer` 被 remap 成卡片色
- * （浅色下即纯白），八张色卡会长得一模一样，看起来像「色卡没生效」。
- * AVBox 的色卡底色取的就是 `dynamicColorScheme` 直接产出的 `surfaceContainer`。
- */
+/** 未经 [remapNeutrals] 处理的原始 M3 配色。 */
 internal fun rawColorSchemeFor(
     seedArgb: Int,
     style: PaletteStyle,
     dark: Boolean,
-): ColorScheme = rawSchemeCache.getOrPut(Triple(seedArgb, style, dark)) {
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+): ColorScheme = rawSchemeCache.getOrPut(SchemeKey(seedArgb, style, dark, colorSpec)) {
     dynamicColorScheme(
         seedColor = Color(seedArgb),
         isDark = dark,
         style = style,
+        specVersion = colorSpec.toKolorSpec(),
     )
 }
 
-/**
- * 把系统动态取色（Material You）的结果套上本项目的中性族纪律。
- *
- * ⚠️ **不能直接用系统给的 scheme**：M3 浅色下 `surface` 与 `surfaceBright` 同为 tone 98，
- * 而本项目的页面底走 `background`/`surface`（AVBox 走的是 `surfaceContainer`）——
- * 原样使用会让设置卡片与页面底**同色**，卡片整个消失。
- *
- * 色相取自系统方案的 `primary`，因此中性族仍带壁纸的色调。
- */
 internal fun systemColorSchemeFor(base: ColorScheme, dark: Boolean): ColorScheme =
     remapNeutrals(base = base, dark = dark, hue = Hct.fromInt(base.primary.toArgb()).hue)
 
-/**
- * 按来源取整套配色。**全项目唯一的分支点** —— [NekoToonTheme] 与窗口底色
- * （[windowBackgroundArgb]）都走它，两者因此不可能算出不同的底色。
- *
- * 非 `@Composable`：`MainActivity.onCreate` 要在 `setContent` 之前拿它算窗口底色。
- */
 internal fun appColorScheme(
     context: Context,
     source: ThemeSource,
     seedArgb: Int,
     style: PaletteStyle,
     dark: Boolean,
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
 ): ColorScheme = when {
-    source == ThemeSource.CUSTOM -> appColorSchemeFor(seedArgb, style, dark)
+    source == ThemeSource.CUSTOM -> appColorSchemeFor(seedArgb, style, dark, colorSpec)
 
     // 系统取色只有 Android 12（API 31）起才有
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> systemColorSchemeFor(
@@ -207,7 +201,7 @@ internal fun appColorScheme(
     )
 
     // 低版本回落本项目的默认蓝，不用 M3 紫基线
-    else -> appColorSchemeFor(DefaultSeedArgb, DefaultPaletteStyle, dark)
+    else -> appColorSchemeFor(DefaultSeedArgb, DefaultPaletteStyle, dark, colorSpec)
 }
 
 @Composable
@@ -215,7 +209,10 @@ internal fun rememberAppColorScheme(
     seedArgb: Int,
     style: PaletteStyle,
     dark: Boolean,
-): ColorScheme = remember(seedArgb, style, dark) { appColorSchemeFor(seedArgb, style, dark) }
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+): ColorScheme = remember(seedArgb, style, dark, colorSpec) {
+    appColorSchemeFor(seedArgb, style, dark, colorSpec)
+}
 
 /**
  * 把重算好的中性族装回色板，并覆盖 `surfaceVariant` 与 `surfaceBright`。
@@ -268,7 +265,8 @@ internal fun windowBackgroundArgb(
     style: PaletteStyle,
     dark: Boolean,
     uiStyle: UiStyle,
-): Int = appColorScheme(context, source, seedArgb, style, dark)
+    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+): Int = appColorScheme(context, source, seedArgb, style, dark, colorSpec)
     .forUiStyle(uiStyle, dark)
     .background
     .toArgb()

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.NoticeTone
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SettingsActionRow
@@ -45,6 +46,7 @@ import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.WarningBanner
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -309,14 +311,20 @@ fun WebdavBackupScreen(
     }
 
     notice?.let { text ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = viewModel::consumeWebdavNotice,
-            title = { Text("WebDAV 备份") },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = viewModel::consumeWebdavNotice) { Text("知道了") }
-            },
-        )
+            title = "WebDAV 备份",
+            confirmText = "知道了",
+            onConfirm = viewModel::consumeWebdavNotice,
+            dismissText = null,
+            onDismiss = null,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -358,108 +366,99 @@ private fun WebdavConfigDialog(
     val passwordProblem = passwordError?.takeIf { password.isNotEmpty() }
     val credsOk = urlError == null && userError == null && passwordError == null
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("连接配置") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = onUrlChange,
-                    singleLine = true,
-                    enabled = !busy,
-                    isError = urlProblem != null,
-                    label = { Text("服务器地址") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    supportingText = {
-                        Text(
-                            text = when {
-                                urlProblem != null -> urlProblem
-                                // ⚠️ 保留：这是安全后果。局域网 NAS 常常只能 http，
-                                // 所以只提示不硬拦。
-                                isInsecureHttp(url) -> "http:// 会把账号密码明文发出去。"
-                                else -> "例如 https://dav.jianguoyun.com/dav/"
-                            },
-                            color = if (urlProblem != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                )
+        title = "连接配置",
+        confirmText = if (busy) "正在连接…" else "确定",
+        confirmEnabled = !busy && credsOk,
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        dismissEnabled = !busy,
+        onDismiss = onDismiss,
+        dismissOnBackPress = !busy,
+        dismissOnClickOutside = !busy,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = onUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !busy,
+                isError = urlProblem != null,
+                shape = AppShapes.Chip,
+                label = { Text("服务器地址") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                supportingText = {
+                    Text(
+                        text = when {
+                            urlProblem != null -> urlProblem
+                            isInsecureHttp(url) -> "http:// 会明文传输账号密码"
+                            else -> "例如 https://dav.jianguoyun.com/dav/"
+                        },
+                        color = if (urlProblem != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+            )
 
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = onUserChange,
-                    singleLine = true,
-                    enabled = !busy,
-                    isError = userProblem != null,
-                    label = { Text("账号") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    supportingText = {
-                        Text(
-                            // ⚠️ 「应用密码」那句挂在密码那一格上，不在这里重复
-                            text = userProblem ?: "服务商给的登录用户名",
-                            color = if (userProblem != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    },
-                )
+            OutlinedTextField(
+                value = user,
+                onValueChange = onUserChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !busy,
+                isError = userProblem != null,
+                shape = AppShapes.Chip,
+                label = { Text("账号") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                supportingText = userProblem?.let { err ->
+                    { Text(text = err, color = MaterialTheme.colorScheme.error) }
+                },
+            )
 
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = onPasswordChange,
-                    singleLine = true,
-                    enabled = !busy,
-                    isError = passwordProblem != null,
-                    label = { Text("密码") },
-                    // ⚠️ 密码框必须提供「显示」入口：密码错误时无法核对掩码字符，
-                    // 只能整段重新输入。
-                    visualTransformation = if (revealed) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = onToggleReveal, enabled = !busy) {
-                            Icon(
-                                imageVector = if (revealed) {
-                                    Icons.Outlined.VisibilityOff
-                                } else {
-                                    Icons.Outlined.Visibility
-                                },
-                                contentDescription = if (revealed) "隐藏密码" else "显示密码",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    supportingText = {
-                        Text(
-                            text = passwordProblem ?: "多数网盘要用「应用密码」",
-                            color = if (passwordProblem != null) {
-                                MaterialTheme.colorScheme.error
+            OutlinedTextField(
+                value = password,
+                onValueChange = onPasswordChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = !busy,
+                isError = passwordProblem != null,
+                shape = AppShapes.Chip,
+                label = { Text("密码") },
+                visualTransformation = if (revealed) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                trailingIcon = {
+                    IconButton(onClick = onToggleReveal, enabled = !busy) {
+                        Icon(
+                            imageVector = if (revealed) {
+                                Icons.Outlined.VisibilityOff
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                Icons.Outlined.Visibility
                             },
+                            contentDescription = if (revealed) "隐藏密码" else "显示密码",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    },
-                )
-            }
-        },
-        confirmButton = {
-            // 「确定」= 存盘 + 测试连接，所以文案随测试状态走
-            TextButton(
-                onClick = onConfirm,
-                enabled = !busy && credsOk,
-            ) { Text(if (busy) "正在连接…" else "确定") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") }
-        },
-    )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                supportingText = {
+                    Text(
+                        text = passwordProblem ?: "多数网盘需使用应用密码",
+                        color = if (passwordProblem != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+            )
+        }
+    }
 }

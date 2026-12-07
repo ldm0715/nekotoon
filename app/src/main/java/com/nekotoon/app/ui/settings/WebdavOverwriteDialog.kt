@@ -3,15 +3,14 @@ package com.nekotoon.app.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.data.repo.BackupPreview
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.formatClock
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -45,56 +44,50 @@ internal fun BackupOverwriteDialog(
     val cloud = preview.cloud ?: return
     val diff = preview.diff
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("覆盖今天那份备份？") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                BackupSnapshotCard(
-                    title = "本机现在",
-                    note = null,
-                    counts = preview.local.counts(),
-                )
+        title = "覆盖今天那份备份？",
+        confirmText = "覆盖",
+        confirmEnabled = !busy,
+        destructive = diff.losesAnything,
+        onConfirm = onConfirm,
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            BackupSnapshotCard(
+                title = "本机现在",
+                note = null,
+                counts = preview.local.counts(),
+            )
 
-                BackupDirectionArrow(label = "覆盖", upward = false)
+            BackupDirectionArrow(label = "覆盖", upward = false)
 
-                BackupSnapshotCard(
-                    title = "云端今天那份",
-                    // 只给时分：文件名就是今天，日期是重复的；它此刻的意义是
-                    // 「今天几点写上去的」—— 一眼看出那是今天早些时候、可能来自另一台设备
-                    note = "${formatClock(cloud.exportedAt)} 写入",
-                    counts = cloud.counts(),
-                    deltas = overwriteDeltas(diff),
-                )
+            BackupSnapshotCard(
+                title = "云端今天那份",
+                note = "${formatClock(cloud.exportedAt)} 写入",
+                counts = cloud.counts(),
+                deltas = overwriteDeltas(diff),
+            )
 
-                Text(
-                    text = if (diff.losesAnything) {
-                        // 用户真正关心的：会丢什么。第一句说丢了什么，第二句说丢的范围
-                        "云端有 ${cloudOnlyLabel(diff)}不在本机，覆盖后今天这份就没有它们了。" +
-                            "其他日期的备份不受影响。"
-                    } else {
-                        // ⚠️ **只能说比对过的这几项。** 云端那份**会被覆盖掉**，这一点
-                        // 不会因为它比本机少而变化；而且收藏的元数据快照、addedAt 这些
-                        // 都没进比对 —— 写「不会丢东西」是把没验过的事说成验过了。
-                        "云端那份的收藏、分组、标签与标签分组，本机都有。"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (diff.losesAnything) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !busy) { Text("覆盖") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+            Text(
+                text = if (diff.losesAnything) {
+                    "云端有 ${cloudOnlyLabel(diff)}不在本机，覆盖后今天这份就没有它们了。其他日期的备份不受影响。"
+                } else {
+                    "云端那份的收藏、分组、标签与标签分组，本机都有。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (diff.losesAnything) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }

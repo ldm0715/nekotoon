@@ -2,15 +2,19 @@ package com.nekotoon.app.ui.settings
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.BrightnessAuto
@@ -46,10 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -83,6 +86,7 @@ import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.StartTab
+import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.UiStyle
@@ -90,6 +94,7 @@ import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.AccountUser
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
@@ -110,6 +115,7 @@ import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSliderRow
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
@@ -410,51 +416,44 @@ private fun LoggedInPanel(user: AccountUser, viewModel: SettingsViewModel) {
         val rate = quota.color?.vip_day_rate ?: 10
         val validDays = quota.color?.exchange_valid_days ?: 7
         val gain = days * rate
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingExchangeDays = null },
-            title = { Text("确认兑换上色额度") },
-            text = {
-                Text(
-                    "将消耗 $days 天翻译月卡时长，兑换 $gain 页 AI 上色额度" +
-                        "（有效期 $validDays 天）。兑换后不可撤销。",
-                )
+            title = "确认兑换上色额度",
+            confirmText = "确认兑换",
+            onConfirm = {
+                pendingExchangeDays = null
+                viewModel.exchangeMcolorQuota(days)
             },
-            confirmButton = {
-                PrimaryButton(
-                    onClick = {
-                        pendingExchangeDays = null
-                        viewModel.exchangeMcolorQuota(days)
-                    },
-                ) { Text("确认兑换") }
-            },
-            dismissButton = {
-                AppTextButton(onClick = { pendingExchangeDays = null }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { pendingExchangeDays = null },
+        ) {
+            Text(
+                text = "消耗 $days 天翻译月卡，兑换 $gain 页上色额度（有效期 $validDays 天），不可撤销。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     if (confirmLogout) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("退出登录") },
-            text = {
-                Text(
-                    "退出后 AI 翻译与 AI 上色需要重新登录才能使用。" +
-                        "本机的收藏、分组和阅读进度不受影响。",
-                )
+            title = "退出登录？",
+            confirmText = "退出",
+            destructive = true,
+            onConfirm = {
+                confirmLogout = false
+                viewModel.logoutAccount()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmLogout = false
-                        viewModel.logoutAccount()
-                    },
-                ) { Text("退出") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { confirmLogout = false },
+        ) {
+            Text(
+                text = "退出后 AI 翻译与上色需重新登录，本机收藏与进度不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -621,43 +620,36 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val seedArgb by viewModel.themeSeed.collectAsStateWithLifecycle()
     val styleName by viewModel.themeStyle.collectAsStateWithLifecycle()
     val style = paletteStyleOf(styleName)
+    val colorSpec by viewModel.themeColorSpec.collectAsStateWithLifecycle()
+    val customSeeds by viewModel.customThemeSeeds.collectAsStateWithLifecycle()
     val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
     val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
 
-    val isCustom = source == ThemeSource.CUSTOM
+    val isMonet = source == ThemeSource.SYSTEM
+    val isCustom = !isMonet
+    val monetAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var pickerOpen by remember { mutableStateOf(false) }
+    var styleDropdownOpen by remember { mutableStateOf(false) }
+    var specDropdownOpen by remember { mutableStateOf(false) }
 
-    // 色卡预览必须按**实际生效**的深浅色绘制，而非系统深浅色：用户在应用内选择
-    // 「始终暗色」而系统为浅色时，预览必须是暗色一套，否则预览与切换后的界面不一致。
     val dark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
 
-    // 两张风格缩略图**各自按自己的风格**取色，不能跟着当前选中项走：
-    // 否则切回 Material 3 后，简洁那张会拿到 Material 的种子色中性族，两张图长得一样。
     val context = LocalContext.current
-    val materialScheme = remember(source, seedArgb, style, dark) {
-        appColorScheme(context, source, seedArgb, style, dark)
+    val materialScheme = remember(source, seedArgb, style, colorSpec, dark) {
+        appColorScheme(context, source, seedArgb, style, dark, colorSpec)
     }
     val cleanScheme = remember(materialScheme, dark) {
         materialScheme.forUiStyle(UiStyle.CLEAN, dark)
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.THEME.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 由**页面**提供，卡片不自带。
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
-            // 界面风格。两块选项各带一张手机缩略图，选中项描边 + 勾选。
+    SettingsSubPageScaffold(
+        title = SettingsSection.THEME.title,
+        onBack = onBack,
+    ) {
             SettingsGroup {
                 ThemeCard(SettingsCardPosition.SINGLE) {
                     StyleSelectorBlock(
@@ -670,50 +662,69 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             SettingsGroup {
-                ThemeCard(SettingsCardPosition.FIRST) {
+                SettingsCard(SettingsCardPosition.FIRST) {
+                    SettingsSwitchRow(
+                        title = "莫奈取色",
+                        subtitle = if (monetAvailable) null else "需要 Android 12",
+                        checked = isMonet && monetAvailable,
+                        enabled = monetAvailable,
+                        onCheckedChange = { checked ->
+                            viewModel.setThemeSource(
+                                if (checked) ThemeSource.SYSTEM else ThemeSource.CUSTOM,
+                            )
+                        },
+                    )
+                }
+                ThemeCard(SettingsCardPosition.MIDDLE) {
                     ThemeModeRow(
                         current = themeMode,
                         currentDark = dark,
                         onSelect = viewModel::setThemeMode,
                     )
                 }
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    SettingsSwitchRow(
-                        title = "自定义主题",
-                        checked = isCustom,
-                        onCheckedChange = { checked ->
-                            viewModel.setThemeSource(
-                                if (checked) ThemeSource.CUSTOM else ThemeSource.SYSTEM,
-                            )
-                        },
-                    )
-                }
-                ThemeCard(SettingsCardPosition.MIDDLE, enabled = isCustom) {
-                    PresetSeedsBlock(
+                ThemeCard(SettingsCardPosition.MIDDLE) {
+                    ColorDotsBlock(
+                        isMonet = isMonet,
                         currentSeed = seedArgb,
-                        style = style,
-                        dark = dark,
-                        enabled = isCustom,
-                        onSelect = viewModel::setThemeSeed,
+                        customSeeds = customSeeds,
+                        monetAvailable = monetAvailable,
+                        onSelectMonet = { viewModel.setThemeSource(ThemeSource.SYSTEM) },
+                        onSelectSeed = { argb ->
+                            viewModel.setThemeSource(ThemeSource.CUSTOM)
+                            viewModel.setThemeSeed(argb)
+                        },
+                        onRemoveCustomSeed = { argb ->
+                            viewModel.removeCustomThemeSeed(argb)
+                            if (seedArgb == argb) {
+                                viewModel.setThemeSeed(PresetSeeds.first().second)
+                            }
+                        },
+                        onAddCustom = { pickerOpen = true },
                     )
                 }
-                ThemeCard(SettingsCardPosition.MIDDLE, enabled = isCustom) {
-                    CustomSeedRow(
-                        seedArgb = seedArgb,
+                SettingsCard(SettingsCardPosition.MIDDLE) {
+                    SettingsDropdownRow(
+                        title = "配色风格",
+                        options = PaletteStyles.map { SettingsOption(label = it.second) },
+                        selectedIndex = PaletteStyles.indexOfFirst { it.first == style }.coerceAtLeast(0),
+                        onSelect = { viewModel.setThemeStyle(PaletteStyles[it].first.name) },
+                        expanded = styleDropdownOpen,
+                        onExpandedChange = { styleDropdownOpen = it },
                         enabled = isCustom,
-                        onClick = { pickerOpen = true },
                     )
                 }
-                ThemeCard(SettingsCardPosition.LAST, enabled = isCustom) {
-                    StyleSelectorBlock(
-                        current = style,
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsDropdownRow(
+                        title = "色彩规范",
+                        options = ThemeColorSpec.entries.map { SettingsOption(label = it.label) },
+                        selectedIndex = ThemeColorSpec.entries.indexOf(colorSpec),
+                        onSelect = { viewModel.setThemeColorSpec(ThemeColorSpec.entries[it]) },
+                        expanded = specDropdownOpen,
+                        onExpandedChange = { specDropdownOpen = it },
                         enabled = isCustom,
-                        onSelect = { viewModel.setThemeStyle(it.name) },
                     )
                 }
             }
-
-            GlassBlock(viewModel = viewModel)
 
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.SINGLE) {
@@ -724,13 +735,12 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-        }
     }
 
     if (pickerOpen) {
         ThemeColorPickerSheet(
             initialColor = seedArgb,
-            onConfirm = viewModel::setThemeSeed,
+            onConfirm = { argb -> viewModel.addCustomThemeSeed(argb) },
             onDismiss = { pickerOpen = false },
         )
     }
@@ -762,18 +772,10 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     // 上下滚动没有左右之分 —— 方向这一档没意义，整卡置灰。
     val directionApplies = mode != ReaderMode.VERTICAL
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.READER.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 由**页面**提供，卡片不自带。
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.READER.title,
+        onBack = onBack,
+    ) {
             SettingsGroup {
                 // 这三张卡装的是**一行**（标签 + 分段），所以用 `SettingsContentCard` 的
                 // 默认上下 8dp —— 内容 + 16 落在 64dp，与同页的行卡等高。
@@ -847,7 +849,6 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-        }
     }
 }
 
@@ -1054,104 +1055,6 @@ private fun ThemeCard(
  * ⚠️ 模糊要 Android 12（API 31）、折射要 13（API 33）。低于 12 时整组禁用 ——
  * 说明只写一次，就在头卡副标题里，别再往开关或滑杆行上搬。
  */
-@Composable
-private fun GlassBlock(viewModel: SettingsViewModel) {
-    val enabled by viewModel.liquidGlass.collectAsStateWithLifecycle()
-    val blur by viewModel.glassBlur.collectAsStateWithLifecycle()
-    val distortion by viewModel.glassDistortion.collectAsStateWithLifecycle()
-    val translucency by viewModel.glassTranslucency.collectAsStateWithLifecycle()
-    val highlight by viewModel.glassHighlight.collectAsStateWithLifecycle()
-    val dispersion by viewModel.glassDispersion.collectAsStateWithLifecycle()
-
-    // Android 12 以下没有 `RenderEffect`，玻璃整块退成实心，开关拨了也没有任何变化。
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    // 滑杆拖动期间用草稿值，松手才落盘（同 [StorageScreen] 的缓存上限）。
-    var blurDraft by remember(blur) { mutableFloatStateOf(blur) }
-    var distortionDraft by remember(distortion) { mutableFloatStateOf(distortion) }
-    var translucencyDraft by remember(translucency) { mutableFloatStateOf(translucency) }
-    val slidersEnabled = supported && enabled
-
-    SettingsGroup {
-        SettingsHeaderCard(
-            position = SettingsCardPosition.FIRST,
-            title = "液态玻璃",
-            action = {
-                PillButton(
-                    text = "恢复默认",
-                    onClick = viewModel::resetGlassStrength,
-                    height = Sizes.ChipSmall,
-                )
-            },
-        )
-        SettingsCard(SettingsCardPosition.MIDDLE) {
-            SettingsSwitchRow(
-                title = "液态玻璃效果",
-                subtitle = if (supported) null else "需要 Android 12",
-                checked = enabled,
-                enabled = supported,
-                onCheckedChange = viewModel::setLiquidGlass,
-            )
-        }
-        SettingsCard(SettingsCardPosition.MIDDLE) {
-            SettingsSliderRow(
-                title = "模糊",
-                value = blurDraft,
-                valueText = "${blurDraft.roundToInt()}dp",
-                valueRange = GLASS_BLUR_RANGE,
-                // 0..40dp 每 2dp 一档（21 个档位 = 19 steps），默认 14dp 正好落在档位点上
-                steps = 19,
-                enabled = slidersEnabled,
-                onValueChange = { blurDraft = it },
-                onValueChangeFinished = { viewModel.setGlassBlur(blurDraft) },
-            )
-        }
-        SettingsCard(SettingsCardPosition.MIDDLE) {
-            SettingsSliderRow(
-                title = "扭曲",
-                value = distortionDraft,
-                valueText = "${distortionDraft.roundToInt()}dp",
-                valueRange = GLASS_DISTORTION_RANGE,
-                // 0..30dp 每 3dp 一档（11 个档位 = 9 steps），默认 18dp 正好落在档位点上
-                steps = 9,
-                enabled = slidersEnabled,
-                onValueChange = { distortionDraft = it },
-                onValueChangeFinished = { viewModel.setGlassDistortion(distortionDraft) },
-            )
-        }
-        SettingsCard(SettingsCardPosition.MIDDLE) {
-            SettingsSliderRow(
-                title = "通透度",
-                value = translucencyDraft,
-                // 0..100% 每 10% 一档（11 个档位 = 9 steps），默认 50% 正好落在档位点上
-                valueText = "${(translucencyDraft * 100f).roundToInt()}%",
-                valueRange = GLASS_TRANSLUCENCY_RANGE,
-                steps = 9,
-                enabled = slidersEnabled,
-                onValueChange = { translucencyDraft = it },
-                onValueChangeFinished = { viewModel.setGlassTranslucency(translucencyDraft) },
-            )
-        }
-        SettingsContentCard(SettingsCardPosition.MIDDLE) {
-            ChoiceBlock(
-                title = "方向性高光",
-                options = GlassHighlight.entries.map { SegmentOption(it.label, it) },
-                selected = highlight,
-                enabled = slidersEnabled,
-                onSelect = viewModel::setGlassHighlight,
-            )
-        }
-        SettingsCard(SettingsCardPosition.LAST) {
-            SettingsSwitchRow(
-                title = "边缘色散",
-                checked = dispersion,
-                enabled = slidersEnabled,
-                onCheckedChange = viewModel::setGlassDispersion,
-            )
-        }
-    }
-}
-
 /** 深浅模式。三段互斥、需一眼看全，用分段控件而非抽屉。 */
 @Composable
 private fun ThemeModeRow(
@@ -1220,244 +1123,169 @@ private fun ThemeModeRow(
     }
 }
 
-/** 自定义颜色：右侧色块即当前种子色，点击开取色器。 */
+/**
+ * 主题颜色圆点选择块：
+ * - 第一颗为「自动取色（莫奈）」彩虹色轮圆点；
+ * - 中间为内置预设色圆点 + 用户自定义添加的颜色圆点（长按用户色点可移除）；
+ * - 最后一颗为「+」圆钮，打开取色器添加新预设。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CustomSeedRow(seedArgb: Int, enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "自定义颜色",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(Spacing.lg))
-        val shape = MaterialTheme.shapes.small
-        Surface(
-            modifier = Modifier
-                .size(Sizes.Swatch)
-                .clip(shape)
-                .clickable(enabled = enabled, onClick = onClick),
-            shape = shape,
-            color = Color(seedArgb),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        ) {}
-    }
-}
-
-/** 配色风格。九种，一行横向滚动。 */
-@Composable
-private fun StyleSelectorBlock(
-    current: PaletteStyle,
-    enabled: Boolean,
-    onSelect: (PaletteStyle) -> Unit,
+private fun ColorDotsBlock(
+    isMonet: Boolean,
+    currentSeed: Int,
+    customSeeds: List<Int>,
+    monetAvailable: Boolean,
+    onSelectMonet: () -> Unit,
+    onSelectSeed: (Int) -> Unit,
+    onRemoveCustomSeed: (Int) -> Unit,
+    onAddCustom: () -> Unit,
 ) {
+    val presetSet = remember { PresetSeeds.map { it.second }.toSet() }
+    val userSeeds = remember(customSeeds) { customSeeds.filterNot { it in presetSet } }
+
     Column(Modifier.fillMaxWidth()) {
         Text(
-            text = "配色风格",
+            text = "主题颜色",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(Spacing.xs))
-        // 一行横滚，取自 AVBox `VariantSelectorRow`。折行会把这张卡撑得比上下两张加起来还高，
-        // 而配色风格是「挑一个」的动作，横滑比折行更顺手。
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        Spacer(Modifier.height(Spacing.md))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            PaletteStyles.forEach { (style, label) ->
-                // 走工具条那条取值胶囊的唯一路径（玻璃壳、48dp 槽、12sp 全都在里面），
-                // 只是不画下拉箭头 —— 这里是**值直接生效**，不弹层。
-                FilterChipButton(
-                    label = label,
-                    selected = current == style,
-                    onClick = { onSelect(style) },
-                    enabled = enabled,
-                    arrow = null,
+            if (monetAvailable) {
+                MonetColorDot(
+                    selected = isMonet,
+                    onClick = onSelectMonet,
                 )
             }
-        }
-    }
-}
 
-/**
- * 预设色卡：一行四张，每张是该种子色派生出的**真实配色**的缩略图。
- *
- * ⚠️ 预览方案在 `Dispatchers.Default` 上算（[produceState]）：一屏 8 张，
- * 在组合线程上同步生成会丢帧。算好之前先用当前主题的配色占位。
- */
-@Composable
-private fun PresetSeedsBlock(
-    currentSeed: Int,
-    style: PaletteStyle,
-    dark: Boolean,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = "预设色卡",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(Spacing.xs))
-        PresetSeeds.chunked(PRESET_COLUMNS).forEachIndexed { rowIndex, rowItems ->
-            if (rowIndex > 0) Spacer(Modifier.height(Spacing.md))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            PresetSeeds.forEach { (_, argb) ->
+                SolidColorDot(
+                    color = Color(argb),
+                    selected = !isMonet && currentSeed == argb,
+                    onClick = { onSelectSeed(argb) },
+                )
+            }
+
+            userSeeds.forEach { argb ->
+                SolidColorDot(
+                    color = Color(argb),
+                    selected = !isMonet && currentSeed == argb,
+                    onClick = { onSelectSeed(argb) },
+                    onLongClick = { onRemoveCustomSeed(argb) },
+                )
+            }
+
+            Surface(
+                modifier = Modifier
+                    .size(Sizes.Swatch)
+                    .clip(CircleShape)
+                    .clickable(onClick = onAddCustom),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
             ) {
-                rowItems.forEach { (name, argb) ->
-                    key(argb, style, dark) {
-                        PresetSeedCard(
-                            name = name,
-                            seedArgb = argb,
-                            selected = currentSeed == argb,
-                            style = style,
-                            dark = dark,
-                            enabled = enabled,
-                            onClick = { onSelect(argb) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "添加颜色",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(Sizes.IconRow),
+                    )
                 }
             }
         }
     }
 }
 
-/** 每行几张色卡。**四张**是 AVBox 的值，也是这一页的宽度分得最匀的档。 */
-private const val PRESET_COLUMNS = 4
-
-/**
- * 色卡自身的圆角。**取自 AVBox**（`ThemeSettingsPage` 的 `RoundedCornerShape(16.dp)`）。
- *
- * ⚠️ 别用 [AppShapes.GroupCard]（28dp）：那是**设置分组卡**的尺度，一行一张、一屏七八行时
- * 才松弛得好看；色卡一屏十来个，同样的 28dp 会把四个角啃掉一大块，看起来像圆形按钮。
- */
-private val PRESET_CARD_RADIUS = 16.dp
-
-
-/**
- * 一张预设色卡：方形缩略图，里面用该配色的 primary / secondary / tertiary 画三条色带。
- *
- * ⚠️ **Material 档**底色取 [rawColorSchemeFor] 的 `surfaceContainer`（原始配色，
- * 未被 remap 钉成白/灰），理由见该函数的 KDoc。
- * **简洁档**底色改回中性 `cardContainer`，颜色只留在三条色带上 —— 八张整色卡就是
- * 「背景被大幅渲染」的来源，简洁档不这么做。
- *
- * ⚠️ 选中态用**主色描边 + 右上角勾**，不靠色块本身的深浅：色卡本来就五颜六色，
- * 明度方案在这里必然失效。
- */
 @Composable
-private fun PresetSeedCard(
-    name: String,
-    seedArgb: Int,
+private fun MonetColorDot(
     selected: Boolean,
-    style: PaletteStyle,
-    dark: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val fallback = MaterialTheme.colorScheme
-    val preview by produceState(initialValue = fallback, seedArgb, style, dark) {
-        value = withContext(Dispatchers.Default) { rawColorSchemeFor(seedArgb, style, dark) }
-    }
-    val clean = LocalUiStyle.current.isClean
-
-    val shape = styleRoundedShape(
-        topStart = PRESET_CARD_RADIUS,
-        topEnd = PRESET_CARD_RADIUS,
-        bottomEnd = PRESET_CARD_RADIUS,
-        bottomStart = PRESET_CARD_RADIUS,
-    )
-    Surface(
-        modifier = modifier
-            .aspectRatio(1f)
-            .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = shape,
-        color = if (clean) MaterialTheme.colorScheme.cardContainer else preview.surfaceContainer,
-        border = when {
-            selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            // 简洁档的卡底与外面那张主题卡同色，不描边就看不见边界。
-            clean -> BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant)
-            else -> BorderStroke(2.dp, Color.Transparent)
-        },
+    val ringColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val innerGap = if (selected) Spacing.xs else 0.dp
+    Box(
+        modifier = Modifier
+            .size(Sizes.Swatch)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
+        if (selected) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(2.dp, ringColor),
+            ) {}
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerGap)
+                .clip(CircleShape),
+        ) {
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        Color(0xFFE53935),
+                        Color(0xFFFB8C00),
+                        Color(0xFFFDD835),
+                        Color(0xFF43A047),
+                        Color(0xFF00ACC1),
+                        Color(0xFF1E88E5),
+                        Color(0xFF8E24AA),
+                        Color(0xFFE53935),
+                    ),
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SolidColorDot(
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val ringColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val innerGap = if (selected) Spacing.xs else 0.dp
+    Box(
+        modifier = Modifier
+            .size(Sizes.Swatch)
+            .clip(CircleShape)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(2.dp, ringColor),
+            ) {}
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(Spacing.sm),
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth(0.6f)
-                    .height(SWATCH_BAR)
-                    .background(preview.primary, AppShapes.Chip),
-            )
-            if (selected) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(Sizes.BadgeList),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(3.dp),
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(SWATCH_BAR)
-                            .background(preview.secondary, AppShapes.Chip),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(SWATCH_BAR)
-                            .background(preview.tertiary, AppShapes.Chip),
-                    )
-                }
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (clean) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        preview.onSurface
-                    },
-                    maxLines = 1,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+                .padding(innerGap)
+                .clip(CircleShape)
+                .background(color),
+        )
     }
 }
-
-/** 色卡缩略图里色带的高度。取自 AVBox 的 10dp。 */
-private val SWATCH_BAR = 10.dp
 
 
 // ---------------- 启动密码 ----------------
@@ -1512,13 +1340,19 @@ internal fun HelpDialogButton(text: String) {
     )
 
     if (open) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { open = false },
-            title = { Text("说明") },
-            text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text("知道了") }
-            },
-        )
+            title = "说明",
+            confirmText = "知道了",
+            onConfirm = { open = false },
+            dismissText = null,
+            onDismiss = null,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

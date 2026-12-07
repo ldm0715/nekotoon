@@ -1,18 +1,18 @@
 package com.nekotoon.app.ui.common
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.repo.ALL_GROUP_NAME
 import com.nekotoon.app.data.repo.UNGROUPED_GROUP_NAME
+import com.nekotoon.app.ui.theme.AppShapes
 
 /**
  * 分组名长度上限。
@@ -92,36 +92,33 @@ fun GroupNameDialog(
     // 确认键仍然按**真实**校验结果禁用，只有提示文字在这时是中性色的。
     val showError = error != null && !(error == GroupNameError.Blank && text.isEmpty())
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    isError = showError,
-                    placeholder = { Text("分组名") },
-                    supportingText = {
-                        Text(
-                            text = if (showError) error.message() else "最多 $MAX_GROUP_NAME 个字",
-                            color = if (showError) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
+        title = title,
+        confirmText = "确定",
+        confirmEnabled = error == null,
+        onConfirm = { onConfirm(text.trim()) },
+        dismissText = "取消",
+        onDismiss = onDismiss,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            isError = showError,
+            shape = AppShapes.Chip,
+            placeholder = { Text("分组名") },
+            modifier = Modifier.fillMaxWidth(),
+            supportingText = {
+                Text(
+                    text = if (showError) error.message() else "最多 $MAX_GROUP_NAME 个字",
+                    color = if (showError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(text.trim()) },
-                enabled = error == null,
-            ) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+            },
+        )
+    }
 }

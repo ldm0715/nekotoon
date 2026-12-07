@@ -31,6 +31,7 @@ import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsRow
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -58,18 +59,10 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         status = withContext(Dispatchers.IO) { detectProxy(context) }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.PROXY_GUARD.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 内边距由**页面**提供，卡片自身不带；底部保留一档间距
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.PROXY_GUARD.title,
+        onBack = onBack,
+    ) {
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.SINGLE) {
                     SettingsSwitchRow(
@@ -132,7 +125,6 @@ fun ProxyGuardSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = Spacing.lg),
                 )
             }
-        }
     }
 }
 

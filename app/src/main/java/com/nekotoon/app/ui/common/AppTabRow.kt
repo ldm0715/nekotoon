@@ -36,7 +36,9 @@ import com.nekotoon.app.ui.theme.LocalUiStyle
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassActive
 import com.nekotoon.app.ui.theme.isClean
 
 /**
@@ -107,16 +109,28 @@ private fun CleanTabRow(
     height: Dp,
     modifier: Modifier,
 ) {
-    // 轨道要读得出来是「一条底」：浅色下 `surfaceContainer` 几乎与页面同色，
-    // 用 `surfaceContainerHighest`（浅色 #EAEAEF / 深色 #2A2A2F）。
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val segmentShape = AppShapes.Button
+    val topBackdrop = LocalTopBarBackdrop.current
+    val glassOn = glassActive() && topBackdrop != null
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(segmentShape)
-            .background(track)
+            .then(
+                if (glassOn) {
+                    Modifier.appGlass(
+                        shape = segmentShape,
+                        bodyColor = MaterialTheme.colorScheme.cardContainer,
+                        backdrop = topBackdrop,
+                        minDimension = height,
+                    )
+                } else {
+                    Modifier
+                        .clip(segmentShape)
+                        .background(track)
+                },
+            )
             .padding(Spacing.xs),
     ) {
         val segmentWidth = maxWidth / labels.size
@@ -135,7 +149,13 @@ private fun CleanTabRow(
                 .fillMaxHeight()
                 .padding(horizontal = Spacing.xs)
                 .clip(segmentShape)
-                .background(MaterialTheme.colorScheme.cardContainer),
+                .background(
+                    if (glassOn) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.cardContainer
+                    },
+                ),
         )
 
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {

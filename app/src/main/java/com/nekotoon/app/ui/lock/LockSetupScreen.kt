@@ -38,6 +38,7 @@ import com.nekotoon.app.data.prefs.encodePattern
 import com.nekotoon.app.data.prefs.patternError
 import com.nekotoon.app.data.prefs.pinError
 import com.nekotoon.app.data.prefs.verify
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
@@ -356,20 +357,24 @@ fun LockSetupScreen(
     }
 
     if (confirmDisable) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmDisable = false },
-            title = { Text("关闭启动密码？") },
-            text = { Text("关掉之后，打开应用不再需要验证。生物识别解锁的开关也一起清掉。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDisable = false
-                    onDisable()
-                }) { Text("关闭") }
+            title = "关闭启动密码？",
+            confirmText = "关闭",
+            destructive = true,
+            onConfirm = {
+                confirmDisable = false
+                onDisable()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmDisable = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { confirmDisable = false },
+        ) {
+            Text(
+                text = "关闭后打开应用不再验证身份，生物识别开关一并清除。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

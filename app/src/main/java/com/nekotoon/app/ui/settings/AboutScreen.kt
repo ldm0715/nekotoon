@@ -36,6 +36,7 @@ import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsRow
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.theme.Sizes
@@ -75,18 +76,10 @@ fun AboutSection(
     // 跟着搬 —— 不刷的话「冷启动后第一次进关于页」显示的是旧值。
     LaunchedEffect(Unit) { viewModel.refreshErrorLogCount() }
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.ABOUT.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 内边距由**页面**提供，卡片自身不带
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.ABOUT.title,
+        onBack = onBack,
+    ) {
             AboutHero(
                 version = version,
                 // 任何一次检查中（含冷启动那次）都不让再点 —— 后一次会把前一次的
@@ -129,7 +122,6 @@ fun AboutSection(
                     )
                 }
             }
-        }
     }
 }
 

@@ -55,7 +55,6 @@ class MainActivity : FragmentActivity() {
         // 而 DataStore 那时候还没发出值。少了这一步，改过的用户每次冷启动都会先闪一帧默认形态。
         // 镜像只在各自的 setter 里写，见 `SettingsStore.mirroredTheme` 那一段。
         val mirrored = container.settings.mirroredTheme()
-        val mirroredGlass = container.settings.mirroredGlass()
         val mirroredFont = container.settings.mirroredBundledFont()
         // ⚠️ 同步挂上，必须在 `setContent` 之前：窗口画出来之后再挂，中间那一帧
         // 系统已经能截了。与下面 `hideRecents` 的初值同一角色，只是它没有安全侧默认值
@@ -73,6 +72,7 @@ class MainActivity : FragmentActivity() {
                     paletteStyleOf(mirrored.styleName),
                     initialDark,
                     mirrored.uiStyle,
+                    mirrored.colorSpec,
                 ),
             ),
         )
@@ -81,15 +81,15 @@ class MainActivity : FragmentActivity() {
             val themeMode by container.settings.themeMode
                 .collectAsStateWithLifecycle(initialValue = mirrored.mode)
 
-            // 配色来源 / 种子色 / 风格。初始值同样来自镜像，避免首帧用默认配色画一次再切过去。
             val themeSource by container.settings.themeSource
                 .collectAsStateWithLifecycle(initialValue = mirrored.source)
             val seedArgb by container.settings.themeSeed
                 .collectAsStateWithLifecycle(initialValue = mirrored.seedArgb)
             val styleName by container.settings.themeStyle
                 .collectAsStateWithLifecycle(initialValue = mirrored.styleName)
+            val colorSpec by container.settings.themeColorSpec
+                .collectAsStateWithLifecycle(initialValue = mirrored.colorSpec)
             val paletteStyle = paletteStyleOf(styleName)
-            // 界面风格。首帧也要对 —— 圆角形态异步读会先按圆弧画一帧再跳成连续曲率。
             val uiStyle by container.settings.uiStyle
                 .collectAsStateWithLifecycle(initialValue = mirrored.uiStyle)
 
@@ -101,37 +101,8 @@ class MainActivity : FragmentActivity() {
 
             val dark = resolveDark(themeMode, isSystemInDarkTheme())
 
-            // 液态玻璃。初值同样取自镜像 —— 开关错了的话，底栏会先按实心画几帧
-            // 再跳成玻璃，比配色闪一帧显眼。六个值合成一个 `GlassConfig` 往下发。
-            val glassOn by container.settings.liquidGlass
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.enabled)
-            val glassBlur by container.settings.glassBlur
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.blurDp)
-            val glassDistortion by container.settings.glassDistortion
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.distortionDp)
-            val glassTranslucency by container.settings.glassTranslucency
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.translucency)
-            val glassHighlight by container.settings.glassHighlight
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.highlight)
-            val glassDispersion by container.settings.glassDispersion
-                .collectAsStateWithLifecycle(initialValue = mirroredGlass.dispersion)
-            val glass = remember(
-                glassOn,
-                glassBlur,
-                glassDistortion,
-                glassTranslucency,
-                glassHighlight,
-                glassDispersion,
-            ) {
-                GlassConfig(
-                    enabled = glassOn,
-                    blurDp = glassBlur,
-                    distortionDp = glassDistortion,
-                    translucency = glassTranslucency,
-                    highlight = glassHighlight,
-                    dispersion = glassDispersion,
-                )
-            }
+            // 薄晶液态玻璃作为默认常驻材质，不再暴露手动调参。
+            val glass = GlassConfig.Default
 
             // 界面用打包进来的字体。初值同样取自镜像 —— 关掉它的用户冷启动时
             // 会先按内置字体画几帧再跳成系统字体，那是整屏文字一起换一次字形。
@@ -169,7 +140,7 @@ class MainActivity : FragmentActivity() {
             //
             // ⚠️ 依赖里**必须带上配色三元组**：换配色会改页面底色，窗口底色不跟上的话
             // 下拉通知栏、多任务切换时会露出旧配色的一层。
-            LaunchedEffect(dark, themeSource, seedArgb, paletteStyle, uiStyle) {
+            LaunchedEffect(dark, themeSource, seedArgb, paletteStyle, colorSpec, uiStyle) {
                 enableEdgeToEdge(
                     statusBarStyle = systemBarStyle(dark),
                     navigationBarStyle = systemBarStyle(dark),
@@ -183,6 +154,7 @@ class MainActivity : FragmentActivity() {
                             paletteStyle,
                             dark,
                             uiStyle,
+                            colorSpec,
                         ),
                     ),
                 )
@@ -193,6 +165,7 @@ class MainActivity : FragmentActivity() {
                 source = themeSource,
                 seedArgb = seedArgb,
                 style = paletteStyle,
+                colorSpec = colorSpec,
                 glass = glass,
                 bundledFont = bundledFont,
                 uiStyle = uiStyle,

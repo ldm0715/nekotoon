@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.ui.common.AlbumListPane
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ListToolbar
@@ -467,20 +468,24 @@ fun SearchScreen(
     // 单条删除不确认、清空要确认 —— 这个不对称是有意的：
     // 单条误删的代价只是重打一次词，而清空不可逆。同 `DownloadTab` 的删除确认。
     if (showClearDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showClearDialog = false },
-            title = { Text("清空搜索历史？") },
-            text = { Text("会删掉全部 ${history.size} 条记录，删了不能恢复。") },
-            confirmButton = {
-                AppTextButton(onClick = {
-                    viewModel.clearHistory()
-                    showClearDialog = false
-                }) { Text("清空") }
+            title = "清空搜索历史？",
+            confirmText = "清空",
+            destructive = true,
+            onConfirm = {
+                viewModel.clearHistory()
+                showClearDialog = false
             },
-            dismissButton = {
-                AppTextButton(onClick = { showClearDialog = false }) { Text("取消") }
-            },
-        )
+            dismissText = "取消",
+            onDismiss = { showClearDialog = false },
+        ) {
+            Text(
+                text = "将删除全部 ${history.size} 条搜索记录，无法恢复。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     // 时间 / 类型 / 语言三个筛选弹层分派。

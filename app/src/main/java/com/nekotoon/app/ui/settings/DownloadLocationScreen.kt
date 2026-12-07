@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
 import com.nekotoon.app.data.download.DownloadMigrationWorker
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.LocalNotifier
@@ -40,6 +41,7 @@ import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
+import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsValueBadge
 import com.nekotoon.app.ui.common.WarningBanner
 import com.nekotoon.app.ui.theme.Spacing
@@ -99,18 +101,10 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.DOWNLOAD_LOCATION.title)
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                // 左右 16dp 由**页面**提供，卡片自身不带
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
-        ) {
+    SettingsSubPageScaffold(
+        title = SettingsSection.DOWNLOAD_LOCATION.title,
+        onBack = onBack,
+    ) {
             if (pickerFailed) {
                 WarningBanner(
                     text = "该文件夹不可写，请更换。若位于外置存储，请确认存储卡已挂载。",
@@ -183,7 +177,6 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-        }
     }
 
     confirmTo?.let { choice ->
@@ -191,53 +184,53 @@ fun DownloadLocationScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
             PendingChoice.ToFolder -> "你选中的文件夹"
             PendingChoice.ToPrivate -> "应用私有目录"
         }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmTo = null },
-            title = { Text("把下载位置改到这里？") },
-            text = {
-                // ⚠️ 两条数据后果必须保留：选到相册会污染系统相册；同盘迁移会临时占两份空间。
-                Text(
-                    "已下载的作品会复制到$targetLabel，核对无误后删除原副本。\n\n" +
-                        "请选空文件夹，别选相册目录。同一块存储上复制期间会占两份空间。",
-                )
+            title = "把下载位置改到这里？",
+            confirmText = "开始",
+            onConfirm = {
+                confirmTo = null
+                when (choice) {
+                    PendingChoice.ToFolder -> picker.launch(null)
+                    PendingChoice.ToPrivate -> {
+                        pendingDone = "已迁回应用私有目录"
+                        viewModel.resetDownloadTree()
+                    }
+                }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmTo = null
-                        when (choice) {
-                            PendingChoice.ToFolder -> picker.launch(null)
-                            PendingChoice.ToPrivate -> {
-                                pendingDone = "已迁回应用私有目录"
-                                viewModel.resetDownloadTree()
-                            }
-                        }
-                    },
-                ) { Text("开始") }
-            },
-            dismissButton = { TextButton(onClick = { confirmTo = null }) { Text("取消") } },
-        )
+            dismissText = "取消",
+            onDismiss = { confirmTo = null },
+        ) {
+            Text(
+                text = "已下载的作品会复制到$targetLabel，核对无误后删除原副本。\n\n" +
+                    "请选空文件夹，别选相册目录。同盘复制期间会临时占两份空间。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     if (confirmingAbandon) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmingAbandon = false },
-            title = { Text("放弃这次迁移？") },
-            text = { Text("已搬过去的部分会删掉，原位置不受影响。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmingAbandon = false
-                        // 先清掉「完成时要报的那句话」，否则 migration 落回 null 时
-                        // 上面那个 `LaunchedEffect` 会把放弃报成迁移成功
-                        pendingDone = null
-                        viewModel.abandonMigration()
-                        notify("已放弃迁移")
-                    },
-                ) { Text("放弃") }
+            title = "放弃这次迁移？",
+            confirmText = "放弃",
+            destructive = true,
+            onConfirm = {
+                confirmingAbandon = false
+                pendingDone = null
+                viewModel.abandonMigration()
+                notify("已放弃迁移")
             },
-            dismissButton = { TextButton(onClick = { confirmingAbandon = false }) { Text("继续迁移") } },
-        )
+            dismissText = "继续迁移",
+            onDismiss = { confirmingAbandon = false },
+        ) {
+            Text(
+                text = "已搬过去的部分会删掉，原位置不受影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
