@@ -172,7 +172,7 @@ private fun SectionGrid(
             if (rows > 0) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
                     repeat(rows) { row ->
                         Row(
@@ -188,6 +188,7 @@ private fun SectionGrid(
                                             imgDomains = imgDomains,
                                             onClick = { onAlbumClick(album) },
                                             pagesAtBottomStart = true,
+                                            compact = true,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }

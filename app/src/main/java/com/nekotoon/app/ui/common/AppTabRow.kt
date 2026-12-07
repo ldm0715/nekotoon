@@ -65,12 +65,10 @@ fun AppTabRow(
             modifier = modifier,
             divider = {},
             containerColor = MaterialTheme.colorScheme.background,
-            // 指示器铺满整格：下面用的是不带文字内边距的自定义 Tab，
-            // M3 默认那套「按文字宽度」的算法会拿到偏窄的宽度。
             indicator = {
                 TabRowDefaults.PrimaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false),
-                    width = Dp.Unspecified,
+                    width = Sizes.IconBar,
                 )
             },
         ) {

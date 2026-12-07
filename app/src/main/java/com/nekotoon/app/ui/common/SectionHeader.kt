@@ -38,9 +38,9 @@ import com.nekotoon.app.ui.theme.decorationAccent
  */
 enum class Emphasis { NORMAL, STRONG }
 
-/** 竖线尺寸。3×16dp —— 和 `titleMedium`（16sp / 24dp 行高）配起来不显笨。 */
+/** 竖线尺寸。3×14dp，与 titleMedium(15sp) 匹配。 */
 private val BAR_WIDTH = 3.dp
-private val BAR_HEIGHT = 16.dp
+private val BAR_HEIGHT = 14.dp
 
 @Composable
 fun SectionHeader(

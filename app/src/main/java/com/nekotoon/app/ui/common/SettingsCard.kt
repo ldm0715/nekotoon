@@ -17,13 +17,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import com.nekotoon.app.ui.theme.CleanGroupCardCorner
-import com.nekotoon.app.ui.theme.LocalUiStyle
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
-import com.nekotoon.app.ui.theme.isClean
 import com.nekotoon.app.ui.theme.styleRoundedShape
 
 /**
@@ -59,8 +56,8 @@ fun settingsCardPosition(index: Int, count: Int): SettingsCardPosition = when {
  */
 @Composable
 private fun shapeFor(position: SettingsCardPosition): Shape {
-    // 简洁档的分组卡外角与 `AppShapes.GroupCard` 同档（Neri 的 22dp）。
-    val outer = if (LocalUiStyle.current.isClean) CleanGroupCardCorner else SETTINGS_GROUP_CORNER
+    val outer = AppShapes.GroupCardCorner
+    val inner = AppShapes.GroupCardInnerCorner
     return when (position) {
         SettingsCardPosition.SINGLE -> styleRoundedShape(
             topStart = outer,
@@ -72,31 +69,25 @@ private fun shapeFor(position: SettingsCardPosition): Shape {
         SettingsCardPosition.FIRST -> styleRoundedShape(
             topStart = outer,
             topEnd = outer,
-            bottomEnd = SETTINGS_INNER_CORNER,
-            bottomStart = SETTINGS_INNER_CORNER,
+            bottomEnd = inner,
+            bottomStart = inner,
         )
 
         SettingsCardPosition.MIDDLE -> styleRoundedShape(
-            topStart = SETTINGS_INNER_CORNER,
-            topEnd = SETTINGS_INNER_CORNER,
-            bottomEnd = SETTINGS_INNER_CORNER,
-            bottomStart = SETTINGS_INNER_CORNER,
+            topStart = inner,
+            topEnd = inner,
+            bottomEnd = inner,
+            bottomStart = inner,
         )
 
         SettingsCardPosition.LAST -> styleRoundedShape(
-            topStart = SETTINGS_INNER_CORNER,
-            topEnd = SETTINGS_INNER_CORNER,
+            topStart = inner,
+            topEnd = inner,
             bottomEnd = outer,
             bottomStart = outer,
         )
     }
 }
-
-/** 设置分组卡的外圆角。取自 AVBox。 */
-private val SETTINGS_GROUP_CORNER = 28.dp
-
-/** 分组卡内部相邻行之间的圆角。近直角，靠 [Spacing.hairline] 的缝隙分隔。 */
-private val SETTINGS_INNER_CORNER = 4.dp
 
 /**
  * 整卡禁用时的透明度。取自 AVBox。

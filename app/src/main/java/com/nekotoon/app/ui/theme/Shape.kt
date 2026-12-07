@@ -86,6 +86,15 @@ object AppShapes {
         @ReadOnlyComposable
         get() = LocalAppShapes.current.groupCard
 
+    /** 设置分组卡的外圆角半径（与 [GroupCard] 同源，供 `SettingsCard` 拼接四角圆角）。 */
+    val GroupCardCorner: Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppShapes.current.groupCardCorner
+
+    /** 设置分组卡内部相邻行之间的近直角半径，靠 `Spacing.hairline` 分隔。 */
+    val GroupCardInnerCorner: Dp = 4.dp
+
     /** 底部弹层 / 对话框。原来是 24dp —— 与 Button(10) / Card(12) 差距过大，收到 20。 */
     val Sheet: Shape
         @Composable
@@ -121,20 +130,21 @@ internal data class AppShapeSet(
     val button: CornerBasedShape,
     val card: CornerBasedShape,
     val groupCard: CornerBasedShape,
+    val groupCardCorner: Dp,
     val sheet: CornerBasedShape,
 )
 
 private val CoverCorner = 8.dp
-private val CardCorner = 12.dp
-private val GroupCardCorner = 28.dp
-private val SheetCorner = 20.dp
+private val CardCorner = 10.dp
+private val GroupCardCorner = 20.dp
+private val SheetCorner = 18.dp
 
-/** 简洁档档位，取自 NeriPlayer `CleanTheme.kt` / `NeriDesign.kt`。 */
+/** 简洁档圆角档位。 */
 internal val CleanChipCorner = 10.dp
-internal val CleanCoverCorner = 18.dp
-internal val CleanCardCorner = 20.dp
-internal val CleanGroupCardCorner = 22.dp
-internal val CleanSheetCorner = 30.dp
+internal val CleanCoverCorner = 14.dp
+internal val CleanCardCorner = 16.dp
+private val CleanGroupCardCorner = 20.dp
+internal val CleanSheetCorner = 26.dp
 
 private val MaterialShapeSet = AppShapeSet(
     chip = RoundedCornerShape(AppShapes.ChipCorner),
@@ -142,6 +152,7 @@ private val MaterialShapeSet = AppShapeSet(
     button = RoundedCornerShape(percent = 50),
     card = RoundedCornerShape(CardCorner),
     groupCard = RoundedCornerShape(GroupCardCorner),
+    groupCardCorner = GroupCardCorner,
     sheet = RoundedCornerShape(SheetCorner),
 )
 
@@ -151,6 +162,7 @@ private val CleanShapeSet = AppShapeSet(
     button = RoundedCornerShape(percent = 50),
     card = ContinuousRoundedCornerShape(CleanCardCorner),
     groupCard = ContinuousRoundedCornerShape(CleanGroupCardCorner),
+    groupCardCorner = CleanGroupCardCorner,
     sheet = ContinuousRoundedCornerShape(CleanSheetCorner),
 )
 

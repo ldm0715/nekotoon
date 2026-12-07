@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1454,18 +1455,20 @@ private fun TabBar(
     // ⚠️ 不要全局改 `secondaryContainer` —— 那个 token 还喂给 TonalButton 与 Caution。
     val clean = LocalUiStyle.current.isClean
 
-    // 外面这层留白就是「浮起」的全部：左右 16dp、离底边 12dp。
+    // 外面这层留白就是「浮起」的全部：左右至少 16dp、离底边 12dp，胶囊本身按 NavBarMaxWidth 居中收窄。
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
+        contentAlignment = Alignment.Center,
     ) {
         // ⚠️ `Surface` 的 `color`/`border` 在玻璃那一路要**让位**（`glassSolidColor` /
         // `glassSolidBorder`）：`appGlass` 自己画半透明底色与高光边，`Surface` 再垫一层
         // 不透明底会画在玻璃之上，等于玻璃白做。
         Surface(
             modifier = Modifier
+                .widthIn(max = Sizes.NavBarMaxWidth)
                 .fillMaxWidth()
                 .height(Sizes.NavBarHeight)
                 // 整胶囊。`percent = 50` 在 64dp 高的条上就是两端半圆，

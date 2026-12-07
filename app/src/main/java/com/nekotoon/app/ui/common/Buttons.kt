@@ -1,8 +1,10 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -23,7 +26,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -325,20 +327,9 @@ fun IconButtonSurface(
     onLongClick: (() -> Unit)? = null,
     iconModifier: Modifier = Modifier,
 ) {
-    // ⚠️ 顺序不能反：外层让槽位，内层定住可见的底。
-    // 反过来外层会把整棵子树钉死在 `size` 上，48dp 的槽位就没了。
-    //
-    // 玻璃加在 `.size(size)` **之后** —— 它画的就是那枚可见的底，不该覆盖 48dp 的槽位。
-    // ⚠️ 必须把 `size` 作为短边传进去：玻璃的边饰（高光边 / 外阴影 / 内阴影）在参照实现里
-    // 是按 48dp 以上的面调的**绝对尺寸**，32dp 的图标键要按比例缩。
-    val slot = modifier
-        .minimumInteractiveComponentSize()
-        .size(size)
-        .appGlass(
-            shape = shape,
-            bodyColor = MaterialTheme.colorScheme.cardContainer,
-            minDimension = size,
-        )
+    val interactionSource = remember { MutableInteractionSource() }
+    val slotWidth = maxOf(size, Sizes.IconButtonSlot)
+    val slotHeight = maxOf(size, Sizes.TouchTarget)
 
     val content: @Composable () -> Unit = {
         Box(
@@ -372,40 +363,44 @@ fun IconButtonSurface(
         BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
     )
 
-    // ⚠️ **两个分支都用「不带 `onClick` 的 `Surface` + 自己挂手势」。**
-    //
-    // 不这么写就有个坑：可点击的 `Surface` 重载内部是
-    // `modifier.minimumInteractiveComponentSize().surface(...)`（M3 `Surface.kt` 里那三个
-    // 带 onClick / selected 的重载都是），而 `MinimumInteractiveModifierNode` 量的是
-    // `max(内容, 48dp)` **并把这个撑大后的尺寸报给上层**。于是 `appGlass`（在它之外）量到 48dp，
-    // 它自己的 `surface()`（在它之内）量到内容真实的 32dp —— 32dp 的图标键上画出**两个同心圆**。
-    // 48dp 的（下载页浮起舱那几枚）两边算出来一样，所以看不出问题。
-    //
-    // 不能用 `LocalMinimumInteractiveComponentSize provides 0.dp` 去关它：那个
-    // CompositionLocal **外层那个 MIS 也读**（`slot` 里的节点同样在 provider 之内创建），
-    // 一关就把 48dp 的槽位也一起关了，按钮会挤成一排。
-    //
-    // 「让出 48dp 槽位」是外层 MIS 的职责，「谁是可点的」由这一层自己挂 —— 两件事分开，
-    // 尺寸就只剩 `size(size)` 一个来源。这与项目既有的那条规矩同源：
-    // 「可点击的 `Surface` 外面不要再套 `combinedClickable`，用没有 `onClick` 的 `Surface` 自己挂」。
-    Surface(
-        modifier = slot
-            .clip(shape)
+    // 外层 Box 承接紧凑触达槽（横 40dp × 纵 48dp）与手势命中，内层 Surface 只画可见圆底与按压反馈。
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = slotWidth, minHeight = slotHeight)
             .then(
-                // `clip` 必须在手势之前，否则方形水波纹会盖在圆底外面。
                 if (onLongClick == null) {
-                    Modifier.clickable(enabled = enabled && !busy, onClick = onClick)
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled && !busy,
+                        onClick = onClick,
+                    )
                 } else {
                     Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
                         enabled = enabled && !busy,
                         onClick = onClick,
                         onLongClick = onLongClick,
                     )
                 },
             ),
-        shape = shape,
-        color = surfaceColor,
-        border = surfaceBorder,
-        content = content,
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .size(size)
+                .appGlass(
+                    shape = shape,
+                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    minDimension = size,
+                )
+                .clip(shape)
+                .indication(interactionSource, LocalIndication.current),
+            shape = shape,
+            color = surfaceColor,
+            border = surfaceBorder,
+            content = content,
+        )
+    }
 }

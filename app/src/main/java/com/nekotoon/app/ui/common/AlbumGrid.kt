@@ -113,6 +113,8 @@ fun AlbumCard(
     topStart: String? = pagesLabel(album.pages, album.is_series),
     /** 将页数/话数胶囊挪到封面左下角，避免较窄的推荐卡片顶部挤占类别显示。 */
     pagesAtBottomStart: Boolean = false,
+    /** 紧凑模式（首页三列推荐卡）：收小角标、收紧文字内边距、去掉进度条占位。 */
+    compact: Boolean = false,
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
@@ -189,6 +191,7 @@ fun AlbumCard(
                         favorite = showFavoriteBadge && favorite,
                         cached = showDownloadBadge && album.id in ids.cached,
                         queued = showDownloadBadge && album.id in ids.queued,
+                        badgeSize = if (compact) Sizes.BadgeList else Sizes.BadgeGrid,
                         selected = selected,
                         topStart = if (pagesAtBottomStart) null else topStart,
                         topStartIcon = if (pagesAtBottomStart) null else pagesIcon,
@@ -209,29 +212,34 @@ fun AlbumCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                        .padding(
+                            horizontal = Spacing.sm,
+                            vertical = if (compact) Spacing.xs + Spacing.hairline else Spacing.sm,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     Text(
                         text = maskedTitle(album.title, album.id, LocalWorkMode.current),
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold,
                         minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(Sizes.ProgressSlot),
-                    ) {
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                trackColor = MaterialTheme.colorScheme.outlineVariant,
-                            )
+                    if (!compact) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Sizes.ProgressSlot),
+                        ) {
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
                         }
                     }
                 }

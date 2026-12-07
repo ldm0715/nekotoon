@@ -63,8 +63,9 @@ fun AppTopBar(
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
             .padding(
-                start = if (onBack == null) Spacing.lg else Spacing.sm,
-                end = Spacing.sm,
+                // 30dp 圆底在 40dp 槽位里左右各内缩 5dp，加 Spacing.md(12dp) 后贴近 16dp 页面竖线
+                start = if (onBack == null) Spacing.lg else Spacing.md,
+                end = Spacing.md,
                 // 在 heightIn 之后，故不压缩 48dp 的触达区，只是把整条顶栏撑高
                 bottom = Spacing.md,
             ),

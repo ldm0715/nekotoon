@@ -96,10 +96,10 @@ private val Base = Typography()
 private fun wght(value: Int) = FontVariation.Settings(FontVariation.weight(value))
 
 private val NekoToonSerif = FontFamily(
-    Font(R.font.nekotoon_serif, FontWeight.Normal, variationSettings = wght(550)),
-    Font(R.font.nekotoon_serif, FontWeight.Medium, variationSettings = wght(650)),
-    Font(R.font.nekotoon_serif, FontWeight.SemiBold, variationSettings = wght(750)),
-    Font(R.font.nekotoon_serif, FontWeight.Bold, variationSettings = wght(850)),
+    Font(R.font.nekotoon_serif, FontWeight.Normal, variationSettings = wght(460)),
+    Font(R.font.nekotoon_serif, FontWeight.Medium, variationSettings = wght(560)),
+    Font(R.font.nekotoon_serif, FontWeight.SemiBold, variationSettings = wght(660)),
+    Font(R.font.nekotoon_serif, FontWeight.Bold, variationSettings = wght(760)),
 )
 
 /** `family` 传 `null` 即跟随系统字体。两套除字体族外完全一致，所以只有这一条产线。 */
@@ -112,51 +112,51 @@ private fun appTypography(family: FontFamily?) = Typography(
     headlineMedium = Base.headlineMedium.cjk(family),
     // 页面大标题：全局唯一一档
     headlineSmall = TextStyle(
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
+        fontSize = 21.sp,
+        lineHeight = 28.sp,
         fontWeight = FontWeight.Bold,
         fontFamily = family,
     ),
 
-    // 顶栏标题 / 卡片大标题（原为 M3 默认的 22sp，与上面的 24sp 撞车）
+    // 顶栏标题 / 卡片大标题
     titleLarge = TextStyle(
-        fontSize = 18.sp,
-        lineHeight = 26.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
         fontFamily = family,
     ),
     titleSmall = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
 
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontFamily = family),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = family),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = family),
+    bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontFamily = family),
+    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = family),
+    bodySmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontFamily = family),
 
     labelLarge = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
     labelMedium = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),
     labelSmall = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = family,
     ),

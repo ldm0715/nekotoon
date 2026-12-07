@@ -21,24 +21,25 @@
 | `sm` 8dp | 同一组内的元素间距 |
 | `md` 12dp | 卡片内边距（紧凑） |
 | `lg` 16dp | **页面左右边距** / 卡片内边距（常规） |
-| `xl` 24dp | 区块之间 |
-| `xxl` 28dp | 设置页分组之间 |
+| `xl` 20dp | 区块之间 |
+| `xxl` 20dp | 设置页分组之间 |
 
 ### 尺寸 `Sizes`
 
-- **控件上的图标只有四档**：行内 16 / 行首 20 / 工具栏 24 / 封面占位 32。
-  空态**图形**不在四档里 —— 它是那一屏的主视觉，走 `EmptyArtwork` 64dp，见第七节。
-- 触达下限 `TouchTarget` 48dp；工具条 / 搜索条高 48dp；胶囊高 32dp（**标题行右侧那颗附件胶囊 28dp**）；
-  列表行尾按钮高 32dp（胶囊）。
-- 底栏胶囊 64dp；设置行最小高 64dp；分组选择行最小 52dp。
-- 设置行圆形图标底 40dp / 内部图标 22dp；设置行右侧当前值限宽 120dp。
-- 列表行缩略图宽 100dp（高 133dp）；详情页封面 126dp；详情页横向推荐行单卡宽 `Sizes.CardRow` 140dp。
-- **首页推荐流**（`ui/home/RecommendPane.kt`）：每个分组最多 2 行网格（`homeGridColumns`，基于 `Sizes.HomeGridCardMin` 128dp，手机保底 3 列共 6 本，中屏 4 列共 8 本，平板 5 列共 10 本），页边距 16dp、列间距 8dp、行间距 16dp。
-- **详情页推荐行**（`ui/detail/RecommendRow.kt`）：一排通栏自由横滑的 `LazyRow`，卡宽 `Sizes.CardRow`(140dp)，左右 `contentPadding = Spacing.lg` 与标题对齐，卡间距 `Spacing.sm`(8dp)。不做居中吸附或侧卡缩放聚焦。
-- 角标：网格 22dp / 列表 16dp。胶囊文字限宽 200dp；分组名限宽 240dp。
-- 色板圆点 40dp。
-- 图标键（`ui/common/Buttons.kt` 的 `IconButtonSurface`）：**圆形**，工具条上 32dp 直径
-  （取 `ChipHeight`）、浮起舱里 48dp（取 `TouchTarget`）；两者的底与描边同源，浮起面的描边 1dp。
+- **控件上的图标只有四档**：行内 14 / 行首 18 / 工具栏 22 / 封面占位 32。
+  空态**图形**不在四档里 —— 它是那一屏的主视觉，走 `EmptyArtwork` 56dp，见第七节。
+- 触达下限 `TouchTarget` 48dp；紧凑图标键横向槽宽 `IconButtonSlot` 40dp；工具条 / 搜索条高 42dp；
+  胶囊高 30dp（**标题行右侧那颗附件胶囊 26dp**）；列表行尾按钮高 30dp（胶囊）。
+- 底栏胶囊高 56dp、宽度上限 `NavBarMaxWidth` 272dp（居中）；设置行最小高 54dp；分组选择行最小 48dp。
+- 设置行圆形图标底 36dp / 内部图标 18dp（同 `IconRow`）；设置行右侧当前值限宽 120dp。
+- 列表行缩略图宽 92dp（高约 123dp）；详情页封面 112dp；详情页横向推荐行单卡宽 `Sizes.CardRow` 124dp。
+- **首页推荐流**（`ui/home/RecommendPane.kt`）：每个分组最多 2 行网格（`homeGridColumns`，基于 `Sizes.HomeGridCardMin` 128dp，手机保底 3 列共 6 本，中屏 4 列共 8 本，平板 5 列共 10 本），页边距 16dp、列间距 8dp、行间距 12dp，卡片启用 `compact = true`（16dp 角标、标题 Medium、去掉进度槽占位）。
+- **详情页推荐行**（`ui/detail/RecommendRow.kt`）：一排通栏自由横滑的 `LazyRow`，卡宽 `Sizes.CardRow`(124dp)，左右 `contentPadding = Spacing.lg` 与标题对齐，卡间距 `Spacing.sm`(8dp)。不做居中吸附或侧卡缩放聚焦。
+- 角标：网格 20dp / 列表与紧凑三列卡 16dp。胶囊文字限宽 200dp；分组名限宽 240dp。
+- 色板圆点 36dp。
+- 图标键（`ui/common/Buttons.kt` 的 `IconButtonSurface`）：**圆形**，工具条上 30dp 直径
+  （取 `ChipHeight`，横向槽宽 `IconButtonSlot` 40dp、纵向槽高 `TouchTarget` 48dp）、
+  浮起舱里 48dp（取 `TouchTarget`）；两者的底与描边同源，浮起面的描边 1dp。
   （圆形是 M3 对图标键的定义 —— `IconButtonDefaults.shape` 就是 `CircleShape`。）
 - 锁屏的**圆盘**（`ui/lock` 的 `LockDisc`）：数字键与「重试圆盘」64dp；九宫格九点 40dp ——
   九点铺在 300dp 的盘上，同尺寸会让九个盘连成一张网、连线反而看不见。数字键盘**一格按屏宽
@@ -57,7 +58,7 @@
   两个触发各有理由：**不够高**是塞不下（横屏下不收，这一屏约 670dp 高、比 666dp 的窗口
   还高，居中后最后一行压在系统栏上点不到），**够宽**是摊太开（平板竖屏 711dp，
   最下一行离拇指太远）。手机竖屏（约 411dp）两个都够不着，逐像素不变。
-- 列表工具条：32dp 的控件在 48dp 的行里居中，**上下各留 16dp** —— 上面 8dp 在工具条自己
+- 列表工具条：30dp 的控件在 42dp 的行里居中，上面 8dp 在工具条自己
   （`ListToolbar` 的 `padding(top = sm)`），下面 8dp 在列表的顶部 `contentPadding` 里。
   ⚠️ 两边分着给，别把下面那 8dp 也挪进工具条：那样内容会被**永久**推下去 8dp，而不是
   留出一段可滚动的留白。
@@ -290,11 +291,11 @@
   **浅色主题下做不到** —— 页面底是 tone 95 / 彩度 6（`remapNeutrals` 钉死的），
   半浓度的 `secondaryContainer` 压到 45% 透明后约 tone 95 / 彩度 7，与页面同色。
   颜色只能从「面」挪到「边」上。非玻璃档仍按本节的 `secondaryContainer` 实心走。
-- **底栏是浮层**，页面让出的高度走 `LocalBottomBarOverlap`（`Sizes.NavBarOverlap` = 76dp）；
-  二级页是 0，**阅读器是 `Sizes.ReaderChromeOverlap` = 104dp**（它底部压着「信息行 + 底栏」
+- **底栏是浮层**，页面让出的高度走 `LocalBottomBarOverlap`（`Sizes.NavBarOverlap` = 68dp）；
+  二级页是 0，**阅读器是 `Sizes.ReaderChromeOverlap` = 96dp**（它底部压着「信息行 + 底栏」
   两条浮起面 —— 提示条也读这个值，只按底栏让位就会盖住进度条）。
   原因与接法见 `AppNav.kt` 的 `TabBar` / `BottomBarOverlap.kt`。
-- **浮层类的玻璃面底下必须有内容可滚**：底栏是浮层（`LocalBottomBarOverlap` = 76dp）；
+- **浮层类的玻璃面底下必须有内容可滚**：底栏是浮层（`LocalBottomBarOverlap` = 68dp）；
   顶栏的图标键、浮动操作条走玻璃壳。
 - 深色页面底**不用纯黑**（tone 6）。
 - **一套配色内只有一个强调色**：按钮 / chip / 底栏 / 设置行的「选中」必须同色。
@@ -355,8 +356,8 @@
     不用强调色。左右必须跟页面边距走，胶囊不能通栏。
     选中块是**一颗滑动的胶囊**，弹簧走 `Motion.tabIndicator`（同底栏选中背景），
     不要退回逐段淡入淡出（那样读起来没有切换动画）。
-    高度默认 48dp；首页表头经 `cleanHeight` 跟着图标键的 `keySize` 走，
-    收起后与搜索 / 显示级别两枚键同为 32dp；
+    高度默认 42dp（`Sizes.ToolbarHeight`）；首页表头经 `cleanHeight` 跟着图标键的 `keySize` 走，
+    收起后与搜索 / 显示级别两枚键同为 30dp（`Sizes.ChipHeight`）；
   - 设置页行首图标底用固定彩色（`ui/theme/SettingsIconColors.kt`）+ 白字形，
     与种子色无关；Material 档仍是 `primaryContainer`；
   - 设置页顶部 `AppInfoCard` 中性化：`cardContainer` + 描边，不铺
@@ -374,11 +375,11 @@
 | 令牌 | Material 3 | 简洁 | 用途 |
 |---|---|---|---|
 | `Chip` | 6 | 10 | 不带手势的小矩形底 |
-| `Cover` | 8 | 18 | 封面图 |
+| `Cover` | 8 | 14 | 封面图 |
 | `Button` | 胶囊（percent 50） | 胶囊 | 所有可点小件 |
-| `Card` | 12 | 20 | 内容卡 |
-| `GroupCard` | 28 | 22 | 设置分组卡 |
-| `Sheet` | 20 | 30 | 弹层 / 对话框 |
+| `Card` | 10 | 16 | 内容卡 |
+| `GroupCard` | 20 | 20 | 设置分组卡（外角 `AppShapes.GroupCardCorner`、内角 `AppShapes.GroupCardInnerCorner` 4dp） |
+| `Sheet` | 18 | 26 | 弹层 / 对话框 |
 
 映射到 M3：`extraSmall`=Chip、`small`=Chip、`medium`=Card、`large`=Button、`extraLarge`=Sheet。
 
@@ -402,14 +403,14 @@
 `Markdown` 代码块底、存储占用条、主题色板预览块、设置行取值药丸、以及
 `appM3Shapes(uiStyle)` 的 `extraSmall` 槽位（`OutlinedTextField` —— 输入框是「能往里打字的矩形」，
 不跟按钮走胶囊）。
-**内容卡（Material 12 / 简洁 20）与设置分组卡（28 / 22）故意不同值，不要统一。**
+**内容卡（Material 10 / 简洁 16）与设置分组卡（20 / 20）故意不同值，不要统一。**
 
 ### 作品网格卡 `AlbumCard`
 
-- 圆角取 `AppShapes.Card`（Material 12 / 简洁 20），底 `surfaceContainerLow`；
+- 圆角取 `AppShapes.Card`（Material 10 / 简洁 16），底 `surfaceContainerLow`；
   多选选中态换 `secondaryContainer`（画在**卡片底面**，封面不再盖住它）。
-- 结构 = **3:4 出血封面** + 卡片底面的文字区（标题 `bodyMedium` SemiBold，固定两行）。
-- **高度恒定**：标题 `minLines = maxLines = 2`，文字区末尾那条进度条的槽位**无条件占位**。
+- 结构 = **3:4 出血封面** + 卡片底面的文字区（标题 `bodyMedium` SemiBold，紧凑三列卡为 Medium，固定两行）。
+- **高度恒定**：标题 `minLines = maxLines = 2`，常规网格卡文字区末尾那条进度条的槽位**无条件占位**（首页 `compact` 推荐卡不占位）。
 - 默认 2 列（阈值 `Sizes.GridCardMin`，⚠️ 它是**卡宽**不是下限，含义与踩过的坑见
   §窗口宽度分档）；页面边距 16dp、列间距 8dp、行间距 16dp（竖缝约横缝 2 倍）。
 - 类别 / 页码在**封面胶囊**里；书架「收藏」列额外把**分组名**放封面左下角。
@@ -440,15 +441,13 @@
 
 ### 列表行
 
-- **每行一张独立卡**：圆角 `AppShapes.Card`（Material 12 / 简洁 20）四角，
+- **每行一张独立卡**：圆角 `AppShapes.Card`（Material 10 / 简洁 16）四角，
   行间 `Spacing.sm`(8dp)，页面边距 16dp。
   （不是「整列一张大卡 + 2dp 缝」—— 那个形状已废弃，一屏排下来像一堵墙。）
-- 缩略图 100dp × 133dp，**出血贴死卡片左上角**：行内没有四周内边距，
+- 缩略图 92dp × 123dp，**出血贴死卡片左上角**：行内没有四周内边距，
   左 / 上 / 下的圆角由卡片的 `clip` 提供，缩略图**不再自己 `clip`**。
-- 文字列上下各 8dp、右 16dp，元素间距 8dp —— 这组值是算出来的：
-  右栏必须 ≤ 缩略图的 133dp（`Sizes.ThumbRowHeight`），否则卡片被文字撑高、
-  缩略图下方露出卡片底色。内容合计 120dp，**余下那 13dp 是留给系统字号放大的**，
-  不要为了塞东西把它花掉。
+- 文字列上下各 8dp、右 16dp，元素间距 8dp —— 右栏必须 ≤ 缩略图的 `Sizes.ThumbRowHeight`（约 123dp），
+  否则卡片被文字撑高、缩略图下方露出卡片底色。
 - 自上而下：标题（`bodyMedium` SemiBold，固定两行）→ 元信息一行
   → 动作按钮（`RowActionButton` 平分列宽；多选态不渲染）。
 - **进度条不占内容流**：它挂在**卡片那一层**（`Box` + `align(BottomStart)` +
@@ -465,13 +464,13 @@
 
 ### 设置卡 `SettingsCard`
 
-- 底色 `cardContainer`，外角 Material 28dp / 简洁 22dp，内角 4dp。
+- 底色 `cardContainer`，外角取 `AppShapes.GroupCardCorner`（20dp），内角取 `AppShapes.GroupCardInnerCorner`（4dp）。
   ⚠️ 简洁档 `cardContainer` 已被 `forUiStyle` 收回 `surfaceContainerLow`，分组卡与内容卡同档。
 - 位置枚举 `SINGLE` / `FIRST` / `MIDDLE` / `LAST` 决定圆角；动态列表用 `settingsCardPosition()`。
-- 组内行间 `hairline` 2dp，**组间 `xxl` 28dp**。
+- 组内行间 `hairline` 2dp，**组间 `xxl` 20dp**。
 - **行组件不画底色、不设圆角**，底色与裁剪唯一来源是 `SettingsCard` 的 `Surface`。
 - 分区标题放在组内**第一张卡**（`SettingsHeaderCard`），不画在卡外；`SettingsGroup.title` 恒传 `null`。
-- `SettingsContentCard` 承载非行内容（色板、占用条、进度块）：最小 64dp、左右 16dp、
+- `SettingsContentCard` 承载非行内容（色板、占用条、进度块）：最小 `Sizes.SettingsRowMin`(54dp)、左右 16dp、
   **上下 8dp**（仅主题页传 16dp）。不得用它包裹 `SettingsRow` 系列。
 - 禁用态：整卡 alpha **0.45**；行内文字 alpha **0.38**（图标底 / 开关 / 单选圈不变）。
 - 要「松一点」加卡片边距，不要动卡内元素尺寸。
@@ -497,35 +496,33 @@
      本机都有」；**不许写「覆盖不会丢东西」** —— 那份文件照样会被覆盖，而没进比对的字段
      本来就不知道。这条犯过一次。
 - **列表行尾的一对按钮走 `RowActionButton`**（三处列表行共用：浏览列表 / 缓存页 / 下载页）：
-  **胶囊** `AppShapes.Button`、高 `Sizes.ButtonRow`(32dp)、标签 `labelMedium`(12sp)、
+  **胶囊** `AppShapes.Button`、高 `Sizes.ButtonRow`(30dp)、标签 `labelMedium`(11sp)、
   内边距 `Spacing.md`、**平分列宽**。
-  - ⚠️ 标签**比标题小一档**（标题 `bodyMedium` 14sp）。别改回 M3 默认的 `labelLarge` ——
+  - ⚠️ 标签**比标题小一档**（标题 `bodyMedium` 13sp）。别改回 M3 默认的 `labelLarge` ——
     同号时一屏十几行排下来，按钮和标题一样抢眼。
   - ⚠️ 别用无边框的文字按钮 —— 按钮的位置和边界都读不出来。
   - 图标只给下载页 / 缓存页（那里图标本身带状态，▶ 还是 ⏸）；**主色实心每行至多一颗**，
     浏览列表那一对都走 `lightButtonBorder()`（一屏十几行，实心药丸会把强调色摊薄）。
-- 页内「添加一项」用 `SettingsActionRow` 放在列表卡最后一行（行首 20dp 朴素图标），
+- 页内「添加一项」用 `SettingsActionRow` 放在列表卡最后一行（行首 18dp 朴素图标），
   不用悬在卡里的药丸按钮。
 - **区块标题行右侧的动作走 `PillButton`**（`ui/common/CountPill.kt`，与工具条读数胶囊同源）：
   **胶囊** `AppShapes.Button`、`cardContainer` + `outlineVariant`、文字 + 可选尾随图标。
   现在是首页的「更多 →」、详情页的「展开 / 收起」、搜索历史的「清空」、设置页的「恢复默认 /
   重新检测」、下载页的「已缓存」。
-  - ⚠️ 挂在**标题行右边**时高度传 `Sizes.ChipSmall`(28dp)：那里没有等高的邻居，
-    32dp 的一颗带底胶囊会比左边的标题（`titleMedium` 16sp / `titleSmall` 14sp）还重。
+  - ⚠️ 挂在**标题行右边**时高度传 `Sizes.ChipSmall`(26dp)：那里没有等高的邻居，
+    30dp 的一颗带底胶囊会比左边的标题（`titleMedium` 14sp / `titleSmall` 13sp）还重。
   - ⚠️ 展开 / 收起类**必须带箭头图标**（`ExpandMore` / `ExpandLess`），尺寸统一
-    `Sizes.IconInline`(16dp) —— 不许再出现「只有文字」的展开键，也不许箭头时 16 时 24。
+    `Sizes.IconInline`(14dp) —— 不许再出现「只有文字」的展开键，也不许箭头尺寸混用。
   - ⚠️ 它**不是**链接型的文字按钮：`AppTextButton` 留给对话按钮与错误态里的次级动作。
-- **小胶囊的字号与内边距全 App 只有一份**（`PillContent`）：`labelMedium`(12sp) + 12dp。
+- **小胶囊的字号与内边距全 App 只有一份**（`PillContent`）：`labelMedium`(11sp) + 12dp。
   这一档同时管 `CountPill`（读数）、`PillButton`（动作）、以及**工具条上那颗 `FilterChip` 的标签**
-  —— `labelLarge`(14sp) 是 M3 的 chip 默认值，但配 32dp 的胶囊摆在一排 32dp 图标键旁边时，
-  块头会明显压过那几个键。高度则按「有没有等高的邻居」分 32 / 28（见上）。
+  —— `labelLarge`(13sp) 是 M3 的 chip 默认值，但配 30dp 的胶囊摆在一排 30dp 图标键旁边时，
+  块头会明显压过那几个键。高度则按「有没有等高的邻居」分 30 / 26（见上）。
 - **图标键走 `IconButtonSurface`，没有文字**：一枚图标坐在 `cardContainer` + `outlineVariant`
   的底上（同底栏胶囊、下载页浮起舱，**零阴影**）。形状**默认圆形** —— 这也是 M3 对图标键的
-  定义（`IconButtonDefaults.shape` = `CircleShape`）；工具条上传 32dp、浮起舱传 48dp，只差尺寸。
-  ⚠️ **可见尺寸与触达区是两件事，两句修饰符的顺序不能反**：外层的
-  `minimumInteractiveComponentSize` 只负责在**布局里让出 48dp 的槽位**（触达区本身由系统在
-  输入层扩展，M3 `InteractiveComponentSize.kt` 的原话），内层的 `size` 才定住可见的底。
-  反过来外层会把整棵子树钉死在 `size` 上，槽位就没了。
+  定义（`IconButtonDefaults.shape` = `CircleShape`）；工具条上传 30dp、浮起舱传 48dp，只差尺寸。
+  外层 `Box` 承接触达槽（横 `max(size, Sizes.IconButtonSlot)` = 40dp，纵 `max(size, Sizes.TouchTarget)` = 48dp）
+  与手势命中，内层 `Surface` 固定 `size(size)` 绘制可见圆底、玻璃壳与按压反馈。
 - 视觉尺寸小于 48dp 的可点元素必须把触达区撑到 48dp（做法见上一条）。
 - **分段控件走 `CapsuleSegmentedButton`**（`ui/common/SegmentedButton.kt`）—— 阅读设置弹层里那几行
   （画面段的阅读质量，其他段的阅读方式 / 翻页方向 / 自动滚动速度）、设置页「阅读设置」那三行
@@ -573,16 +570,18 @@
 
 | 槽位 | 字号 / 行高 / 字重 | 用途 |
 |---|---|---|
-| `headlineSmall` | 24 / 32 / Bold | **顶栏页面标题，全局唯一一档**（tab 页不设大标题） |
-| `titleLarge` | 18 / 26 / SemiBold | 二级页顶栏标题、卡片大标题 |
-| `titleMedium` | 16 / 24 / SemiBold | 区块标题、弹层标题、设置行标题 |
-| `titleSmall` | 14 / 20 / Medium | 小节标题 |
-| `bodyLarge` | 16 / 24 | 正文主力 |
-| `bodyMedium` | 14 / 20 | **作品标题**（网格卡与列表行，配 SemiBold）、行右侧当前值 |
-| `bodySmall` | 12 / 16 | 说明文字、次要信息、列表行的元信息行 |
-| `labelLarge` | 14 / 20 / Medium | 按钮、胶囊文字 |
-| `labelMedium` | 12 / 16 / Medium | 次要标签、底栏 tab 标签、**列表行尾按钮**、**小胶囊（读数 / 标题行动作 / 工具条 chip）** |
-| `labelSmall` | 11 / 16 / Medium | 角标、封面胶囊 |
+| `headlineSmall` | 21 / 28 / Bold | **顶栏页面标题，全局唯一一档**（tab 页不设大标题） |
+| `titleLarge` | 16 / 22 / SemiBold | 二级页顶栏标题、卡片大标题 |
+| `titleMedium` | 14 / 20 / SemiBold | 区块标题、弹层标题、设置行标题 |
+| `titleSmall` | 13 / 18 / Medium | 顶部 Tab、小节标题 |
+| `bodyLarge` | 14 / 20 | 正文主力 |
+| `bodyMedium` | 13 / 18 | **作品标题**（网格卡与列表行，配 SemiBold / 紧凑三列卡 Medium）、行右侧当前值 |
+| `bodySmall` | 11 / 15 | 说明文字、次要信息、列表行的元信息行 |
+| `labelLarge` | 13 / 18 / Medium | 按钮、胶囊文字 |
+| `labelMedium` | 11 / 15 / Medium | 次要标签、底栏 tab 标签、**列表行尾按钮**、**小胶囊（读数 / 标题行动作 / 工具条 chip）** |
+| `labelSmall` | 10 / 14 / Medium | 角标、封面胶囊 |
+
+- 内置宋体 `NekoToonSerif` 四档可变字重：`Normal` 460 / `Medium` 560 / `SemiBold` 660 / `Bold` 760。
 
 - **`letterSpacing` 全部归零**（界面是纯中文，M3 默认字距是为拉丁文调的）。
 - **`fontFamily` 只从 `AppTypography` 取**，页面内不得再指定。字体文件打包在 APK 里
@@ -612,14 +611,14 @@
   ⚠️ 必须**同步读**（`AppContainer.startTabAtLaunch`）：`rememberPagerState` 的 `initialPage`
   **只在首次组合生效**，异步读会先落首页再跳一下。进程被杀重建时 `rememberPagerState`
   自带的 saveable 恢复会盖过它、落在用户离开那一页 —— 那是想要的，不要去干预。
-- 底栏是一条**浮起的胶囊**，放在 `Scaffold` 的 `bottomBar` slot（内边距由 Scaffold 免费给）：
-  高 64dp，左右 16dp、离底 12dp，`RoundedCornerShape(percent = 50)`，
+- 底栏是一条**浮起的胶囊**，居中浮在 tab 层之上：
+  高 `Sizes.NavBarHeight`(56dp)、宽度上限 `Sizes.NavBarMaxWidth`(272dp)，左右至少 16dp、离底 12dp，`RoundedCornerShape(percent = 50)`，
   底 `cardContainer` + 1dp `outlineVariant` 描边，自带 `navigationBarsPadding()`，
   **无 elevation**。
 - 选中态：Material 档 = `secondaryContainer` 高亮小胶囊 + `onSecondaryContainer` 图标与文字；
   简洁档 = `surfaceContainerHighest` 胶囊 + `primary` 图标与文字。两档都加 SemiBold。
   ⚠️ 简洁档不能取 `surfaceContainerHigh`：浅色下它是白色，和白色底栏融成一片。
-  未选中 `onSurfaceVariant` + Normal。图标未选描边 / 选中填充，24dp，
+  未选中 `onSurfaceVariant` + Normal。图标未选描边 / 选中填充，22dp（`Sizes.IconBar`），
   标签 `labelMedium`，图标与标签间距 2dp，指示器动画 `Motion.tabIndicator`（**不是** `Snappy`）。
 - ⚠️ **每个 tab 的手势节点必须与选中胶囊同尺寸**：外层 `Box` 铺满格子，内层四周收
   `Spacing.xs` 再 `clip` + `clickable`。按压反馈 / 水波纹画在 `clickable` 节点范围内，
@@ -651,7 +650,7 @@
   于是二级页坐在栏**右边**、与 tab 层的内容区**对齐** —— 从列表点进详情时内容不会横向跳一下。
   ⚠️ 这与底部胶囊**相反**：那个是浮层，二级页压上来时把它盖住。两者的差别是有意的 ——
   竖栏占的是布局宽度，横条占的是内容高度。
-- **宽屏下 `LocalBottomBarOverlap` 恒为 0**（阅读器那 104dp 除外）：没有底部浮层，不需要底部
+- **宽屏下 `LocalBottomBarOverlap` 恒为 0**（阅读器那 96dp 除外）：没有底部浮层，不需要底部
   让位。栏的让位是**布局占位**，不走这个 CompositionLocal。
 - ⚠️ **宽屏下 `pager` 上那条 `layerBackdrop` 不挂**：没有底部胶囊就没有采样方，录了白录。
   rail 自己也**不传 `backdrop`** —— 它浮在页面底色上、没有可模糊的内容，走「玻璃壳」那一档。
@@ -660,7 +659,7 @@
 
 - 普通 `Row`，**不用 `TopAppBar`**（外层已处理系统栏，嵌套会重复计算内边距）。
 - 最小高固定 48dp（不因有无返回键而变），下方另留 12dp。
-- 标题 `headlineSmall`，单行省略。含返回键时左边距 4dp，否则 16dp。
+- 标题 `headlineSmall`，单行省略。含返回键时左边距 `Spacing.md`(12dp，与 40dp 槽内 30dp 圆底合计对齐 16dp 竖线)，否则 16dp。
 - 不做滚动折叠。
 
 ### 页面外壳与手势
@@ -676,7 +675,7 @@
 ### 转场
 
 - **封面形变（点封面 → 展开进详情页）**：`ui/common/EntryMorph.kt`。点卡片上的封面 →
-  封面**等比飞到**详情页那张 126dp 封面上（网格卡→变小、列表缩略图→变大），页面同时淡入。
+  封面**等比飞到**详情页那张 112dp 封面上（网格卡→变小、列表缩略图→变大），页面同时淡入。
   **详情页不走下面那套统一转场**，它那四个 transition 全是 `None`。
   机制是「自己量矩形（`boundsInWindow`）+ 根 `Box` 的浮层画飞行封面」，**不是** Compose 的共享元素。
   ⚠️ **别改回共享元素**：那套要求来源那端也参与「退出」（官方两个样例里列表与详情都在同一个
@@ -751,7 +750,7 @@
 
 ### 空态 `EmptyBox`
 
-- **`icon` 与 `title` 必填**，`description` 与 `action` 可选。图形 64dp（`Sizes.EmptyArtwork`），
+- **`icon` 与 `title` 必填**，`description` 与 `action` 可选。图形 56dp（`Sizes.EmptyArtwork`），
   取 `onSurfaceVariant`。
 - **主句说状态，说明给出路**，两者**分开传**，不得压进同一个字符串靠 `\n\n` 分段 ——
   同字号同颜色的一坨正文，读者得自己分辨哪句是哪句。这才是空态读起来「生硬」的真正来源，

@@ -31,30 +31,20 @@ object Sizes {
 
     // ---------- 图标 ----------
 
-    /**
-     * 16dp：**与文字同一行**的图标。
-     *
-     * 用在元信息行、按钮内部、胶囊内部 —— 这些位置的图标是文字的附属，
-     * 比行高更重要。
-     */
-    val IconInline = 16.dp
+    /** 14dp：与文字同一行的图标（元信息行、按钮内部、胶囊内部）。 */
+    val IconInline = 14.dp
 
-    /** 20dp：**行首**图标。设置行、区块标题、返回箭头。 */
-    val IconRow = 20.dp
+    /** 18dp：行首图标（设置行、区块标题、返回箭头、工具条小圆钮）。 */
+    val IconRow = 18.dp
 
-    /** 24dp：顶栏 / 工具栏上的操作图标。 */
-    val IconBar = 24.dp
+    /** 22dp：顶栏 / 底栏 / 浮起按钮上的操作图标。 */
+    val IconBar = 22.dp
 
     /** 32dp：封面占位图标。 */
     val IconEmpty = 32.dp
 
-    /**
-     * 64dp：**空态图形**的边长。取自 AVBox（它 `LoadStateBox` 里写死 64.dp）。
-     *
-     * ⚠️ 不在上面那四档里 —— 四档管的是「控件上的图标」，这是那一屏唯一的内容，
-     * 同 [InfoCardArtwork] 的理由。空态里它是主视觉，收到 32dp 会头轻脚重。
-     */
-    val EmptyArtwork = 64.dp
+    /** 56dp：空态图形边长。 */
+    val EmptyArtwork = 56.dp
 
     // ---------- 行高与触达 ----------
 
@@ -66,60 +56,35 @@ object Sizes {
      */
     val TouchTarget = 48.dp
 
-    /** 48dp：工具条 / 搜索条的高度。 */
-    val ToolbarHeight = 48.dp
+    /** 40dp：紧凑图标键的横向占位槽宽（30dp 圆底相邻间距收为 10dp，纵向仍保持 TouchTarget 48dp）。 */
+    val IconButtonSlot = 40.dp
 
-    /** 32dp：胶囊的高度（筛选、标签、搜索历史）。 */
-    val ChipHeight = 32.dp
+    /** 42dp：工具条 / 搜索条的高度。 */
+    val ToolbarHeight = 42.dp
 
-    /**
-     * 28dp：**区块标题行右侧**那颗附件胶囊的高度（`PillButton(height = Sizes.ChipSmall)`）。
-     *
-     * ⚠️ 不是 [ChipHeight] 的替代品，两者按「有没有等高的邻居」分：**和别的控件并排**的
-     * （工具条那一排、下载页顶部那行、许可页的设置行）用 32dp —— 差 4dp 就看得出错位；
-     * 挂**标题行右边**的（没有邻居）用 28dp，否则一颗带底的胶囊比左边的标题还重。
-     */
-    val ChipSmall = 28.dp
+    /** 30dp：胶囊的高度（筛选、标签、搜索历史、工具条图标键）。 */
+    val ChipHeight = 30.dp
 
-    /**
-     * 64dp：底栏那个**浮动胶囊**的高度。取自 AVBox（它的外条 64dp、内部再留 4dp）。
-     *
-     * ⚠️ 比 M3 `NavigationBar` 默认的 **80dp 矮**，这是有意的：胶囊形态本身已经
-     * 把它和内容分开了，不需要靠高度占位；省下的 16dp 还给内容。
-     */
-    val NavBarHeight = 64.dp
+    /** 26dp：区块标题行右侧附件胶囊的高度。 */
+    val ChipSmall = 26.dp
 
-    /**
-     * 76dp：底栏胶囊**压在页面内容之上**的高度（[NavBarHeight] 64 + [Spacing.md] 12）。
-     *
-     * 底栏是浮层，页面内容要滚到它底下 —— 这是液态玻璃的前提（玻璃底下得有东西可模糊），
-     * 但代价是页面自己要让出这一段：滚动容器的底部 `contentPadding` 要加它，
-     * 靠底的浮起件（多选操作条、下载页浮起舱）的底距也要加它，否则会被胶囊压住。
-     *
-     * 由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发（别的二级页没有底栏，那边是 0；
-     * 阅读器底部压着的是另一摞浮起面，见 [ReaderChromeOverlap]），
-     * 所以 `AlbumGrid` / `AlbumList` 这类两级页面共用的组件不用自己判断身处哪一层。
-     */
+    /** 56dp：底栏浮动胶囊的高度。 */
+    val NavBarHeight = 56.dp
+
+    /** 272dp：底栏浮动胶囊的宽度上限（4 格每格 68dp，与 56dp 高度保持紧凑比例）。 */
+    val NavBarMaxWidth = 272.dp
+
+    /** 68dp：底栏胶囊压在页面内容之上的高度（NavBarHeight + Spacing.md）。 */
     val NavBarOverlap = NavBarHeight + Spacing.md
 
     /**
-     * 104dp：**阅读器**底部那一摞浮起面压在页图之上的高度。
-     *
-     * = 信息行 36（[IconRow] 20 是那一行里最高的子项 + [Spacing.sm] 上下各 8）
-     *   + 信息行与底栏之间 [Spacing.sm] 8
-     *   + 底栏 60（[ToolbarHeight] 48 + [Spacing.md] 12）。
-     *
-     * ⚠️ 它是**为提示条加的**：底栏胶囊那一档已经有 [NavBarOverlap]，而阅读器里压在最上面的
-     * 是「信息行 + 底栏」两条浮起面 —— 只按底栏让位的话，「已保存到相册」正好落在进度条上
-     * （阅读器里实测过）。同样由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发。
-     *
-     * ⚠️ 与 [NavBarOverlap] 一样是**算出来的常量**：改信息行或底栏的高度时这里要跟着改。
-     * 漏改的表现是提示条压住进度条；多让几 dp 只是提示条浮高一点，看不出来。
+     * 阅读器底部那一摞浮起面压在页图之上的高度，由信息行与底栏高度派生。
+     * 由 `AppNavHost` 经 `LocalBottomBarOverlap` 下发给提示条让位。
      */
     val ReaderChromeOverlap = IconRow + Spacing.sm * 2 + Spacing.sm + ToolbarHeight + Spacing.md
 
-    /** 52dp：分组选择行的最小高度（弹层里的分组列表）。 */
-    val ListRowMin = 52.dp
+    /** 48dp：分组选择行的最小高度（弹层里的分组列表）。 */
+    val ListRowMin = 48.dp
 
     // ---------- 浮起元素 ----------
 
@@ -133,27 +98,14 @@ object Sizes {
 
     // ---------- 设置页 ----------
 
-    /**
-     * 64dp：**设置页所有行**的最小高度。取自 AVBox。
-     *
-     * ⚠️ 行高只有这一个值。选项行、动作行、只读行、抽屉里的单选项**全部**等于它 ——
-     * 同一组里混着 56dp 和 64dp 的行，看上去就是「有几条莫名其妙高一截」。
-     * 说明文字写长了可以换行把该行撑高，那是内容决定的，不算破例（见 `RowSubtitle`）。
-     *
-     * ⚠️ 与 [SettingsBadge] 存在绑定关系：图标底直径加上下各 8dp 不得超过行高。
-     * 两者必须同步修改，不得单独缩放。
-     */
-    val SettingsRowMin = 64.dp
+    /** 54dp：设置页所有行的最小高度。与 SettingsBadge(36dp) 绑定，确保上下余量。 */
+    val SettingsRowMin = 54.dp
 
-    /**
-     * 40dp：设置行行首**圆形图标底**的直径。取自 AVBox。
-     *
-     * 该圆形是设置页视觉层次的主要来源。缺少它时整页呈现为一列灰色小图标。
-     */
-    val SettingsBadge = 40.dp
+    /** 36dp：设置行行首圆形图标底的直径。 */
+    val SettingsBadge = 36.dp
 
-    /** 22dp：圆形图标底内图标的边长。取自 AVBox。 */
-    val SettingsBadgeGlyph = 22.dp
+    /** 18dp：圆形图标底内图标的边长，与 IconRow 同档。 */
+    val SettingsBadgeGlyph = IconRow
 
     /**
      * 120dp：设置行右侧**当前值**的宽度上限。
@@ -163,13 +115,8 @@ object Sizes {
      */
     val SettingsValueMaxWidth = 120.dp
 
-    /**
-     * 84dp：设置页顶部信息卡**右侧插画**的边长。取自 AVBox。
-     *
-     * ⚠️ 不在上面那四档图标里 —— 四档管的是「控件上的图标」，这是个插画，
-     * 尺寸由卡的高度决定，量级本来就不同，不要把它并进那一档。
-     */
-    val InfoCardArtwork = 84.dp
+    /** 72dp：设置页顶部信息卡右侧插画的边长。 */
+    val InfoCardArtwork = 72.dp
 
     /**
      * 56dp：投稿者页头部的头像直径。
@@ -189,29 +136,8 @@ object Sizes {
 
     // ---------- 缩略图与封面 ----------
 
-    /**
-     * 100dp：**列表行**左侧缩略图的宽度（高按 [CoverAspect] 算，得 133dp）。
-     *
-     * 算式：胶囊可用宽度 = 缩略图宽 − 底部文字块左右各 `Spacing.sm`(8dp)
-     * − 胶囊自身左右各 4dp = 76dp，约 6.9 个汉字（`labelSmall`）。88dp 时只有 64dp，
-     * 「同人誌／漢化」正好卡在截断线上。三处列表行（书架 / 缓存 / 下载）共用这一个值。
-     *
-     * ⚠️ **加宽它之前先核一遍右栏里还有谁在抢宽度。** 本值每 +12dp，右栏就 −12dp，
-     * 而右栏里并排着两个动作按钮（`RowActionBar`）：
-     *
-     * ```
-     * 右栏宽     = 页面宽 363 − 缩略图 − 间隔 12 − 行右边距 12
-     * 每个按钮   = (右栏宽 − 按钮间距 8) / 2
-     * 留给标签   = 每个按钮 − 内边距 16 − 图标 16 − 图标间隔 4
-     * ```
-     *
-     * 两边都不够时正解是**缩标签**（「已收藏」而不是「取消收藏」）或**收窄按钮内边距**，
-     * 不是把缩略图改回去。
-     *
-     * ⚠️ 缩略图**出血贴死在卡片左上角**（行内不再留左 / 上内边距），所以它同时也是
-     * **卡片的最小高度** —— 右栏内容塞不进 133dp 的话，卡片会被撑高、缩略图下方露出底色。
-     */
-    val ThumbRowTall = 100.dp
+    /** 92dp：列表行左侧缩略图宽度（按 CoverAspect 3:4 得约 123dp 高），三处列表行共用。 */
+    val ThumbRowTall = 92.dp
 
     /** 阅读器合集两端「拉一下切话」的最大拉伸量。过它的 65% 松手才切 */
     val ChapterPullMax = 120.dp
@@ -245,11 +171,11 @@ object Sizes {
     /** 章节目录每一行的缩略图宽（3:4，96dp 高）。参考截图里缩略图约占行宽三成，竖图取这一档等高 */
     val ChapterThumbWidth = 72.dp
 
-    /** 126dp：详情页封面的宽度。 */
-    val CoverDetail = 126.dp
+    /** 112dp：详情页封面的宽度。 */
+    val CoverDetail = 112.dp
 
-    /** 140dp：详情页横向推荐行单张卡片宽度，手机一屏露出约 2.5 张以提示可横滑。 */
-    val CardRow = 140.dp
+    /** 124dp：详情页横向推荐行单张卡片宽度，手机一屏露出约 2.5 张以提示可横滑。 */
+    val CardRow = 124.dp
 
     /**
      * 封面宽高比（宽 / 高）。**3:4** —— 与官方 App 实测一致。
@@ -290,23 +216,15 @@ object Sizes {
      */
     val ProgressSlot = 4.dp
 
-    /**
-     * 32dp：**列表行尾**动作按钮的高度（M3 默认 40dp）。
-     *
-     * 一屏十几行、每行两个按钮，40dp 高的块加起来会压过封面和标题 ——
-     * 压到 32dp 之后它们退成一条窄条。宽度仍是平分列宽的，触达区也还是整条。
-     *
-     * ⚠️ 高度靠 `Modifier.height()` 显式盖掉 M3 的 `ButtonDefaults.MinHeight`；动它之前
-     * 先回读 `AlbumRow` 的高度预算（右栏要塞进 [ThumbRowHeight]）。
-     */
-    val ButtonRow = 32.dp
+    /** 30dp：列表行尾动作按钮的高度（覆盖 M3 ButtonDefaults.MinHeight）。 */
+    val ButtonRow = 30.dp
 
     // ---------- 角标 ----------
 
-    /** 22dp：网格卡片封面上的角标 / 选中标记。 */
-    val BadgeGrid = 22.dp
+    /** 20dp：网格卡片封面上的角标 / 选中标记。 */
+    val BadgeGrid = 20.dp
 
-    /** 16dp：列表行缩略图上的角标 —— 缩略图 100dp 宽，22dp 的角标就占了五分之一。 */
+    /** 16dp：列表行缩略图与紧凑三列卡片上的角标。 */
     val BadgeList = 16.dp
 
     // ---------- 胶囊 / 标签 ----------
@@ -414,13 +332,8 @@ object Sizes {
 
     // ---------- 主题设置页 ----------
 
-    /**
-     * 40dp：色板预览圆点的直径。
-     *
-     * 比 [IconEmpty] 大一档是有意的 —— 它同时是**点击目标**，32dp 太小。
-     * 圆点里的选中勾用 [IconRow]。
-     */
-    val Swatch = 40.dp
+    /** 36dp：色板预览圆点的直径。 */
+    val Swatch = 36.dp
 
     /** 主题页「界面风格」选项卡的外圆角。对齐简洁档的内容卡（20dp）。 */
     val StyleTileRadius = 20.dp
@@ -433,15 +346,8 @@ object Sizes {
 
     // ---------- 关于页 ----------
 
-    /**
-     * 96dp：「关于」页顶部那枚**应用图标**的边长。
-     *
-     * 取自 FlClash 0.9.0 `_AboutHero._logoSize`（`lib/views/about.dart`）。
-     * ⚠️ 参照在图标外面还套了一层 96dp 的 `surfaceContainerHigh` 圆角底、图标内缩 14dp ——
-     * 我们**不套那一层**：本项目的图标位图自带圆角底板（见 `AppInfoCard` 那条注释），
-     * 再套一层就是「底里还有一层底」。
-     */
-    val AboutLogo = 96.dp
+    /** 80dp：关于页顶部应用图标边长。 */
+    val AboutLogo = 80.dp
 
     /**
      * 420dp：「关于」页那段居中说明的宽度上限（同样取自 `_AboutHero` 的

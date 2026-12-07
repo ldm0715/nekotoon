@@ -172,6 +172,8 @@ fun HomeHeader(
     val smPx = with(density) { Spacing.sm.toPx() }
     val chipPx = with(density) { Sizes.ChipHeight.toPx() }
     val barPx = with(density) { Sizes.ToolbarHeight.toPx() }
+    val touchPx = with(density) { Sizes.TouchTarget.toPx() }
+    val slotWPx = with(density) { Sizes.IconButtonSlot.toPx() }
 
     /** 已收起的像素数。**只在布局期调用**，见类注释。 */
     fun collapsePx(): Int =
@@ -307,9 +309,11 @@ fun HomeHeader(
                 // 一圈），所以这里不能直接写页面边距 —— 要把那一圈补掉，可见的圆才落在
                 // 页面 16dp 竖线上。同 `AppTopBar` 取 `Spacing.sm` 的理由，只是这边尺寸在动。
                 .offset {
+                    val slotW = maxOf(keyPx, slotWPx)
+                    val slotH = maxOf(keyPx, touchPx)
                     IntOffset(
-                        -(lgPx - (barPx - keyPx) / 2f).roundToInt(),
-                        -((barPx - keyPx) / 2f).roundToInt(),
+                        -(lgPx - (slotW - keyPx) / 2f).roundToInt(),
+                        -((slotH - keyPx) / 2f).roundToInt(),
                     )
                 },
             size = keySize,
@@ -392,7 +396,7 @@ private fun SearchCapsule(onClick: () -> Unit, progress: () -> Float, keySize: D
             )
             Text(
                 text = "搜索作品",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
