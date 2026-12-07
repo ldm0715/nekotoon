@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -914,6 +915,12 @@ fun AppNavHost(
             // 转场在这里算一次（`motionScheme` 的 spec 是 composable 的，NavHost 那几个
             // lambda 不是），下面 NavHost 与阅读器两处共用同一套
             val pages = pageTransitions()
+            val clean = LocalUiStyle.current.isClean
+            val cleanState = rememberUpdatedState(clean)
+            // 在主题页中途从 Material 切到简洁时清掉已落定的设置行形变，返回直接走右出。
+            LaunchedEffect(clean) {
+                if (clean) morphFlight.clear()
+            }
 
             NavHost(
                 navController = navController,
@@ -1112,28 +1119,28 @@ fun AppNavHost(
                     // ⚠️ 而且必须和 `MorphFlight` 驱动窗口那条**同一条** —— 窗口的长大与页面的
                     // 淡入要同步，两条错开就会读成「先长完再出现」或者反过来。
                     enterTransition = {
-                        if (targetState.isUnmorphedSection(morphFlight)) {
+                        if (cleanState.value || targetState.isUnmorphedSection(morphFlight)) {
                             pages.enter
                         } else {
                             fadeIn(Motion.sectionExpand)
                         }
                     },
                     exitTransition = {
-                        if (targetState.isUnmorphedSection(morphFlight)) {
+                        if (cleanState.value || targetState.isUnmorphedSection(morphFlight)) {
                             pages.exit
                         } else {
                             fadeOut(Motion.sectionExpand)
                         }
                     },
                     popEnterTransition = {
-                        if (initialState.isUnmorphedSection(morphFlight)) {
+                        if (cleanState.value || initialState.isUnmorphedSection(morphFlight)) {
                             pages.popEnter
                         } else {
                             fadeIn(Motion.sectionExpand)
                         }
                     },
                     popExitTransition = {
-                        if (initialState.isUnmorphedSection(morphFlight)) {
+                        if (cleanState.value || initialState.isUnmorphedSection(morphFlight)) {
                             pages.popExit
                         } else {
                             fadeOut(Motion.sectionExpand)
@@ -1143,6 +1150,7 @@ fun AppNavHost(
                     val section = SettingsSection.fromId(entry.arguments?.getString(Routes.ARG_SECTION))
                         ?: return@composable
                     val sectionKey = sectionMorphKey(section.id)
+                    val sectionClean = LocalUiStyle.current.isClean
                     SettingsDetailScreen(
                         section = section,
                         // 与 pager 第 4 页共用同一个实例，见上面的注释
@@ -1155,11 +1163,17 @@ fun AppNavHost(
                         // ⚠️ `sectionMorph` 必须在 `pageChrome` **之前**（外层）——
                         // 不然页面那层不透明底是在裁剪之外画的，窗口外的区域照样被涂满。
                         modifier = Modifier
-                            .sectionMorph(
-                                flight = morphFlight,
-                                key = sectionKey,
-                                // 和 `pageChrome()` 铺的是同一个底 —— 窗口里那层要跟页面同色
-                                fill = MaterialTheme.colorScheme.background,
+                            .then(
+                                if (sectionClean) {
+                                    Modifier
+                                } else {
+                                    Modifier.sectionMorph(
+                                        flight = morphFlight,
+                                        key = sectionKey,
+                                        // 和 `pageChrome()` 铺的是同一个底 —— 窗口里那层要跟页面同色
+                                        fill = MaterialTheme.colorScheme.background,
+                                    )
+                                },
                             )
                             .pageChrome(),
                         onBack = { navController.popBackStack() },

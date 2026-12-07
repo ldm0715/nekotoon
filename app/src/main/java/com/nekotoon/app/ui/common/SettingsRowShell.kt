@@ -97,19 +97,27 @@ internal fun SettingsRowShell(
         Rect(0f, 0f, windowSize.width.toFloat(), windowSize.height.toFloat())
     }
 
-    // 点击与长按共用这一个：形变的「从哪儿展开」必须先交出去，再执行动作
+    val clean = LocalUiStyle.current.isClean
+
+    // 点击与长按共用这一个：形变的「从哪儿展开」必须先交出去，再执行动作。
+    // 简洁模式设置二级页统一走左进右出，不触发容器形变。
     val handleClick: () -> Unit = {
-        if (morphKey != null && morphGhost != null) {
+        if (!clean && morphKey != null && morphGhost != null) {
             flight.takeOff(morphKey, morphGhost, rowRect, to = windowRect)
         }
         onClick?.invoke()
     }
 
-    val clean = LocalUiStyle.current.isClean
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { rowRect = it.boundsInWindow() }
+            .then(
+                if (!clean && morphKey != null) {
+                    Modifier.onGloballyPositioned { rowRect = it.boundsInWindow() }
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (onClick == null) {
                     Modifier
