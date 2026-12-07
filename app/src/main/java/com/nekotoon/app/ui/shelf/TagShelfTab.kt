@@ -66,7 +66,7 @@ import com.nekotoon.app.ui.common.GroupNameDialog
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
-import com.nekotoon.app.ui.common.SecondaryButton
+import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.theme.AppShapes
@@ -209,7 +209,7 @@ fun TagShelfTab(
                 title = "还没有收藏标签",
                 description = "在作品详情页收藏标签，或在这里手动添加一个。",
                 action = {
-                    SecondaryButton(onClick = { addingTagTo = drawers.last() }) {
+                    PrimaryButton(onClick = { addingTagTo = drawers.last() }) {
                         Text("手动添加")
                     }
                 },

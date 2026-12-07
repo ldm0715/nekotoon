@@ -43,8 +43,14 @@ object Sizes {
     /** 32dp：封面占位图标。 */
     val IconEmpty = 32.dp
 
-    /** 56dp：空态图形边长。 */
+    /** 56dp：空态图形边长（Material 档）。 */
     val EmptyArtwork = 56.dp
+
+    /** 72dp：Editorial 档空态/错误态圆形徽章直径。 */
+    val StateEmblem = 72.dp
+
+    /** 280dp：空态/错误态文案区宽度上限，避免长句通栏铺满显得松散。 */
+    val StateTextMaxWidth = 280.dp
 
     // ---------- 行高与触达 ----------
 

@@ -18,11 +18,13 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
@@ -30,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
 import com.nekotoon.app.ui.common.AlbumCard
+import com.nekotoon.app.ui.common.AppPullRefreshIndicator
 import com.nekotoon.app.ui.common.Emphasis
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
@@ -38,8 +41,8 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.PillButton
+import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.PullableState
-import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -93,9 +96,20 @@ fun RecommendPane(
         }.distinctUntilChanged().collect(listTop.onAtTop)
     }
 
+    val refreshState = rememberPullToRefreshState()
+    val topOverlap = LocalTopBarOverlap.current
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
+        state = refreshState,
+        indicator = {
+            AppPullRefreshIndicator(
+                state = refreshState,
+                isRefreshing = state.refreshing,
+                topOffset = topOverlap,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
         modifier = modifier.fillMaxSize(),
     ) {
         when {
@@ -103,7 +117,7 @@ fun RecommendPane(
                 ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.fillMaxWidth())
             }
 
-            state.sections.isEmpty() && !state.loadedOnce -> PullableState(listModifier) {
+            state.sections.isEmpty() && (state.loading || !state.loadedOnce) -> PullableState(listModifier) {
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
@@ -113,7 +127,7 @@ fun RecommendPane(
                     title = "首页没有内容",
                     description = "下拉可以刷新。",
                     modifier = Modifier.fillMaxWidth(),
-                    action = { SecondaryButton(onClick = viewModel::refresh) { Text("刷新") } },
+                    action = { PrimaryButton(onClick = viewModel::refresh) { Text("刷新") } },
                 )
             }
 

@@ -5,11 +5,13 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.nekotoon.app.data.api.dto.AlbumBrief
@@ -228,9 +230,18 @@ fun AlbumListPane(
         listState.requestScrollToItem(0)
     }
 
+    val refreshState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = page.refreshing,
         onRefresh = onRefresh,
+        state = refreshState,
+        indicator = {
+            AppPullRefreshIndicator(
+                state = refreshState,
+                isRefreshing = page.refreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
         modifier = modifier.fillMaxWidth(),
     ) {
         when {
@@ -238,7 +249,7 @@ fun AlbumListPane(
                 ErrorBox(page.error, onRetry = onRetry, modifier = Modifier.fillMaxWidth())
             }
 
-            page.albums.isEmpty() && !page.loadedOnce -> PullableState(listModifier) {
+            page.albums.isEmpty() && (page.loading || !page.loadedOnce) -> PullableState(listModifier) {
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
