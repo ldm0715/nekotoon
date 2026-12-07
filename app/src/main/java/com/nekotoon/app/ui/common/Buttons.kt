@@ -132,12 +132,11 @@ internal fun lightButtonBorder(): BorderStroke = ButtonDefaults
     .copy(brush = SolidColor(MaterialTheme.colorScheme.outlineVariant))
 
 /**
- * **列表行尾**的动作按钮：胶囊、[Sizes.ButtonRow](32dp) 高、标签 `labelMedium`。
- * 三处列表行共用（浏览列表 / 缓存页 / 下载页），形状与字号的理由见 `ui-design.md` 第四节。
+ * 下载列表行尾的动作按钮：胶囊、[Sizes.ButtonRow](32dp) 高、标签 `labelMedium`。
+ * 供下载队列与合集下载详情共用（开始 / 暂停 / 阅读 / 删除）。
  *
- * @param primary 主色实心。**每行至多一颗**（缓存页「阅读」、下载页「开始」）。
- * @param icon 行内图标，只有缓存页 / 下载页传 —— 那里图标本身带状态（▶ 还是 ⏸）。
- *   浏览列表不传：「收藏 / 下载 / 分组」三个词已经把意思说完了。
+ * @param primary 主色实心（每行至多一颗）。
+ * @param icon 行内状态图标（开始 / 暂停 / 删除）。
  */
 @Composable
 fun RowActionButton(

@@ -120,20 +120,26 @@ fun AlbumListPane(
      * 不用传。
      */
     resetKey: Any? = null,
-    /** 列表行元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
-    metaOf: (AlbumBrief) -> List<String>? = { null },
-    /**
-     * 列表行尾的两个动作，透传给 [AlbumList]。`null` = 该页不给这两个入口。
-     *
-     * ⚠️ 只有**列表视图**有按钮，网格视图没有 —— 网格卡片封面铺满、放不下。
-     * 这是有意的：同一个页面切视图后操作能力不同，但网格本来也不空。
-     */
+    /** 列表行结构化元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
+    metaOf: (AlbumBrief) -> AlbumRowMeta? = { null },
+    /** 长按菜单的动作，列表视图与网格视图共用。全为 null 时不挂长按。 */
     onAddDownload: ((AlbumBrief) -> Unit)? = null,
     onAddFavorite: ((AlbumBrief) -> Unit)? = null,
     onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val menuActions = remember(onAddDownload, onAddFavorite, onRemoveFavorite) {
+        if (onAddDownload == null && onAddFavorite == null && onRemoveFavorite == null) {
+            null
+        } else {
+            AlbumMenuActions(
+                onAddFavorite = onAddFavorite,
+                onRemoveFavorite = onRemoveFavorite,
+                onAddDownload = onAddDownload,
+            )
+        }
+    }
 
     /**
      * 首页表头要的信号。见 `ui/common/ListTopConnection.kt`。
@@ -249,9 +255,7 @@ fun AlbumListPane(
                 loadMoreKey = page.page,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
                 metaOf = metaOf,
-                onAddDownload = onAddDownload,
-                onAddFavorite = onAddFavorite,
-                onRemoveFavorite = onRemoveFavorite,
+                menuActions = menuActions,
                 entryBatch = page.entryBatch,
             )
 
@@ -265,6 +269,7 @@ fun AlbumListPane(
                 // 每加载完一页再评估一次「是不是还在底部」—— 见 AlbumGrid 的 loadMoreKey
                 loadMoreKey = page.page,
                 footer = { LoadMoreRow(page.loading, page.hasMore) },
+                menuActions = menuActions,
                 entryBatch = page.entryBatch,
             )
         }

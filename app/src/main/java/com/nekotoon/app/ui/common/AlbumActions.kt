@@ -1,10 +1,7 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -13,6 +10,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
-import com.nekotoon.app.ui.theme.Spacing
 
 
 /**
@@ -124,45 +123,149 @@ fun FavoriteToggle(
 internal const val BIG_ALBUM_PAGES = 200
 
 /**
- * 列表行尾的一个动作按钮。
- *
- * ⚠️ [label] 要**跟着状态走**（「加入收藏」↔「取消收藏」、「加入下载」↔「已下载」），
- * 所以由调用方算好传进来，[RowActionBar] 自己不判断状态。
- *
- * ⚠️ **没有图标字段**：浏览列表这一处不放图标，理由见 [RowActionButton]。
+ * 作品列表行 / 网格卡片的长按菜单动作。
+ * 非空项才会渲染，全部为空时卡片不挂长按。
  */
-data class RowAction(
-    val label: String,
-    val onClick: () -> Unit = {},
-    /** 置灰。用于「已加入队列」「已下载」这类**只报状态、不给操作**的档。 */
-    val enabled: Boolean = true,
-)
+data class AlbumMenuActions(
+    val onOpenDetail: ((AlbumBrief) -> Unit)? = null,
+    val onManageGroups: ((AlbumBrief) -> Unit)? = null,
+    val onAddFavorite: ((AlbumBrief) -> Unit)? = null,
+    val onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+    val onAddDownload: ((AlbumBrief) -> Unit)? = null,
+) {
+    /** 当前作品在这套动作下是否至少有一项可展示的菜单项。 */
+    fun hasAnyFor(album: AlbumBrief, favorite: Boolean): Boolean =
+        onOpenDetail != null ||
+            onManageGroups != null ||
+            (favorite && onRemoveFavorite != null) ||
+            (!favorite && onAddFavorite != null) ||
+            (!album.is_series && onAddDownload != null)
+}
 
 /**
- * 列表行尾的动作按钮行：最多两项、各占一半列宽，都走 [RowActionButton] 的浅描边档。
+ * 作品列表行与网格卡片共用的长按操作菜单（含取消收藏与大体积下载确认框）。
  *
- * 平分列宽靠 `weight(1f)` —— 不设权重时两颗按钮会缩成一小团挤在左边，右边空掉一大片。
- * 描边而不是实心：一屏十几行各挂两颗实心药丸，会把强调色摊薄（理由见 `ui-design.md` 第四节）。
- *
- * ⚠️ **多选态下一律不渲染** —— 那时「点行 = 勾选」，整屏只该有一套操作。
- * 判断由调用方做（[AlbumRow] 收到 `selected != null` 就不传 actions）。
+ * @param onBeforeOpenDetail 打开详情前触发，供调用方提交封面形变起飞矩形。
  */
 @Composable
-internal fun RowActionBar(actions: List<RowAction>, modifier: Modifier = Modifier) {
-    if (actions.isEmpty()) return
+internal fun AlbumContextMenu(
+    album: AlbumBrief,
+    expanded: Boolean,
+    actions: AlbumMenuActions,
+    onDismiss: () -> Unit,
+    onBeforeOpenDetail: () -> Unit = {},
+) {
+    val ids = LocalLibraryIds.current
+    val notify = LocalNotifier.current
+    val favorite = album.id in ids.favorites
+    val cached = album.id in ids.cached
+    val queued = album.id in ids.queued
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        actions.forEach { action ->
-            RowActionButton(
-                text = action.label,
-                onClick = action.onClick,
-                enabled = action.enabled,
-                modifier = Modifier.weight(1f),
+    var confirmRemoveFavorite by remember { mutableStateOf(false) }
+    var confirmBigDownload by remember { mutableStateOf(false) }
+
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        actions.onOpenDetail?.let { openDetail ->
+            DropdownMenuItem(
+                text = { Text("查看详情") },
+                onClick = {
+                    onDismiss()
+                    onBeforeOpenDetail()
+                    openDetail(album)
+                },
             )
         }
+
+        actions.onManageGroups?.let { manageGroups ->
+            DropdownMenuItem(
+                text = { Text("分组管理") },
+                onClick = {
+                    onDismiss()
+                    manageGroups(album)
+                },
+            )
+        }
+
+        // 未收藏时「收藏」放常规位置；已收藏时「取消收藏」放末尾（破坏性动作远离顶部）
+        if (!favorite) {
+            actions.onAddFavorite?.let { addFavorite ->
+                DropdownMenuItem(
+                    text = { Text("收藏") },
+                    onClick = {
+                        onDismiss()
+                        addFavorite(album)
+                        notify("已收藏")
+                    },
+                )
+            }
+        }
+
+        // 合集不能整本入队（按话在详情页目录挑选）
+        if (!album.is_series) {
+            actions.onAddDownload?.let { addDownload ->
+                when {
+                    cached -> DropdownMenuItem(
+                        text = { Text("已下载") },
+                        enabled = false,
+                        onClick = {},
+                    )
+
+                    queued -> DropdownMenuItem(
+                        text = { Text("已加入队列") },
+                        enabled = false,
+                        onClick = {},
+                    )
+
+                    else -> DropdownMenuItem(
+                        text = { Text("加入下载") },
+                        onClick = {
+                            onDismiss()
+                            if (album.pages > BIG_ALBUM_PAGES) {
+                                confirmBigDownload = true
+                            } else {
+                                addDownload(album)
+                                notify("已加入下载队列")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        if (favorite) {
+            actions.onRemoveFavorite?.let {
+                DropdownMenuItem(
+                    text = { Text("取消收藏") },
+                    onClick = {
+                        onDismiss()
+                        confirmRemoveFavorite = true
+                    },
+                )
+            }
+        }
+    }
+
+    if (confirmRemoveFavorite) {
+        RemoveFavoriteDialog(
+            onDismiss = { confirmRemoveFavorite = false },
+            onConfirm = {
+                confirmRemoveFavorite = false
+                actions.onRemoveFavorite?.invoke(album)
+                notify("已取消收藏")
+            },
+        )
+    }
+
+    if (confirmBigDownload) {
+        ConfirmAddDownload(
+            pageCount = album.pages,
+            onConfirm = {
+                confirmBigDownload = false
+                actions.onAddDownload?.invoke(album)
+                notify("已加入下载队列")
+            },
+            onDismiss = { confirmBigDownload = false },
+        )
     }
 }
 

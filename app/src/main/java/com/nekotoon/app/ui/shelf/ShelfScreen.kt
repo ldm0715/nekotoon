@@ -47,13 +47,20 @@ import com.nekotoon.app.data.repo.groupLabelOf
 import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toBrief
 import com.nekotoon.app.ui.common.AlbumGrid
+import com.nekotoon.app.ui.common.AlbumMenuActions
+import com.nekotoon.app.ui.common.AlbumRowMeta
 import com.nekotoon.app.ui.common.AppTabRow
 import com.nekotoon.app.ui.common.AlbumList
 import com.nekotoon.app.ui.common.EmptyBox
+import com.nekotoon.app.ui.common.RowMetric
+import com.nekotoon.app.ui.common.RowMetricIcon
+import com.nekotoon.app.ui.common.RowTag
+import com.nekotoon.app.ui.common.RowTagIcon
 import com.nekotoon.app.ui.common.expandKeys
 import com.nekotoon.app.ui.common.groupBySeries
 import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.seriesReadProgress
+import com.nekotoon.app.ui.common.seriesStatusLabel
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.ListToolbar
@@ -598,22 +605,20 @@ fun ShelfScreen(
                                 )
                             }
                         },
-                        // ⚠️ 点按 = **接着读**，长按 = 看详情 —— 和「浏览记录」那一列完全一致。
-                        // 2026-09-20 之前这里是「点按进详情」，两列行为不同；
-                        // 统一之后「书架里的卡片」在用户眼里就只有一套操作。
                         onClick = { id -> if (selecting) toggleSelect(id) else openShelfItem(id) },
                         selectedOf = { brief ->
                             if (selecting) brief.id in effectiveSelected else null
                         },
-                        // 分组归属不再走长按（那一列现在是「看详情」），改由行内的「分组管理」按钮。
-                        onAlbumLongClick = { onOpenDetail(it.id) },
-                        onAddDownload = viewModel::addToQueue,
-                        onManageGroups = { groupTarget = it },
-                        // 「收藏」列每本都是收藏过的，♥ 角标在这里是噪声
+                        menuActions = AlbumMenuActions(
+                            onOpenDetail = { onOpenDetail(it.id) },
+                            onManageGroups = { groupTarget = it },
+                            onRemoveFavorite = viewModel::removeFavorite,
+                            onAddDownload = viewModel::addToQueue,
+                        ),
                         showFavoriteBadge = false,
-                        // 收藏列显示「什么时候收进来的」
-                        timeMetaOf = { row -> row.addedAt?.let { "收藏：${formatDate(it)}" } },
-                        // 收藏列独有的：卡片左下角标出这本在哪个分组（列表视图只给图标）
+                        // 收藏列显示收藏日期
+                        dateOf = { row -> row.addedAt?.let(::formatDate) },
+                        // 收藏列独有的：网格在封面左下角标出分组，列表在右栏中段胶囊显示分组
                         groupOf = groupNameOf,
                         // 换筛选 = 换条件，两个滚动 state 必须重建（见 ShelfTab 里的说明）
                         scrollKey = filter,
@@ -651,17 +656,14 @@ fun ShelfScreen(
                         selectedOf = { brief ->
                             if (selecting) brief.id in effectiveSelected else null
                         },
-                        // 点按 = 接着读（这一页的主语义），长按 = 去看作品详情
-                        onAlbumLongClick = { onOpenDetail(it.id) },
-                        onAddDownload = viewModel::addToQueue,
-                        onAddFavorite = viewModel::addFavorite,
-                        onRemoveFavorite = viewModel::removeFavorite,
-                        // 浏览记录列显示「最后一次看是什么时候」。
-                        // ⚠️ 取的是 `lastSeenAt` 而不是 `viewedAt` —— 后者只是「进详情页那一刻」，
-                        // 和这一列的排序表达式（`COALESCE(updatedAt, viewedAt)`）对不上，
-                        // 会出现「排第 1 的写着三天前、排第 2 的写着刚刚」。
-                        // 时间分档筛的也是同一个字段，和 [timeMetaOf] 同源。
-                        timeMetaOf = { row -> row.lastSeenAt?.let { "浏览：${formatDate(it)}" } },
+                        menuActions = AlbumMenuActions(
+                            onOpenDetail = { onOpenDetail(it.id) },
+                            onAddFavorite = viewModel::addFavorite,
+                            onRemoveFavorite = viewModel::removeFavorite,
+                            onAddDownload = viewModel::addToQueue,
+                        ),
+                        // 浏览记录列显示最后一次查看日期（与排序字段 lastSeenAt 同源）
+                        dateOf = { row -> row.lastSeenAt?.let(::formatDate) },
                         // 换时间档 = 换条件，和收藏列换分组同理：两个滚动 state 必须重建
                         scrollKey = historyTime,
                     )
@@ -1024,69 +1026,17 @@ private fun ShelfTab(
     /** 一条都没有时给谁看。三列的空态图形和文案都不一样，整块由调用方给。 */
     empty: @Composable () -> Unit,
     onClick: (Long) -> Unit,
-    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
-    /**
-     * 变这个值表示「换了筛选条件」，两个滚动 state 会跟着重建。
-     *
-     * ⚠️ 不重建的话，从「全部」（可能几百条）切到某个只有 3 条的分组时，
-     * `firstVisibleItemIndex` 还是旧分组的 —— 新列表一进去就被顶到中段甚至直接触发加载更多。
-     * 同一件事在 `AlbumListPane` 里也是显式回顶处理的。传 `null`（浏览记录）则不重建，
-     * 换视图模式时的位置保持不受影响。
-     */
+    /** 长按菜单动作，列表视图与网格视图共用。 */
+    menuActions: AlbumMenuActions? = null,
     scrollKey: Any? = null,
-    /**
-     * 是否显示封面右上角那个 ♥ 角标。
-     *
-     * 「收藏」tab 传 `false` —— 那一列每一本都是收藏过的，再给每张封面挂一个 ♥
-     * 是纯噪声，而且会盖住 100dp 缩略图的右上角。⬇ 角标不受这个开关影响：
-     * 「这本下没下过」在收藏列里仍然是有信息量的。
-     */
     showFavoriteBadge: Boolean = true,
-    /**
-     * 行尾那个时间项取哪一个字段，**返回整句带标签的文案**（如 `收藏：2026-09-17`）。
-     *
-     * **两个 tab 取的不是同一个时间**，所以由调用方给：
-     * - 「收藏」→ `addedAt`（什么时候收进来的）
-     * - 「浏览记录」→ `lastSeenAt`（最后一次看是什么时候）
-     *
-     * 标签不能省：元信息行已经没有图标了，一个光秃秃的日期分不出是哪一个时间。
-     * 返回 `null` 表示这一行没有时间可显示（比如收藏时间是空的），整项不出现。
-     */
-    timeMetaOf: (ShelfRow) -> String? = { null },
-    /**
-     * 这一本归属的**收藏分组名**。默认 null → 不画。
-     *
-     * 只有「收藏」tab 会传 —— 分组信息挂在收藏上，另外两列根本没有。
-     * 网格卡片显示**文字**，列表行只显示**图标**（缩略图放不下名字），
-     * 这个差别在 `AlbumCover` 里收口。
-     *
-     * 取值由调用方决定，见 `groupNameOf`（多个分组时是「名字 | +N」，筛到某个分组时整块不显示）。
-     */
+    /** 行右下角显示的日期字符串（如 2026-09-17）。 */
+    dateOf: (ShelfRow) -> String? = { null },
+    /** 这一本归属的收藏分组名（仅「收藏」列「全部」视图有值）。 */
     groupOf: (AlbumBrief) -> String? = { null },
-    /** 多选态。**`null` = 不在多选态**；见 `AlbumRow` 的同名参数。 */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
-    /** 透传给 `AlbumList` 的行内动作，见 `AlbumRow`。网格视图下没有按钮。 */
-    onAddDownload: ((AlbumBrief) -> Unit)? = null,
-    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
-    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
-    onManageGroups: ((AlbumBrief) -> Unit)? = null,
 ) {
-    // ⚠️ **这两个 state 必须在任何提前返回之前**。
-    //
-    // Compose 的位置记忆靠「同一个函数里所有 `remember*` 每次都以相同顺序执行」。
-    // 下面的 `if (rows.isEmpty()) { …; return }` 一旦生效，这两个槽位就整段消失，
-    // 恢复出来的滚动位置被直接丢掉 —— 表现就是「切回来永远回到顶部」。
-    // 书架在数据到达之前 `rows` 恰好是空列表（`ShelfViewModel` 用的是
-    // `WhileSubscribed(5_000)` + `initialValue = emptyList()`），所以这条路径必然走到。
-    //
-    // 两个滚动 state 挂在**这一层**：换 viewMode 会把下面分支的整棵子树销毁重建，
-    // state 若留在组件内部就一起没了，翻到后面再切一下会被丢回第一条。
-    //
-    // ⚠️ 和 `AlbumListPane` 同一套做法，同一套局限：**只是 index 近似对齐**，
-    // 网格一行 ≈ 列表三条，行高差三倍，做不到像素级一致。取舍的理由见那边。
-    //
-    // `rememberSaveable(inputs)` 的语义恰好就是这里要的「换 `scrollKey` = 换分组 = 重建」：
-    // inputs 变了就不恢复旧值，和原来 `remember(scrollKey)` 一模一样。
+    // 两个 state 必须在任何提前返回之前，换 viewMode 时用来近似保持位置。
     val gridState = rememberSaveable(scrollKey, saver = LazyGridState.Saver) { LazyGridState() }
     val listState = rememberSaveable(scrollKey, saver = LazyListState.Saver) { LazyListState() }
     LaunchedEffect(viewMode) {
@@ -1101,32 +1051,8 @@ private fun ShelfTab(
         return
     }
 
-    // 「读到 12 / 67」。
-    //
-    // **没读过的那种给「67 页」**：读过的行下面有一条进度条、上面有「读到 12/67」，
-    // 总页数已经在里面了；没读过的什么都没有，只有一行时间 —— 那时候告诉用户
-    // 「这本有多少页」才是他唯一想知道的事。
     val rowByAid = remember(rows) { rows.associateBy { it.album.aid } }
-    val progressTextOf: (AlbumBrief) -> String? = { brief ->
-        rowByAid[brief.id]?.takeIf { it.album.isSeries }?.let { row ->
-            row.seriesChapterIdx?.takeIf { it > 0 }?.let { "读到第 $it 话" }
-                ?: pagesLabel(row.album.pages, true)
-        } ?: rowByAid[brief.id]?.takeUnless { it.album.isSeries }?.let { row ->
-            val total = row.pageCount ?: row.album.pages
-            if (row.hasProgress) {
-                "读到 ${(row.pageIndex ?: 0) + 1} / $total"
-            } else {
-                total.takeIf { it > 0 }?.let { "$it 页" }
-            }
-        }
-    }
 
-    // 进度条。下完的下载行有进度条，这里光一行小字是同一件事的两种表现。
-    // `hasProgress` 为假（还停在第 1 页 / 话序为 0）的行**不画** —— 一条几乎没动过的
-    // 进度条只会让每一行都多出一道横线。
-    //
-    // 合集表示**整部**（本话页数折进话序），不是本话百分比：网格卡只有这一条进度条，
-    // 旁边没有文字，它必须自己说得清「整部读到哪」。见 `seriesReadProgress`。
     val progressBarOf: (AlbumBrief) -> Float? = { brief ->
         rowByAid[brief.id]
             ?.takeIf { it.hasProgress }
@@ -1145,19 +1071,16 @@ private fun ShelfTab(
             }
     }
 
-    // 时间那一项由调用方给：收藏列是「收藏时间」，浏览记录列是「最后一次看的时间」。
-    // 两个 tab 共用这一个 `ShelfTab`，但这两个时间不是一个字段 —— 见 [ShelfRow]。
-    val timeOf: (AlbumBrief) -> String? = { brief ->
-        rowByAid[brief.id]?.let { timeMetaOf(it) }
-    }
+    val albums = remember(rows) { rows.map { it.album.toBrief() } }
 
-    val albums = rows.map { it.album.toBrief() }
-
-    // 元信息：**只有列表视图用**。网格卡的文字区放不下「读到 12/67 · 收藏：2026-09-17」
-    // 这一串（卡片只有 165dp 宽），那里只保留标题 + 一条进度条。
-    val metaOf: (AlbumBrief) -> List<String>? = { brief ->
-        (listOfNotNull(progressTextOf(brief)) + listOfNotNull(timeOf(brief)))
-            .takeIf { it.isNotEmpty() }
+    val metaOf: (AlbumBrief) -> AlbumRowMeta? = { brief ->
+        rowByAid[brief.id]?.let { row ->
+            shelfRowMeta(
+                row = row,
+                groupLabel = groupOf(brief),
+                date = dateOf(row),
+            )
+        }
     }
 
     if (viewMode == AlbumViewMode.LIST) {
@@ -1170,14 +1093,7 @@ private fun ShelfTab(
             progressOf = progressBarOf,
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
-            onAlbumLongClick = onAlbumLongClick,
-            onAddDownload = onAddDownload,
-            onAddFavorite = onAddFavorite,
-            onRemoveFavorite = onRemoveFavorite,
-            onManageGroups = onManageGroups,
-            // ⚠️ 书架**点击是进阅读器**（`onClick` 那一路），阅读器里没有封面接着 ——
-            // 缩略图起飞的话那条腿等不到落点，会停在原地卡在形变栈里，封面还会浮在
-            // 阅读器上面。所以点击不飞；长按（进详情页）照旧飞。
+            menuActions = menuActions,
             clickMorph = false,
         )
     } else {
@@ -1190,11 +1106,55 @@ private fun ShelfTab(
             groupOf = groupOf,
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
-            onAlbumLongClick = onAlbumLongClick,
-            // 同上：书架点击进阅读器，不飞
+            menuActions = menuActions,
             clickMorph = false,
         )
     }
+}
+
+/**
+ * 书架列表行的结构化元信息：
+ * - 中段胶囊：类别、所属分组（收藏列全部视图）、合集连载状态
+ * - 左下指标：阅读进度（或总页数/话数）
+ * - 右下日期：收藏日期或最近浏览日期
+ */
+internal fun shelfRowMeta(
+    row: ShelfRow,
+    groupLabel: String?,
+    date: String?,
+): AlbumRowMeta {
+    val tags = listOfNotNull(
+        RowTag(row.album.category.ifBlank { "未分类" }),
+        groupLabel?.takeIf { it.isNotBlank() }?.let { RowTag(it, RowTagIcon.FOLDER) },
+        seriesStatusLabel(row.album.seriesStatus).takeIf { row.album.isSeries }?.let { RowTag(it) },
+    )
+
+    val primaryMetric = if (row.album.isSeries) {
+        val idx = row.seriesChapterIdx?.takeIf { it > 0 }
+        when {
+            idx != null && row.album.pages > 0 ->
+                RowMetric(RowMetricIcon.PROGRESS, "第 $idx/${row.album.pages} 话")
+
+            idx != null ->
+                RowMetric(RowMetricIcon.PROGRESS, "第 $idx 话")
+
+            else ->
+                pagesLabel(row.album.pages, true)?.let { RowMetric(RowMetricIcon.SERIES, it) }
+        }
+    } else {
+        val total = row.pageCount ?: row.album.pages
+        if (row.hasProgress) {
+            RowMetric(RowMetricIcon.PROGRESS, "${(row.pageIndex ?: 0) + 1}/$total")
+        } else {
+            total.takeIf { it > 0 }?.let { RowMetric(RowMetricIcon.PAGES, "${it}P") }
+        }
+    }
+
+    return AlbumRowMeta(
+        tags = tags,
+        metrics = listOfNotNull(primaryMetric),
+        date = date?.takeIf { it.isNotBlank() },
+    )
 }
 
 /**

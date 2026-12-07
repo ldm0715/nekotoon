@@ -90,165 +90,143 @@ fun AlbumCard(
     progress: Float? = null,
     /** 已收藏 / 已缓存角标是否显示收藏那一个。见 [AlbumGrid] 的同名参数。 */
     showFavoriteBadge: Boolean = true,
-    /**
-     * 多选态。**`null` = 不在多选态**；否则封面左上角出现一个选中标记
-     * （标记本身画在 `AlbumCover` 里，见那边的说明）。
-     */
+    /** 多选态。`null` = 不在多选态；否则封面左下角出现选中标记。 */
     selected: Boolean? = null,
+    /** 自定义长按回调（如缓存页自管菜单）。与 [menuActions] 二选一，前者优先。 */
     onLongClick: (() -> Unit)? = null,
-    /**
-     * 点击时封面**要不要飞**。默认 `true`（点了进详情页，封面飞到那张上）。
-     *
-     * ⚠️ **书架的点击是进阅读器**，那边没有封面接着 —— 起飞的那条腿等不到落点，
-     * 会停在原地卡在形变栈里，而且封面会浮在阅读器上面。那几处传 `false`。
-     */
+    /** 长按操作菜单动作；多选态下自动禁用。 */
+    menuActions: AlbumMenuActions? = null,
+    /** 点击时封面要不要飞（书架点击进阅读器传 false）。 */
     clickMorph: Boolean = true,
-    /**
-     * 长按时封面**要不要飞**。默认 `true`（长按语义固定是「进详情页」）。
-     *
-     * ⚠️ 缓存页网格的长按是**操作菜单**，不是导航 —— 那里传 `false`，否则封面会起飞
-     * 却永远等不到落点，停在新页面上迟迟不消失。
-     */
+    /** 直接走 [onLongClick] 时封面要不要飞。 */
     longClickMorph: Boolean = true,
-    /**
-     * 封面在窗口里的矩形，每次定位后回调。
-     *
-     * 给「点击不飞、但菜单里某一项要飞」的调用方用（缓存网格的「查看详情」）。
-     */
+    /** 封面在窗口里的矩形，每次定位后回调。 */
     onCoverRect: (Rect) -> Unit = {},
-    /**
-     * 封面**右上角**胶囊的文字：作品类别。默认取 `album.category`（空串 → 「未分类」）。
-     *
-     * 传 `null` = **整块不出现**。缓存页的数据源（`DownloadEntity`）**根本没有类别这一列**，
-     * 给它显示「未分类」是在陈述一个我们并不掌握的字段。
-     */
+    /** 封面右上角胶囊：作品类别；传 null 整块不出现。 */
     category: String? = album.category.ifBlank { "未分类" },
-    /**
-     * 封面**左下角**胶囊的文字：**收藏分组名**。`null` = 不画。
-     *
-     * 只有书架「收藏」列能填 —— 分组信息挂在收藏上，别的列表没有。
-     * 列表视图里这个胶囊退化成只显示一个图标（缩略图放不下文字），见 `AlbumRow.hasGroup`。
-     */
+    /** 封面左下角胶囊：收藏分组名；null 不画。 */
     groupLabel: String? = null,
-    /**
-     * 是否显示封面右上角那个 ⬇✓ 角标。默认 `true`。
-     *
-     * 书架「已缓存」的网格传 `false` —— 那一列每一本都下完了，
-     * 给每张封面挂一个 ⬇✓ 是纯噪声（同 [showFavoriteBadge] 的理由）。
-     */
+    /** 是否显示封面右下角下载角标。 */
     showDownloadBadge: Boolean = true,
-    /** 封面左上角胶囊的文字。默认是页数 / 话数；缓存页的合集卡传「已缓存 3/5 话」。 */
+    /** 封面左上角胶囊：默认页数/话数。 */
     topStart: String? = pagesLabel(album.pages, album.is_series),
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
+    val favorite = album.id in ids.favorites
+    val useMenu = onLongClick == null && selected == null && menuActions?.hasAnyFor(album, favorite) == true
 
-    // 封面形变用：这一格在屏幕上的位置，点击那一刻交给 `MorphFlight`
     var coverRect by remember { mutableStateOf<Rect?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     val flight = LocalMorphFlight.current
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .combinedClickable(
-                onClick = {
-                    // 先交出「封面从哪儿起飞」**再**导航（顺序不能反，见 `takeCoverOff`）
-                    if (clickMorph) {
-                        flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
-                    }
-                    onClick()
-                },
-                onLongClickLabel = onLongClick?.let { LONG_CLICK_LABEL },
-                // ⚠️ **长按也要接形变。** `onAlbumLongClick` 的语义就是「进详情页」
-                // （见 `AlbumGrid` 的同名参数：只有书架「收藏 / 历史」列用，
-                // 其余调用点不传即无长按），所以这条路上封面也该飞
-                // —— 早先只接了 `onClick`，书架长按进详情时封面不飞。
-                onLongClick = onLongClick?.let { cb ->
-                    {
-                        if (longClickMorph) {
+    LaunchedEffect(selected) { if (selected != null) menuOpen = false }
+
+    val resolvedLongClick: (() -> Unit)? = when {
+        onLongClick != null -> {
+            {
+                if (longClickMorph) {
+                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                }
+                onLongClick()
+            }
+        }
+
+        useMenu -> ({ menuOpen = true })
+
+        else -> null
+    }
+
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .combinedClickable(
+                    onClick = {
+                        if (clickMorph) {
                             flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
                         }
-                        cb()
-                    }
-                },
-            ),
-        shape = shape,
-        // 多选态下选中项换个底（同 `DownloadRow` / `AlbumRow`）。
-        // 以前封面铺满整张卡，这个颜色只从四角漏出来；标题移到卡片底面之后才是第一次真正可见。
-        color = if (selected == true) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(Sizes.CoverAspect)
-                    .onGloballyPositioned {
-                        val rect = it.boundsInWindow()
-                        coverRect = rect
-                        onCoverRect(rect)
+                        onClick()
                     },
-            ) {
-                AlbumCover(
-                    coverUrl = coverUrl(album.cover, imgDomains),
-                    albumId = album.id,
-                    favorite = showFavoriteBadge && album.id in ids.favorites,
-                    cached = showDownloadBadge && album.id in ids.cached,
-                    queued = showDownloadBadge && album.id in ids.queued,
-                    selected = selected,
-                    // 页码左上、类别右上、分组名左下、状态角标右下 —— 照官方卡片的版面。
-                    topStart = topStart,
-                    topStartIcon = seriesIconOf(album.is_series),
-                    topEnd = category,
-                    bottomStartText = groupLabel,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 左右 8dp 与封面胶囊的 `padding(Spacing.sm)` 同值 —— 标题左缘和胶囊左缘
-                    // 对齐。用 `md` 会错开 4dp，看着像没对齐。
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text(
-                    // 标题在这里脱敏 —— `WorkSafeGuardTest` 要求「渲染 xxx.title 的文件
-                    // 必须调 maskedTitle」。
-                    text = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                    // 与列表行的标题同档（`bodyMedium` SemiBold）：同一个 App 里
-                    // 「作品标题」不该因为页面不同而大一号小一号。
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    // 固定两行，卡片才能等高 —— 见函数的 KDoc。
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // 进度槽无条件占位，所以「有没有进度」不影响卡片高度。
+                    onLongClickLabel = resolvedLongClick?.let { LONG_CLICK_LABEL },
+                    onLongClick = resolvedLongClick,
+                ),
+            shape = shape,
+            color = if (selected == true) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(Sizes.ProgressSlot),
+                        .aspectRatio(Sizes.CoverAspect)
+                        .onGloballyPositioned {
+                            val rect = it.boundsInWindow()
+                            coverRect = rect
+                            onCoverRect(rect)
+                        },
                 ) {
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                            // 中性色。默认的 primary 一屏几十条会把强调色摊薄。
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            // ⚠️ 默认轨道色是 `surfaceVariant`，而本主题把它**映射成了卡片色**
-                            // （浅色下就是白），轨道在卡面上等于隐形。换成 `outlineVariant`。
-                            trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        )
+                    AlbumCover(
+                        coverUrl = coverUrl(album.cover, imgDomains),
+                        albumId = album.id,
+                        favorite = showFavoriteBadge && favorite,
+                        cached = showDownloadBadge && album.id in ids.cached,
+                        queued = showDownloadBadge && album.id in ids.queued,
+                        selected = selected,
+                        topStart = topStart,
+                        topStartIcon = seriesIconOf(album.is_series),
+                        topEnd = category,
+                        bottomStartText = groupLabel,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Text(
+                        text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(Sizes.ProgressSlot),
+                    ) {
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        if (menuActions != null && onLongClick == null) {
+            AlbumContextMenu(
+                album = album,
+                expanded = menuOpen,
+                actions = menuActions,
+                onDismiss = { menuOpen = false },
+                onBeforeOpenDetail = {
+                    flight.takeCoverOff(coverRect, coverUrl(album.cover, imgDomains), album.id)
+                },
+            )
         }
     }
 }
@@ -304,14 +282,8 @@ fun AlbumGrid(
     showFavoriteBadge: Boolean = true,
     /** 多选态。**`null` = 不在多选态**；否则每张卡片封面左上角出现一个勾选框。 */
     selectedOf: (AlbumBrief) -> Boolean? = { null },
-    /**
-     * 长按卡片。**语义是「进详情页」** —— 只有书架「收藏 / 历史」列用，
-     * 其余调用点不传即无长按。
-     *
-     * ⚠️ 正因为语义单一，长按也会走封面形变（见 `AlbumCard` 那处）。
-     * 以后要加「长按进多选」这类**不导航**的长按，得先把形变摘出去。
-     */
-    onAlbumLongClick: ((AlbumBrief) -> Unit)? = null,
+    /** 长按卡片弹出的操作菜单动作。null 时不挂长按；多选态下自动禁用。 */
+    menuActions: AlbumMenuActions? = null,
     /**
      * 入场批次。值一变就是「整批换新」，这一批按行错峰浮入一次 ——
      * 见 [AlbumsPageState.entryBatch]。
@@ -384,9 +356,7 @@ fun AlbumGrid(
                 groupLabel = groupOf(album),
                 showFavoriteBadge = showFavoriteBadge,
                 selected = selectedOf(album),
-                // ⚠️ 显式绑 `cb`。写成 `onAlbumLongClick?.let { { it(album) } }` 会让
-                // 内层 `it` 覆盖外层的，编译通过但调的是别的对象。
-                onLongClick = onAlbumLongClick?.let { cb -> { cb(album) } },
+                menuActions = menuActions,
                 clickMorph = clickMorph,
                 // 条件性地**加修饰符**，不是条件性地生效 —— 不播的时候整层都不挂。
                 // 追加的那几项拿到行号 0（不错峰，一起浮入）。
