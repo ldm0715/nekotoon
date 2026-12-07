@@ -597,65 +597,71 @@ private fun DetailContent(
                 shape = AppShapes.Card,
                 color = MaterialTheme.colorScheme.cardContainer,
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(Spacing.lg),
-                    // ⚠️ **垂直居中，不是默认的 Top。** 封面固定 168dp 高，右栏内容
-                    // （标题最多 78dp + 元信息 70dp）通常矮得多 —— 顶端对齐的话，
-                    // 右栏下面会空出一大截，看上去「东西全挤在上面」。
-                    // 居中之后两边各自留白，封面也不再孤零零地往下伸一截。
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
-                    AlbumCover(
-                        coverUrl = coverUrl(detail.cover, imgDomains),
-                        albumId = detail.id,
-                        modifier = Modifier
-                            .width(Sizes.CoverDetail)
-                            .aspectRatio(Sizes.CoverAspect)
-                            .clip(AppShapes.Cover)
-                            // 形变用：报上落点。只在本次飞行还没记到时写一次（`arrive` 里有守卫），
-                            // 否则页面一滚动落点就跟着变，飞行中的封面会追着手指跑。
-                            .onGloballyPositioned { coords ->
-                                flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
-                            },
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    Row(
+                        // ⚠️ **垂直居中，不是默认的 Top。** 封面固定 168dp 高，右栏内容
+                        // （标题最多 78dp + 元信息 70dp）通常矮得多 —— 顶端对齐的话，
+                        // 右栏下面会空出一大截，看上去「东西全挤在上面」。
+                        // 居中之后两边各自留白，封面也不再孤零零地往下伸一截。
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
-                        Text(
-                            // 标题是这一页唯一的第一优先级元素
-                            text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.titleLongPress(onTitleLongPress),
+                        AlbumCover(
+                            coverUrl = coverUrl(detail.cover, imgDomains),
+                            albumId = detail.id,
+                            modifier = Modifier
+                                .width(Sizes.CoverDetail)
+                                .aspectRatio(Sizes.CoverAspect)
+                                .clip(AppShapes.Cover)
+                                // 形变用：报上落点。只在本次飞行还没记到时写一次（`arrive` 里有守卫），
+                                // 否则页面一滚动落点就跟着变，飞行中的封面会追着手指跑。
+                                .onGloballyPositioned { coords ->
+                                    flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
+                                },
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            Text(
+                                // 标题是这一页唯一的第一优先级元素
+                                text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.titleLongPress(onTitleLongPress),
+                            )
 
-                        // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
-                        // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
-                        //
-                        // 紧跟在标题下面（而不是甩到封面行下方占满整宽）：四个标签等宽（都是
-                        // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」。
-                        // 元信息本身不加图标（`ui-design.md` §三「无图标」）；唯一的例外是
-                        // 上传者行尾那枚尖括号 —— 它标的是「点了会去别处」，不是字段图标。
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            detailMeta(detail, onUploaderClick).forEach { item ->
-                                MetaRow(
-                                    label = item.label,
-                                    value = item.value,
-                                    onClick = item.onClick,
-                                )
+                            // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
+                            // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
+                            //
+                            // 紧跟在标题下面（而不是甩到封面行下方占满整宽）：四个标签等宽（都是
+                            // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」。
+                            // 元信息本身不加图标（`ui-design.md` §三「无图标」）；唯一的例外是
+                            // 上传者行尾那枚尖括号 —— 它标的是「点了会去别处」，不是字段图标。
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                detailMeta(detail, onUploaderClick).forEach { item ->
+                                    MetaRow(
+                                        label = item.label,
+                                        value = item.value,
+                                        onClick = item.onClick,
+                                    )
+                                }
                             }
                         }
-                        if (detail.has_mtr || detail.has_mcolor) {
-                            AiInlineBadges(
-                                hasMtr = detail.has_mtr,
-                                hasMcolor = detail.has_mcolor,
-                                mcolorStyle = detail.mcolor_style,
-                                showStyle = true,
-                            )
-                        }
+                    }
+
+                    // AI 标签通栏放在封面行下方，避免在窄右栏里折成两行把封面显得偏小。
+                    if (detail.has_mtr || detail.has_mcolor) {
+                        AiInlineBadges(
+                            hasMtr = detail.has_mtr,
+                            hasMcolor = detail.has_mcolor,
+                            mcolorStyle = detail.mcolor_style,
+                            showStyle = true,
+                        )
                     }
                 }
             }
