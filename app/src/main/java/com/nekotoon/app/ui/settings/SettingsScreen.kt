@@ -313,7 +313,11 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "存储管理",
                             icon = Icons.Outlined.Storage,
-                            valueText = "上限 ${cacheLimitMb} MB",
+                            valueText = if (cacheLimitMb >= 1024) {
+                                "上限 ${cacheLimitMb / 1024} GB"
+                            } else {
+                                "上限 $cacheLimitMb MB"
+                            },
                             onClick = { onOpenSection(SettingsSection.STORAGE) },
                         )
                     }

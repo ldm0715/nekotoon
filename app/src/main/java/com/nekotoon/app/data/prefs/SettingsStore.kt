@@ -26,7 +26,9 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
  * 被无声地砍掉一部分缓存，改大则让所有没动过设置的人凭空多占空间 ——
  * 两种都不是"改个默认值"该有的效果。要调就加档位，不要动这个默认。
  */
+internal const val MIN_CACHE_LIMIT_MB = 128
 internal const val DEFAULT_CACHE_LIMIT_MB = 256
+internal const val MAX_CACHE_LIMIT_MB = 1024
 
 /**
  * 阅读模式。三种模式**共享同一个页索引**，切换时位置保持。
@@ -995,9 +997,14 @@ class SettingsStore(
      * **界面上必须写明这一点** —— 不写的话用户会以为设了没生效。
      */
     val cacheLimitMb: Flow<Int> =
-        context.dataStore.data.map { it[Keys.CACHE_LIMIT_MB] ?: DEFAULT_CACHE_LIMIT_MB }
+        context.dataStore.data.map {
+            (it[Keys.CACHE_LIMIT_MB] ?: DEFAULT_CACHE_LIMIT_MB)
+                .coerceIn(MIN_CACHE_LIMIT_MB, MAX_CACHE_LIMIT_MB)
+        }
 
-    suspend fun setCacheLimitMb(mb: Int) = edit { it[Keys.CACHE_LIMIT_MB] = mb }
+    suspend fun setCacheLimitMb(mb: Int) = edit {
+        it[Keys.CACHE_LIMIT_MB] = mb.coerceIn(MIN_CACHE_LIMIT_MB, MAX_CACHE_LIMIT_MB)
+    }
 
     // ---- 下载位置 ----
     //

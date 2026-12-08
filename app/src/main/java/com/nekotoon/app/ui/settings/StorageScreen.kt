@@ -39,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.prefs.DEFAULT_CACHE_LIMIT_MB
+import com.nekotoon.app.data.prefs.MAX_CACHE_LIMIT_MB
+import com.nekotoon.app.data.prefs.MIN_CACHE_LIMIT_MB
 import com.nekotoon.app.data.storage.StorageItem
 import com.nekotoon.app.data.storage.StorageKind
 import com.nekotoon.app.data.storage.StorageUsage
@@ -65,15 +67,15 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
- * 缓存上限滑杆的取值域与档距。取自 AVBox `PreloadSettingsPage` 的「缓存容量」
- * （128MB 起、128MB 一档、到 4GB），故 [DEFAULT_CACHE_LIMIT_MB] 正好落在档位上。
+ * 缓存上限滑杆的取值域与档距：128MB 起、128MB 一档、到 1GB，
+ * [DEFAULT_CACHE_LIMIT_MB] 正好落在档位上。
  */
-private const val CACHE_MIN_MB = 128
-private const val CACHE_MAX_MB = 4096
+private const val CACHE_MIN_MB = MIN_CACHE_LIMIT_MB
+private const val CACHE_MAX_MB = MAX_CACHE_LIMIT_MB
 private const val CACHE_STEP_MB = 128
 private val CACHE_RANGE_MB = CACHE_MIN_MB.toFloat()..CACHE_MAX_MB.toFloat()
 
-/** M3 的 `steps` 数的是「两个端点**之间**」的档数，(31 段 - 1) = 30。 */
+/** M3 的 `steps` 数的是「两个端点**之间**」的档数，(7 段 - 1) = 6。 */
 private const val CACHE_STEPS = (CACHE_MAX_MB - CACHE_MIN_MB) / CACHE_STEP_MB - 1
 
 /**
@@ -83,7 +85,8 @@ private const val CACHE_STEPS = (CACHE_MAX_MB - CACHE_MIN_MB) / CACHE_STEP_MB - 
  * 落到 `Int` 上可能差一（`255.99998`），存进去就再也不是任何一档了。
  */
 private fun snapCacheMb(raw: Float): Int =
-    ((raw - CACHE_MIN_MB) / CACHE_STEP_MB).roundToInt() * CACHE_STEP_MB + CACHE_MIN_MB
+    (((raw - CACHE_MIN_MB) / CACHE_STEP_MB).roundToInt() * CACHE_STEP_MB + CACHE_MIN_MB)
+        .coerceIn(CACHE_MIN_MB, CACHE_MAX_MB)
 
 /**
  * 低于此值就视为「没有可清的东西」，整行置灰。
