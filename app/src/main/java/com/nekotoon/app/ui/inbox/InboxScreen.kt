@@ -83,7 +83,7 @@ fun InboxScreen(
     }
 
     Column(modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = "系统通知")
+        AppTopBar(onBack = onBack, title = "系统收件箱")
 
         when (account) {
             AccountState.Unknown -> LoadingBox(Modifier.weight(1f))
@@ -91,7 +91,7 @@ fun InboxScreen(
             AccountState.LoggedOut -> EmptyBox(
                 icon = Icons.Outlined.NotificationsNone,
                 title = "未登录",
-                description = "登录后可查看系统通知与 AI 任务完成提醒",
+                description = "登录后可查看系统收件箱与 AI 任务完成提醒",
                 action = {
                     PrimaryButton(onClick = { showLogin = true }) {
                         Text("登录")

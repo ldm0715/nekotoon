@@ -27,10 +27,10 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
@@ -207,8 +207,8 @@ fun SettingsScreen(
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
                         SettingsRow(
-                            title = "系统通知",
-                            icon = Icons.Outlined.NotificationsNone,
+                            title = "系统收件箱",
+                            icon = Icons.Outlined.Inbox,
                             valueText = if (unreadInboxCount > 0) "$unreadInboxCount 条未读" else null,
                             valueEmphasis = unreadInboxCount > 0,
                             onClick = onOpenInbox,

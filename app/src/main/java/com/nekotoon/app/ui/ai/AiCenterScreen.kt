@@ -390,7 +390,7 @@ private fun AiCenterTopBar(
 
         IconButtonSurface(
             icon = if (hasUnreadInbox) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone,
-            contentDescription = if (hasUnreadInbox) "系统通知（有未读）" else "系统通知",
+            contentDescription = if (hasUnreadInbox) "系统收件箱（有未读）" else "系统收件箱",
             emphasized = hasUnreadInbox,
             onClick = onOpenInbox,
             size = Sizes.IconButtonSlot,
