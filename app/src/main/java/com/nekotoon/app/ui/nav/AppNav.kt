@@ -11,8 +11,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -66,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -302,7 +305,8 @@ private fun pageTransitions(): PageTransitionSpec {
     // `NavHost` 的 `enterTransition` 那几个 lambda **不是** composable ——
     // 所以必须在这里读好、再捕获进 lambda。
     val scheme = MaterialTheme.motionScheme
-    val spatial = scheme.defaultSpatialSpec<IntOffset>()
+    val spatial = scheme.defaultSpatialSpec<IntOffset>().withPixelThreshold()
+    val popExitSpatial = scheme.fastSpatialSpec<IntOffset>().withPixelThreshold()
     val effects = scheme.defaultEffectsSpec<Float>()
 
     val quarter = { full: Int -> full / 4 }
@@ -311,11 +315,20 @@ private fun pageTransitions(): PageTransitionSpec {
         // 前进：新页从右边 1/4 屏处滑进来（「左滑进入」），旧页同步往左让位
         enter = slideInHorizontally(spatial) { quarter(it) } + fadeIn(effects),
         exit = slideOutHorizontally(spatial) { -quarter(it) } + fadeOut(effects),
-        // 退回：四个方向两两相反。不反向的话进退看起来一样，用户分不出自己是深入还是退回
+        // 退回：位移收敛对齐淡出时长，避免页面已透明但弹簧亚像素长尾仍在拦截触摸
         popEnter = slideInHorizontally(spatial) { -quarter(it) } + fadeIn(effects),
-        popExit = slideOutHorizontally(spatial) { quarter(it) } + fadeOut(effects),
+        popExit = slideOutHorizontally(popExitSpatial) { quarter(it) } + fadeOut(effects),
     )
 }
+
+// MotionScheme 构造的泛型 SpringSpec 默认 visibilityThreshold 为 null，
+// 用在 IntOffset 上会按 0.01px 判定收敛，导致视觉停住后还空跑 ~230ms 占用触摸命中。
+private fun FiniteAnimationSpec<IntOffset>.withPixelThreshold(): FiniteAnimationSpec<IntOffset> =
+    if (this is SpringSpec<IntOffset> && visibilityThreshold == null) {
+        spring(dampingRatio, stiffness, IntOffset.VisibilityThreshold)
+    } else {
+        this
+    }
 
 private fun NavBackStackEntry.morphKey(): String? = when (destination.route) {
     Routes.DETAIL -> arguments?.getLong(Routes.ARG_AID)?.let(::coverMorphKey)
