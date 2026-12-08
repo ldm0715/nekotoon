@@ -56,6 +56,7 @@ class MainActivity : FragmentActivity() {
         // 镜像只在各自的 setter 里写，见 `SettingsStore.mirroredTheme` 那一段。
         val mirrored = container.settings.mirroredTheme()
         val mirroredFont = container.settings.mirroredBundledFont()
+        val mirroredImmersiveView = container.settings.mirroredImmersiveView()
         // ⚠️ 同步挂上，必须在 `setContent` 之前：窗口画出来之后再挂，中间那一帧
         // 系统已经能截了。与下面 `hideRecents` 的初值同一角色，只是它没有安全侧默认值
         // 可退，只能靠镜像。
@@ -105,6 +106,8 @@ class MainActivity : FragmentActivity() {
             // 会先按内置字体画几帧再跳成系统字体，那是整屏文字一起换一次字形。
             val bundledFont by container.settings.bundledFont
                 .collectAsStateWithLifecycle(initialValue = mirroredFont)
+            val immersiveView by container.settings.immersiveView
+                .collectAsStateWithLifecycle(initialValue = mirroredImmersiveView)
 
             // 在「最近任务」里不显示本应用的画面。
             //
@@ -164,6 +167,7 @@ class MainActivity : FragmentActivity() {
                 colorSpec = colorSpec,
                 glass = glass,
                 bundledFont = bundledFont,
+                immersiveView = immersiveView,
             ) {
                 // 启动密码门。⚠️ 它在**替换**内容，不是盖在上面 —— 未解锁时
                 // `AppNavHost` 根本没被组合，所以首页的 ViewModel 和请求都不会跑。

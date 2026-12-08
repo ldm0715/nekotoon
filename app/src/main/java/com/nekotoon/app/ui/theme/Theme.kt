@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -16,6 +17,12 @@ import androidx.compose.ui.text.font.FontWeight
 import com.materialkolor.PaletteStyle
 import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeSource
+
+/** 当前是否开启沉浸式视图（首页顶部精选轮播 + 详情页全幅头图）。 */
+val LocalImmersiveView = compositionLocalOf { false }
+
+/** 当前主题是否处于深色模式，供动态氛围色混合读取。 */
+val LocalDarkTheme = compositionLocalOf { false }
 
 /**
  * 应用主题（Editorial Glass 单一风格）。
@@ -33,6 +40,8 @@ fun NekoToonTheme(
     glass: GlassConfig = GlassConfig.Default,
     /** 用打包进来的字体。关掉即跟随系统字体 —— 两套的差别只在字体族，见 [Type.kt]。 */
     bundledFont: Boolean = true,
+    /** 沉浸式视图（首页精选轮播 + 详情页全幅头图）。 */
+    immersiveView: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -66,6 +75,8 @@ fun NekoToonTheme(
             LocalGlass provides glass,
             LocalGlassState provides rememberUpdatedState(glass),
             LocalWindowWidth provides windowWidth,
+            LocalDarkTheme provides darkTheme,
+            LocalImmersiveView provides immersiveView,
             // 裸 `clickable` 的按压反馈；M3 组件内部显式调 `ripple()` 的走 `pressScale`。
             LocalIndication provides pressIndication,
             LocalThemeReveal provides themeReveal,

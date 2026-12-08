@@ -380,6 +380,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setChromeAutoHide(enabled) }
     }
 
+    /** 沉浸式视图总开关（首页精选轮播 + 详情页全幅头图）。 */
+    val immersiveView: StateFlow<Boolean> = container.settings.immersiveView
+        .stateIn(viewModelScope, SharingStarted.Eagerly, container.settings.mirroredImmersiveView())
+
+    fun setImmersiveView(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setImmersiveView(enabled) }
+    }
+
     /** 三个强度一次回到默认值。不动总开关，也不动色散那个开关。 */
     fun resetGlassStrength() {
         viewModelScope.launch { container.settings.resetGlassStrength() }

@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.detail
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -13,12 +14,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -48,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,12 +108,14 @@ import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.LocalImmersiveView
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.cardContainer
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 作品详情页。
@@ -179,7 +187,14 @@ fun DetailScreen(
     var shareOpen by remember { mutableStateOf(false) }
     var titleDialogOpen by remember { mutableStateOf(false) }
     var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
+    var heroAtTop by remember { mutableStateOf(true) }
     val workMode = LocalWorkMode.current
+    val immersive = LocalImmersiveView.current
+    val statusTop = if (immersive) {
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    } else {
+        0.dp
+    }
 
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
@@ -206,25 +221,31 @@ fun DetailScreen(
     }
 
     val topBarBlock: @Composable () -> Unit = {
+        // 沉浸式有详情数据时，回首页与分享收进 Hero 动作图标行，顶栏只留返回键让位给头图
+        val showImmersiveMinimalTopBar = immersive && state.detail != null
         AppTopBar(
             onBack = onBack,
-            actions = {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    IconButtonSurface(
-                        icon = Icons.Outlined.Home,
-                        contentDescription = "回到首页",
-                        onClick = onBackToHome,
-                        size = Sizes.IconButtonSlot,
-                        iconSize = Sizes.IconBar,
-                    )
-                    if (state.detail != null) {
+            actions = if (showImmersiveMinimalTopBar) {
+                null
+            } else {
+                {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         IconButtonSurface(
-                            icon = Icons.Outlined.Share,
-                            contentDescription = "分享",
-                            onClick = { shareOpen = true },
+                            icon = Icons.Outlined.Home,
+                            contentDescription = "回到首页",
+                            onClick = onBackToHome,
                             size = Sizes.IconButtonSlot,
                             iconSize = Sizes.IconBar,
                         )
+                        if (state.detail != null) {
+                            IconButtonSurface(
+                                icon = Icons.Outlined.Share,
+                                contentDescription = "分享",
+                                onClick = { shareOpen = true },
+                                size = Sizes.IconButtonSlot,
+                                iconSize = Sizes.IconBar,
+                            )
+                        }
                     }
                 }
             },
@@ -236,7 +257,7 @@ fun DetailScreen(
             state.error != null -> ErrorBox(state.error!!, onRetry = viewModel::load, modifier = bodyModifier)
             state.detail == null -> {
                 val stub = LocalMorphFlight.current
-                if (stub != null) {
+                if (!immersive && stub != null) {
                     DetailCoverStub(modifier = bodyModifier, flight = stub)
                 } else {
                     LoadingBox(modifier = bodyModifier)
@@ -254,6 +275,10 @@ fun DetailScreen(
                 onAddDownload = viewModel::addToQueue,
                 onRemoveDownload = viewModel::removeFromQueue,
                 onOpenDownloadChapters = { chapterSheet = ChapterSheetMode.DOWNLOAD },
+                onShare = { shareOpen = true },
+                onBackToHome = onBackToHome,
+                immersive = immersive,
+                onHeroAtTopChanged = { heroAtTop = it },
                 series = if (state.isSeries) {
                     SeriesBlockData(
                         chapters = state.chapters,
@@ -331,8 +356,17 @@ fun DetailScreen(
         }
     }
 
+    val hideTopScrim = immersive && state.detail != null && heroAtTop
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (hideTopScrim) 0f else 1f,
+        animationSpec = Motion.fade(Motion.Duration.Medium),
+        label = "detailTopScrimAlpha",
+    )
+
     FloatingTopBarScaffold(
         topBarHeight = Sizes.TouchTarget + Spacing.md,
+        topInset = statusTop,
+        scrimAlpha = scrimAlpha,
         topBar = topBarBlock,
         modifier = modifier,
     ) {
@@ -489,6 +523,10 @@ private fun DetailContent(
     onAddDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     onOpenDownloadChapters: () -> Unit,
+    onShare: () -> Unit,
+    onBackToHome: () -> Unit,
+    immersive: Boolean,
+    onHeroAtTopChanged: (Boolean) -> Unit,
     /** 合集才有；普通作品为 `null` */
     series: SeriesBlockData?,
     previewPages: List<ReaderPage>,
@@ -513,8 +551,44 @@ private fun DetailContent(
     // 封面形变用：把「该落到哪儿」报回去。不在飞行中时这里是 null，一行逻辑都不变。
     val flight = LocalMorphFlight.current
 
-    // 宽屏下首屏改成两栏（封面卡 + 标签并排），见下面首屏那一段的说明。
+    // 宽屏下首屏改成两栏（封面卡 + 标签并排），沉浸式视图下保持居中 Hero 构图不拆栏。
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
+    val splitTagsToSide = !immersive && wide && detail.tags.isNotEmpty()
+    val scrollState = rememberScrollState()
+    val topOverlap = LocalTopBarOverlap.current
+    val density = LocalDensity.current
+    val heroHeight = if (wide) Sizes.ImmersiveDetailHeroHeightWide else Sizes.ImmersiveDetailHeroHeight
+    val heroFadeThresholdPx = remember(density, heroHeight, topOverlap) {
+        with(density) { (heroHeight - topOverlap - Spacing.xxl).coerceAtLeast(Spacing.xxl).toPx() }
+    }
+    LaunchedEffect(scrollState, immersive, heroFadeThresholdPx) {
+        if (!immersive) {
+            onHeroAtTopChanged(false)
+            return@LaunchedEffect
+        }
+        snapshotFlow { scrollState.value < heroFadeThresholdPx }
+            .distinctUntilChanged()
+            .collect(onHeroAtTopChanged)
+    }
+
+    val selectedChapter = series?.selected
+    val readLabel = when {
+        series != null -> seriesReadLabel(
+            chapter = series.selected,
+            firstChapterId = series.chapters?.firstOrNull()?.id,
+            page = series.selectedPage,
+        )
+        resumePage != null -> "继续阅读 · ${resumePage + 1}/${detail.pages}"
+        else -> "开始阅读 · ${detail.pages}P"
+    }
+    val readEnabled = series == null || selectedChapter != null
+    val onReadClick: () -> Unit = {
+        if (series == null) {
+            onRead(detail.id, null, null)
+        } else {
+            selectedChapter?.let { onRead(it.id, null, detail.id) }
+        }
+    }
 
     Column(
         // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
@@ -525,10 +599,11 @@ private fun DetailContent(
         // 容器带边距的话它的视口就是收窄的，两侧各留一块永远划不到的空白。
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
+            .then(if (immersive) Modifier.navigationBarsPadding() else Modifier)
             .padding(
-                top = Spacing.sm + LocalTopBarOverlap.current,
-                bottom = Spacing.sm,
+                top = if (immersive) 0.dp else Spacing.sm + LocalTopBarOverlap.current,
+                bottom = if (immersive) Spacing.lg else Spacing.sm,
             ),
         // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
         //
@@ -537,215 +612,197 @@ private fun DetailContent(
         // 读起来是一道平推的流水，数不出有几块。
         verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-        // 首屏：封面 + 标题 + 元信息，**一张卡**。
-        //
-        // 原来这三样直接铺在页面底色上（09-17 那次去掉了「三张同权重的卡片」）。
-        // 现在只把首屏收进一张卡，其余各块仍裸铺 —— 页面里有一个明确的「主块」，
-        // 而不是每块都裹一层圆角壳。
-        //
-        // ⚠️ 卡里**不放按钮**：`Buttons.kt` 的 `PageActionButton` 已定规矩 ——
-        // 提交型主动作通栏铺页面背景，药丸悬在矩形卡里会形成视觉断层。
-        //
-        // 宽屏下首屏是一**横向**排：左列（封面卡 + 「开始阅读」）+ 右列（标签）。
-        // 窄屏时右列不组合，剩下的这个 `Column` 撑满整行 —— 与原来的单列逐像素一致。
-        // 左列的实际高度，量出来给右列封顶用。
-        //
-        // ⚠️ **不能用 `Modifier.height(IntrinsicSize.Min)`**：它要求整棵子树能回答
-        // intrinsic 测量，而子树里只要有一个 `SubcomposeLayout`（`BoxWithConstraints`、
-        // `FlowRow`、lazy 列表…）就会当场抛 `IllegalStateException`。实测崩过，
-        // 崩在 `TagBlock` 的 `BoxWithConstraints` 上。
-        //
-        // 初值取**封面那一格的高度** —— 卡片至少这么高，首帧不会比实际矮太多。
-        val density = LocalDensity.current
-        var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
+        if (immersive) {
+            ImmersiveDetailHero(
+                detail = detail,
+                imgDomains = imgDomains,
+                readLabel = readLabel,
+                readEnabled = readEnabled,
+                onReadClick = onReadClick,
+                favorite = favorite,
+                download = download,
+                onToggleFavorite = onToggleFavorite,
+                onOpenGroupPicker = onOpenGroupPicker,
+                onAddDownload = onAddDownload,
+                onRemoveDownload = onRemoveDownload,
+                onOpenDownloadChapters = onOpenDownloadChapters,
+                onShare = onShare,
+                onBackToHome = onBackToHome,
+                onUploaderClick = onUploaderClick,
+                onTitleLongPress = onTitleLongPress,
+            )
+        } else {
+            // 首屏：封面 + 标题 + 元信息，宽屏下右栏并排标签。
+            var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
 
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            Row(
+                modifier = Modifier.padding(horizontal = Spacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
             ) {
-                // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                    ) {
-                        AlbumCover(
-                            coverUrl = coverUrl(detail.cover, imgDomains),
-                            albumId = detail.id,
-                            modifier = Modifier
-                                .width(Sizes.CardRow)
-                                .aspectRatio(Sizes.CoverAspect)
-                                .clip(AppShapes.Card)
-                                .onGloballyPositioned { coords ->
-                                    flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
-                                },
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                ) {
+                    // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
-                            Text(
-                                text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.titleLongPress(onTitleLongPress),
-                            )
-
-                            if (detail.author.isNotBlank()) {
-                                UploaderLinkRow(
-                                    name = detail.author,
-                                    onClick = if (detail.uid > 0L) {
-                                        { onUploaderClick(detail.uid, detail.author) }
-                                    } else {
-                                        null
+                            AlbumCover(
+                                coverUrl = coverUrl(detail.cover, imgDomains),
+                                albumId = detail.id,
+                                modifier = Modifier
+                                    .width(Sizes.CardRow)
+                                    .aspectRatio(Sizes.CoverAspect)
+                                    .clip(AppShapes.Card)
+                                    .onGloballyPositioned { coords ->
+                                        flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
                                     },
-                                )
-                            }
-
-                            val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
-                            if (primaryBadges.isNotEmpty()) {
-                                DetailMetaBadges(primaryBadges)
-                            }
-
-                            val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
-                            if (secondaryMeta.isNotEmpty()) {
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
                                 Text(
-                                    text = secondaryMeta,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.titleLongPress(onTitleLongPress),
                                 )
+
+                                if (detail.author.isNotBlank()) {
+                                    UploaderLinkRow(
+                                        name = detail.author,
+                                        onClick = if (detail.uid > 0L) {
+                                            { onUploaderClick(detail.uid, detail.author) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+
+                                val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
+                                if (primaryBadges.isNotEmpty()) {
+                                    DetailMetaBadges(primaryBadges)
+                                }
+
+                                val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
+                                if (secondaryMeta.isNotEmpty()) {
+                                    Text(
+                                        text = secondaryMeta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
+                        }
+
+                        if (detail.has_mtr || detail.has_mcolor) {
+                            AiInlineBadges(
+                                hasMtr = detail.has_mtr,
+                                hasMcolor = detail.has_mcolor,
+                                mcolorStyle = detail.mcolor_style,
+                                showStyle = true,
+                            )
                         }
                     }
 
-                    if (detail.has_mtr || detail.has_mcolor) {
-                        AiInlineBadges(
-                            hasMtr = detail.has_mtr,
-                            hasMcolor = detail.has_mcolor,
-                            mcolorStyle = detail.mcolor_style,
-                            showStyle = true,
-                        )
-                    }
-                }
-
-                // 操作行：主按钮开始阅读 + 右侧等高圆形收藏与下载按钮
-                val selectedChapter = series?.selected
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PrimaryButton(
-                        onClick = {
-                            if (series == null) {
-                                onRead(detail.id, null, null)
-                            } else {
-                                selectedChapter?.let { onRead(it.id, null, detail.id) }
-                            }
-                        },
-                        enabled = series == null || selectedChapter != null,
-                        modifier = Modifier.weight(1f),
+                    // 操作行：主按钮开始阅读 + 右侧等高圆形收藏与下载按钮
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = null,
-                            modifier = Modifier.size(Sizes.IconRow),
-                        )
-                        Text(
-                            text = when {
-                                series != null -> seriesReadLabel(
-                                    chapter = series.selected,
-                                    firstChapterId = series.chapters?.firstOrNull()?.id,
-                                    page = series.selectedPage,
-                                )
-                                resumePage != null -> "继续阅读 · ${resumePage + 1}/${detail.pages}"
-                                else -> "开始阅读 · ${detail.pages}P"
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = Spacing.sm),
-                        )
-                    }
+                        PrimaryButton(
+                            onClick = onReadClick,
+                            enabled = readEnabled,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(Sizes.IconRow),
+                            )
+                            Text(
+                                text = readLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = Spacing.sm),
+                            )
+                        }
 
-                    FavoriteToggle(
-                        favorite = favorite,
-                        onToggle = onToggleFavorite,
-                        onLongClick = onOpenGroupPicker,
-                        container = true,
-                        containerSize = Sizes.ToolbarHeight,
-                        containerIconSize = Sizes.IconBar,
-                    )
-
-                    if (detail.is_series) {
-                        IconButtonSurface(
-                            icon = Icons.Outlined.Download,
-                            contentDescription = "下载章节",
-                            onClick = onOpenDownloadChapters,
-                            size = Sizes.ToolbarHeight,
-                            iconSize = Sizes.IconBar,
-                        )
-                    } else {
-                        DownloadToggle(
-                            download = download,
-                            pageCount = detail.pages,
-                            onAdd = onAddDownload,
-                            onRemove = onRemoveDownload,
+                        FavoriteToggle(
+                            favorite = favorite,
+                            onToggle = onToggleFavorite,
+                            onLongClick = onOpenGroupPicker,
                             container = true,
                             containerSize = Sizes.ToolbarHeight,
                             containerIconSize = Sizes.IconBar,
                         )
+
+                        if (detail.is_series) {
+                            IconButtonSurface(
+                                icon = Icons.Outlined.Download,
+                                contentDescription = "下载章节",
+                                onClick = onOpenDownloadChapters,
+                                size = Sizes.ToolbarHeight,
+                                iconSize = Sizes.IconBar,
+                            )
+                        } else {
+                            DownloadToggle(
+                                download = download,
+                                pageCount = detail.pages,
+                                onAdd = onAddDownload,
+                                onRemove = onRemoveDownload,
+                                container = true,
+                                containerSize = Sizes.ToolbarHeight,
+                                containerIconSize = Sizes.IconBar,
+                            )
+                        }
                     }
                 }
-            }
 
-            // 宽屏：标签挪到这一行的右边，高度**封顶在左列上**（=「开始阅读」的下缘），
-            // 超出在这块里滑 —— 既不会把按钮推下去，也不像「展开」那样把多出来的标签藏起来。
-            if (wide && detail.tags.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        // 封顶在左列的高度上（= 「开始阅读」的下缘）
-                        .height(leftHeight)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    TagBlock(
-                        tags = detail.tags,
-                        onTagClick = onTagClick,
-                        onManageTags = onManageTags,
-                        collapsible = false,
-                        selecting = selectingTags,
-                        selectedTags = selectedTags,
-                        onTagToggle = onTagToggle,
-                        onCancelSelecting = onCancelTagSelection,
-                        onConfirmSelecting = onConfirmTagSelection,
-                    )
+                // 宽屏：标签挪到这一行的右边，高度封顶在左列上（=「开始阅读」的下缘）
+                if (splitTagsToSide) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(leftHeight)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        TagBlock(
+                            tags = detail.tags,
+                            onTagClick = onTagClick,
+                            onManageTags = onManageTags,
+                            collapsible = false,
+                            selecting = selectingTags,
+                            selectedTags = selectedTags,
+                            onTagToggle = onTagToggle,
+                            onCancelSelecting = onCancelTagSelection,
+                            onConfirmSelecting = onConfirmTagSelection,
+                        )
+                    }
                 }
             }
         }
 
-        // 简介：仅在非空且 WorkMode.OFF 下显示；超长默认收起至 3 行，支持展开查看。
-        if (detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
+        // 简介：沉浸式模式下已直接紧贴四枚图标下方，此处仅标准模式渲染；仅在 WorkMode.OFF 下显示。
+        if (!immersive && detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
             DescriptionBlock(
                 desc = detail.desc,
                 modifier = Modifier.padding(horizontal = Spacing.lg),
             )
         }
 
-        // tags 可能为空数组，也可能有值 —— 两种都要能正常显示，
-        // 空值整块不出现那条判断在 `TagBlock` 里
-        //
-        // ⚠️ 宽屏下它已经挪到首屏那一行的右边（见上），这里**不要**再画一份。
-        if (!wide) {
+        // 宽屏标准模式下标签已挪到首屏右栏，此处不重复绘制
+        if (!splitTagsToSide) {
             TagBlock(
                 tags = detail.tags,
                 onTagClick = onTagClick,

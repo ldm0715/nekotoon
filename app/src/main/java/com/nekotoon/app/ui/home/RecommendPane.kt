@@ -27,12 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
@@ -85,8 +88,15 @@ fun RecommendPane(
     onAlbumClick: (AlbumBrief) -> Unit,
     onMore: (HomeSection) -> Unit,
     modifier: Modifier = Modifier,
+    immersive: Boolean = false,
+    active: Boolean = true,
+    onHeroAtTopChanged: ((Boolean) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val heroAlbums = remember(immersive, state.sections) {
+        if (immersive) selectHomeHeroAlbums(state.sections) else emptyList()
+    }
+    val hasHero = heroAlbums.isNotEmpty()
 
     // 声明在分支之外，保证 pager 切换恢复滚动位置时 remember 顺序稳定
     val listState = rememberLazyListState()
@@ -101,8 +111,25 @@ fun RecommendPane(
         }.distinctUntilChanged().collect(listTop.onAtTop)
     }
 
-    val refreshState = rememberPullToRefreshState()
+    // 仅在是否还停留在头图区发生翻转时上报一次，避免逐帧触发外层重组
     val topOverlap = LocalTopBarOverlap.current
+    val density = LocalDensity.current
+    val heroFadeThresholdPx = remember(density, topOverlap) {
+        with(density) { (Sizes.ImmersiveHomeHeroHeight - topOverlap - Spacing.xxl).coerceAtLeast(Spacing.xxl).toPx() }
+    }
+    LaunchedEffect(listState, hasHero, heroFadeThresholdPx, onHeroAtTopChanged) {
+        val cb = onHeroAtTopChanged ?: return@LaunchedEffect
+        if (!hasHero) {
+            cb(false)
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset < heroFadeThresholdPx
+        }.distinctUntilChanged().collect(cb)
+    }
+
+    val refreshState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = viewModel::refresh,
@@ -140,11 +167,21 @@ fun RecommendPane(
                 state = listState,
                 modifier = Modifier.fillMaxSize().then(listModifier),
                 contentPadding = PaddingValues(
-                    top = Spacing.md + LocalTopBarOverlap.current,
+                    top = if (hasHero) 0.dp else Spacing.md + LocalTopBarOverlap.current,
                     bottom = Spacing.lg + LocalBottomBarOverlap.current,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xl),
             ) {
+                if (hasHero) {
+                    item(key = "immersive_home_hero") {
+                        ImmersiveHomeHero(
+                            albums = heroAlbums,
+                            imgDomains = imgDomains,
+                            onAlbumClick = onAlbumClick,
+                            autoScrollEnabled = active,
+                        )
+                    }
+                }
                 itemsIndexed(
                     items = state.sections,
                     key = { index, section -> "$index-${section.cate_id}-${section.title}" },

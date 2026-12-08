@@ -103,6 +103,9 @@ class MorphFlight {
     /** 上一次 [sync] 时导航栈里的 key，用来算出这一批被弹掉的是哪几项。 */
     private var knownKeys: List<String> = emptyList()
 
+    /** 沉浸式详情页头图非 3:4 比例，关闭封面拉伸形变以防画面变形。 */
+    var coverMorphEnabled: Boolean = true
+
     /** 每次**换了一条腿**（推入或弹出）自增。浮层拿它当 `LaunchedEffect` 的 key。 */
     var token by mutableStateOf(0)
         private set
@@ -290,6 +293,7 @@ fun MorphFlight?.takeOff(key: String, content: MorphContent?, rect: Rect?, to: R
 
 /** 封面那条路的薄包装 —— 调用点不用自己拼 key 和 content。 */
 fun MorphFlight?.takeCoverOff(rect: Rect?, coverUrl: String?, albumId: Long) {
+    if (this == null || !coverMorphEnabled) return
     takeOff(coverMorphKey(albumId), MorphContent.Cover(albumId, coverUrl), rect)
 }
 

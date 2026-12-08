@@ -36,7 +36,7 @@ import com.nekotoon.app.ui.common.contentFrame
  * 挂了反而会在黑底外面套一层主题色。
  */
 @Composable
-fun Modifier.pageChrome(): Modifier = this
+fun Modifier.pageChrome(edgeToEdge: Boolean = false): Modifier = this
     // 整页限宽居中：`contentFrame` 让节点**报满宽**（父容器照旧按满宽摆它），
     // 而内容被收到 [Sizes.ContentMaxWidth] 以内并**居中**；下面几条都在它**之内**，
     // 所以「底」也只铺到内容区 —— 两侧露出下面的 tab 层。
@@ -52,7 +52,7 @@ fun Modifier.pageChrome(): Modifier = this
     // 底色铺满**内容区**（含系统栏那一条的高度）。写在 insets **之前** ——
     // 写在后面的话它只铺 insets 以内，状态栏那一条会露出下面的页面。
     .background(MaterialTheme.colorScheme.background)
-    .windowInsetsPadding(WindowInsets.systemBars)
+    .then(if (edgeToEdge) Modifier else Modifier.windowInsetsPadding(WindowInsets.systemBars))
 
 /**
  * 把这一层变成**触摸屏障**：挡住落在这一层「缝隙」里的按下，别让它点到下面 tab 层。

@@ -20,6 +20,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -79,6 +80,10 @@ fun FloatingTopBarScaffold(
     topBarHeight: Dp,
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** 状态栏出血让位量：沉浸式视图下内容从屏幕最顶出血，顶栏与 TopScrim 向下让开此高度。 */
+    topInset: Dp = 0.dp,
+    /** 顶部渐变遮罩透明度：沉浸式头图处于顶部时可降至 0，滚出头图后再平滑恢复。 */
+    scrimAlpha: Float = 1f,
     pauseRecording: () -> Boolean = { false },
     content: @Composable BoxScope.(topOverlap: Dp) -> Unit,
 ) {
@@ -92,7 +97,8 @@ fun FloatingTopBarScaffold(
     }
     val topBackdrop = rememberLayerBackdrop(onDraw = onDrawBackdrop)
     val density = LocalDensity.current
-    val bandHeight = topBarHeight + GlassBackdropBandMargin
+    val totalTopOverlap = topInset + topBarHeight
+    val bandHeight = totalTopOverlap + GlassBackdropBandMargin
     val bandBounds: (Size) -> Rect? = remember(density, bandHeight) {
         { size ->
             val h = with(density) { bandHeight.toPx() }.coerceAtMost(size.height)
@@ -116,21 +122,26 @@ fun FloatingTopBarScaffold(
                     },
                 ),
         ) {
-            CompositionLocalProvider(LocalTopBarOverlap provides topBarHeight) {
-                content(topBarHeight)
+            CompositionLocalProvider(LocalTopBarOverlap provides totalTopOverlap) {
+                content(totalTopOverlap)
             }
         }
 
-        TopScrim(
-            height = topBarHeight,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+        if (scrimAlpha > 0f) {
+            TopScrim(
+                height = totalTopOverlap,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .alpha(scrimAlpha.coerceIn(0f, 1f)),
+            )
+        }
 
         CompositionLocalProvider(LocalTopBarBackdrop provides topBackdrop.takeIf { glassOn }) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(top = topInset),
             ) {
                 topBar()
             }

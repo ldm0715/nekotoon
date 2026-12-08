@@ -481,6 +481,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val colorSpec by viewModel.themeColorSpec.collectAsStateWithLifecycle()
     val customSeeds by viewModel.customThemeSeeds.collectAsStateWithLifecycle()
     val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
+    val immersiveView by viewModel.immersiveView.collectAsStateWithLifecycle()
 
     val isMonet = source == ThemeSource.SYSTEM
     val isCustom = !isMonet
@@ -499,6 +500,20 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         title = SettingsSection.THEME.title,
         onBack = onBack,
     ) {
+            SettingsGroup {
+                SettingsCard(SettingsCardPosition.FIRST) {
+                    ThemePreviewBlock(immersive = immersiveView)
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsSwitchRow(
+                        title = "沉浸式视图",
+                        subtitle = "首页顶部精选轮播与详情页全幅头图",
+                        checked = immersiveView,
+                        onCheckedChange = viewModel::setImmersiveView,
+                    )
+                }
+            }
+
             SettingsGroup {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(

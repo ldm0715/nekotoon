@@ -355,6 +355,12 @@ object Sizes {
     /** 36dp：色板预览圆点的直径。 */
     val Swatch = 36.dp
 
+    /** 148dp：主题设置页顶部迷你手机模拟屏的宽度（约 9:16 竖屏比例）。 */
+    val ThemePreviewWidth = 148.dp
+
+    /** 264dp：主题设置页顶部迷你手机模拟屏的高度（约 9:16 竖屏比例）。 */
+    val ThemePreviewHeight = 264.dp
+
     // ---------- 关于页 ----------
 
     /** 80dp：关于页顶部应用图标边长。 */
@@ -447,4 +453,24 @@ object Sizes {
      * ⚠️ 名字里带 `Width` 是为了避开已有的 [ListRowMin]（那是分组选择行的**高度**）。
      */
     val ListRowMinWidth = 340.dp
+
+    // ---------- 沉浸式视图 ----------
+
+    /** 460dp：首页沉浸式精选轮播的竖屏高度（含状态栏出血区）。 */
+    val ImmersiveHomeHeroHeight = 460.dp
+
+    /** 380dp：首页沉浸式精选轮播的宽屏高度上限。 */
+    val ImmersiveHomeHeroHeightWide = 380.dp
+
+    /** 440dp：详情页沉浸式头图的竖屏高度（含状态栏出血区）。 */
+    val ImmersiveDetailHeroHeight = 440.dp
+
+    /** 360dp：详情页沉浸式头图的宽屏高度上限。 */
+    val ImmersiveDetailHeroHeightWide = 360.dp
+
+    /** 6dp：沉浸式轮播分页指示点直径。 */
+    val HeroDotSize = 6.dp
+
+    /** 18dp：沉浸式轮播当前页指示胶囊宽度。 */
+    val HeroDotActiveWidth = 18.dp
 }

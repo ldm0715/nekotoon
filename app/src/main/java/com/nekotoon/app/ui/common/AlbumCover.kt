@@ -43,8 +43,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.Image
 import coil3.compose.AsyncImage
 import com.nekotoon.app.data.net.RetryBackoff
+import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.ui.theme.AiColorOverlay
 import com.nekotoon.app.ui.theme.AiTranslateOverlay
 import com.nekotoon.app.ui.theme.AppShapes
@@ -137,6 +139,7 @@ fun AlbumCover(
     albumId: Long,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    contentAlignment: Alignment = Alignment.Center,
     iconSize: Dp = Sizes.IconEmpty,
     favorite: Boolean = false,
     cached: Boolean = false,
@@ -167,6 +170,8 @@ fun AlbumCover(
     hasMcolor: Boolean = false,
     /** AI 图标徽章落位：推荐卡与列表缩略图在左上，常规网格卡在左下。 */
     aiPosition: AiBadgePosition = AiBadgePosition.BOTTOM_START,
+    /** 仅在正常显示模式（WorkMode.OFF）图片加载成功时回调，供沉浸式氛围取色使用。 */
+    onImageLoaded: ((Image) -> Unit)? = null,
 ) {
     val mode = LocalWorkMode.current
     // coverUrl 变了就是另一张图，状态必须重置
@@ -225,8 +230,14 @@ fun AlbumCover(
                     model = workSafeImageModel(coverUrl),
                     contentDescription = null,
                     contentScale = contentScale,
+                    alignment = contentAlignment,
                     modifier = Modifier.fillMaxSize(),
-                    onSuccess = { state = CoverState.LOADED },
+                    onSuccess = { result ->
+                        state = CoverState.LOADED
+                        if (mode == WorkMode.OFF) {
+                            onImageLoaded?.invoke(result.result.image)
+                        }
+                    },
                     onError = {
                         state = CoverState.FAILED
                         // 封面失败后没有任何东西会再碰它（详情页那张一直留在组合里），

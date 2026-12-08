@@ -69,7 +69,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -137,6 +140,7 @@ import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
 import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
 import com.nekotoon.app.ui.theme.LocalGlass
+import com.nekotoon.app.ui.theme.LocalImmersiveView
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -346,6 +350,8 @@ fun AppNavHost(
      * 详情页，而飞行中的那张封面画在根 `Box` 的浮层上。三者只有在这一层才汇合。
      */
     val morphFlight = remember { MorphFlight() }
+    val immersiveView = LocalImmersiveView.current
+    morphFlight.coverMorphEnabled = !immersiveView
 
     // 腿栈跟着导航栈对账（见 `MorphFlight.sync`）。**「在退场」由这里宣布**，
     // 不交给各页自己的 `BackHandler` —— 那个在退场动画期间仍然挂着，连按返回时会
@@ -741,6 +747,8 @@ fun AppNavHost(
                 // 留空之后 `inner.bottom` = 导航栏 inset，页面再各自加 `LocalBottomBarOverlap`。
                 bottomBar = {},
             ) { inner ->
+                val layoutDirection = LocalLayoutDirection.current
+                val statusTopInset = inner.calculateTopPadding()
                 // ⚠️ tab 层的四页看到的让位量必须**恒定** —— 它们的底栏永远在场
                 //    （二级页压上来时它们是整页被盖住，不是自己少了一条底栏）。
                 //    而外层那个值在二级页进出时会在 0 / 76dp 之间跳，这几页的
@@ -762,9 +770,15 @@ fun AppNavHost(
                         // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
                         // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
                         // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
+                        // 沉浸式视图下首页需要出血到状态栏顶部，顶部 inset 改为按页分别消费。
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(inner)
+                            .padding(
+                                start = inner.calculateStartPadding(layoutDirection),
+                                top = if (immersiveView) 0.dp else statusTopInset,
+                                end = inner.calculateEndPadding(layoutDirection),
+                                bottom = inner.calculateBottomPadding(),
+                            )
                             // 宽屏下内容限宽、居中于**整屏**并让开左侧导航栏；窄屏无操作。
                             // 包在**这一层**，四个 tab 页一次覆盖 —— 各页自己不用管。
                             .contentFrame(startInset = LocalContentStartInset.current)
@@ -799,16 +813,24 @@ fun AppNavHost(
                         // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
                         // 继续吃返回键（退出的是一个看不见的界面）。
                         val activeHere = page == pagerState.currentPage && atTabLevel
+                        val nonImmersiveTabMod = if (immersiveView) {
+                            Modifier.fillMaxSize().padding(top = statusTopInset)
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
                         when (page) {
-                            0 -> HomeScreen(
-                                container = container,
-                                imgDomains = imgDomains,
-                                onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                                // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
-                                // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
-                                // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
-                                onSearchClick = { navController.navigate(Routes.search()) },
-                            )
+                            0 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                HomeScreen(
+                                    container = container,
+                                    imgDomains = imgDomains,
+                                    onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
+                                    // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
+                                    // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
+                                    // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
+                                    onSearchClick = { navController.navigate(Routes.search()) },
+                                    topInset = if (immersiveView) statusTopInset else 0.dp,
+                                )
+                            }
 
                             1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
                                 ShelfScreen(
@@ -830,6 +852,7 @@ fun AppNavHost(
                                             Routes.settingsSection(SettingsSection.WEBDAV),
                                         )
                                     },
+                                    modifier = nonImmersiveTabMod,
                                 )
                             }
 
@@ -838,6 +861,7 @@ fun AppNavHost(
                                     viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
                                     imgDomains = imgDomains,
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
+                                    modifier = nonImmersiveTabMod,
                                 )
                             }
 
@@ -845,6 +869,7 @@ fun AppNavHost(
                                 viewModel = settingsViewModel,
                                 updateViewModel = updateViewModel,
                                 onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
+                                modifier = nonImmersiveTabMod,
                             )
                         }
                     }
@@ -938,10 +963,10 @@ fun AppNavHost(
                     //
                     // ⚠️ **退场那一侧走 `exitMorph`（比进场快）**：那一侧的时长直接等于
                     // 用户被挡住的时间 —— 页面在这个窗口里仍然占着满屏、照样吃点击。
-                    enterTransition = { fadeIn(Motion.entryMorph) },
-                    exitTransition = { fadeOut(Motion.exitMorph) },
-                    popEnterTransition = { fadeIn(Motion.entryMorph) },
-                    popExitTransition = { fadeOut(Motion.exitMorph) },
+                    enterTransition = { if (immersiveView) pages.enter else fadeIn(Motion.entryMorph) },
+                    exitTransition = { if (immersiveView) pages.exit else fadeOut(Motion.exitMorph) },
+                    popEnterTransition = { if (immersiveView) pages.popEnter else fadeIn(Motion.entryMorph) },
+                    popExitTransition = { if (immersiveView) pages.popExit else fadeOut(Motion.exitMorph) },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     // ⚠️ **这一页不挂 `BackHandler`。**「该回程了」由 `MorphFlight.sync`
@@ -952,7 +977,7 @@ fun AppNavHost(
                             factory = DetailViewModel.factory(container, aid),
                         ),
                         imgDomains = imgDomains,
-                        modifier = Modifier.pageChrome(),
+                        modifier = Modifier.pageChrome(edgeToEdge = immersiveView),
                         // 顶栏返回键与系统返回手势走同一条路（都只是 pop，
                         // 收回由 `sync` 统一接管）。
                         onBack = { navController.popBackStack() },

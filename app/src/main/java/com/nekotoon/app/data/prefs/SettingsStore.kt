@@ -325,6 +325,7 @@ class SettingsStore(
         val PROXY_GUARD = booleanPreferencesKey("proxy_guard")
         val BUNDLED_FONT = booleanPreferencesKey("bundled_font")
         val CHROME_AUTO_HIDE = booleanPreferencesKey("chrome_auto_hide")
+        val IMMERSIVE_VIEW = booleanPreferencesKey("immersive_view")
         val CACHE_LIMIT_MB = intPreferencesKey("cache_limit_mb")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val DOWNLOAD_MIGRATION = stringPreferencesKey("download_migration")
@@ -691,6 +692,15 @@ class SettingsStore(
         edit { it[Keys.CHROME_AUTO_HIDE] = enabled }
     }
 
+    /** 沉浸式视图（首页精选轮播 + 详情页全幅头图），默认关闭。写入同步镜像避免首帧跳变。 */
+    val immersiveView: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.IMMERSIVE_VIEW] ?: false }
+
+    suspend fun setImmersiveView(enabled: Boolean) {
+        mirror(immersiveView = enabled)
+        edit { it[Keys.IMMERSIVE_VIEW] = enabled }
+    }
+
     // ---------- 主题的同步镜像 ----------
 
     /**
@@ -733,6 +743,7 @@ class SettingsStore(
         glassDispersion: Boolean? = null,
         bundledFont: Boolean? = null,
         blockScreenshots: Boolean? = null,
+        immersiveView: Boolean? = null,
     ) {
         themeMirror.edit().apply {
             mode?.let { putString(MIRROR_MODE, it) }
@@ -748,6 +759,7 @@ class SettingsStore(
             glassDispersion?.let { putBoolean(MIRROR_GLASS_DISPERSION, it) }
             bundledFont?.let { putBoolean(MIRROR_BUNDLED_FONT, it) }
             blockScreenshots?.let { putBoolean(MIRROR_BLOCK_SCREENSHOTS, it) }
+            immersiveView?.let { putBoolean(MIRROR_IMMERSIVE_VIEW, it) }
         }.apply()
     }
 
@@ -819,6 +831,9 @@ class SettingsStore(
      */
     fun mirroredBlockScreenshots(): Boolean = themeMirror.getBoolean(MIRROR_BLOCK_SCREENSHOTS, false)
 
+    /** 同步读回「沉浸式视图」，避免冷启动首页首帧闪回默认布局。 */
+    fun mirroredImmersiveView(): Boolean = themeMirror.getBoolean(MIRROR_IMMERSIVE_VIEW, false)
+
     private companion object {
         const val MIRROR_MODE = "mode"
         const val MIRROR_SOURCE = "source"
@@ -833,6 +848,7 @@ class SettingsStore(
         const val MIRROR_GLASS_DISPERSION = "glass_dispersion"
         const val MIRROR_BUNDLED_FONT = "bundled_font"
         const val MIRROR_BLOCK_SCREENSHOTS = "block_screenshots"
+        const val MIRROR_IMMERSIVE_VIEW = "immersive_view"
 
         /** 旧版镜像里的色板 id 键。**不要改名** —— 存量设备上就是这个字符串。 */
         const val MIRROR_LEGACY_PALETTE = "palette"

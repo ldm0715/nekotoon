@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -11,17 +12,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.browse.BrowseScreen
 import com.nekotoon.app.ui.browse.BrowseViewModel
 import com.nekotoon.app.ui.common.FloatingTopBarScaffold
+import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.next
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.ranking.RankingScreen
 import com.nekotoon.app.ui.ranking.RankingViewModel
+import com.nekotoon.app.ui.theme.LocalImmersiveView
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
@@ -44,14 +50,27 @@ fun HomeScreen(
     onAlbumClick: (AlbumBrief) -> Unit,
     @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit,
     modifier: Modifier = Modifier,
+    topInset: Dp = 0.dp,
 ) {
     val tabPager = rememberTabPager(HomeTab.entries.size)
     var pendingCateId by remember { mutableStateOf<Int?>(null) }
+    var heroAtTop by remember { mutableStateOf(false) }
     val workMode = LocalWorkMode.current
+    val immersive = LocalImmersiveView.current
+    val homeActive = LocalActiveTab.current
     val scope = rememberCoroutineScope()
+
+    val hideTopScrim = immersive && tabPager.index == HomeTab.RECOMMEND.ordinal && heroAtTop
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (hideTopScrim) 0f else 1f,
+        animationSpec = Motion.fade(Motion.Duration.Medium),
+        label = "homeTopScrimAlpha",
+    )
 
     FloatingTopBarScaffold(
         topBarHeight = Spacing.sm + Sizes.TouchTarget + Spacing.xs,
+        topInset = topInset,
+        scrimAlpha = scrimAlpha,
         pauseRecording = { tabPager.pager.isScrollInProgress },
         topBar = {
             HomeHeader(
@@ -62,6 +81,7 @@ fun HomeScreen(
                 onCycleWorkMode = {
                     scope.launch { container.settings.setWorkMode(workMode.next()) }
                 },
+                floatingGlass = immersive,
             )
         },
         modifier = modifier,
@@ -86,6 +106,9 @@ fun HomeScreen(
                         pendingCateId = section.cate_id
                         tabPager.select(HomeTab.CATEGORY.ordinal)
                     },
+                    immersive = immersive,
+                    active = homeActive && tabPager.index == HomeTab.RECOMMEND.ordinal,
+                    onHeroAtTopChanged = { heroAtTop = it },
                 )
 
                 HomeTab.CATEGORY -> {
