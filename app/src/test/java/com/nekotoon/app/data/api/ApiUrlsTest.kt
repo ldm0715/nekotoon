@@ -1,6 +1,8 @@
 package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.api.dto.SearchSort
+import com.nekotoon.app.data.repo.HOME_EXTRA_SECTION_LIMIT
+import com.nekotoon.app.data.repo.albumsQuery
 import com.nekotoon.app.data.repo.recommendQuery
 import com.nekotoon.app.data.repo.relatedRecommendQuery
 import com.nekotoon.app.data.repo.searchQuery
@@ -178,5 +180,19 @@ class ApiUrlsTest {
         assertTrue(url.contains("sort=heat_week"))
         assertTrue(url.contains("cate=1%2C9%2C10") || url.contains("cate=1,9,10"))
         assertTrue(url.contains("c=abc123"))
+    }
+
+    @Test
+    fun albumsQueryOmitsLimitByDefaultAndIncludesPositiveLimit() {
+        val plain = apiUrl(base, "albums", albumsQuery(cateId = 7, page = 1))
+        assertTrue(plain.contains("cate_id=7"))
+        assertTrue(plain.contains("page=1"))
+        assertFalse(plain.contains("limit="))
+        assertFalse(plain.contains("cate=7"))
+
+        val limited = apiUrl(base, "albums", albumsQuery(cateId = 22, page = 1, limit = HOME_EXTRA_SECTION_LIMIT))
+        assertTrue(limited.contains("cate_id=22"))
+        assertTrue(limited.contains("page=1"))
+        assertTrue(limited.contains("limit=$HOME_EXTRA_SECTION_LIMIT"))
     }
 }

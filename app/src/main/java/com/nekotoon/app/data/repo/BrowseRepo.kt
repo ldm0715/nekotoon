@@ -10,11 +10,16 @@ import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.HomeData
+import com.nekotoon.app.data.api.dto.HomeSection
 import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.api.dto.SuggestData
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.LineManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.random.Random
 
 /** 官方包里「热门推荐」的池子大小。**取值来自反编译产物，未经真机实锤**，见 [BrowseRepo.recommend]。 */
@@ -46,6 +51,40 @@ class BrowseRepo(
 
     suspend fun home(): HomeData = lines.withLine { base ->
         service.home(apiUrl(base, "home")).unwrap()
+    }
+
+    /**
+     * 首页推荐完整分组：并发拉取 `act=home` 与官方新版新增的分类分组（雜誌&短篇 / 3D&漫畫 / AI圖集），
+     * 补拉分组单条失败不影响主列表展示。
+     */
+    suspend fun homeSections(): HomeData = coroutineScope {
+        val baseDeferred = async { home() }
+        val extraDeferreds = HOME_EXTRA_SECTIONS.map { spec ->
+            async {
+                val items = try {
+                    albums(spec.cateId, page = 1, limit = HOME_EXTRA_SECTION_LIMIT)
+                        .list
+                        .take(HOME_EXTRA_SECTION_LIMIT)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                if (items.isEmpty()) {
+                    null
+                } else {
+                    val title = cachedTree
+                        ?.firstOrNull { it.id == spec.cateId }
+                        ?.name
+                        ?.takeIf { it.isNotBlank() }
+                        ?: spec.title
+                    HomeSection(title = title, cate_id = spec.cateId, items = items)
+                }
+            }
+        }
+        val base = baseDeferred.await()
+        val extras = extraDeferreds.awaitAll().filterNotNull()
+        HomeData(sections = mergeHomeSections(base.sections, extras))
     }
 
     /**
@@ -95,13 +134,9 @@ class BrowseRepo(
      * ⚠️ `albums` **不支持排序** —— 固定按最新优先（id 倒序）。
      * 不要做「按图片数排序」这类功能，API 没有对应能力。
      */
-    suspend fun albums(cateId: Int, page: Int): AlbumListData = lines.withLine { base ->
+    suspend fun albums(cateId: Int, page: Int, limit: Int? = null): AlbumListData = lines.withLine { base ->
         service.albums(
-            apiUrl(
-                base,
-                "albums",
-                mapOf("cate_id" to cateId.toString(), "page" to page.toString()),
-            ),
+            apiUrl(base, "albums", albumsQuery(cateId, page, limit)),
         ).unwrap()
     }
 
@@ -224,6 +259,71 @@ internal fun resolveApiAsset(base: String, path: String): String {
         path.startsWith("/") -> root + path
         else -> "$root/$path"
     }
+}
+
+/** 首页补拉分组每组条数上限（兼容宽屏 5 列 x 2 行）。 */
+internal const val HOME_EXTRA_SECTION_LIMIT = 10
+
+internal data class HomeExtraSectionSpec(val cateId: Int, val title: String)
+
+/** 官方客户端 1.2.5 首页推荐额外补拉的三个分类分组。 */
+internal val HOME_EXTRA_SECTIONS: List<HomeExtraSectionSpec> = listOf(
+    HomeExtraSectionSpec(cateId = 7, title = "雜誌&短篇"),
+    HomeExtraSectionSpec(cateId = 22, title = "3D&漫畫"),
+    HomeExtraSectionSpec(cateId = 37, title = "AI圖集"),
+)
+
+/** 官方首页推荐分组展示顺序（与 `category_tree` 顶级分类一致）。 */
+private val HOME_SECTION_ORDER: List<Int> = listOf(0, 5, 6, 7, 3, 19, 22, 37)
+
+/** 合并 `act=home` 基础分组与补拉分组，按 `cate_id` 去重并按官方顺序稳定排序。 */
+internal fun mergeHomeSections(
+    base: List<HomeSection>,
+    extras: List<HomeSection>,
+): List<HomeSection> {
+    val validExtras = extras.filter { it.items.isNotEmpty() }
+    if (validExtras.isEmpty()) return sortHomeSections(base)
+
+    val extraByCate = validExtras.associateBy { it.cate_id }
+    val coveredCateIds = HashSet<Int>(base.size)
+    val merged = ArrayList<HomeSection>(base.size + validExtras.size)
+
+    for (section in base) {
+        val replacement = if (section.items.isEmpty()) extraByCate[section.cate_id] else null
+        if (replacement != null) {
+            merged += replacement
+            coveredCateIds += replacement.cate_id
+        } else {
+            merged += section
+            if (section.items.isNotEmpty()) coveredCateIds += section.cate_id
+        }
+    }
+
+    for (extra in validExtras) {
+        if (extra.cate_id !in coveredCateIds) {
+            merged += extra
+            coveredCateIds += extra.cate_id
+        }
+    }
+
+    return sortHomeSections(merged)
+}
+
+private fun sortHomeSections(sections: List<HomeSection>): List<HomeSection> =
+    sections.sortedBy { section ->
+        val idx = HOME_SECTION_ORDER.indexOf(section.cate_id)
+        if (idx >= 0) idx else Int.MAX_VALUE
+    }
+
+/** [BrowseRepo.albums] 的查询参数，独立成函数便于测试校验参数名。 */
+internal fun albumsQuery(
+    cateId: Int,
+    page: Int,
+    limit: Int? = null,
+): Map<String, String> = buildMap {
+    put("cate_id", cateId.toString())
+    put("page", page.toString())
+    if (limit != null && limit > 0) put("limit", limit.toString())
 }
 
 /**

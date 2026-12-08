@@ -40,7 +40,7 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
         if (_state.value.loading) return
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            runCatching { repo.home() }
+            runCatching { repo.homeSections() }
                 .onSuccess { data ->
                     _state.value = HomeUiState(sections = data.sections, loadedOnce = true)
                 }
@@ -59,7 +59,7 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true, error = null) }
         viewModelScope.launch {
-            runCatching { repo.home() }
+            runCatching { repo.homeSections() }
                 .onSuccess { data ->
                     _state.value = HomeUiState(sections = data.sections, loadedOnce = true)
                 }
