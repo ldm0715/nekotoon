@@ -1,8 +1,5 @@
 package com.nekotoon.app.ui.settings
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,19 +22,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Password
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.TextFields
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,8 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,15 +48,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nekotoon.app.data.net.CnDirectState
-import com.nekotoon.app.data.net.DohProvider
-import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.data.download.notificationsAllowed
-import com.nekotoon.app.data.download.openNotificationSettings
+import com.nekotoon.app.data.net.CnDirectState
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderMode
-import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.ThemeMode
 import com.nekotoon.app.data.prefs.ThemeSource
 import com.nekotoon.app.data.prefs.WorkMode
@@ -79,15 +64,12 @@ import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PillButton
-import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
-import com.nekotoon.app.ui.common.SettingsDropdownRow
 import com.nekotoon.app.ui.common.SettingsGroup
-import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsRow
-import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.UserAvatar
+import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
@@ -97,14 +79,7 @@ import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.update.UpdateViewModel
 
 /**
- * 设置主页。**可原地完成的设置不再开设二级页**：布尔项用内联开关，互斥选项用抽屉，
- * 页面内另有控件（色板、向导、输入框）时才开设二级页。
- *
- * ⚠️ 不绘制组标题，分组仅由「组间 [Spacing.xxl] 28dp 与组内 2dp」这一对间距表达，
- * 两者均不得修改；卡片的 `FIRST` / `MIDDLE` / `LAST` 由调用方指定，插入或删除行时
- * 必须同步调整相邻行，遗漏一处会导致该组圆角异常。
- *
- * ⚠️ `LazyColumn` 必须带 `Modifier.weight(1f)`，否则 `fillMaxSize` 的列表会溢出到屏幕外。
+ * 设置主页：顶部账号卡 + 收拢后的 4 组核心入口，其余细项归并进对应二级页。
  */
 @Composable
 fun SettingsScreen(
@@ -119,9 +94,7 @@ fun SettingsScreen(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val themeSource by viewModel.themeSource.collectAsStateWithLifecycle()
     val workMode by viewModel.workMode.collectAsStateWithLifecycle()
-    val bundledFont by viewModel.bundledFont.collectAsStateWithLifecycle()
     val readerMode by viewModel.readerMode.collectAsStateWithLifecycle()
-    val searchHistoryLimit by viewModel.searchHistoryLimit.collectAsStateWithLifecycle()
     val lockState by viewModel.lockState.collectAsStateWithLifecycle()
     val proxyGuard by viewModel.proxyGuard.collectAsStateWithLifecycle()
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
@@ -139,31 +112,13 @@ fun SettingsScreen(
         }
     }
 
-    // 「下载进度通知」那一行。状态的真源在系统里（权限 + 应用级开关 + 渠道开关），
-    // 所以**从系统设置回来必须重算** —— 见 `rememberNotificationsAllowed`。
-    val context = LocalContext.current
-    val notifAllowed = rememberNotificationsAllowed()
-    val notifPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { /* 状态由 `rememberNotificationsAllowed` 在 ON_RESUME 重算，这里不用管 */ }
-
-    // 检查更新。VM 由 `AppNavHost` 建一次（弹层渲染也在那边），这里只读提示文案。
     val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
-
-    // 「已是最新版本」「检查更新失败」走全局提示条。⚠️ 更新弹层是独立 window，
-    // **会盖住提示条**（见 `AppNotifier` 的 KDoc）—— 所以这些文案只在没弹层时才有，
-    // `check()` 那边保证了两者不会同时发生。
     val notify = LocalNotifier.current
     LaunchedEffect(updateMessage?.id) {
         val text = updateMessage?.text ?: return@LaunchedEffect
         notify(text)
         updateViewModel.consumeMessage()
     }
-
-    // 「显示级别」抽屉的显示状态
-    var workModeSheet by remember { mutableStateOf(false) }
-    var dohSheet by remember { mutableStateOf(false) }
-    var historyLimitSheet by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
         LazyColumn(
@@ -176,15 +131,6 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            item("title") {
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
-                )
-            }
-
             item("account") {
                 AccountHeaderCard(
                     account = account,
@@ -217,132 +163,52 @@ fun SettingsScreen(
                 }
             }
 
-            item("appearance") {
+            item("experience") {
                 SettingsGroup {
                     SettingsCard(SettingsCardPosition.FIRST) {
                         SettingsRow(
-                            title = "主题",
+                            title = SettingsSection.THEME.title,
                             icon = Icons.Outlined.Palette,
                             valueText = themeSummary(themeSource, themeMode),
                             onClick = { onOpenSection(SettingsSection.THEME) },
                         )
                     }
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        SettingsDropdownRow(
-                            title = "显示级别",
-                            icon = Icons.Outlined.Visibility,
-                            options = WorkMode.entries.map { SettingsOption(label = it.label) },
-                            selectedIndex = WorkMode.entries.indexOf(workMode),
-                            onSelect = { viewModel.setWorkMode(WorkMode.entries[it]) },
-                            expanded = workModeSheet,
-                            onExpandedChange = { workModeSheet = it },
-                        )
-                    }
                     SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsSwitchRow(
-                            title = "应用内置字体",
-                            icon = Icons.Outlined.TextFields,
-                            checked = bundledFont,
-                            onCheckedChange = viewModel::setBundledFont,
-                        )
-                    }
-                }
-            }
-
-            item("reader") {
-                SettingsGroup {
-                    SettingsCard(SettingsCardPosition.FIRST) {
                         SettingsRow(
-                            title = "阅读设置",
+                            title = SettingsSection.READER.title,
                             icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
                             valueText = readerModeLabel(readerMode),
                             onClick = { onOpenSection(SettingsSection.READER) },
                         )
                     }
-                    SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsDropdownRow(
-                            title = "搜索历史",
-                            icon = Icons.Outlined.History,
-                            options = SearchHistoryLimit.entries.map { SettingsOption(label = it.label) },
-                            selectedIndex = SearchHistoryLimit.entries.indexOf(searchHistoryLimit),
-                            onSelect = { viewModel.setSearchHistoryLimit(SearchHistoryLimit.entries[it]) },
-                            expanded = historyLimitSheet,
-                            onExpandedChange = { historyLimitSheet = it },
-                        )
-                    }
                 }
             }
 
-            item("privacy") {
+            item("system") {
                 SettingsGroup {
                     SettingsCard(SettingsCardPosition.FIRST) {
                         SettingsRow(
-                            title = "启动密码",
-                            icon = Icons.Outlined.Password,
-                            valueText = lockState.summary(),
-                            onClick = { onOpenSection(SettingsSection.APP_LOCK) },
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.MIDDLE) {
-                        SettingsRow(
-                            title = "代理检测",
-                            icon = Icons.Outlined.Shield,
-                            valueText = if (proxyGuard) "已开启" else "已关闭",
-                            onClick = { onOpenSection(SettingsSection.PROXY_GUARD) },
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsRow(
-                            title = "隐私保护",
+                            title = SettingsSection.PRIVACY.title,
                             icon = Icons.Outlined.Lock,
+                            valueText = privacySummary(workMode, lockState, proxyGuard),
                             onClick = { onOpenSection(SettingsSection.PRIVACY) },
                         )
                     }
-                }
-            }
-
-            item("network") {
-                SettingsGroup {
-                    SettingsCard(SettingsCardPosition.FIRST) {
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
                         SettingsRow(
-                            title = "切换线路",
+                            title = SettingsSection.LINES.title,
                             icon = Icons.Outlined.Dns,
+                            valueText = dohProvider.label,
                             onClick = { onOpenSection(SettingsSection.LINES) },
-                        )
-                    }
-                    SettingsCard(SettingsCardPosition.LAST) {
-                        SettingsDropdownRow(
-                            title = "DoH",
-                            icon = Icons.Outlined.Security,
-                            options = DohProvider.entries.map { SettingsOption(label = it.label) },
-                            selectedIndex = DohProvider.entries.indexOf(dohProvider),
-                            onSelect = { viewModel.setDohProvider(DohProvider.entries[it]) },
-                            expanded = dohSheet,
-                            onExpandedChange = { dohSheet = it },
-                        )
-                    }
-                }
-            }
-
-            item("storage") {
-                SettingsGroup {
-                    SettingsCard(SettingsCardPosition.FIRST) {
-                        SettingsRow(
-                            title = "下载位置",
-                            icon = Icons.Outlined.FolderOpen,
-                            valueText = if (downloadLocation.migration != null) {
-                                "迁移中…"
-                            } else {
-                                downloadKindLabel(downloadLocation.treeUri)
-                            },
-                            onClick = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
                         )
                     }
                     SettingsCard(SettingsCardPosition.MIDDLE) {
                         SettingsRow(
-                            title = "存储管理",
+                            title = SettingsSection.STORAGE.title,
                             icon = Icons.Outlined.Storage,
-                            valueText = if (cacheLimitMb >= 1024) {
+                            valueText = if (downloadLocation.migration != null) {
+                                "迁移中…"
+                            } else if (cacheLimitMb >= 1024) {
                                 "上限 ${cacheLimitMb / 1024} GB"
                             } else {
                                 "上限 $cacheLimitMb MB"
@@ -352,26 +218,7 @@ fun SettingsScreen(
                     }
                     SettingsCard(SettingsCardPosition.LAST) {
                         SettingsRow(
-                            title = "下载进度通知",
-                            icon = Icons.Outlined.Notifications,
-                            valueText = if (notifAllowed) "已开启" else "未开启",
-                            onClick = {
-                                if (needsNotificationAsk(context)) {
-                                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    openNotificationSettings(context)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            item("backup") {
-                SettingsGroup {
-                    SettingsCard(SettingsCardPosition.SINGLE) {
-                        SettingsRow(
-                            title = "WebDAV 备份",
+                            title = SettingsSection.WEBDAV.title,
                             icon = Icons.Outlined.CloudSync,
                             valueText = if (webdavSettings.enabled) "已开启" else "已关闭",
                             onClick = { onOpenSection(SettingsSection.WEBDAV) },
@@ -662,11 +509,18 @@ private fun readerModeLabel(mode: ReaderMode): String = when (mode) {
     ReaderMode.DOUBLE -> "双页"
 }
 
-/**
- * ⚠️ [AppLockState.Unknown]（DataStore 尚未读取完成）不得写作「未设置」：
- * 会先显示错误值再跳变，应使用不会误读的占位符。
- */
-private fun AppLockState.summary(): String = when (this) {
+private fun privacySummary(
+    workMode: WorkMode,
+    lockState: AppLockState,
+    proxyGuard: Boolean,
+): String? = when {
+    workMode != WorkMode.OFF -> workMode.label
+    lockState is AppLockState.On -> "已加锁"
+    proxyGuard -> "代理检测"
+    else -> null
+}
+
+internal fun AppLockState.summary(): String = when (this) {
     AppLockState.Unknown -> "…"
     AppLockState.Off -> "未设置"
     is AppLockState.On -> when (credential.lockMethod) {
@@ -687,15 +541,9 @@ internal fun rememberAppVersion(): String {
     }
 }
 
-/**
- * 「下载进度通知」当前开没开。
- *
- * ⚠️ **不能只 `remember` 一次**：这个值住在系统设置里（权限 / 应用级开关 / `download`
- * 渠道开关三样），用户去设置页拨一下再回来，`remember` 是看不到的。所以挂 `ON_RESUME`
- * 重算 —— 手法同 `AppLockGate` 的 `DisposableEffect` + `LifecycleEventObserver`。
- */
+/** 监听系统通知权限/开关状态，返回应用时于 `ON_RESUME` 重算。 */
 @Composable
-private fun rememberNotificationsAllowed(): Boolean {
+internal fun rememberNotificationsAllowed(): Boolean {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(notificationsAllowed(context)) }

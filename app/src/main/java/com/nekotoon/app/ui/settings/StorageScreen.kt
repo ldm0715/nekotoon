@@ -1,5 +1,8 @@
 package com.nekotoon.app.ui.settings
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.download.needsNotificationAsk
+import com.nekotoon.app.data.download.openNotificationSettings
 import com.nekotoon.app.data.prefs.MAX_CACHE_LIMIT_MB
 import com.nekotoon.app.data.prefs.MIN_CACHE_LIMIT_MB
 import com.nekotoon.app.data.storage.StorageItem
@@ -54,6 +59,7 @@ import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
+import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsValueBadge
 import com.nekotoon.app.ui.common.formatBytes
@@ -127,12 +133,18 @@ fun StorageScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenDownloadLocation: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val notify = LocalNotifier.current
     val cacheLimitMb by viewModel.cacheLimitMb.collectAsStateWithLifecycle()
+    val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val migrating by viewModel.migrationSpansTwoLocations.collectAsStateWithLifecycle()
+    val notifAllowed = rememberNotificationsAllowed()
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* 状态由 rememberNotificationsAllowed 在 ON_RESUME 重算 */ }
 
     var usage by remember { mutableStateOf<StorageUsage?>(null) }
     var clearing by remember { mutableStateOf(false) }
@@ -267,6 +279,37 @@ fun StorageScreen(
                             onValueChange = { cacheDraft = snapCacheMb(it) },
                             // 只在松手时落盘：拖动过程中每帧写 DataStore 是白费的
                             onValueChangeFinished = { viewModel.setCacheLimitMb(cacheDraft) },
+                        )
+                    }
+                }
+
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "下载设置",
+                    )
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        SettingsRow(
+                            title = SettingsSection.DOWNLOAD_LOCATION.title,
+                            valueText = if (downloadLocation.migration != null) {
+                                "迁移中…"
+                            } else {
+                                downloadKindLabel(downloadLocation.treeUri)
+                            },
+                            onClick = onOpenDownloadLocation,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "下载进度通知",
+                            valueText = if (notifAllowed) "已开启" else "未开启",
+                            onClick = {
+                                if (needsNotificationAsk(context)) {
+                                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openNotificationSettings(context)
+                                }
+                            },
                         )
                     }
                 }

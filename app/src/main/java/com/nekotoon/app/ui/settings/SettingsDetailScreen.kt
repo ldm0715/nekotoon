@@ -61,6 +61,7 @@ import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
@@ -138,10 +139,15 @@ fun SettingsDetailScreen(
             SettingsSection.READER -> ReaderSection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
-            SettingsSection.PRIVACY -> PrivacySection(viewModel, onBack)
+            SettingsSection.PRIVACY -> PrivacySection(viewModel, onOpenSection, onBack)
             SettingsSection.ABOUT -> AboutSection(viewModel, updateViewModel, onOpenSection, onBack)
             SettingsSection.LINES -> LinesSection(viewModel, onBack)
-            SettingsSection.STORAGE -> StorageScreen(viewModel, onBack, onOpenDownloads)
+            SettingsSection.STORAGE -> StorageScreen(
+                viewModel = viewModel,
+                onBack = onBack,
+                onOpenDownloads = onOpenDownloads,
+                onOpenDownloadLocation = { onOpenSection(SettingsSection.DOWNLOAD_LOCATION) },
+            )
             SettingsSection.DOWNLOAD_LOCATION -> DownloadLocationScreen(viewModel, onBack)
             SettingsSection.WEBDAV ->
                 WebdavBackupScreen(viewModel, onBack, onOpenRestore, onOpenFolderPicker)
@@ -694,6 +700,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val style = paletteStyleOf(styleName)
     val colorSpec by viewModel.themeColorSpec.collectAsStateWithLifecycle()
     val customSeeds by viewModel.customThemeSeeds.collectAsStateWithLifecycle()
+    val bundledFont by viewModel.bundledFont.collectAsStateWithLifecycle()
     val chromeAutoHide by viewModel.chromeAutoHide.collectAsStateWithLifecycle()
     val immersiveView by viewModel.immersiveView.collectAsStateWithLifecycle()
 
@@ -794,7 +801,14 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             SettingsGroup {
-                SettingsCard(SettingsCardPosition.SINGLE) {
+                SettingsCard(SettingsCardPosition.FIRST) {
+                    SettingsSwitchRow(
+                        title = "应用内置字体",
+                        checked = bundledFont,
+                        onCheckedChange = viewModel::setBundledFont,
+                    )
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
                     SettingsSwitchRow(
                         title = "随滚动收起底栏",
                         checked = chromeAutoHide,
@@ -833,8 +847,10 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val autoSpeed by viewModel.readerAutoSpeed.collectAsStateWithLifecycle()
     val volumeKey by viewModel.readerVolumeKey.collectAsStateWithLifecycle()
     val startTab by viewModel.startTab.collectAsStateWithLifecycle()
+    val searchHistoryLimit by viewModel.searchHistoryLimit.collectAsStateWithLifecycle()
 
     var startSheet by remember { mutableStateOf(false) }
+    var historyLimitSheet by remember { mutableStateOf(false) }
 
     // 上下滚动没有左右之分 —— 方向这一档没意义，整卡置灰。
     val directionApplies = mode != ReaderMode.VERTICAL
@@ -904,7 +920,7 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
             }
 
             SettingsGroup {
-                SettingsCard(SettingsCardPosition.SINGLE) {
+                SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsDropdownRow(
                         title = "默认打开的页面",
                         subtitle = "下次启动生效",
@@ -913,6 +929,16 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                         onSelect = { viewModel.setStartTab(StartTab.entries[it]) },
                         expanded = startSheet,
                         onExpandedChange = { startSheet = it },
+                    )
+                }
+                SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsDropdownRow(
+                        title = "搜索历史",
+                        options = SearchHistoryLimit.entries.map { SettingsOption(label = it.label) },
+                        selectedIndex = SearchHistoryLimit.entries.indexOf(searchHistoryLimit),
+                        onSelect = { viewModel.setSearchHistoryLimit(SearchHistoryLimit.entries[it]) },
+                        expanded = historyLimitSheet,
+                        onExpandedChange = { historyLimitSheet = it },
                     )
                 }
             }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -29,11 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.net.DohProvider
 import com.nekotoon.app.data.net.LineManager
 import com.nekotoon.app.ui.common.NoticeTone
 import com.nekotoon.app.ui.common.RouteListItem
 import com.nekotoon.app.ui.common.SettingsCard
+import com.nekotoon.app.ui.common.SettingsCardPosition
+import com.nekotoon.app.ui.common.SettingsDropdownRow
 import com.nekotoon.app.ui.common.SettingsGroup
+import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.WarningBanner
 import com.nekotoon.app.ui.common.color
@@ -52,9 +57,11 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val lines by viewModel.lines.collectAsStateWithLifecycle()
+    val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
     val cnDirectPrefs by viewModel.cnDirectPrefs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    var dohSheet by remember { mutableStateOf(false) }
 
     SettingsSubPageScaffold(
         title = SettingsSection.LINES.title,
@@ -68,6 +75,19 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     tone = NoticeTone.Caution,
                     icon = Icons.Outlined.Bolt,
                 )
+            }
+
+            SettingsGroup {
+                SettingsCard(SettingsCardPosition.SINGLE) {
+                    SettingsDropdownRow(
+                        title = "DoH",
+                        options = DohProvider.entries.map { SettingsOption(label = it.label) },
+                        selectedIndex = DohProvider.entries.indexOf(dohProvider),
+                        onSelect = { viewModel.setDohProvider(DohProvider.entries[it]) },
+                        expanded = dohSheet,
+                        onExpandedChange = { dohSheet = it },
+                    )
+                }
             }
 
             Column {
