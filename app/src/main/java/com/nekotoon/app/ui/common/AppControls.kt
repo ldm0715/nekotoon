@@ -123,14 +123,16 @@ fun AppSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
+    activeTrackColor: Color = MaterialTheme.colorScheme.primary,
+    inactiveTrackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
 ) {
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
 
-    val activeTrack = MaterialTheme.colorScheme.primary
-    val inactiveTrack = MaterialTheme.colorScheme.surfaceContainerHighest
+    val activeTrack = activeTrackColor
+    val inactiveTrack = inactiveTrackColor
     val activeDot = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
     val inactiveDot = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
 

@@ -10,14 +10,12 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
@@ -34,8 +32,6 @@ import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -45,17 +41,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.appGlass
 import kotlin.math.roundToInt
 
 /** `window.attributes.screenBrightness` 里「跟随系统」的那一档。 */
@@ -148,45 +143,39 @@ fun BrightnessRail(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        // 控制中心式竖直亮度胶囊：暗色玻璃底 + 内部柔白水位填充 + 底部太阳图标
+        Box(
             modifier = Modifier
                 .heightIn(max = Sizes.BrightnessRailMaxHeight)
                 .fillMaxHeight()
-                .width(Sizes.TouchTarget)
-                .appGlass(
-                    shape = AppShapes.Sheet,
-                    bodyColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        .copy(alpha = CHROME_ALPHA),
+                .width(Sizes.IconButtonSlot)
+                .readerDarkGlass(
+                    shape = AppShapes.Button,
                     backdrop = backdrop,
+                    minDimension = Sizes.IconButtonSlot,
                 )
-                .padding(vertical = Spacing.md)
-                // 胶囊上除了轨道还有图标与读数，这两块不接手势，
-                // 但整枚胶囊要吃掉触摸，否则点在上面会穿透到页面上翻页。
-                .pointerInput(Unit) { swallowDown() },
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .clip(AppShapes.Button),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            Icon(
-                imageVector = brightnessIcon(value),
-                contentDescription = "亮度",
-                tint = readerChromeTint(muted = true),
-                modifier = Modifier.size(Sizes.IconRow),
-            )
-            Spacer(Modifier.height(Spacing.sm))
-            VerticalBrightnessSlider(
+            VerticalBrightnessFillSlider(
                 value = value,
                 onPreview = { scrub = it; controller.preview(it) },
                 onCommit = { scrub = null; controller.commit(it) },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
-            Spacer(Modifier.height(Spacing.sm))
-            Text(
-                text = "${(value * 100f).roundToInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                color = readerChromeTint(muted = true),
-                maxLines = 1,
-            )
+                    .fillMaxWidth()
+                    .padding(bottom = Spacing.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = brightnessIcon(value),
+                    contentDescription = "亮度 ${(value * 100f).roundToInt()}%",
+                    tint = if (value > 0.28f) ReaderGlassBody else readerChromeTint(),
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+            }
         }
     }
 }
@@ -206,20 +195,16 @@ private const val BRIGHTNESS_MEDIUM_MIN = 0.34f
 private const val BRIGHTNESS_HIGH_MIN = 0.67f
 
 /**
- * 竖直滑轨。**只认轨道这一段**（图标与读数不参与），顶部 1、底部 0。
- *
- * 拖动中每帧回调 [onPreview]，松手才 [onCommit] —— 同 [BrightnessController] 的分工。
+ * 控制中心式全填充亮度滑块：整枚胶囊可点可拖，从底部向上填充柔和纯白水位。
  */
 @Composable
-private fun VerticalBrightnessSlider(
+private fun VerticalBrightnessFillSlider(
     value: Float,
     onPreview: (Float) -> Unit,
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.outlineVariant
-    // `pointerInput` 的闭包不会随重组刷新，回调一律走 `rememberUpdatedState`。
+    val fillColor = Color.White.copy(alpha = 0.88f)
     val preview = rememberUpdatedState(onPreview)
     val commit = rememberUpdatedState(onCommit)
 
@@ -228,60 +213,35 @@ private fun VerticalBrightnessSlider(
             .progressSemantics(value)
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    val thumbRadius = Sizes.BrightnessThumb.toPx() / 2f
                     val down = awaitFirstDown()
-                    var fraction = fractionAt(down.position.y, size.height.toFloat(), thumbRadius)
+                    var fraction = fractionAt(down.position.y, size.height.toFloat())
                     preview.value(fraction)
                     down.consume()
                     drag(down.id) { change ->
-                        fraction = fractionAt(change.position.y, size.height.toFloat(), thumbRadius)
+                        fraction = fractionAt(change.position.y, size.height.toFloat())
                         preview.value(fraction)
                         change.consume()
                     }
                     commit.value(fraction)
                 }
             },
-        contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val trackWidth = Sizes.BrightnessTrack.toPx()
-            val thumbRadius = Sizes.BrightnessThumb.toPx() / 2f
-            val centerX = size.width / 2f
-            val top = thumbRadius
-            val bottom = size.height - thumbRadius
-            val span = (bottom - top).coerceAtLeast(0f)
-            val knobY = bottom - span * value.coerceIn(0f, 1f)
-            val corner = CornerRadius(trackWidth / 2f)
-
-            drawRoundRect(
-                color = inactiveColor,
-                topLeft = Offset(centerX - trackWidth / 2f, top),
-                size = Size(trackWidth, span),
-                cornerRadius = corner,
-            )
-            // 已填充段从圆钮到底部
-            drawRoundRect(
-                color = activeColor,
-                topLeft = Offset(centerX - trackWidth / 2f, knobY),
-                size = Size(trackWidth, (bottom - knobY).coerceAtLeast(0f)),
-                cornerRadius = corner,
-            )
-            drawCircle(color = activeColor, radius = thumbRadius, center = Offset(centerX, knobY))
+            val fillHeight = size.height * value.coerceIn(0f, 1f)
+            if (fillHeight > 0f) {
+                drawRect(
+                    color = fillColor,
+                    topLeft = Offset(0f, size.height - fillHeight),
+                    size = Size(size.width, fillHeight),
+                )
+            }
         }
     }
 }
 
-/** 手指的 y（滑轨内坐标）→ 0..1。两端按圆钮半径内缩，圆钮中心才落在轨道端点上。 */
-private fun fractionAt(y: Float, height: Float, inset: Float): Float {
-    val span = (height - inset * 2f).coerceAtLeast(1f)
-    return 1f - ((y - inset) / span).coerceIn(0f, 1f)
-}
-
-/** 吃掉 DOWN，防止点在胶囊上（图标 / 读数那两块）时穿透到页面上翻页。不碰 MOVE。 */
-private suspend fun PointerInputScope.swallowDown() {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false).consume()
-    }
+private fun fractionAt(y: Float, height: Float): Float {
+    val span = height.coerceAtLeast(1f)
+    return 1f - (y / span).coerceIn(0f, 1f)
 }
 
 /**

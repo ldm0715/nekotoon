@@ -14,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryFull
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,9 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.ContextCompat
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.formatClock
@@ -42,20 +46,9 @@ private const val LOW_BATTERY = 15
 private const val ONE_MINUTE_MS = 60_000L
 
 /**
- * 底栏上方那一行：**作品标题 · 时间 · 电量**。
+ * 底部控制面板顶部的信息行：作品标题 · 24 小时制时间 · 电量。
  *
- * 标题原来在顶栏（屏幕另一端），读者想知道「在读什么」得先点出控制栏、再把视线移到上面；
- * 时间和电量干脆没有。三者都是「一眼扫过」的信息，并成一条贴着底栏放。
- *
- * ## 无底，靠描边站住
- *
- * 这里**不画胶囊**：它是次要信息，再起一条浮起面就把「进度条」那一层的分量摊薄了，
- * 屏上会同时出现三块同质的浅色面。去掉底之后可读性交给
- * [OutlinedText] / [OutlinedIcon] 的白字 + 深描边（页图底色不可控，见那边的说明）。
- *
- * 字号刻意比底栏小一档（`bodySmall` / `labelSmall`）—— 它是补充信息，不该跟页码抢注意力。
- *
- * ⚠️ 标题**必须过 [maskedTitle]**，同 `ReaderTopBar` 那条：工作场合模式下只糊图不糊标题等于没做。
+ * 标题必须经过 [maskedTitle]（工作场合模式门禁）。
  */
 @Composable
 fun ReaderInfoBar(
@@ -66,32 +59,45 @@ fun ReaderInfoBar(
     val battery = rememberBattery()
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        OutlinedText(
+        Text(
             text = maskedTitle(title, albumId, LocalWorkMode.current),
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            // 标题是这一行里唯一可长可短的，吃掉剩余宽度；右边两样必须始终看得见。
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = readerChromeTint(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        OutlinedText(
+        Text(
             text = rememberClock(),
             style = MaterialTheme.typography.labelSmall,
+            color = readerChromeTint(muted = true),
+            maxLines = 1,
         )
         if (battery.percent >= 0) {
-            OutlinedIcon(
-                icon = battery.icon,
-                rotation = BATTERY_ROTATION,
-                modifier = Modifier.size(Sizes.IconRow),
-            )
-            OutlinedText(
-                text = "${battery.percent}%",
-                style = MaterialTheme.typography.labelSmall,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.hairline),
+            ) {
+                Icon(
+                    imageVector = battery.icon,
+                    contentDescription = null,
+                    tint = readerChromeTint(muted = true),
+                    modifier = Modifier
+                        .size(Sizes.IconInline)
+                        .rotate(BATTERY_ROTATION),
+                )
+                Text(
+                    text = "${battery.percent}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = readerChromeTint(muted = true),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

@@ -761,24 +761,17 @@ private fun ReaderContent(
             exit = slideOutVertically(Motion.pageOffset) { it } + fadeOut(Motion.fade()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            // 信息行与底栏**同一套进出动画**（一层 `AnimatedVisibility` 包住两行），
-            // 不另起一层 —— 分开写的话两条胶囊会各滑各的，读起来像两块东西在动。
-            Column {
-                ReaderInfoBar(
-                    title = nav?.let { "${chapterLabel(it.idx)} · ${state.album?.title.orEmpty()}" }
-                        ?: state.album?.title.orEmpty(),
-                    albumId = state.album?.aid ?: 0L,
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                ReaderBottomPanel(
-                    pageIndex = pageIndex,
-                    total = pages.size,
-                    offline = state.source == PageSource.LOCAL,
-                    onSeek = onSeek,
-                    onOpenSettings = { showSettings = true },
-                    backdrop = readerBackdrop.takeIf { glassOn },
-                )
-            }
+            ReaderBottomPanel(
+                title = nav?.let { "${chapterLabel(it.idx)} · ${state.album?.title.orEmpty()}" }
+                    ?: state.album?.title.orEmpty(),
+                albumId = state.album?.aid ?: 0L,
+                pageIndex = pageIndex,
+                total = pages.size,
+                offline = state.source == PageSource.LOCAL,
+                onSeek = onSeek,
+                onOpenSettings = { showSettings = true },
+                backdrop = readerBackdrop.takeIf { glassOn },
+            )
         }
     }
 
