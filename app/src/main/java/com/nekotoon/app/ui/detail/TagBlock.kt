@@ -25,7 +25,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.MorphContent
-import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.TagChip
@@ -190,19 +189,18 @@ fun TagBlock(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (selecting) {
-                            PillButton(
+                            SectionActionLink(
                                 text = "取消",
                                 onClick = onCancelSelecting,
-                                height = Sizes.ChipSmall,
                             )
-                            PillButton(
+                            SectionActionLink(
                                 text = "确认",
                                 onClick = onConfirmSelecting,
-                                height = Sizes.ChipSmall,
+                                emphasized = true,
                             )
                         } else {
                             SectionActionLink(
-                                text = "管理",
+                                text = "收藏标签",
                                 onClick = onManageTags,
                             )
                             if (collapsible && hasOverflow) {
