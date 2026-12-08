@@ -9,6 +9,7 @@ import com.nekotoon.app.data.api.dto.EmptyData
 import com.nekotoon.app.data.api.dto.AppConfigData
 import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChaptersData
+import com.nekotoon.app.data.api.dto.CnDirectStatusData
 import com.nekotoon.app.data.api.dto.CommentsData
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.McolorExchangeData
@@ -167,4 +168,8 @@ interface WnacgService {
     /** `act=ai_center_summary&mod=mtr` — 查询当前账号的 AI 翻译与 AI 上色额度。 */
     @GET
     suspend fun aiCenterSummary(@Url url: String): ApiEnvelope<AiCenterSummaryData>
+
+    /** `act=cn_direct_status` — 查询中国直连加速状态、流量额度与直连节点。 */
+    @GET
+    suspend fun cnDirectStatus(@Url url: String): ApiEnvelope<CnDirectStatusData>
 }

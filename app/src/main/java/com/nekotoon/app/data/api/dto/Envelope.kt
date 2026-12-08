@@ -1,5 +1,6 @@
 package com.nekotoon.app.data.api.dto
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -10,6 +11,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -126,15 +128,53 @@ internal object FlexibleBooleanSerializer : KSerializer<Boolean> {
 
     override fun deserialize(decoder: Decoder): Boolean {
         val json = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
-        return when (val element = json.decodeJsonElement()) {
-            is JsonPrimitive ->
-                element.booleanOrNull ?: (element.intOrNull?.let { it != 0 } ?: false)
-
-            else -> false
-        }
+        return parseFlexibleBoolean(json.decodeJsonElement()) ?: false
     }
 
     override fun serialize(encoder: Encoder, value: Boolean) = encoder.encodeBoolean(value)
+}
+
+/** 兼容 `null` / `true` / `false` / `1` / `0` / `"1"` / `"0"` 的可空布尔。 */
+internal object FlexibleNullableBooleanSerializer : KSerializer<Boolean?> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("FlexibleNullableBoolean", PrimitiveKind.BOOLEAN)
+
+    override fun deserialize(decoder: Decoder): Boolean? {
+        val json = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        return parseFlexibleBoolean(json.decodeJsonElement())
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: Boolean?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeBoolean(value)
+    }
+}
+
+/** 兼容 `null` / 布尔 `false` / 数字 / 空数组的字符串字段，防止 PHP 弱类型炸裂。 */
+internal object FlexibleStringSerializer : KSerializer<String> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): String {
+        val json = decoder as? JsonDecoder ?: return decoder.decodeString()
+        val element = json.decodeJsonElement()
+        if (element !is JsonPrimitive || element is JsonNull) return ""
+        if (!element.isString && element.booleanOrNull == false) return ""
+        return element.content
+    }
+
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+}
+
+private fun parseFlexibleBoolean(element: JsonElement): Boolean? {
+    if (element !is JsonPrimitive || element is JsonNull) return null
+    element.booleanOrNull?.let { return it }
+    element.intOrNull?.let { return it != 0 }
+    return when (element.content.trim().lowercase()) {
+        "true", "1" -> true
+        "false", "0", "" -> false
+        else -> null
+    }
 }
 
 @Serializable

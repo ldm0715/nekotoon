@@ -96,4 +96,21 @@ class ImageCacheKeyTest {
     fun `没有路径时只有 subdomain`() {
         assertEquals("img", ImageHostMapper.cacheKey("//img5.wnacg.download"))
     }
+
+    @Test
+    fun `直连加速 URL 与普通图床 URL 命中同一个 key`() {
+        val normal = ImageHostMapper.cacheKey("https://img5.qy0.ru/data/3849/90/001.webp?verify=$verify")
+        val direct = ImageHostMapper.cacheKey(
+            "https://cn.example.net/img5/data/3849/90/001.webp?verify=$verify&vt=v1.1789624800.123.0123456789abcdef0123456789abcdef01234567",
+        )
+        val directOffline = ImageHostMapper.cacheKey(
+            "https://cn.example.net/dl/img5/data/3849/90/001.webp?verify=$verify&vt=v1.1789624800.123.0123456789abcdef0123456789abcdef01234567",
+        )
+        val thumbNormal = ImageHostMapper.cacheKey("https://t4.qy0.ru/data/t/3854/14/cover.webp")
+        val thumbDirect = ImageHostMapper.cacheKey("https://cn.example.net/t4/data/t/3854/14/cover.webp?vt=tok")
+
+        assertEquals(normal, direct)
+        assertEquals(normal, directOffline)
+        assertEquals(thumbNormal, thumbDirect)
+    }
 }

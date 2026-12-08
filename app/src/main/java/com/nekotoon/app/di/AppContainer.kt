@@ -20,6 +20,8 @@ import com.nekotoon.app.data.download.PrivateStore
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.net.ApiSigner
 import com.nekotoon.app.data.net.ApiSigningInterceptor
+import com.nekotoon.app.data.net.CnDirectImageInterceptor
+import com.nekotoon.app.data.net.CnDirectManager
 import com.nekotoon.app.data.net.DohDns
 import com.nekotoon.app.data.net.HttpClients
 import com.nekotoon.app.data.net.ImageDomainProbe
@@ -187,7 +189,15 @@ class AppContainer(
             signing = ApiSigningInterceptor(apiSigner, pwaAuth = { pwaAuthRef.get() }),
         )
 
-    val imageClient: OkHttpClient = HttpClients.image(dohDns, debugLogging = true)
+    val imageClient: OkHttpClient = HttpClients.image(
+        dns = dohDns,
+        debugLogging = true,
+        directInterceptor = CnDirectImageInterceptor(
+            resolve = { url, offline -> cnDirectManager.resolveForRequest(url, offline) },
+            onResult = { ok -> if (ok) cnDirectManager.noteDirectOk() else cnDirectManager.noteDirectFail() },
+            offline = false,
+        ),
+    )
 
     /**
      * Coil 走**同一个** [imageClient]，复用 DoH 与限速逻辑。
@@ -276,7 +286,14 @@ class AppContainer(
      * 后者的信号量只有 4 个 permit，后台下载会长期占满，阅读器每翻一页都要
      * 排在若干个 60s 超时的下载后面。
      */
-    val downloadClient: OkHttpClient = HttpClients.download(dohDns)
+    val downloadClient: OkHttpClient = HttpClients.download(
+        dns = dohDns,
+        directInterceptor = CnDirectImageInterceptor(
+            resolve = { url, offline -> cnDirectManager.resolveForRequest(url, offline) },
+            onResult = { ok -> if (ok) cnDirectManager.noteDirectOk() else cnDirectManager.noteDirectFail() },
+            offline = true,
+        ),
+    )
 
     /** 探测专用：无限速、不复用连接。见 `HttpClients.probe` 的说明。 */
     private val probeClient: OkHttpClient =
@@ -319,6 +336,17 @@ class AppContainer(
      * 本地书架（收藏 / 分组 / 进度）完全不动。
      */
     val accountRepo = AccountRepo(service, lineManager, accountStore, pwaAuthRef)
+
+    /** 中国直连加速（VIP 图片通道）状态与流量额度管理器。 */
+    val cnDirectManager: CnDirectManager = CnDirectManager(
+        service = service,
+        lines = lineManager,
+        accountRepo = accountRepo,
+        settings = settings,
+        probeClient = probeClient,
+        json = json,
+        appScope = appScope,
+    )
 
     /** AI 翻译与 AI 上色数据仓库（接口、译文缓存、按需字体下载）。 */
     val aiRepo = AiRepo(
@@ -653,6 +681,10 @@ class AppContainer(
         scope.launch {
             runCatching { accountRepo.bootstrap() }
                 .onFailure { ErrorLog.record("Account.bootstrap", it) }
+            val user = (accountRepo.state.value as? com.nekotoon.app.data.repo.AccountState.LoggedIn)?.user
+            if (user != null) {
+                runCatching { cnDirectManager.restoreAndSyncIfNeeded(user.uid) }
+            }
         }
     }
 

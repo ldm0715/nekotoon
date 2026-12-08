@@ -81,10 +81,19 @@ object ImageHostMapper {
      * 匹配不上时**原样返回**（与官方一致）—— 非 wnacg 图床的 URL 不做任何假设。
      */
     fun cacheKey(url: String): String {
+        val direct = DIRECT_IMG_URL_PATTERN.matchEntire(url)
+        if (direct != null) {
+            val sub = direct.groupValues[1].lowercase().replace(TRAILING_DIGITS, "")
+            return sub + direct.groupValues[2].substringBefore('?')
+        }
         val m = IMG_URL_PATTERN.matchEntire(url) ?: return url
         val sub = m.groupValues[1].replace(TRAILING_DIGITS, "")
         return sub + m.groupValues[2].substringBefore('?')
     }
+
+    /** 官方 1.2.5 OTA 的直连图片缓存 key 正则，保证直连与普通线路命中同一份缓存。 */
+    private val DIRECT_IMG_URL_PATTERN =
+        Regex("""^https?://[^/]+/(?:dl/)?((?:t|img)[1-5]|webp)(/data/.*)$""", RegexOption.IGNORE_CASE)
 
     /** 官方那一条正则，原样搬过来。 */
     private val IMG_URL_PATTERN =

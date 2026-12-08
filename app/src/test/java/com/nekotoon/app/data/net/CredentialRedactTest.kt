@@ -29,4 +29,14 @@ class CredentialRedactTest {
 
         assertEquals(line, redactCredentials(line))
     }
+
+    @Test
+    fun `直连令牌 vt 被抹掉`() {
+        val line = "--> GET https://cn.example.net/img5/data/3849/90/001.webp?verify=123&vt=v1.1700.99.abcdef"
+
+        assertEquals(
+            "--> GET https://cn.example.net/img5/data/3849/90/001.webp?verify=123&vt=***",
+            redactCredentials(line),
+        )
+    }
 }

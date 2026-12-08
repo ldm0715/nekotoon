@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.LineManager
 import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.NoticeTone
 import com.nekotoon.app.ui.common.RouteListItem
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsGroup
@@ -55,6 +57,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val lines by viewModel.lines.collectAsStateWithLifecycle()
+    val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
+    val cnDirectPrefs by viewModel.cnDirectPrefs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     SettingsSubPageScaffold(
@@ -63,6 +67,13 @@ internal fun LinesSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
         actions = { HelpDialogButton(LINES_HELP) },
     ) {
             lines.lastError?.let { WarningBanner(text = it) }
+            if (cnDirectPrefs.enabled && cnDirect.canAccelerate) {
+                WarningBanner(
+                    text = "直连加速生效中，不可用时自动切回下方图片线路",
+                    tone = NoticeTone.Caution,
+                    icon = Icons.Outlined.Bolt,
+                )
+            }
 
             Column {
                 LinesGroupHeader(
@@ -240,14 +251,11 @@ private fun ResetButton(enabled: Boolean, description: String, onClick: () -> Un
 }
 
 private val LINES_HELP = """
-接口线路与图片线路互不影响。
+接口线路与图片线路相互独立，点击即可固定。
 
-点击一条即固定；固定后自动探测不再改动它，除非实测不可达。
-标题右侧 ↻ 重测全部并按最快者择优，每行右侧只测该条。
+• 标题右侧 ↻：测速全部并切到最快线路
+• 每行右侧：仅测该条线路
+• 整轮测速后冷却 60 秒，避免触发限流
 
-测速会真的发请求，反复测会被限流（「请求过于频繁」）。
-一轮约十几秒（逐条间隔 1.2 秒），之后 60 秒内不能再测全部。
-
-「可达」只表示能连上，不代表接口返回成功。
-图片域名会自动拼上原图子域，这里只显示裸域名。
+开通「直连加速」后，大陆直连时优先走加速节点，失败或开代理时自动回落此处选定的图片线路（在「设置 → 账号」管理）。
 """.trimIndent()

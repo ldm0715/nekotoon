@@ -105,11 +105,18 @@ object HttpClients {
      * 这是「怎么确认图片真的加载了」最直接的证据，
      * 尤其在马赛克模式下肉眼分不清「糊」和「没加载」的时候。
      */
-    fun image(dns: okhttp3.Dns, debugLogging: Boolean): OkHttpClient =
+    fun image(
+        dns: okhttp3.Dns,
+        debugLogging: Boolean,
+        directInterceptor: Interceptor? = null,
+    ): OkHttpClient =
         base(dns, connectSeconds = 15, readSeconds = 60)
             .addInterceptor(RequestCounter.interceptor("image"))
             .addInterceptor(ThrottleInterceptor(0L, IMAGE_MAX_CONCURRENT))
-            .apply { if (debugLogging) addInterceptor(logger()) }
+            .apply {
+                if (directInterceptor != null) addInterceptor(directInterceptor)
+                if (debugLogging) addInterceptor(logger())
+            }
             .build()
 
     /**
@@ -123,10 +130,14 @@ object HttpClients {
      * 但那条本身是未经压测的保守估计（现有的 API 4 + 图片 4 = 8 早已超过），
      * 且下载是用户主动触发、并发只有 2。真撞上 429/403 风控就把两者改成共享一个信号量。
      */
-    fun download(dns: okhttp3.Dns): OkHttpClient =
+    fun download(
+        dns: okhttp3.Dns,
+        directInterceptor: Interceptor? = null,
+    ): OkHttpClient =
         base(dns, connectSeconds = 15, readSeconds = 60)
             .addInterceptor(RequestCounter.interceptor("download"))
             .addInterceptor(ThrottleInterceptor(DOWNLOAD_MIN_INTERVAL_MILLIS, DOWNLOAD_MAX_CONCURRENT))
+            .apply { if (directInterceptor != null) addInterceptor(directInterceptor) }
             .build()
 
     /**
@@ -213,7 +224,43 @@ object HttpClients {
 internal fun redactCredentials(message: String): String =
     CREDENTIAL_PARAM.replace(message) { m -> m.groupValues[1] + "***" }
 
-private val CREDENTIAL_PARAM = Regex("((?:account|password|slider_pass)=)[^&\\s]*")
+private val CREDENTIAL_PARAM = Regex("((?:account|password|slider_pass|vt)=)[^&\\s]*")
+
+/**
+ * 中国直连加速（VIP 图片通道）透明拦截器。
+ *
+ * 直连满足条件时改写请求 URL；直连抛网络异常或返回非 2xx 时，
+ * 记录失败并立即以原始普通线路 URL 重试一次，保证阅读与下载不中断。
+ */
+internal class CnDirectImageInterceptor(
+    private val resolve: (url: String, offline: Boolean) -> String?,
+    private val onResult: (ok: Boolean) -> Unit,
+    private val offline: Boolean,
+) : Interceptor {
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val directUrl = resolve(original.url.toString(), offline)
+            ?: return chain.proceed(original)
+
+        val directRequest = original.newBuilder().url(directUrl).build()
+        val directResponse = try {
+            chain.proceed(directRequest)
+        } catch (_: IOException) {
+            onResult(false)
+            return chain.proceed(original)
+        }
+
+        if (directResponse.isSuccessful) {
+            onResult(true)
+            return directResponse
+        }
+
+        directResponse.close()
+        onResult(false)
+        return chain.proceed(original)
+    }
+}
 
 /**
  * 限并发 + 同域名最小间隔。

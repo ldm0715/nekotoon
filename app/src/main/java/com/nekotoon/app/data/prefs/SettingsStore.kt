@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nekotoon.app.data.net.CnDirectPrefs
+import com.nekotoon.app.data.net.CnDirectSnapshot
 import com.nekotoon.app.data.net.DohProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -334,6 +336,8 @@ class SettingsStore(
         val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
         val UPDATE_SNOOZE_UNTIL = longPreferencesKey("update_snooze_until")
         val UPDATE_SKIPPED_VERSION = stringPreferencesKey("update_skipped_version")
+        val CN_DIRECT_PREFS = stringPreferencesKey("cn_direct_prefs")
+        val CN_DIRECT_SNAPSHOT = stringPreferencesKey("cn_direct_snapshot")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -1221,6 +1225,31 @@ class SettingsStore(
 
     /** 清空 = **删 key**，不是写 `"[]"` ——「没存过」和「存了个空列表」不该是两种状态。 */
     suspend fun clearSearchHistory() = edit { it.remove(Keys.SEARCH_HISTORY) }
+
+    /** 中国直连加速用户偏好（总开关与分场景开关）。 */
+    val cnDirectPrefs: Flow<CnDirectPrefs> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.CN_DIRECT_PREFS]?.let { raw ->
+                runCatching { json.decodeFromString<CnDirectPrefs>(raw) }.getOrNull()
+            } ?: CnDirectPrefs()
+        }
+
+    suspend fun setCnDirectPrefs(value: CnDirectPrefs) = edit {
+        it[Keys.CN_DIRECT_PREFS] = json.encodeToString(value)
+    }
+
+    /** 上次同步到的直连状态快照（不含令牌），用于避免未开通账号重复发请求。 */
+    val cnDirectSnapshot: Flow<CnDirectSnapshot?> =
+        context.dataStore.data.map { prefs ->
+            prefs[Keys.CN_DIRECT_SNAPSHOT]?.let { raw ->
+                runCatching { json.decodeFromString<CnDirectSnapshot>(raw) }.getOrNull()
+            }
+        }
+
+    suspend fun setCnDirectSnapshot(snapshot: CnDirectSnapshot?) = edit {
+        if (snapshot == null) it.remove(Keys.CN_DIRECT_SNAPSHOT)
+        else it[Keys.CN_DIRECT_SNAPSHOT] = json.encodeToString(snapshot)
+    }
 
     /**
      * 改保留档位。

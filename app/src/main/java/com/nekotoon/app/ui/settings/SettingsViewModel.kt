@@ -17,6 +17,8 @@ import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.api.dto.MtrQuotaData
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.log.ErrorLogEntry
+import com.nekotoon.app.data.net.CnDirectPrefs
+import com.nekotoon.app.data.net.CnDirectState
 import com.nekotoon.app.data.net.DohProvider
 import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.net.RemoteFolder
@@ -151,6 +153,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val _aiQuota = MutableStateFlow(AiQuotaUiState())
     val aiQuota: StateFlow<AiQuotaUiState> = _aiQuota
 
+    /** 中国直连加速（VIP 图片通道）运行态与流量额度。 */
+    val cnDirect: StateFlow<CnDirectState> = container.cnDirectManager.state
+
+    /** 中国直连加速用户开关偏好。 */
+    val cnDirectPrefs: StateFlow<CnDirectPrefs> = container.cnDirectManager.prefs
+
     fun dismissAccountError() {
         _accountError.value = null
     }
@@ -163,6 +171,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 .onSuccess {
                     postNotice("已登录")
                     refreshAiQuota()
+                    refreshCnDirect()
                 }
                 .onFailure { _accountError.value = accountErrorText(it) }
         }
@@ -171,10 +180,63 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun logoutAccount() {
         _accountError.value = null
         _aiQuota.value = AiQuotaUiState()
+        container.cnDirectManager.clear()
         viewModelScope.launch {
             container.accountRepo.logout()
             postNotice("已退出登录")
         }
+    }
+
+    /** 已登录且尚未加载过直连状态时按本地快照决定是否同步。 */
+    fun loadCnDirectIfNeeded() {
+        val user = (account.value as? AccountState.LoggedIn)?.user ?: return
+        val cur = cnDirect.value
+        if (cur.loading || cur.loaded) return
+        viewModelScope.launch { container.cnDirectManager.restoreAndSyncIfNeeded(user.uid) }
+    }
+
+    /** 手动刷新直连状态、流量额度与大陆直连环境探测。 */
+    fun refreshCnDirect() {
+        if (account.value !is AccountState.LoggedIn) return
+        viewModelScope.launch { container.cnDirectManager.sync(force = true) }
+    }
+
+    /** 手动测试当前网络到直连节点的延迟。 */
+    fun probeCnDirect() {
+        if (account.value !is AccountState.LoggedIn) return
+        viewModelScope.launch {
+            val res = container.cnDirectManager.probeNode()
+            postNotice(
+                if (res.cn) "直连节点延迟 ${res.ms} ms"
+                else "直连不可用，已使用普通线路",
+            )
+        }
+    }
+
+    fun setCnDirectEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.cnDirectManager.updatePrefs { it.copy(enabled = enabled) }
+            val s = cnDirect.value
+            if (enabled && s.hasPkg && !s.expired && s.vt.isBlank()) {
+                container.cnDirectManager.sync(force = true)
+            }
+        }
+    }
+
+    fun setCnDirectThumb(enabled: Boolean) {
+        viewModelScope.launch { container.cnDirectManager.updatePrefs { it.copy(thumb = enabled) } }
+    }
+
+    fun setCnDirectWebp(enabled: Boolean) {
+        viewModelScope.launch { container.cnDirectManager.updatePrefs { it.copy(webp = enabled) } }
+    }
+
+    fun setCnDirectOrig(enabled: Boolean) {
+        viewModelScope.launch { container.cnDirectManager.updatePrefs { it.copy(orig = enabled) } }
+    }
+
+    fun setCnDirectDl(enabled: Boolean) {
+        viewModelScope.launch { container.cnDirectManager.updatePrefs { it.copy(dl = enabled) } }
     }
 
     /** 已登录且尚未加载过额度时拉取一次。 */
@@ -994,6 +1056,30 @@ data class AiQuotaUiState(
             "$total 页"
         }
     }
+}
+
+/** 是否拥有有效 VIP 权益（AI 翻译月卡或直连加速月包任一有效即为真）。 */
+internal fun isAccountVip(aiQuota: AiQuotaUiState, cnDirect: CnDirectState): Boolean {
+    val hasAiVip = (aiQuota.mtr?.vip ?: 0) > 0 ||
+        (aiQuota.color?.vip_active ?: 0) > 0 ||
+        (aiQuota.color?.vip_days ?: 0) > 0
+    val hasDirectVip = cnDirect.hasPkg && !cnDirect.expired
+    return hasAiVip || hasDirectVip
+}
+
+/** 直连加速流量额度文案，复用全 App 字节格式化口径。 */
+internal fun CnDirectState.quotaSummaryText(
+    formatSize: (Long) -> String,
+    compact: Boolean = false,
+): String = when {
+    loading && !loaded -> if (compact) "…" else "读取中…"
+    !loaded -> "—"
+    !serviceOn -> "维护中"
+    hasPkg && quotaBytes > 0L ->
+        if (compact) "${formatSize(remainBytes)} / ${formatSize(quotaBytes)}"
+        else "剩 ${formatSize(remainBytes)} / ${formatSize(quotaBytes)}"
+    expired -> "已过期"
+    else -> "未开通"
 }
 
 /**

@@ -30,10 +30,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.PaletteStyle
+import com.nekotoon.app.data.net.CnDirectPrefs
+import com.nekotoon.app.data.net.CnDirectState
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
@@ -92,6 +96,7 @@ import com.nekotoon.app.ui.common.RowSubtitle
 import com.nekotoon.app.ui.common.SecondaryButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.PillButton
+import com.nekotoon.app.ui.common.SettingsActionRow
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
@@ -103,6 +108,9 @@ import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
+import com.nekotoon.app.ui.common.SettingsValueBadge
+import com.nekotoon.app.ui.common.formatBytes
+import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
 import com.nekotoon.app.ui.update.UpdateViewModel
@@ -237,21 +245,30 @@ private fun LoggedInPanel(
     onLoggedOut: () -> Unit,
 ) {
     val quota by viewModel.aiQuota.collectAsStateWithLifecycle()
+    val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
+    val cnDirectPrefs by viewModel.cnDirectPrefs.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     var pendingExchangeDays by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(user.uid) {
         viewModel.loadAiQuotaIfNeeded()
+        viewModel.loadCnDirectIfNeeded()
     }
 
     SettingsGroup {
         SettingsCard(SettingsCardPosition.FIRST) {
             SettingsRow(title = "用户名", valueText = user.username)
         }
-        SettingsCard(SettingsCardPosition.LAST) {
+        SettingsCard(SettingsCardPosition.MIDDLE) {
             SettingsRow(
                 title = "账号 ID",
                 valueText = user.uid.takeIf { it > 0 }?.toString(),
+            )
+        }
+        SettingsCard(SettingsCardPosition.LAST) {
+            SettingsRow(
+                title = "会员",
+                trailing = { VipBadge(active = isAccountVip(quota, cnDirect)) },
             )
         }
     }
@@ -260,6 +277,18 @@ private fun LoggedInPanel(
         quota = quota,
         onRefresh = viewModel::refreshAiQuota,
         onAskExchange = { days -> pendingExchangeDays = days },
+    )
+
+    CnDirectGroup(
+        state = cnDirect,
+        prefs = cnDirectPrefs,
+        onRefresh = viewModel::refreshCnDirect,
+        onProbe = viewModel::probeCnDirect,
+        onSetEnabled = viewModel::setCnDirectEnabled,
+        onSetThumb = viewModel::setCnDirectThumb,
+        onSetWebp = viewModel::setCnDirectWebp,
+        onSetOrig = viewModel::setCnDirectOrig,
+        onSetDl = viewModel::setCnDirectDl,
     )
 
     PageActionButton(
@@ -307,7 +336,7 @@ private fun LoggedInPanel(
             onDismiss = { confirmLogout = false },
         ) {
             Text(
-                text = "退出后 AI 翻译与上色需重新登录，本机收藏与进度不受影响。",
+                text = "退出后 AI 翻译、上色与直连加速需重新登录，本机收藏与进度不受影响。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -457,6 +486,132 @@ private fun AiQuotaMetricBlock(
         AiQuotaProgressBar(progress = progress)
         if (!subtitle.isNullOrBlank()) {
             RowSubtitle(text = subtitle, enabled = true)
+        }
+    }
+}
+
+/** 账号页的中国直连加速（VIP 图片通道）额度与分场景开关分组。 */
+@Composable
+private fun CnDirectGroup(
+    state: CnDirectState,
+    prefs: CnDirectPrefs,
+    onRefresh: () -> Unit,
+    onProbe: () -> Unit,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetThumb: (Boolean) -> Unit,
+    onSetWebp: (Boolean) -> Unit,
+    onSetOrig: (Boolean) -> Unit,
+    onSetDl: (Boolean) -> Unit,
+) {
+    val showControls = state.hasPkg && !state.expired
+    val statusHint = when {
+        state.error != null -> state.error.toUiError().message
+        state.loading && !state.loaded -> "读取中…"
+        !state.loaded -> null
+        !state.serviceOn -> "维护中，已回落普通线路"
+        state.expired && !state.hasPkg -> "已过期，当前走普通线路"
+        !state.hasPkg -> "未开通，当前走普通线路"
+        state.exhausted -> "流量已用尽，已回落普通线路"
+        !prefs.enabled -> "已关闭，当前走普通线路"
+        state.routeDirect -> "已生效 · 异常时自动回落普通线路"
+        else -> "非大陆直连环境，已回落普通线路"
+    }
+    val metricSubtitle = if (state.hasPkg && state.quotaBytes > 0L) {
+        buildString {
+            append("已用 ${formatBytes(state.usedBytes)}")
+            if (state.expireDate.isNotBlank()) append(" · 至 ${state.expireDate}")
+        }
+    } else {
+        null
+    }
+
+    SettingsGroup {
+        SettingsHeaderCard(
+            position = SettingsCardPosition.FIRST,
+            title = "直连加速",
+            subtitle = statusHint,
+            action = {
+                PillButton(
+                    text = if (state.loading) "刷新中" else "刷新",
+                    onClick = onRefresh,
+                    enabled = !state.loading,
+                    height = Sizes.ChipSmall,
+                )
+            },
+        )
+        SettingsContentCard(
+            position = if (showControls) SettingsCardPosition.MIDDLE else SettingsCardPosition.LAST,
+        ) {
+            AiQuotaMetricBlock(
+                icon = Icons.Outlined.Bolt,
+                title = "直连流量",
+                valueText = state.quotaSummaryText(::formatBytes),
+                progress = state.remainingProgress(),
+                subtitle = metricSubtitle,
+            )
+        }
+        if (showControls) {
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsSwitchRow(
+                    title = "启用直连加速",
+                    subtitle = "仅大陆直连且有额度时生效",
+                    checked = prefs.enabled,
+                    onCheckedChange = onSetEnabled,
+                )
+            }
+            val canProbe = !state.probing &&
+                (state.probeHost.isNotBlank() || state.host.isNotBlank())
+            val probeBadge = when {
+                state.probing -> "测速中…"
+                state.probeRttMs == null -> "未测速"
+                state.probeRttMs < 0L -> "非直连"
+                else -> "${state.probeRttMs} ms"
+            }
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsActionRow(
+                    title = "节点测速",
+                    icon = Icons.Outlined.Speed,
+                    titleTrailing = { SettingsValueBadge(probeBadge) },
+                    enabled = canProbe,
+                    onClick = onProbe,
+                )
+            }
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsSwitchRow(
+                    title = "封面缩略图",
+                    subtitle = "1× 流量",
+                    checked = prefs.thumb,
+                    enabled = prefs.enabled,
+                    onCheckedChange = onSetThumb,
+                )
+            }
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsSwitchRow(
+                    title = "低画质阅读",
+                    subtitle = "1× 流量",
+                    checked = prefs.webp,
+                    enabled = prefs.enabled,
+                    onCheckedChange = onSetWebp,
+                )
+            }
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsSwitchRow(
+                    title = "原图阅读",
+                    subtitle = "2× 流量",
+                    checked = prefs.orig,
+                    enabled = prefs.enabled,
+                    onCheckedChange = onSetOrig,
+                )
+            }
+            SettingsCard(SettingsCardPosition.LAST) {
+                SettingsSwitchRow(
+                    title = "离线下载",
+                    subtitle = "2× 流量",
+                    checked = prefs.dl,
+                    enabled = prefs.enabled,
+                    onCheckedChange = onSetDl,
+                )
+            }
         }
     }
 }
