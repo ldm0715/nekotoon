@@ -33,7 +33,8 @@
 - 列表行缩略图宽 `ThumbRowTall` 92dp（按 3:4 得约 123dp 高）；详情页裸封面与横向推荐行单卡宽统一取 `CardRow` 124dp。
 - **首页推荐流**（`ui/home/RecommendPane.kt`）：每个分组最多 2 行网格（`homeGridColumns`，基于 `Sizes.HomeGridCardMin` 128dp，手机保底 3 列共 6 本，中屏 4 列共 8 本，平板 5 列共 10 本），页边距 16dp、列间距 `Spacing.md`（12dp）、行间距 `Spacing.lg`（16dp），卡片启用 `compact = true` + `pagesAtTopEnd = true`（16dp 角标、裸海报无白框、单行居中标题、仅右上角页数/话数轻胶囊）。
 - **详情页推荐行**（`ui/detail/RecommendRow.kt`）：一排通栏自由横滑的 `LazyRow`，卡宽 `Sizes.CardRow`（124dp），左右 `contentPadding = Spacing.lg` 与标题对齐，卡间距 `Spacing.md`（12dp），同样走 `compact = true` + `pagesAtTopEnd = true`。
-- 角标：网格 20dp / 列表与紧凑三列卡 16dp。胶囊文字限宽 200dp；分组名限宽 240dp。色板圆点 36dp。
+- 角标：网格 20dp / 列表与紧凑三列卡 16dp。胶囊文字限宽 200dp；分组名限宽 240dp。色板圆点 36dp；主题页顶部迷你手机模拟屏 `ThemePreviewWidth` 148dp × `ThemePreviewHeight` 264dp（约 9:16 竖屏比例）。
+- 沉浸式头图：首页精选轮播高 `ImmersiveHomeHeroHeight` 460dp（宽屏 `ImmersiveHomeHeroHeightWide` 380dp），分页指示点 `HeroDotSize` 6dp / 当前胶囊宽 `HeroDotActiveWidth` 18dp；详情页全幅头图高 `ImmersiveDetailHeroHeight` 440dp（宽屏 `ImmersiveDetailHeroHeightWide` 360dp）。
 - 图标键（`ui/common/Buttons.kt` 的 `IconButtonSurface`）：**圆形**，工具条上 30dp（`ChipHeight`，横向槽宽 40dp、纵向槽高 48dp）、二级页顶栏返回键 40dp（`IconButtonSlot` + 22dp 图标）、浮起舱 48dp（`TouchTarget`）。
 - 锁屏圆盘（`ui/lock` 的 `LockDisc`）：数字键与重试圆盘 64dp，九宫格九点 40dp；矮屏或宽屏（`高度 < LockRoomyMin` 720dp 或 `宽度 ≥ LockWideMin` 600dp）时宽度上限收至 `LockContentWidthTight`（280dp），格子边长取列宽平分与高度平分四行里更紧者。
 - 列表工具条：30dp 控件在 42dp 行里居中，上 8dp 在 `ListToolbar`，下 8dp 在列表顶部 `contentPadding`。左侧取值 chip 为一串，多枚时用 `weight(1f, fill = false)` 平分宽度。
@@ -123,9 +124,20 @@
 
 ### 详情页首屏与区块
 
-- **首屏 Hero**：无外层白底框，左侧 `124dp`（`Sizes.CardRow`）裸封面（`AppShapes.Card`），右侧 4 层信息自上而下排布：标题（`titleLarge`）→ 可点主色上传者链接 → 核心信息轻胶囊行（`AppShapes.Chip` + `surfaceContainerHigh`，突出类别、页数/话数、合集连载状态）→ 次要信息单行弱字（上传日期 · `#编号`）。
+- **标准首屏 Hero**：无外层白底框，左侧 `124dp`（`Sizes.CardRow`）裸封面（`AppShapes.Card`），右侧 4 层信息自上而下排布：标题（`titleLarge`）→ 可点主色上传者链接 → 核心信息轻胶囊行（`AppShapes.Chip` + `surfaceContainerHigh`，突出类别、页数/话数、合集连载状态）→ 次要信息单行弱字（上传日期 · `#编号`）。
 - **操作行**：主按钮 `开始阅读`（占剩余宽度）与右侧等高 42dp 圆形「收藏（支持长按选分组）」「下载 / 下载章节」按钮同行排布；顶栏仅保留等尺寸 40dp「返回」「回首页」「分享」三枚圆形玻璃键。
 - **简介 / 标签 / 章节 / 内容预览**：小节标题统一走无左侧图标的 `SectionTitle`，右侧操作入口统一走 `SectionActionLink`（保持行高恒定、切换选择态不跳动）；简介默认折叠 3 行，文本视觉溢出时显示「展开 / 收起」并配 `animateContentSize(Motion.settleSize)`；章节卡选中描边 `1.5dp`。
+
+### 沉浸式视图（可选样式）
+
+由「设置 → 主题」顶部的「沉浸式视图」总开关控制（默认关闭，写入 `SettingsStore` 与 `themeMirror` 同步镜像，经 `LocalImmersiveView` 下发），同组顶部配 9:16 实时手机模拟图 `ThemePreviewBlock`（`ui/settings/ThemePreviewCard.kt`，联动配色、深浅色与开关态）。
+
+- **封面氛围取色与无接缝羽化**：
+  - `CoverPalette`（`ui/common/CoverPalette.kt`）在后台线程对封面做 24×24 饱和度加权主色采样并 LRU 缓存（仅 `WorkMode.OFF` 生效，工作场合模式退回主题纯底），按浅/深色温和混入 `background` 得到氛围色。
+  - 封面图统一顶部对齐（`Alignment.TopCenter`），经 `CompositingStrategy.Offscreen` + `BlendMode.DstIn` 多段羽化将底缘淡出至透明，与外层单一连续 `ambientColor → background` 多阶 `lerp` 渐变无缝衔接，避免封面底缘出现水平分割线。
+- **核心元信息胶囊 `HeroMetaPills`**（`ui/common/HeroMetaPills.kt`，首页轮播与详情页头图共用）：类别走淡主色底 + 主色细描边 + `Category` 图标 + `primary` SemiBold；页数/话数走 `cardContainer` 高对比轻胶囊 + `outlineVariant` 描边 + 书本/合集图标 + `onSurface` SemiBold；合集附加连载状态轻胶囊。
+- **首页沉浸式轮播**（`ui/home/ImmersiveHomeHero.kt`）：从各推荐分组轮取首本并按 id 去重派生精选（最多 5 本，不额外发请求）；全宽出血至状态栏顶部，支持 5 秒自动轮播与 `isolateHorizontalScroll` 手滑隔离；底部居中落 `headlineSmall` 标题、`HeroMetaPills` 与胶囊/圆点分页指示器。
+- **详情页沉浸式头图**（`ui/detail/ImmersiveDetailHero.kt`）：全宽出血封面 + 居中 `headlineSmall` 标题（长按查看完整标题）+ 可点主色作者短链 + `HeroMetaPills` + 单行弱色日期/`#id` → 通栏实心 `PrimaryButton`（不套液态玻璃，保持全屏第一主动作权重）→ 四枚居中无外框动作图标（收藏含长按分组 / 下载或章节下载 / 分享 / 回首页）→ 简介正文直接内联紧贴四图标下方（不另起「简介」区块标题，仍默认 3 行折叠 + `SelectionContainer` + `freeTextSuppressed` 门禁）；宽屏不拆标签至右栏。
 
 ### 封面 `AlbumCover`
 
@@ -202,17 +214,18 @@
 
 ### 悬浮顶栏
 
-- **首页 / 书架顶部切页**：统一走无外框轻量胶囊切页 `AppTabRow`（`primary @ 14%` 淡主色选中胶囊 + `primary` SemiBold 文字，未选中透明底，嵌在 `TouchTarget` 48dp 槽位内，边距 top 8 / horizontal 16 / bottom 4）。首页套 `FloatingTopBarScaffold`（`TopScrim` 渐变遮罩），右侧附 40dp 玻璃显示级别圆钮。
-- **详情页与设置二级页**：走 `FloatingTopBarScaffold` / `SettingsSubPageScaffold` + `AppTopBar`（40dp 圆形玻璃返回键 + `headlineSmall` 标题），内容从顶栏与 `TopScrim` 背后滚过。
+- **首页 / 书架顶部切页**：默认走无外框轻量胶囊切页 `AppTabRow`（`primary @ 14%` 淡主色选中胶囊 + `primary` SemiBold 文字，未选中透明底，嵌在 `TouchTarget` 48dp 槽位内，边距 top 8 / horizontal 16 / bottom 4）。首页套 `FloatingTopBarScaffold`（`TopScrim` 渐变遮罩），右侧附 40dp 玻璃显示级别圆钮。
+  - **首页沉浸式模式**：左上角改用单选项液态玻璃下拉胶囊（`HomeHeader.kt`，仅外露当前选中项文字 + 旋转下箭头，点击弹出 `AppDropdownMenu` 切换「推荐 / 分类 / 排行」）；头图停在顶部时隐去 `TopScrim`，滚出头图或切至「分类 / 排行」后平滑淡入。
+- **详情页与设置二级页**：走 `FloatingTopBarScaffold` / `SettingsSubPageScaffold` + `AppTopBar`（40dp 圆形玻璃返回键 + `headlineSmall` 标题），内容从顶栏与 `TopScrim` 背后滚过。详情页沉浸式加载出数据后顶栏仅保留返回键（回首页与分享收进头图图标行），`TopScrim` 随滚出头图平滑淡入。
 
 ### 页面外壳与手势
 
-- 二级页挂 `Modifier.pageChrome()`（`background` 在 `windowInsetsPadding` 之前）；阅读器不挂，自铺纯黑并自行处理系统栏。
+- 二级页挂 `Modifier.pageChrome()`（`background` 在 `windowInsetsPadding` 之前）；详情页沉浸式模式传 `edgeToEdge = true` 让头图出血至状态栏并自行处理顶部/底部系统栏让位；阅读器不挂，自铺纯黑并自行处理系统栏。
 - 二级页层挂 `blockTouches()`（只消费 DOWN，绝不消费 MOVE）。
 
 ### 转场
 
-- **封面形变**（卡片封面 → 详情页）与 **标签形变**（详情页标签 → 搜索框）：走 `EntryMorph.kt` 根浮层自绘矩形飞行，不走 Compose 共享元素；收回由 `MorphFlight.sync()` 按回退栈驱动，页面不自建 `BackHandler` 宣布退场；窗口尺寸变化时清空在飞状态。
+- **封面形变**（卡片封面 → 详情页）与 **标签形变**（详情页标签 → 搜索框）：走 `EntryMorph.kt` 根浮层自绘矩形飞行，不走 Compose 共享元素；收回由 `MorphFlight.sync()` 按回退栈驱动，页面不自建 `BackHandler` 宣布退场；窗口尺寸变化时清空在飞状态。沉浸式视图下详情页头图非 3:4 比例，关闭封面形变（`MorphFlight.coverMorphEnabled = false`），详情页改走统一的弹簧右滑推入转场（标签形变不受影响）。
 - **全部其余二级页（含全部设置二级页与阅读器）**：统一走左滑进、右滑出（位移 1/4 屏，`MaterialTheme.motionScheme` 弹簧 spec）。合集切话 reader → reader 走淡入淡出。
 - **深浅色切换**：`ThemeReveal.kt` 抓窗口快照（`PixelCopy` 兜底 `View.draw`），从触点做圆形展开 / 收回裁剪动画。
 - **返回键**：非首页 tab 滑回首页；首页 2 秒内再按一次退出。设置二级页禁止 `launchSingleTop`；搜索词入路由必须 `Uri.encode`。
