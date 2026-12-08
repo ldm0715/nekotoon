@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -336,15 +338,48 @@ internal fun AiHallQueueCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            RowActionButton(
-                text = when {
-                    row.watching -> "已提醒"
-                    watchBusy -> "订阅中"
-                    else -> "提醒"
-                },
-                onClick = onWatch,
-                enabled = !row.watching && !watchBusy,
-                primary = false,
+            if (row.watching) {
+                WatchedStatusPill()
+            } else {
+                RowActionButton(
+                    text = if (watchBusy) "订阅中" else "提醒",
+                    onClick = onWatch,
+                    enabled = !watchBusy,
+                    primary = true,
+                    icon = Icons.Outlined.NotificationsActive,
+                )
+            }
+        }
+    }
+}
+
+/** 「已提醒」状态胶囊：淡主色底 + 主色勾选，与「提醒」实心主按钮等高，明确区分已生效与禁用置灰。 */
+@Composable
+private fun WatchedStatusPill() {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = AppShapes.Button,
+        color = accent.copy(alpha = 0.14f),
+        contentColor = accent,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(Sizes.ButtonRow)
+                .padding(horizontal = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                modifier = Modifier.size(Sizes.IconInline),
+            )
+            Text(
+                text = "已提醒",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
