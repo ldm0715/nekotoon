@@ -472,7 +472,7 @@ private fun ConfirmRemoveDownload(
     val downloaded = item.status == DownloadStatus.DONE
     AppDialog(
         onDismissRequest = onDismiss,
-        title = if (downloaded) "删除已下载缓存？" else "移出下载队列？",
+        title = if (downloaded) "删除已下载内容？" else "移出下载队列？",
         confirmText = "删除",
         destructive = true,
         onConfirm = onConfirm,
@@ -484,7 +484,7 @@ private fun ConfirmRemoveDownload(
             text = if (downloaded) {
                 "将删除本机 ${item.pageCount} 页图片，删后需重新下载。"
             } else {
-                "已下载的 ${item.doneCount} 页缓存会一并删除。"
+                "已下载的 ${item.doneCount} 页图片会一并删除。"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

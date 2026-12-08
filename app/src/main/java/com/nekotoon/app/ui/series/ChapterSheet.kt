@@ -203,9 +203,9 @@ fun ChapterSheet(
                     text = when {
                         mode == ChapterSheetMode.DOWNLOAD -> "下载章节"
                         chapters == null -> "全部章节"
-                        localOnly && totalChapters > 0 -> "已缓存章节（${chapters.size}/$totalChapters）"
-                        localOnly -> "已缓存章节（${chapters.size}）"
-                        showingCachedOnly -> "已缓存章节（${filtered.size}/${chapters.size}）"
+                        localOnly && totalChapters > 0 -> "已下载章节（${chapters.size}/$totalChapters）"
+                        localOnly -> "已下载章节（${chapters.size}）"
+                        showingCachedOnly -> "已下载章节（${filtered.size}/${chapters.size}）"
                         chapters.isEmpty() -> "全部章节"
                         else -> "全部章节（${chapters.size}）"
                     },
@@ -247,9 +247,9 @@ fun ChapterSheet(
                     Text(
                         text = when {
                             localOnly && refreshing -> "正在尝试加载全部章节…"
-                            localOnly -> "仅显示本机已缓存章节"
-                            filterCached -> "已筛选本机已缓存的 $cachedCount 话"
-                            else -> "本机已缓存 $cachedCount 话"
+                            localOnly -> "仅显示本机已下载章节"
+                            filterCached -> "已筛选本机已下载的 $cachedCount 话"
+                            else -> "本机已下载 $cachedCount 话"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -267,7 +267,7 @@ fun ChapterSheet(
                         )
                     } else if (canFilterCached) {
                         PillButton(
-                            text = if (filterCached) "显示全部" else "仅看已缓存",
+                            text = if (filterCached) "显示全部" else "仅看已下载",
                             onClick = { filterCached = !filterCached },
                             icon = Icons.Filled.DownloadDone,
                             height = Sizes.ChipSmall,
@@ -285,7 +285,7 @@ fun ChapterSheet(
                     // 数据回来再缩回去（读起来是「先飞满全屏才正常」）
                     chapters == null -> LoadingBox(Modifier.height(Sizes.EmptyArtwork * 2))
                     chapters.isEmpty() -> GroupSheetEmpty(
-                        if (localOnly) "本机还没有已缓存章节" else "这个合集还没有章节",
+                        if (localOnly) "本机还没有已下载章节" else "这个合集还没有章节",
                     )
                     // ⚠️ 按视图换一个 `ScrollState`：格子与列表的内容高度差几倍，共用一份会落到错的位置
                     else -> GroupScroll(state = if (grid) gridScroll else listScroll) {
@@ -459,7 +459,7 @@ private fun ChapterRow(
         // 目录（单选）行尾只标当前话；已缓存标在封面右下角。下载模式里行尾标队列状态。
         when {
             checked == null -> if (current) RowIcon(Icons.Filled.Place, "正在读", MaterialTheme.colorScheme.primary)
-            status == DownloadStatus.DONE -> RowIcon(Icons.Filled.DownloadDone, "已缓存")
+            status == DownloadStatus.DONE -> RowIcon(Icons.Filled.DownloadDone, "已下载")
             status != null -> RowIcon(Icons.Filled.Download, "在下载队列里")
         }
     }
@@ -539,7 +539,7 @@ private fun ChapterCell(
             if (cached) {
                 Icon(
                     imageVector = Icons.Filled.DownloadDone,
-                    contentDescription = "已缓存",
+                    contentDescription = "已下载",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .align(Alignment.TopEnd)

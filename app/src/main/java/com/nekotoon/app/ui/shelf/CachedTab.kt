@@ -492,7 +492,7 @@ private fun CachedContextMenu(
         )
         AppDropdownDivider()
         AppDropdownMenuItem(
-            label = if (isSeries) "删除全部缓存" else "删除",
+            label = if (isSeries) "删除全部下载" else "删除",
             leadingIcon = Icons.Outlined.DeleteOutline,
             destructive = true,
             onClick = {
@@ -572,8 +572,8 @@ private fun SeriesGroup.Series<DoneRow>.asCard(): DoneRow {
     )
 }
 
-/** 合集卡左上角：「已缓存 3/5 话」，总话数不知道时只写已缓存几话。 */
+/** 合集卡左上角：「已下载 3/5 话」，总话数不知道时只写已下载几话。 */
 internal fun DoneRow.seriesCaption(): String? =
     if (download.seriesId != SERIES_CARD) null
-    else seriesTotal?.takeIf { it > 0 }?.let { "已缓存 ${download.pageCount}/$it 话" }
-        ?: "已缓存 ${download.pageCount} 话"
+    else seriesTotal?.takeIf { it > 0 }?.let { "已下载 ${download.pageCount}/$it 话" }
+        ?: "已下载 ${download.pageCount} 话"

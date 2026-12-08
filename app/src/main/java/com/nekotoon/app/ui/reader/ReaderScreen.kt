@@ -453,7 +453,7 @@ private fun ReaderErrorOverlay(
                             modifier = Modifier.size(Sizes.IconInline),
                         )
                         Spacer(Modifier.width(Spacing.xs))
-                        Text("查看已缓存章节")
+                        Text("查看已下载章节")
                     }
                 }
             },

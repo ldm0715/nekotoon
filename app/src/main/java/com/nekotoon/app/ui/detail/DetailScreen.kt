@@ -663,7 +663,7 @@ private fun DetailContent(
             )
             if (offlineFallback) {
                 WarningBanner(
-                    text = "当前离线，仅显示本机已缓存内容",
+                    text = "当前离线，仅显示本机已下载内容",
                     tone = NoticeTone.Caution,
                     icon = Icons.Outlined.CloudOff,
                     action = {
@@ -678,7 +678,7 @@ private fun DetailContent(
         } else {
             if (offlineFallback) {
                 WarningBanner(
-                    text = "当前离线，仅显示本机已缓存内容",
+                    text = "当前离线，仅显示本机已下载内容",
                     tone = NoticeTone.Caution,
                     icon = Icons.Outlined.CloudOff,
                     action = {
@@ -1217,8 +1217,8 @@ private fun SeriesBlock(
                     SectionActionLink(
                         text = when {
                             series.localOnly && series.totalChapters > 0 ->
-                                "已缓存 ${chapters.size}/${series.totalChapters} 话"
-                            series.localOnly -> "已缓存 ${chapters.size} 话"
+                                "已下载 ${chapters.size}/${series.totalChapters} 话"
+                            series.localOnly -> "已下载 ${chapters.size} 话"
                             else -> "全部 ${chapters.size} 话"
                         },
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,

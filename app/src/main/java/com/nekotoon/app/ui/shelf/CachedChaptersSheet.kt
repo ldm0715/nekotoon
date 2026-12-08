@@ -70,8 +70,8 @@ internal fun CachedChaptersSheet(
     val workMode = LocalWorkMode.current
 
     val summary = remember(ordered.size, seriesTotal, totalBytes) {
-        val countPart = seriesTotal?.takeIf { it > 0 }?.let { "已缓存 ${ordered.size}/$it 话" }
-            ?: "已缓存 ${ordered.size} 话"
+        val countPart = seriesTotal?.takeIf { it > 0 }?.let { "已下载 ${ordered.size}/$it 话" }
+            ?: "已下载 ${ordered.size} 话"
         "$countPart · 共 ${formatBytes(totalBytes)}"
     }
 
@@ -172,7 +172,7 @@ internal fun CachedChaptersSheet(
                             IconButton(onClick = { onDeleteChapter(item.aid) }) {
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "删除这一话缓存",
+                                    contentDescription = "删除这一话下载",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(Sizes.IconRow),
                                 )

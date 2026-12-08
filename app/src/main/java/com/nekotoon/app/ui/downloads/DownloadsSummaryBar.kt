@@ -87,7 +87,7 @@ internal fun DownloadsSummaryBar(
         }
 
         PillButton(
-            text = "已缓存",
+            text = "已下载",
             icon = Icons.AutoMirrored.Filled.ArrowForward,
             onClick = onGoCached,
         )

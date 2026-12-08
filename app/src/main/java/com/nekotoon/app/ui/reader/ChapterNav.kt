@@ -74,8 +74,8 @@ internal fun chapterGapLabel(aIdx: Int, bIdx: Int): String? {
     val missingEnd = high - 1
     return when {
         missingStart > missingEnd -> null
-        missingStart == missingEnd -> "第 $missingStart 话未缓存"
-        else -> "第 $missingStart-$missingEnd 话未缓存"
+        missingStart == missingEnd -> "第 $missingStart 话未下载"
+        else -> "第 $missingStart-$missingEnd 话未下载"
     }
 }
 
@@ -107,7 +107,7 @@ internal fun chapterEndHint(nav: SeriesNav): String = when {
     }
     nav.nextAid != null -> "继续拉动进入下一话"
     nav.localOnly && nav.total > 0 && nav.idx > 0 && nav.idx < nav.total ->
-        "已是最后缓存的一话（后续章节未缓存）"
+        "已是最后下载的一话（后续章节未下载）"
     else -> "已是最新一话"
 }
 

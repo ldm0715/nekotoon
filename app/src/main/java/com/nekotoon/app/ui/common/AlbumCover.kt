@@ -340,7 +340,7 @@ fun AlbumCover(
                     // `if`。两者本来就互斥（`DONE` vs 非 `DONE`），拆成两个 `if` 等于在赌
                     // 数据不会同时成立 —— 真出现的话会并排挂两个角标、把角撑开。
                     if (cached) {
-                        CoverBadge(Icons.Filled.DownloadDone, "已缓存", badgeSize)
+                        CoverBadge(Icons.Filled.DownloadDone, "已下载", badgeSize)
                     } else if (queued) {
                         CoverBadge(Icons.Filled.Download, "已加入队列", badgeSize)
                     }

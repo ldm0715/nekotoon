@@ -106,7 +106,7 @@ class ChapterNavTest {
         assertTrue(navAt2.hasNextGap)
         assertEquals("上一话", chapterEndPrevLabel(navAt2))
         assertEquals("第 5 话", chapterEndNextLabel(navAt2))
-        assertEquals("第 3-4 话未缓存，继续拉动将跳至第 5 话", chapterEndHint(navAt2))
+        assertEquals("第 3-4 话未下载，继续拉动将跳至第 5 话", chapterEndHint(navAt2))
         assertEquals("松手跳至第 5 话", chapterPullHint(navAt2, next = true, armed = true))
         assertEquals("继续拉动进入上一话", chapterPullHint(navAt2, next = false, armed = false))
 
@@ -115,7 +115,7 @@ class ChapterNavTest {
         assertNull(navAt8.nextAid)
         assertTrue(navAt8.hasPrevGap)
         assertEquals("第 5 话", chapterEndPrevLabel(navAt8))
-        assertEquals("已是最后缓存的一话（后续章节未缓存）", chapterEndHint(navAt8))
+        assertEquals("已是最后下载的一话（后续章节未下载）", chapterEndHint(navAt8))
 
         val navAtLastOnline = seriesNavOf(sid = 1, chapters = list, aid = 80, total = 8, localOnly = true)!!
         assertEquals("已是最新一话", chapterEndHint(navAtLastOnline))
@@ -126,9 +126,9 @@ class ChapterNavTest {
         assertNull(chapterGapLabel(1, 2))
         assertNull(chapterGapLabel(2, 1))
         assertNull(chapterGapLabel(0, 5))
-        assertEquals("第 3 话未缓存", chapterGapLabel(2, 4))
-        assertEquals("第 3-4 话未缓存", chapterGapLabel(2, 5))
-        assertEquals("第 3-4 话未缓存", chapterGapLabel(5, 2))
+        assertEquals("第 3 话未下载", chapterGapLabel(2, 4))
+        assertEquals("第 3-4 话未下载", chapterGapLabel(2, 5))
+        assertEquals("第 3-4 话未下载", chapterGapLabel(5, 2))
     }
 
     @Test

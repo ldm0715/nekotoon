@@ -94,10 +94,10 @@ import kotlinx.coroutines.launch
  * 改一个字都会清掉那一列保存的滚动位置；
  * **新增列只能追加在末尾**，插在中间会把后面各列的滚动位置一起对错。
  */
-private val SHELF_TABS = listOf("收藏", "浏览记录", "已缓存", "标签")
+private val SHELF_TABS = listOf("收藏", "浏览记录", "已下载", "标签")
 
-/** 「已缓存」那一列。**从 [SHELF_TABS] 反查**，下标会随 tab 增删漂移，别写死数字。 */
-internal val SHELF_CACHED_TAB: Int = SHELF_TABS.indexOf("已缓存")
+/** 「已下载」那一列。**从 [SHELF_TABS] 反查**，下标会随 tab 增删漂移，别写死数字。 */
+internal val SHELF_CACHED_TAB: Int = SHELF_TABS.indexOf("已下载")
 
 private val SHELF_FAVORITES_TAB: Int = SHELF_TABS.indexOf("收藏")
 private val SHELF_HISTORY_TAB: Int = SHELF_TABS.indexOf("浏览记录")
@@ -843,7 +843,7 @@ fun ShelfScreen(
 
         AppDialog(
             onDismissRequest = { pendingDelete = null },
-            title = if (pending.isChapter) "删除这一话缓存？" else pending.kind.title(count),
+            title = if (pending.isChapter) "删除这一话下载？" else pending.kind.title(count),
             confirmText = pending.kind.confirmLabel(),
             destructive = true,
             onConfirm = {
