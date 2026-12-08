@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
@@ -109,6 +110,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     updateViewModel: UpdateViewModel,
     onOpenSection: (SettingsSection) -> Unit,
+    onOpenAiCenter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
@@ -188,6 +190,19 @@ fun SettingsScreen(
                     viewModel = viewModel,
                     onOpenAccount = { onOpenSection(SettingsSection.ACCOUNT) },
                 )
+            }
+
+            item("ai-center") {
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.SINGLE) {
+                        SettingsRow(
+                            title = "AI 中心",
+                            icon = Icons.Outlined.AutoAwesome,
+                            valueText = "任务与众筹",
+                            onClick = onOpenAiCenter,
+                        )
+                    }
+                }
             }
 
             item("appearance") {
@@ -577,11 +592,12 @@ private fun QuotaSummaryCell(
     }
 }
 
-/** 额度进度条：胶囊圆角、`Sizes.ProgressSlot` 高，无数据时显示空轨道。 */
+/** 弹簧进度条：胶囊圆角、`Sizes.ProgressSlot` 高，`Motion.Spatial` 弹簧过渡，无数据时显示空轨道。 */
 @Composable
 internal fun AiQuotaProgressBar(
     progress: Float?,
     modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
 ) {
     val animated by animateFloatAsState(
         targetValue = (progress ?: 0f).coerceIn(0f, 1f),
@@ -601,7 +617,7 @@ internal fun AiQuotaProgressBar(
                     .fillMaxWidth(animated)
                     .fillMaxHeight()
                     .clip(AppShapes.Button)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(color),
             )
         }
     }

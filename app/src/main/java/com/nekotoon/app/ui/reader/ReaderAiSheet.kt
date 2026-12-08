@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
@@ -28,7 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,8 +44,11 @@ import com.nekotoon.app.data.prefs.MtrFont
 import com.nekotoon.app.data.prefs.MtrLang
 import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.FontLoadState
+import com.nekotoon.app.data.repo.parseAiProgress
+import com.nekotoon.app.ui.settings.AiQuotaProgressBar
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
+import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppSwitch
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.GroupScroll
@@ -94,6 +101,7 @@ fun ReaderAiSheet(
     onMcolorOnChange: (Boolean) -> Unit,
     onMcolorStyleChange: (String) -> Unit,
     onRequestMcolor: () -> Unit,
+    onOpenAiCenter: ((mod: String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val effectiveTab = when {
@@ -101,6 +109,7 @@ fun ReaderAiSheet(
         aiState.hasMtr -> AiSheetTab.TRANSLATE
         else -> AiSheetTab.COLOR
     }
+    var pendingConfirm by remember { mutableStateOf<AiActionConfirm?>(null) }
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -119,19 +128,38 @@ fun ReaderAiSheet(
                 .navigationBarsPadding()
                 .animateContentSize(Motion.settleSize),
         ) {
-            if (aiState.hasMtr && aiState.hasMcolor) {
-                CapsuleSegmentedButton(
-                    options = AiSheetTab.entries.map { SegmentOption(it.label, it, icon = it.icon) },
-                    selectedValue = effectiveTab,
-                    onOptionSelected = onTabChange,
-                    modifier = Modifier.padding(vertical = Spacing.sm),
-                )
-            } else {
-                Text(
-                    text = effectiveTab.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(vertical = Spacing.sm),
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                if (aiState.hasMtr && aiState.hasMcolor) {
+                    CapsuleSegmentedButton(
+                        options = AiSheetTab.entries.map { SegmentOption(it.label, it, icon = it.icon) },
+                        selectedValue = effectiveTab,
+                        onOptionSelected = onTabChange,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text(
+                        text = effectiveTab.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (onOpenAiCenter != null) {
+                    PillButton(
+                        text = "AI 中心",
+                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        height = Sizes.ChipSmall,
+                        onClick = {
+                            onDismiss()
+                            onOpenAiCenter(if (effectiveTab == AiSheetTab.COLOR) "mcolor" else "mtr")
+                        },
+                    )
+                }
             }
 
             GroupScroll {
@@ -147,17 +175,154 @@ fun ReaderAiSheet(
                         onScaleReset = onMtrScaleReset,
                         onScaleUp = onMtrScaleUp,
                         onRetryFont = onRetryFont,
-                        onRequest = onRequestMtr,
+                        onRequest = {
+                            pendingConfirm = buildMtrConfirm(aiState.mtr, onRequestMtr)
+                        },
                     )
                     AiSheetTab.COLOR -> McolorSection(
                         mcolor = aiState.mcolor,
                         loggedIn = aiState.loggedIn,
                         onToggleOn = onMcolorOnChange,
                         onStyleChange = onMcolorStyleChange,
-                        onRequest = onRequestMcolor,
+                        onRequest = {
+                            pendingConfirm = buildMcolorConfirm(aiState.mcolor, onRequestMcolor)
+                        },
                     )
                 }
             }
+        }
+    }
+
+    pendingConfirm?.let { confirm ->
+        AppDialog(
+            onDismissRequest = { pendingConfirm = null },
+            title = confirm.title,
+            confirmText = confirm.confirmText,
+            onConfirm = {
+                pendingConfirm = null
+                confirm.onConfirm()
+            },
+            dismissText = "取消",
+            onDismiss = { pendingConfirm = null },
+        ) {
+            ImmersiveDialogWindow()
+            Text(
+                text = confirm.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private data class AiActionConfirm(
+    val title: String,
+    val message: String,
+    val confirmText: String,
+    val onConfirm: () -> Unit,
+)
+
+private fun buildMtrConfirm(mtr: MtrUiState, onConfirm: () -> Unit): AiActionConfirm {
+    val quota = mtr.quota
+    return when {
+        mtr.state == "pool" -> {
+            val can = if (quota != null) min(quota, max(0, mtr.need - mtr.got)) else 0
+            val msg = buildString {
+                if (can > 0) append("将投入 $can 页翻译额度参与本书众筹")
+                else append("将投入当前可用翻译额度参与本书众筹")
+                if (mtr.need > 0) append("（当前 ${mtr.got} / ${mtr.need} 页")
+                if (quota != null) {
+                    append(if (mtr.need > 0) "，可用 $quota 页）" else "（可用 $quota 页）")
+                } else if (mtr.need > 0) {
+                    append("）")
+                }
+                append("，提交后不可撤销。")
+            }
+            AiActionConfirm(
+                title = "确认参与众筹翻译",
+                message = msg,
+                confirmText = "确认投入",
+                onConfirm = onConfirm,
+            )
+        }
+        mtr.needPool -> {
+            val msg = buildString {
+                if (mtr.pages > 0) append("本书共 ${mtr.pages} 页，")
+                if (quota != null) append("当前可用翻译额度 $quota 页，")
+                append("将投入当前可用额度发起众筹，凑满后自动开始翻译，提交后不可撤销。")
+            }
+            AiActionConfirm(
+                title = "确认发起众筹翻译",
+                message = msg,
+                confirmText = "发起众筹",
+                onConfirm = onConfirm,
+            )
+        }
+        else -> {
+            val isRetry = mtr.state == "failed"
+            val msg = buildString {
+                if (mtr.pages > 0) append("预计消耗 ${mtr.pages} 页翻译额度")
+                else append("将消耗对应页数翻译额度")
+                if (quota != null) append("（当前可用 $quota 页）")
+                append("，提交后进入排队队列，不可撤销。")
+            }
+            AiActionConfirm(
+                title = if (isRetry) "确认重新翻译" else "确认开始 AI 翻译",
+                message = msg,
+                confirmText = if (isRetry) "重新翻译" else "开始翻译",
+                onConfirm = onConfirm,
+            )
+        }
+    }
+}
+
+private fun buildMcolorConfirm(c: McolorUiState, onConfirm: () -> Unit): AiActionConfirm {
+    val need = c.effectiveNeedPages
+    val styleName = aiColorStyleLabel(c.style)
+    return when {
+        c.state == "pool" -> {
+            val can = min(c.total, max(0, c.need - c.got))
+            val msg = buildString {
+                if (can > 0) append("将投入 $can 页上色额度参与本书众筹")
+                else append("将投入当前可用上色额度参与本书众筹")
+                if (c.need > 0) append("（当前 ${c.got} / ${c.need} 页，可用 ${c.total} 页）")
+                else append("（可用 ${c.total} 页）")
+                append("，提交后不可撤销。")
+            }
+            AiActionConfirm(
+                title = "确认参与众筹上色",
+                message = msg,
+                confirmText = "确认投入",
+                onConfirm = onConfirm,
+            )
+        }
+        c.needPool -> {
+            val msg = buildString {
+                if (need > 0) append("本书需要 $need 页上色额度，")
+                append("当前可用 ${c.total} 页，将先投入可用额度发起众筹")
+                if (c.poolDays > 0) append("（${c.poolDays} 天内凑满自动处理）")
+                append("，档位：$styleName，提交后不可撤销。")
+            }
+            AiActionConfirm(
+                title = "确认发起众筹上色",
+                message = msg,
+                confirmText = "发起众筹",
+                onConfirm = onConfirm,
+            )
+        }
+        else -> {
+            val isRetry = c.state == "failed"
+            val msg = buildString {
+                if (need > 0) append("预计预扣 $need 页上色额度")
+                else append("将预扣对应页数上色额度")
+                append("（当前可用 ${c.total} 页，档位：$styleName，原彩或纯字页保留原图不退额），提交后不可撤销。")
+            }
+            AiActionConfirm(
+                title = if (isRetry) "确认重试 AI 上色" else "确认开始 AI 上色",
+                message = msg,
+                confirmText = if (isRetry) "重试上色" else "开始上色",
+                onConfirm = onConfirm,
+            )
         }
     }
 }
@@ -351,6 +516,7 @@ private data class AiStatusDisplay(
     val subtitle: String,
     val tone: StatusTone,
     val actionLabel: String? = null,
+    val progress: Float? = null,
 )
 
 @Composable
@@ -430,6 +596,13 @@ private fun StatusCard(
                 if (trailing != null) {
                     trailing()
                 }
+            }
+
+            if (display.progress != null) {
+                AiQuotaProgressBar(
+                    progress = display.progress,
+                    color = iconTint,
+                )
             }
 
             if (errorText.isNotBlank()) {
@@ -546,6 +719,7 @@ private fun mtrStatusDisplay(mtr: MtrUiState, loggedIn: Boolean): AiStatusDispla
         title = if (mtr.progress.isNotBlank()) "正在翻译（${mtr.progress}）" else "正在翻译中…",
         subtitle = if (mtr.eta > 0) "预计约 ${max(1, (mtr.eta + 59) / 60)} 分钟完成" else "完成后自动显示译文",
         tone = StatusTone.WORKING,
+        progress = parseAiProgress(mtr.progress)?.fraction,
     )
     "queued" -> AiStatusDisplay(
         title = if (mtr.ahead > 0) "排队中 · 前面 ${mtr.ahead} 本" else "排队中",
@@ -563,6 +737,7 @@ private fun mtrStatusDisplay(mtr: MtrUiState, loggedIn: Boolean): AiStatusDispla
             subtitle = if (mtr.days > 0) "${mtr.days} 天内凑满自动翻译" else "凑满即开始翻译",
             tone = StatusTone.NEUTRAL,
             actionLabel = if (can > 0) "贡献 $can 页" else null,
+            progress = if (mtr.need > 0) (mtr.got.toFloat() / mtr.need).coerceIn(0f, 1f) else null,
         )
     }
     "none", "failed" -> {
@@ -633,6 +808,7 @@ private fun mcolorStatusDisplay(c: McolorUiState, loggedIn: Boolean): AiStatusDi
             title = "正在上色 · ${c.donePages} / $total 页",
             subtitle = if (c.hasColoredData) "已完成页面可先开启抢先观看" else "逐页生成中，完成后自动更新",
             tone = StatusTone.WORKING,
+            progress = if (total > 0) (c.donePages.toFloat() / total).coerceIn(0f, 1f) else null,
         )
     }
     "queued" -> {
@@ -660,6 +836,7 @@ private fun mcolorStatusDisplay(c: McolorUiState, loggedIn: Boolean): AiStatusDi
             subtitle = sub,
             tone = StatusTone.NEUTRAL,
             actionLabel = if (can > 0) "贡献 $can 页" else null,
+            progress = if (c.need > 0) (c.got.toFloat() / c.need).coerceIn(0f, 1f) else null,
         )
     }
     "none", "failed" -> {

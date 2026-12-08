@@ -1,6 +1,11 @@
 package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.api.ApiException
+import com.nekotoon.app.data.api.dto.AiCenterSummaryData
+import com.nekotoon.app.data.api.dto.AiCrowdContribData
+import com.nekotoon.app.data.api.dto.AiCrowdData
+import com.nekotoon.app.data.api.dto.AiHallData
+import com.nekotoon.app.data.api.dto.AiMyTasksData
 import com.nekotoon.app.data.api.dto.McolorResultData
 import com.nekotoon.app.data.prefs.MtrConfig
 import com.nekotoon.app.data.prefs.MtrFont
@@ -8,6 +13,8 @@ import com.nekotoon.app.data.prefs.MtrLang
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,5 +124,98 @@ class AiPathsTest {
         assertTrue(isRetryableAiError("HTTP 502"))
         assertFalse(isRetryableAiError("这本暂不提供 AI 翻译"))
         assertFalse(isRetryableAiError("未登入"))
+    }
+
+    @Test
+    fun `resolveAiCoverUrl handles relative protocol relative and absolute urls`() {
+        assertEquals(
+            "https://t4.wnacg.download/data/t/1.jpg",
+            resolveAiCoverUrl("https://api.test", "//t4.wnacg.download/data/t/1.jpg"),
+        )
+        assertEquals(
+            "https://api.test/data/t/1.jpg",
+            resolveAiCoverUrl("https://api.test/", "/data/t/1.jpg"),
+        )
+        assertEquals(
+            "https://api.test/data/t/2.jpg",
+            resolveAiCoverUrl("https://api.test", "data/t/2.jpg"),
+        )
+        assertEquals(
+            "https://cdn.test/3.jpg",
+            resolveAiCoverUrl("https://api.test", "https://cdn.test/3.jpg"),
+        )
+        assertEquals("", resolveAiCoverUrl("https://api.test", "  "))
+    }
+
+    @Test
+    fun `crowdPresets crowdDefaultPages and validateCrowdContrib follow official rules`() {
+        val presets = crowdPresets(leftNeed = 10, availQuota = 7)
+        assertEquals(3, presets.quarter)
+        assertEquals(5, presets.half)
+        assertEquals(7, presets.maxCan)
+        assertEquals(7, crowdDefaultPages(leftNeed = 10, availQuota = 7))
+        assertEquals(10, crowdDefaultPages(leftNeed = 10, availQuota = 50))
+
+        assertNotNull(validateCrowdContrib(pages = 0, leftNeed = 10, availQuota = 7))
+        assertNotNull(validateCrowdContrib(pages = 1, leftNeed = 10, availQuota = 0))
+        assertNotNull(validateCrowdContrib(pages = 11, leftNeed = 10, availQuota = 20))
+        assertNotNull(validateCrowdContrib(pages = 8, leftNeed = 10, availQuota = 7))
+        assertNull(validateCrowdContrib(pages = 7, leftNeed = 10, availQuota = 7))
+    }
+
+    @Test
+    fun `AI center DTOs tolerate PHP empty arrays and flexible primitives`() {
+        val summary = json.decodeFromString<AiCenterSummaryData>(
+            """{"mtr_summary":[],"color_summary":{"running":"2","queued":5,"done_today":"10","pool_cnt":3,"done_total":99}}""",
+        )
+        assertNull(summary.mtr_summary)
+        assertEquals(2, summary.color_summary?.running)
+        assertEquals(99, summary.color_summary?.done_total)
+
+        val myTasks = json.decodeFromString<AiMyTasksData>(
+            """{"rows":[{"aid":"123","name":"t","pages":"20","prio":"1"}],"counts":[],"page":"1","pages":"2"}""",
+        )
+        assertNull(myTasks.counts)
+        assertEquals(123L, myTasks.rows[0].aid)
+        assertEquals(1, myTasks.rows[0].prio)
+
+        val hall = json.decodeFromString<AiHallData>(
+            """{"summary":[],"rows":[{"aid":"456","status":"1","watching":"1","has_mtr":1,"has_mcolor":0}]}""",
+        )
+        assertNull(hall.summary)
+        assertTrue(hall.rows[0].watching)
+        assertTrue(hall.rows[0].has_mtr)
+        assertFalse(hall.rows[0].has_mcolor)
+
+        val crowd = json.decodeFromString<AiCrowdData>(
+            """{"rows":[{"aid":"789","left_need":"15","got":"5","need":"20","pct":"25","mine":"0"}],"quota":[]}""",
+        )
+        assertNull(crowd.quota)
+        assertEquals(15, crowd.rows[0].left_need)
+
+        val contrib = json.decodeFromString<AiCrowdContribData>("""{"status":[]}""")
+        assertNull(contrib.status)
+    }
+
+    @Test
+    fun `parseAiProgress extracts fraction and compact text from real samples`() {
+        val gpu = parseAiProgress("GPU上色中（58/68）")
+        assertNotNull(gpu)
+        assertEquals(58f / 68f, gpu!!.fraction, 0.0001f)
+        assertEquals("58/68 页", gpu.compactText)
+
+        val skip = parseAiProgress("第 15 / 34 頁（跳過2）")
+        assertNotNull(skip)
+        assertEquals(15f / 34f, skip!!.fraction, 0.0001f)
+        assertEquals("15/34 页", skip.compactText)
+
+        val ocr = parseAiProgress("辨識 535/710")
+        assertNotNull(ocr)
+        assertEquals(535f / 710f, ocr!!.fraction, 0.0001f)
+        assertEquals("辨識 535/710", ocr.compactText)
+
+        assertNull(parseAiProgress("等待调度"))
+        assertNull(parseAiProgress("5/0"))
+        assertNull(parseAiProgress(""))
     }
 }

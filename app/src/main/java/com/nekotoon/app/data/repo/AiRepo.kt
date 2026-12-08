@@ -6,6 +6,11 @@ import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.api.apiUrl
 import com.nekotoon.app.data.api.dto.AiCenterSummaryData
+import com.nekotoon.app.data.api.dto.AiCrowdContribData
+import com.nekotoon.app.data.api.dto.AiCrowdData
+import com.nekotoon.app.data.api.dto.AiHallData
+import com.nekotoon.app.data.api.dto.AiHallWatchData
+import com.nekotoon.app.data.api.dto.AiMyTasksData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
 import com.nekotoon.app.data.api.dto.McolorExchangeData
 import com.nekotoon.app.data.api.dto.McolorResultData
@@ -111,10 +116,70 @@ class AiRepo(
         }
     }
 
-    /** 查询当前登录账号的 AI 翻译与 AI 上色额度汇总。 */
-    suspend fun aiCenterSummary(): AiCenterSummaryData = withAuthRetry {
+    /** 查询当前登录账号的 AI 翻译与 AI 上色额度及大厅概览。 */
+    suspend fun aiCenterSummary(mod: String = "mtr"): AiCenterSummaryData = withAuthRetry {
         lines.withLine { base ->
-            service.aiCenterSummary(apiUrl(base, "ai_center_summary", mapOf("mod" to "mtr"))).unwrap()
+            service.aiCenterSummary(apiUrl(base, "ai_center_summary", mapOf("mod" to mod))).unwrap()
+        }
+    }
+
+    /** 查询「我的任务」分页列表。 */
+    suspend fun aiMyTasks(mod: String, tab: String, page: Int = 1): AiMyTasksData = withAuthRetry {
+        lines.withLine { base ->
+            val data = service.aiMyTasks(
+                apiUrl(
+                    base,
+                    "ai_my_tasks",
+                    mapOf("mod" to mod, "tab" to tab, "page" to page.toString()),
+                ),
+            ).unwrap()
+            data.copy(rows = data.rows.map { it.copy(cover = resolveAiCoverUrl(base, it.cover)) })
+        }
+    }
+
+    /** 查询「任务大厅」（`view = queue | done`）。 */
+    suspend fun aiHall(mod: String, view: String, page: Int = 1): AiHallData = withAuthRetry {
+        lines.withLine { base ->
+            val data = service.aiHall(
+                apiUrl(
+                    base,
+                    "ai_hall",
+                    mapOf("mod" to mod, "view" to view, "page" to page.toString()),
+                ),
+            ).unwrap()
+            data.copy(rows = data.rows.map { it.copy(cover = resolveAiCoverUrl(base, it.cover)) })
+        }
+    }
+
+    /** 订阅排队中任务的完成提醒；返回原始信封以便展示服务端文案。 */
+    suspend fun aiHallWatch(mod: String, aid: Long): ApiEnvelope<AiHallWatchData> = withAuthRetryEnvelope {
+        lines.withLine { base ->
+            service.aiHallWatch(apiUrl(base, "ai_hall_watch"), mod, aid.toString())
+        }
+    }
+
+    /** 查询「众筹翻译 / 众筹上色」分页列表（`sort = near | new | expiring`）。 */
+    suspend fun aiCrowd(mod: String, sort: String, page: Int = 1): AiCrowdData = withAuthRetry {
+        lines.withLine { base ->
+            val data = service.aiCrowd(
+                apiUrl(
+                    base,
+                    "ai_crowd",
+                    mapOf("mod" to mod, "sort" to sort, "page" to page.toString()),
+                ),
+            ).unwrap()
+            data.copy(rows = data.rows.map { it.copy(cover = resolveAiCoverUrl(base, it.cover)) })
+        }
+    }
+
+    /** 向众筹项目投入指定页数额度；返回原始信封。 */
+    suspend fun aiCrowdContrib(
+        mod: String,
+        aid: Long,
+        pages: Int,
+    ): ApiEnvelope<AiCrowdContribData> = withAuthRetryEnvelope {
+        lines.withLine { base ->
+            service.aiCrowdContrib(apiUrl(base, "ai_crowd_contrib"), mod, aid.toString(), pages)
         }
     }
 

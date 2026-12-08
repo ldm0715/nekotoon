@@ -1,5 +1,6 @@
 package com.nekotoon.app.data.api.dto
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -239,14 +240,227 @@ data class AiMaintData(
     val msg: String = "",
 )
 
-/** `act=ai_center_summary` 的 `data`，一次返回 AI 翻译与 AI 上色额度。 */
+/** 任务大厅总览统计（同时由 `ai_center_summary` 与 `ai_hall` 下发）。 */
+@Serializable
+data class AiHallSummaryData(
+    @Serializable(with = FlexibleIntSerializer::class)
+    val running: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val queued: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val done_today: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pool_cnt: Int = 0,
+    val done_total: Int? = null,
+)
+
+/** `act=ai_center_summary` 的 `data`，一次返回 AI 翻译与 AI 上色额度及大厅概览。 */
 @Serializable
 data class AiCenterSummaryData(
     val mtr_quota: MtrQuotaData? = null,
     val color_quota: McolorQuotaData? = null,
     val mtr_maint: AiMaintData? = null,
     val color_maint: AiMaintData? = null,
+    @Serializable(with = FlexibleNullableHallSummarySerializer::class)
+    val mtr_summary: AiHallSummaryData? = null,
+    @Serializable(with = FlexibleNullableHallSummarySerializer::class)
+    val color_summary: AiHallSummaryData? = null,
 )
+
+// ---------- AI 中心：我的任务 / 任务大厅 / 众筹 ----------
+
+/** `act=ai_my_tasks` 各子状态数量。 */
+@Serializable
+data class AiMyTasksCounts(
+    @Serializable(with = FlexibleIntSerializer::class)
+    val all: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val active: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pool: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val done: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val failed: Int = 0,
+)
+
+/** `act=ai_my_tasks` 的单条任务。 */
+@Serializable
+data class AiMyTaskRow(
+    @Serializable(with = FlexibleLongSerializer::class)
+    val aid: Long = 0L,
+    val cover: String = "",
+    val name: String = "",
+    val cate_name: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pages: Int = 0,
+    val tab_key: String = "",
+    val state: String = "",
+    val state_text: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val prio: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pool_need: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pool_got: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pool_pct: Int = 0,
+    val hint: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val my_pages: Int = 0,
+    val time_str: String = "",
+)
+
+/** `act=ai_my_tasks` 的 `data`。 */
+@Serializable
+data class AiMyTasksData(
+    val rows: List<AiMyTaskRow> = emptyList(),
+    @Serializable(with = FlexibleNullableMyTasksCountsSerializer::class)
+    val counts: AiMyTasksCounts? = null,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val page: Int = 1,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pages: Int = 1,
+)
+
+/** `act=ai_hall` 的单条记录（兼容 `view=queue` 排队项与 `view=done` 已完成项）。 */
+@Serializable
+data class AiHallRow(
+    @Serializable(with = FlexibleLongSerializer::class)
+    val aid: Long = 0L,
+    val cover: String = "",
+    val name: String = "",
+    val cate_name: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pages: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val status: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val rank: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val prio: Int = 0,
+    val progress: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val eta_min: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val wait_min: Int = 0,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val watching: Boolean = false,
+    val done_time: String = "",
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mtr: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_mcolor: Boolean = false,
+)
+
+/** `act=ai_hall` 的 `data`。 */
+@Serializable
+data class AiHallData(
+    @Serializable(with = FlexibleNullableHallSummarySerializer::class)
+    val summary: AiHallSummaryData? = null,
+    val rows: List<AiHallRow> = emptyList(),
+    @Serializable(with = FlexibleIntSerializer::class)
+    val page: Int = 1,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pages: Int = 1,
+)
+
+/** `act=ai_hall_watch` 的 `data`。 */
+@Serializable
+data class AiHallWatchData(
+    val msg: String = "",
+)
+
+/** `act=ai_crowd` 顶层附带的当前用户可用额度（翻译用 `quota`，上色用 `total`）。 */
+@Serializable
+data class AiCrowdQuotaData(
+    val quota: Int? = null,
+    val total: Int? = null,
+)
+
+/** `act=ai_crowd` 的单条众筹项目。 */
+@Serializable
+data class AiCrowdRow(
+    @Serializable(with = FlexibleLongSerializer::class)
+    val aid: Long = 0L,
+    val cover: String = "",
+    val name: String = "",
+    val cate_name: String = "",
+    @Serializable(with = FlexibleIntSerializer::class)
+    val left_need: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val prio: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pct: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val got: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val need: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val days_left: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val contributors: Int = 0,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val mine: Int = 0,
+    val ctime_str: String = "",
+)
+
+/** `act=ai_crowd` 的 `data`。 */
+@Serializable
+data class AiCrowdData(
+    val rows: List<AiCrowdRow> = emptyList(),
+    @Serializable(with = FlexibleNullableCrowdQuotaSerializer::class)
+    val quota: AiCrowdQuotaData? = null,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val page: Int = 1,
+    @Serializable(with = FlexibleIntSerializer::class)
+    val pages: Int = 1,
+)
+
+/** `act=ai_crowd_contrib` 返回的 `data.status`。 */
+@Serializable
+data class AiCrowdContribStatus(
+    val state: String = "",
+)
+
+/** `act=ai_crowd_contrib` 的 `data`。 */
+@Serializable
+data class AiCrowdContribData(
+    val msg: String = "",
+    @Serializable(with = FlexibleNullableCrowdStatusSerializer::class)
+    val status: AiCrowdContribStatus? = null,
+)
+
+/** 兼容 PHP 将空对象序列化成 `[]` 或 `null` 的可空对象反序列化基类。 */
+internal abstract class FlexibleNullableObjectSerializer<T : Any>(
+    private val delegate: KSerializer<T>,
+) : KSerializer<T?> {
+    override val descriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): T? {
+        val json = decoder as? JsonDecoder ?: return delegate.deserialize(decoder)
+        val element = json.decodeJsonElement()
+        if (element !is JsonObject) return null
+        return json.json.decodeFromJsonElement(delegate, element)
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: T?) {
+        if (value == null) encoder.encodeNull() else delegate.serialize(encoder, value)
+    }
+}
+
+internal object FlexibleNullableHallSummarySerializer :
+    FlexibleNullableObjectSerializer<AiHallSummaryData>(AiHallSummaryData.serializer())
+
+internal object FlexibleNullableMyTasksCountsSerializer :
+    FlexibleNullableObjectSerializer<AiMyTasksCounts>(AiMyTasksCounts.serializer())
+
+internal object FlexibleNullableCrowdQuotaSerializer :
+    FlexibleNullableObjectSerializer<AiCrowdQuotaData>(AiCrowdQuotaData.serializer())
+
+internal object FlexibleNullableCrowdStatusSerializer :
+    FlexibleNullableObjectSerializer<AiCrowdContribStatus>(AiCrowdContribStatus.serializer())
 
 /** 兼容服务端把空对象序列化成 PHP 空数组 `[]` 或 `null` 的情况。 */
 internal object FlexibleMcolorPagesSerializer : KSerializer<Map<String, McolorPageEntry>> {

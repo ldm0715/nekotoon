@@ -80,6 +80,7 @@ fun ErrorBox(
     error: UiError,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    centerInWindow: Boolean = true,
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val detail = error.detail
@@ -93,6 +94,7 @@ fun ErrorBox(
         emblemColor = errorColor.copy(alpha = 0.10f),
         emblemBorder = BorderStroke(Spacing.divider, errorColor.copy(alpha = 0.22f)),
         title = error.message,
+        centerInWindow = centerInWindow,
     ) {
         Column(
             modifier = Modifier.widthIn(max = Sizes.StateTextMaxWidth),
@@ -155,6 +157,7 @@ fun EmptyBox(
     title: String,
     modifier: Modifier = Modifier,
     description: String? = null,
+    centerInWindow: Boolean = true,
     action: (@Composable () -> Unit)? = null,
 ) {
     StateLayout(
@@ -165,12 +168,14 @@ fun EmptyBox(
         emblemBorder = BorderStroke(Spacing.divider, MaterialTheme.colorScheme.outlineVariant),
         title = title,
         description = description,
+        centerInWindow = centerInWindow,
         content = action,
     )
 }
 
 /**
- * 空态与错误态共用的骨架：居中于窗口（补偿顶部栏位移）。
+ * 空态与错误态共用的骨架：默认居中于窗口（补偿顶部栏位移）；
+ * 上方已有大块固定头部（如任务大厅统计卡）时传 `centerInWindow = false` 居中于当前容器，避免向上重叠。
  */
 @Composable
 private fun StateLayout(
@@ -181,6 +186,7 @@ private fun StateLayout(
     emblemBorder: BorderStroke?,
     title: String,
     description: String? = null,
+    centerInWindow: Boolean = true,
     content: (@Composable () -> Unit)? = null,
 ) {
     var shift by remember { mutableFloatStateOf(0f) }
@@ -189,16 +195,22 @@ private fun StateLayout(
     Box(
         modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                shift = windowHeight / 2f -
-                    (coords.positionInWindow().y + coords.size.height / 2f)
-            }
+            .then(
+                if (centerInWindow) {
+                    Modifier.onGloballyPositioned { coords ->
+                        shift = windowHeight / 2f -
+                            (coords.positionInWindow().y + coords.size.height / 2f)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .padding(Spacing.xxl),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .offset { IntOffset(0, shift.roundToInt()) }
+                .then(if (centerInWindow) Modifier.offset { IntOffset(0, shift.roundToInt()) } else Modifier)
                 .widthIn(max = Sizes.StateTextMaxWidth),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),

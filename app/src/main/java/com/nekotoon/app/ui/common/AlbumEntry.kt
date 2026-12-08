@@ -58,18 +58,25 @@ internal class EntryBatch internal constructor(
 internal fun rememberEntryBatch(
     entryBatch: Int,
     albums: List<AlbumBrief>,
+): EntryBatch = rememberEntryBatchByIds(
+    entryBatch = entryBatch,
+    ids = remember(albums) { albums.map { it.id } },
+)
+
+/** 通用版批次入场协调器（按作品 ID 列表记账），供非 `AlbumBrief` 列表共用。 */
+@Composable
+internal fun rememberEntryBatchByIds(
+    entryBatch: Int,
+    ids: List<Long>,
 ): EntryBatch {
     var seenBatch by rememberSaveable { mutableStateOf(Int.MIN_VALUE) }
     val played = remember(entryBatch) {
-        // 相等 = 这一批之前就播过（是页面重新组合，不是换条件）
         if (entryBatch != seenBatch) mutableSetOf()
-        else albums.mapTo(mutableSetOf()) { it.id }
+        else ids.toMutableSet()
     }
     LaunchedEffect(entryBatch) { seenBatch = entryBatch }
 
-    // ⚠️ `played.isEmpty()` 必须在 items 读它**之前**定下 —— items 会把记账填满，
-    // 之后再问就恒为非空了。这里靠「同一个 remember 里一次算完」把它和时间轴绑死。
-    val batch = remember(albums) {
+    val batch = remember(ids) {
         EntryBatch(
             timeline = Animatable(0f),
             whole = played.isEmpty(),

@@ -100,6 +100,9 @@ import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.ai.AiCenterScreen
+import com.nekotoon.app.ui.ai.AiCenterViewModel
+import com.nekotoon.app.ui.ai.AiMod
 import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
@@ -203,6 +206,9 @@ object Routes {
      * 这是**收益不是 bug** —— 多选态两边天然一致。别"修"成两个实例。
      */
     const val DOWNLOADS_PAGE = "downloads_page"
+    const val AI_CENTER = "ai_center?mod={mod}"
+
+    fun aiCenter(mod: String = "mtr") = "ai_center?mod=$mod"
 
     fun detail(aid: Long) = "detail/$aid"
 
@@ -264,6 +270,7 @@ object Routes {
     const val ARG_FILL = "fill"
     const val ARG_UID = "uid"
     const val ARG_NAME = "name"
+    const val ARG_MOD = "mod"
 
     /** [ARG_PAGE] 的默认值，表示「没有指定起始页」。页下标从 0 起，所以负数可以当哨兵。 */
     const val NO_START_PAGE = -1
@@ -851,6 +858,7 @@ fun AppNavHost(
                                     // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
                                     // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
                                     onSearchClick = { navController.navigate(Routes.search()) },
+                                    onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
                                     topInset = if (immersiveView) statusTopInset else 0.dp,
                                 )
                             }
@@ -896,6 +904,7 @@ fun AppNavHost(
                                 viewModel = settingsViewModel,
                                 updateViewModel = updateViewModel,
                                 onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
+                                onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
                                 modifier = nonImmersiveTabMod,
                             )
                         }
@@ -1178,6 +1187,30 @@ fun AppNavHost(
                 }
 
                 composable(
+                    route = Routes.AI_CENTER,
+                    arguments = listOf(
+                        navArgument(Routes.ARG_MOD) {
+                            type = NavType.StringType
+                            defaultValue = "mtr"
+                        },
+                    ),
+                ) { entry ->
+                    val mod = entry.arguments?.getString(Routes.ARG_MOD).orEmpty()
+                    AiCenterScreen(
+                        viewModel = viewModel(
+                            key = "ai-center-$mod",
+                            factory = AiCenterViewModel.factory(container, AiMod.fromApi(mod)),
+                        ),
+                        settingsViewModel = settingsViewModel,
+                        imgDomains = imgDomains,
+                        onBack = { navController.popBackStack() },
+                        onOpenDetail = { aid -> navController.navigate(Routes.detail(aid)) },
+                        onOpenReader = { aid -> navController.navigate(Routes.reader(aid)) },
+                        modifier = Modifier.pageChrome(),
+                    )
+                }
+
+                composable(
                     route = Routes.READER,
                     arguments = listOf(
                         navArgument(Routes.ARG_AID) { type = NavType.LongType },
@@ -1229,6 +1262,7 @@ fun AppNavHost(
                                 popUpTo(entry.destination.id) { inclusive = true }
                             }
                         },
+                        onOpenAiCenter = { mod -> navController.navigate(Routes.aiCenter(mod)) },
                     )
                 }
             }

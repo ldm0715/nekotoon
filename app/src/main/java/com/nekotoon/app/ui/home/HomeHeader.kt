@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +79,7 @@ fun rememberHeaderTopConnection(behavior: TopAppBarScrollBehavior): NestedScroll
     }
 
 /**
- * 首页单行悬浮顶栏：左侧三段切页，右侧显示级别圆钮（搜索入口独立位于底栏右侧）。
+ * 首页单行悬浮顶栏：左侧三段切页，右侧 AI 中心与显示级别圆钮（搜索入口独立位于底栏右侧）。
  * 沉浸式模式下左侧切页收进液态玻璃胶囊，避免压在海报上方时文字对比度不足。
  */
 @Composable
@@ -88,6 +89,7 @@ fun HomeHeader(
     onSelectTab: (Int) -> Unit,
     workMode: WorkMode,
     onCycleWorkMode: () -> Unit,
+    onOpenAiCenter: () -> Unit,
     modifier: Modifier = Modifier,
     floatingGlass: Boolean = false,
 ) {
@@ -114,6 +116,14 @@ fun HomeHeader(
             )
             Spacer(Modifier.width(Spacing.sm))
         }
+        IconButtonSurface(
+            icon = Icons.Outlined.AutoAwesome,
+            contentDescription = "AI 中心",
+            onClick = onOpenAiCenter,
+            size = Sizes.IconButtonSlot,
+            iconSize = Sizes.IconBar,
+        )
+        Spacer(Modifier.width(Spacing.sm))
         IconButtonSurface(
             icon = workMode.icon,
             contentDescription = "显示级别：${workMode.label}（点击切换到${workMode.next().label}）",

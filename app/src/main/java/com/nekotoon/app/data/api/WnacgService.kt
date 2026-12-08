@@ -2,6 +2,11 @@ package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.api.dto.AccountData
 import com.nekotoon.app.data.api.dto.AiCenterSummaryData
+import com.nekotoon.app.data.api.dto.AiCrowdContribData
+import com.nekotoon.app.data.api.dto.AiCrowdData
+import com.nekotoon.app.data.api.dto.AiHallData
+import com.nekotoon.app.data.api.dto.AiHallWatchData
+import com.nekotoon.app.data.api.dto.AiMyTasksData
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
@@ -160,9 +165,40 @@ interface WnacgService {
         @Field("days") days: Int,
     ): ApiEnvelope<McolorExchangeData>
 
-    /** `act=ai_center_summary&mod=mtr` — 查询当前账号的 AI 翻译与 AI 上色额度。 */
+    /** `act=ai_center_summary&mod=` — 查询当前账号的 AI 翻译与 AI 上色额度及大厅概览。 */
     @GET
     suspend fun aiCenterSummary(@Url url: String): ApiEnvelope<AiCenterSummaryData>
+
+    /** `act=ai_my_tasks&mod=&tab=&page=` — 我的 AI 任务列表与分类计数。 */
+    @GET
+    suspend fun aiMyTasks(@Url url: String): ApiEnvelope<AiMyTasksData>
+
+    /** `act=ai_hall&mod=&view=&page=` — AI 任务大厅（总览 / 排队中 / 最近完成）。 */
+    @GET
+    suspend fun aiHall(@Url url: String): ApiEnvelope<AiHallData>
+
+    /** `POST act=ai_hall_watch` — 订阅排队中任务的完成提醒。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun aiHallWatch(
+        @Url url: String,
+        @Field("mod") mod: String,
+        @Field("aid") aid: String,
+    ): ApiEnvelope<AiHallWatchData>
+
+    /** `act=ai_crowd&mod=&sort=&page=` — AI 众筹翻译 / 众筹上色列表。 */
+    @GET
+    suspend fun aiCrowd(@Url url: String): ApiEnvelope<AiCrowdData>
+
+    /** `POST act=ai_crowd_contrib` — 向众筹项目投入指定页数额度。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun aiCrowdContrib(
+        @Url url: String,
+        @Field("mod") mod: String,
+        @Field("aid") aid: String,
+        @Field("pages") pages: Int,
+    ): ApiEnvelope<AiCrowdContribData>
 
     /** `act=cn_direct_status` — 查询中国直连加速状态、流量额度与直连节点。 */
     @GET

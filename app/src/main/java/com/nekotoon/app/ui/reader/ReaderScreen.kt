@@ -152,6 +152,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     /** 切到同一合集的另一话。`page` 为 null 按进度继续，[LAST_PAGE] 落在最后一页。 */
     onOpenChapter: (aid: Long, page: Int?, cachedOnly: Boolean) -> Unit = { _, _, _ -> },
+    /** 从阅读器 AI 弹层直达 AI 中心。 */
+    onOpenAiCenter: (mod: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -379,6 +381,7 @@ fun ReaderScreen(
                 onMcolorOnChange = viewModel::setMcolorOn,
                 onMcolorStyleChange = viewModel::setMcolorStyle,
                 onRequestMcolor = viewModel::requestMcolor,
+                onOpenAiCenter = onOpenAiCenter,
                 onDismiss = { aiSheetOpen = false },
             )
         }

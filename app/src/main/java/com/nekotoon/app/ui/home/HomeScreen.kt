@@ -49,6 +49,7 @@ fun HomeScreen(
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
     @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit,
+    onOpenAiCenter: () -> Unit,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
 ) {
@@ -81,6 +82,7 @@ fun HomeScreen(
                 onCycleWorkMode = {
                     scope.launch { container.settings.setWorkMode(workMode.next()) }
                 },
+                onOpenAiCenter = onOpenAiCenter,
                 floatingGlass = immersive,
             )
         },
