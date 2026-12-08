@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import com.nekotoon.app.data.download.DownloadMigrationWorker
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.api.ApiException
+import com.nekotoon.app.data.api.dto.UserSex
 import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.api.dto.MtrQuotaData
 import com.nekotoon.app.data.log.ErrorLog
@@ -144,6 +145,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val _accountError = MutableStateFlow<String?>(null)
     val accountError: StateFlow<String?> = _accountError
 
+    /** 编辑资料保存中 / 头像上传中 / 内联报错。 */
+    private val _profileBusy = MutableStateFlow(false)
+    val profileBusy: StateFlow<Boolean> = _profileBusy
+
+    private val _avatarBusy = MutableStateFlow(false)
+    val avatarBusy: StateFlow<Boolean> = _avatarBusy
+
+    private val _profileError = MutableStateFlow<String?>(null)
+    val profileError: StateFlow<String?> = _profileError
+
+    private var profileRefreshedUid: Long? = null
+
     /** 当前登录账号的 AI 翻译 / AI 上色额度状态。 */
     private val _aiQuota = MutableStateFlow(AiQuotaUiState())
     val aiQuota: StateFlow<AiQuotaUiState> = _aiQuota
@@ -158,12 +171,72 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _accountError.value = null
     }
 
+    fun dismissProfileError() {
+        _profileError.value = null
+    }
+
+    /** 进入账号页时同步一次 `act=me`，补齐签名与性别等完整个人资料。 */
+    fun refreshAccountProfileIfNeeded() {
+        val user = (account.value as? AccountState.LoggedIn)?.user ?: return
+        if (profileRefreshedUid == user.uid) return
+        profileRefreshedUid = user.uid
+        viewModelScope.launch {
+            runCatching { container.accountRepo.refresh() }
+                .onFailure { profileRefreshedUid = null }
+        }
+    }
+
+    fun updateProfile(
+        nickname: String,
+        signature: String,
+        sex: UserSex,
+        onSuccess: () -> Unit,
+    ) {
+        if (_profileBusy.value) return
+        _profileError.value = null
+        _profileBusy.value = true
+        viewModelScope.launch {
+            runCatching { container.accountRepo.updateProfile(nickname, signature, sex) }
+                .onSuccess {
+                    _profileBusy.value = false
+                    postNotice("资料已更新")
+                    onSuccess()
+                }
+                .onFailure { e ->
+                    _profileBusy.value = false
+                    _profileError.value = profileErrorText(e)
+                }
+        }
+    }
+
+    fun uploadAvatar(imgBase64: String) {
+        if (_avatarBusy.value) return
+        _profileError.value = null
+        _avatarBusy.value = true
+        viewModelScope.launch {
+            runCatching { container.accountRepo.uploadAvatar(imgBase64) }
+                .onSuccess {
+                    _avatarBusy.value = false
+                    postNotice("头像已更新")
+                }
+                .onFailure { e ->
+                    _avatarBusy.value = false
+                    _profileError.value = profileErrorText(e)
+                }
+        }
+    }
+
+    fun reportProfileError(message: String) {
+        _profileError.value = message
+    }
+
     fun loginAccount(account: String, password: String) {
         if (account.isBlank() || password.isBlank()) return
         _accountError.value = null
         viewModelScope.launch {
             runCatching { container.accountRepo.login(account.trim(), password) }
                 .onSuccess {
+                    profileRefreshedUid = null
                     postNotice("已登录")
                     refreshAiQuota()
                     refreshCnDirect()
@@ -174,6 +247,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun logoutAccount() {
         _accountError.value = null
+        _profileError.value = null
+        profileRefreshedUid = null
         _aiQuota.value = AiQuotaUiState()
         container.cnDirectManager.clear()
         viewModelScope.launch {
@@ -1062,6 +1137,17 @@ internal fun CnDirectState.quotaSummaryText(
 private fun accountErrorText(e: Throwable): String {
     if (e is ApiException) {
         if (e.code == 401) return "账号或密码不对"
+        e.serverMsg?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return e.toUiError().message
+}
+
+private fun profileErrorText(e: Throwable): String {
+    if (e is IllegalArgumentException) {
+        e.message?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    if (e is ApiException) {
+        if (e.code == 401) return "登录状态已失效，请重新登录"
         e.serverMsg?.takeIf { it.isNotBlank() }?.let { return it }
     }
     return e.toUiError().message

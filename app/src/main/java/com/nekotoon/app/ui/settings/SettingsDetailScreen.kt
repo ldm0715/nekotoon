@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +93,7 @@ import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.SettingsValueBadge
+import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.lock.LockSetupScreen
@@ -131,7 +133,8 @@ fun SettingsDetailScreen(
     Column(modifier.fillMaxSize()) {
         when (section) {
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
-            SettingsSection.ACCOUNT -> AccountSection(viewModel, onBack)
+            SettingsSection.ACCOUNT -> AccountSection(viewModel, onOpenSection, onBack)
+            SettingsSection.EDIT_PROFILE -> EditProfileScreen(viewModel, onBack)
             SettingsSection.READER -> ReaderSection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)
             SettingsSection.PROXY_GUARD -> ProxyGuardSection(viewModel, onBack)
@@ -156,7 +159,11 @@ fun SettingsDetailScreen(
  * 账号详情页（已登录态展示账号信息与 AI 额度，未登录兜底经登录弹窗完成登录）。
  */
 @Composable
-private fun AccountSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
+private fun AccountSection(
+    viewModel: SettingsViewModel,
+    onOpenSection: (SettingsSection) -> Unit,
+    onBack: () -> Unit,
+) {
     val state by viewModel.account.collectAsStateWithLifecycle()
     var showLogin by remember { mutableStateOf(false) }
 
@@ -186,7 +193,12 @@ private fun AccountSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     .padding(bottom = Spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
             ) {
-                LoggedInPanel(current.user, viewModel, onLoggedOut = onBack)
+                LoggedInPanel(
+                    user = current.user,
+                    viewModel = viewModel,
+                    onEditProfile = { onOpenSection(SettingsSection.EDIT_PROFILE) },
+                    onLoggedOut = onBack,
+                )
             }
         }
     }
@@ -220,6 +232,7 @@ private fun AccountLoading() {
 private fun LoggedInPanel(
     user: AccountUser,
     viewModel: SettingsViewModel,
+    onEditProfile: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val quota by viewModel.aiQuota.collectAsStateWithLifecycle()
@@ -229,13 +242,64 @@ private fun LoggedInPanel(
     var pendingExchangeDays by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(user.uid) {
+        viewModel.refreshAccountProfileIfNeeded()
         viewModel.loadAiQuotaIfNeeded()
         viewModel.loadCnDirectIfNeeded()
     }
 
     SettingsGroup {
-        SettingsCard(SettingsCardPosition.FIRST) {
-            SettingsRow(title = "用户名", valueText = user.username)
+        SettingsHeaderCard(
+            position = SettingsCardPosition.FIRST,
+            title = "个人资料",
+            action = {
+                PillButton(
+                    text = "编辑",
+                    onClick = onEditProfile,
+                    height = Sizes.ChipSmall,
+                )
+            },
+        )
+        SettingsContentCard(
+            position = SettingsCardPosition.MIDDLE,
+            verticalPadding = Spacing.lg,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                UserAvatar(
+                    url = user.avatar,
+                    modifier = Modifier.size(Sizes.Avatar),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Text(
+                        text = user.username,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = user.psign.ifBlank { "未填写个人签名" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        SettingsCard(SettingsCardPosition.MIDDLE) {
+            SettingsRow(title = "性别", valueText = user.sex.label)
+        }
+        if (user.account.isNotBlank()) {
+            SettingsCard(SettingsCardPosition.MIDDLE) {
+                SettingsRow(title = "账号", valueText = user.account)
+            }
         }
         SettingsCard(SettingsCardPosition.LAST) {
             SettingsRow(

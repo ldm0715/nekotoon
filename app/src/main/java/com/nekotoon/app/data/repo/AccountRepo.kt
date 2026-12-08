@@ -4,6 +4,7 @@ import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.api.apiUrl
 import com.nekotoon.app.data.api.dto.AccountData
+import com.nekotoon.app.data.api.dto.UserSex
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.LineManager
 import com.nekotoon.app.data.prefs.AccountStore
@@ -19,12 +20,14 @@ sealed interface AccountState {
     data class LoggedIn(val user: AccountUser) : AccountState
 }
 
-/** 已登录账号的最小展示信息。头像已补成绝对 URL（可能为空 = 没有头像）。 */
+/** 已登录账号的展示信息。头像已补成绝对 URL（为空表示无头像）。 */
 data class AccountUser(
     val uid: Long,
     val username: String,
     val account: String,
     val avatar: String,
+    val psign: String = "",
+    val sex: UserSex = UserSex.SECRET,
 )
 
 /**
@@ -140,6 +143,67 @@ class AccountRepo(
     }
 
     /**
+     * 修改昵称、个人签名与性别。成功后同步更新内存登录态。
+     */
+    suspend fun updateProfile(
+        nickname: String,
+        signature: String,
+        sex: UserSex,
+    ): AccountUser {
+        val valid = when (val check = validateProfileInput(nickname, signature)) {
+            is ProfileValidation.Valid -> check
+            is ProfileValidation.Invalid -> throw IllegalArgumentException(check.message)
+        }
+        withAuthRetry {
+            lines.withLine { base ->
+                service.updateProfile(
+                    url = updateProfileUrl(base),
+                    nicename = valid.nickname,
+                    psign = valid.signature,
+                    sex = sex.code,
+                ).unwrap()
+            }
+        }
+        val current = (_state.value as? AccountState.LoggedIn)?.user
+        val updated = current?.copy(
+            username = valid.nickname,
+            psign = valid.signature,
+            sex = sex,
+        ) ?: AccountUser(
+            uid = 0L,
+            username = valid.nickname,
+            account = "",
+            avatar = "",
+            psign = valid.signature,
+            sex = sex,
+        )
+        _state.value = AccountState.LoggedIn(updated)
+        return updated
+    }
+
+    /**
+     * 上传头像（纯 Base64 JPEG 字节）。成功后更新内存登录态并附加时间戳刷新缓存。
+     */
+    suspend fun uploadAvatar(
+        imgBase64: String,
+        nowMs: () -> Long = System::currentTimeMillis,
+    ): String {
+        require(imgBase64.isNotBlank()) { "无法读取图片" }
+        val newAvatarUrl = withAuthRetry {
+            lines.withLine { base ->
+                val data = service.uploadAvatar(uploadAvatarUrl(base), imgBase64).unwrap()
+                val normalized = normalizeAvatar(base, data.url)
+                appendAvatarCacheBuster(normalized, nowMs())
+            }
+        }
+        val current = (_state.value as? AccountState.LoggedIn)?.user
+        if (current != null && newAvatarUrl.isNotBlank()) {
+            _state.value = AccountState.LoggedIn(current.copy(avatar = newAvatarUrl))
+        }
+        return newAvatarUrl
+    }
+
+    /**
      * 登出。**本地一定清干净**，服务端那次请求失败也不影响结果
      * （凭据已经作废，下次冷启动不会再拿它去登）。
      */
@@ -150,12 +214,24 @@ class AccountRepo(
         _state.value = AccountState.LoggedOut
     }
 
+    private suspend fun <T> withAuthRetry(block: suspend () -> T): T = try {
+        block()
+    } catch (e: ApiException) {
+        if (e.code == UNAUTHORIZED && reloginOnce()) {
+            block()
+        } else {
+            throw e
+        }
+    }
+
     private fun AccountData.toUser(base: String) = AccountUser(
         uid = uid,
         // `username` 为空时退回账号名，界面至少有个能认的标识
         username = username.ifBlank { account },
         account = account,
         avatar = normalizeAvatar(base, avatar),
+        psign = psign.trim(),
+        sex = UserSex.fromCode(sex),
     )
 
     private companion object {
@@ -164,16 +240,44 @@ class AccountRepo(
     }
 }
 
-/**
- * `act=login` 的 URL。
- *
- * ⚠️ **参数不在 URL 里** —— 官方这个 action 是 POST + form body，
- * 账号密码由 [WnacgService.login] 的 `@Field` 放进请求体。
- * 把这些参数拼进 query 会得到一个「未输入账号密码」的响应。
- *
- * 独立成函数是为了让单测能钉住这条边界。
- */
+/** 昵称最大字数（对齐官方 1.2.5 客户端）。 */
+const val PROFILE_NICKNAME_MAX_LENGTH = 20
+
+/** 个人签名最大字数（对齐官方 1.2.5 客户端）。 */
+const val PROFILE_SIGNATURE_MAX_LENGTH = 100
+
+/** 编辑资料前端校验结果。 */
+sealed interface ProfileValidation {
+    data class Valid(val nickname: String, val signature: String) : ProfileValidation
+    data class Invalid(val message: String) : ProfileValidation
+}
+
+/** 校验昵称与个人签名（trim 后判空与长度上限）。 */
+fun validateProfileInput(nickname: String, signature: String): ProfileValidation {
+    val trimmedName = nickname.trim()
+    val trimmedSign = signature.trim()
+    return when {
+        trimmedName.isEmpty() -> ProfileValidation.Invalid("昵称不能为空")
+        trimmedName.length > PROFILE_NICKNAME_MAX_LENGTH ->
+            ProfileValidation.Invalid("昵称最多 $PROFILE_NICKNAME_MAX_LENGTH 个字")
+        trimmedSign.length > PROFILE_SIGNATURE_MAX_LENGTH ->
+            ProfileValidation.Invalid("个人签名最多 $PROFILE_SIGNATURE_MAX_LENGTH 个字")
+        else -> ProfileValidation.Valid(trimmedName, trimmedSign)
+    }
+}
+
 internal fun loginUrl(base: String): String = apiUrl(base, "login")
+
+internal fun updateProfileUrl(base: String): String = apiUrl(base, "update_profile")
+
+internal fun uploadAvatarUrl(base: String): String = apiUrl(base, "upload_avatar")
+
+/** 给新上传的头像 URL 附加时间戳参数，绕开旧磁盘/内存缓存。 */
+internal fun appendAvatarCacheBuster(url: String, timestampMs: Long): String {
+    if (url.isBlank()) return ""
+    val sep = if ('?' in url) '&' else '?'
+    return "$url${sep}t=$timestampMs"
+}
 
 /** 官方 `normAvatar` 的规则：空串与占位图（`no_avatar` / `nopic`）都当「没有头像」。 */
 private val NO_AVATAR = Regex("no_avatar|nopic", RegexOption.IGNORE_CASE)

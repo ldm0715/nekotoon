@@ -24,6 +24,7 @@ import com.nekotoon.app.data.api.dto.PagesData
 import com.nekotoon.app.data.api.dto.SixinDialogData
 import com.nekotoon.app.data.api.dto.SixinListData
 import com.nekotoon.app.data.api.dto.SuggestData
+import com.nekotoon.app.data.api.dto.UploadAvatarData
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Field
@@ -121,6 +122,24 @@ interface WnacgService {
     /** `act=logout` — 注销当前设备上的登录态。响应内容不读。 */
     @GET
     suspend fun logout(@Url url: String): ApiEnvelope<EmptyData>
+
+    /** `POST act=update_profile` — 修改昵称、个人签名与性别。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun updateProfile(
+        @Url url: String,
+        @Field("nicename") nicename: String,
+        @Field("psign") psign: String,
+        @Field("u_sex") sex: Int,
+    ): ApiEnvelope<EmptyData>
+
+    /** `POST act=upload_avatar` — 上传头像（纯 Base64 图片字节）。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun uploadAvatar(
+        @Url url: String,
+        @Field("img") imgBase64: String,
+    ): ApiEnvelope<UploadAvatarData>
 
     /** `act=comments&aid=&page=` */
     @GET
