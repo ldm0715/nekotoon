@@ -21,12 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +57,6 @@ import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.MenuLeadingIcon
 import com.nekotoon.app.ui.common.PressPoint
 import com.nekotoon.app.ui.common.RowMetric
 import com.nekotoon.app.ui.common.RowMetricIcon

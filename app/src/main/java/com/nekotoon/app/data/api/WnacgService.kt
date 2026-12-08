@@ -6,7 +6,6 @@ import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.ApiEnvelope
 import com.nekotoon.app.data.api.dto.EmptyData
-import com.nekotoon.app.data.api.dto.AppConfigData
 import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.CnDirectStatusData
@@ -35,10 +34,6 @@ import retrofit2.http.Url
  * 调用一律经 `LineManager.withLine { base -> … }`，由它负责失败换线。
  */
 interface WnacgService {
-
-    /** `act=app_config` —— 线路列表 + 图片域名池。`data.payload` 是 JSON **字符串**，需二次解析。 */
-    @GET
-    suspend fun appConfig(@Url url: String): ApiEnvelope<AppConfigData>
 
     /** `act=home` */
     @GET

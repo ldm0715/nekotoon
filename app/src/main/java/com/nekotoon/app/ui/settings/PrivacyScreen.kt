@@ -1,23 +1,14 @@
 package com.nekotoon.app.ui.settings
 
 import android.os.Build
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
-import com.nekotoon.app.ui.theme.Spacing
 
 /**
  * 「隐私保护」二级页：最近任务隐藏内容与禁止截图。

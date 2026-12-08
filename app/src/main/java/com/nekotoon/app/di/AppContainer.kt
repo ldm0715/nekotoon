@@ -2,7 +2,6 @@ package com.nekotoon.app.di
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder

@@ -2,10 +2,7 @@ package com.nekotoon.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.ProxyStatus
 import com.nekotoon.app.data.net.detectProxy
-import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DisabledCardAlpha
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard

@@ -126,9 +126,6 @@ class DownloadLocation(
         return stores.sumOf { it.totalBytes() }
     }
 
-    /** 迁移中 = 源和目标都要算，界面据此多写一句。 */
-    val spansTwoLocations: Boolean get() = pending != null
-
     /**
      * 授权还在不在。
      *

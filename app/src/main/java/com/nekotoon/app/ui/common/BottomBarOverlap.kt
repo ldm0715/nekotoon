@@ -2,7 +2,6 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.dp
-import com.nekotoon.app.ui.theme.Sizes
 
 /**
  * 底栏胶囊**压在页面内容之上**的高度。

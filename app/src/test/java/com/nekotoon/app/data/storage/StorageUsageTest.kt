@@ -66,7 +66,7 @@ class StorageUsageTest {
     }
 
     @Test
-    fun `小于 1% 的显示成 小于1% 而不是 0%`() {
+    fun `小于百分之一显示成小于1pct而不是0`() {
         // ★ 这一条是这一页最容易出现的错。已下载作品常年占九成以上，
         // 剩下几块只剩零点几个百分点 —— 全用整数的话它们会一律显示 0%，
         // 那是**错的**：它们不是零，只是很小。用户会以为统计坏了。
@@ -75,7 +75,7 @@ class StorageUsageTest {
     }
 
     @Test
-    fun `1% 到 10% 之间给一位小数`() {
+    fun `百分之一到百分之十之间给一位小数`() {
         assertEquals("3.4%", percentText(0.034f))
         assertEquals("9.9%", percentText(0.099f))
     }

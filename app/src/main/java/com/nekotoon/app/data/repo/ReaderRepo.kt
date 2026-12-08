@@ -6,7 +6,6 @@ import com.nekotoon.app.data.api.dto.PagesData
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.ImageHostMapper
 import com.nekotoon.app.data.net.LineManager
-import java.io.File
 
 /**
  * 阅读器要用的一页。

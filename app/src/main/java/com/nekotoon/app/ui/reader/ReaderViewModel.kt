@@ -41,6 +41,7 @@ import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -430,6 +431,7 @@ class ReaderViewModel(
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
+        @OptIn(FlowPreview::class)
         viewModelScope.launch {
             progressSink
                 .debounce(PROGRESS_SAVE_DEBOUNCE_MS)

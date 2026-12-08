@@ -4,7 +4,6 @@ import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Interceptor
-import okhttp3.Response
 
 /**
  * 只记数、不改行为的请求计数器。

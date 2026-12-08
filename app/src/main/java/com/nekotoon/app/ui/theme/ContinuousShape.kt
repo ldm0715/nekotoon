@@ -4,15 +4,11 @@ import android.os.Build
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -178,27 +174,4 @@ internal fun Path.addContinuousRoundRect(
     lineTo(0f, tl)
     cubicTo(0f, tl * handle, tl * handle, 0f, tl, 0f)
     close()
-}
-
-/** `Canvas` 里画一块连续圆角矩形（主题页缩略图用）。 */
-internal fun DrawScope.drawContinuousRoundRect(
-    color: Color,
-    topLeft: Offset,
-    size: Size,
-    cornerRadius: Float,
-) {
-    if (size.width <= 0f || size.height <= 0f) return
-    val path = Path().apply {
-        addContinuousRoundRect(
-            width = size.width,
-            height = size.height,
-            topLeft = cornerRadius,
-            topRight = cornerRadius,
-            bottomRight = cornerRadius,
-            bottomLeft = cornerRadius,
-        )
-    }
-    translate(left = topLeft.x, top = topLeft.y) {
-        drawPath(path, color)
-    }
 }

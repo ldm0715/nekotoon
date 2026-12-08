@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -171,28 +170,12 @@ const val DEFAULT_THEME_SEED_ARGB: Int = 0xFF528AD2.toInt()
 /** 默认配色风格，对应 `PaletteStyle.TonalSpot`。存的是枚举的 `name`。 */
 const val DEFAULT_THEME_STYLE: String = "TonalSpot"
 
-/**
- * 液态玻璃的两个强度默认值与取值范围。**照抄 AVBox 的 `LiquidGlassState`**，
- * 不自己调 —— 那两个数字（以及 0~40 / 0~30 这两条范围）是参照实现调出来的手感。
- *
- * 开关本身默认**关**：玻璃每帧要离屏录制源层并跑一遍 AGSL 折射 shader，
- * 代价只应该由愿意承担的用户付。
- */
+/** 液态玻璃的默认模糊与折射强度（dp）。 */
 const val DEFAULT_GLASS_BLUR_DP: Float = 20f
 const val DEFAULT_GLASS_DISTORTION_DP: Float = 30f
-val GLASS_BLUR_RANGE: ClosedFloatingPointRange<Float> = 0f..40f
-val GLASS_DISTORTION_RANGE: ClosedFloatingPointRange<Float> = 0f..30f
 
-/**
- * 通透度：玻璃**体**的浓淡。`0.5` 是**数学恒等点** —— AVBox 有单测锁死这一点，
- * 所以加上这一维之后，默认档的观感逐像素不变。
- *
- * ⚠️ 与上面那两个「调出来的手感」不同：AVBox 自己的文档承认它的两个补偿系数
- * （亮度 0.24、对比 0.5）**没有实测依据**（见 `AVBox/skill/history/features.md`）。
- * 只是有出处而已，别按「参照实现调好的数字」对待。
- */
+/** 液态玻璃通透度默认值（0.5 为恒等点）。 */
 const val DEFAULT_GLASS_TRANSLUCENCY: Float = 0.5f
-val GLASS_TRANSLUCENCY_RANGE: ClosedFloatingPointRange<Float> = 0f..1f
 
 /**
  * 方向性高光的**作用范围**。两档都是**开关型的语义**，但两边的名字必须都写出来 ——
@@ -306,12 +289,6 @@ class SettingsStore(
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val THEME_COLOR_SPEC = stringPreferencesKey("theme_color_spec")
         val THEME_CUSTOM_SEEDS = stringPreferencesKey("theme_custom_seeds")
-        val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
-        val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
-        val LIQUID_GLASS_DISTORTION = floatPreferencesKey("liquid_glass_distortion")
-        val LIQUID_GLASS_TRANSLUCENCY = floatPreferencesKey("liquid_glass_translucency")
-        val LIQUID_GLASS_HIGHLIGHT = stringPreferencesKey("liquid_glass_highlight")
-        val LIQUID_GLASS_DISPERSION = booleanPreferencesKey("liquid_glass_dispersion")
         val HIGH_SPEED = booleanPreferencesKey("high_speed")
         val READER_ZOOM = booleanPreferencesKey("reader_zoom")
         val READER_VOLUME_KEY = booleanPreferencesKey("reader_volume_key")
@@ -574,93 +551,6 @@ class SettingsStore(
         }
     }
 
-    // ---------- 液态玻璃 ----------
-
-    /** 液态玻璃默认开启（薄晶默认参数）。 */
-    val liquidGlass: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.LIQUID_GLASS] ?: true }
-
-    suspend fun setLiquidGlass(enabled: Boolean) {
-        mirror(glass = enabled)
-        edit { it[Keys.LIQUID_GLASS] = enabled }
-    }
-
-    /** 模糊强度（dp）。越界值在读取时夹回范围，界面上只有滑杆一个写入口。 */
-    val glassBlur: Flow<Float> =
-        context.dataStore.data.map { prefs ->
-            (prefs[Keys.LIQUID_GLASS_BLUR] ?: DEFAULT_GLASS_BLUR_DP)
-                .coerceIn(GLASS_BLUR_RANGE)
-        }
-
-    suspend fun setGlassBlur(dp: Float) {
-        mirror(glassBlur = dp)
-        edit { it[Keys.LIQUID_GLASS_BLUR] = dp.coerceIn(GLASS_BLUR_RANGE) }
-    }
-
-    /** 折射强度（dp）。Android 13 以下没有折射，取值仍照存，升上去就能看到。 */
-    val glassDistortion: Flow<Float> =
-        context.dataStore.data.map { prefs ->
-            (prefs[Keys.LIQUID_GLASS_DISTORTION] ?: DEFAULT_GLASS_DISTORTION_DP)
-                .coerceIn(GLASS_DISTORTION_RANGE)
-        }
-
-    suspend fun setGlassDistortion(dp: Float) {
-        mirror(glassDistortion = dp)
-        edit { it[Keys.LIQUID_GLASS_DISTORTION] = dp.coerceIn(GLASS_DISTORTION_RANGE) }
-    }
-
-    /** 通透度（0~1）。`0.5` 是恒等点，见 [DEFAULT_GLASS_TRANSLUCENCY]。 */
-    val glassTranslucency: Flow<Float> =
-        context.dataStore.data.map { prefs ->
-            (prefs[Keys.LIQUID_GLASS_TRANSLUCENCY] ?: DEFAULT_GLASS_TRANSLUCENCY)
-                .coerceIn(GLASS_TRANSLUCENCY_RANGE)
-        }
-
-    suspend fun setGlassTranslucency(value: Float) {
-        mirror(glassTranslucency = value)
-        edit { it[Keys.LIQUID_GLASS_TRANSLUCENCY] = value.coerceIn(GLASS_TRANSLUCENCY_RANGE) }
-    }
-
-    /** 方向性高光的作用范围。见 [GlassHighlight] 的说明。 */
-    val glassHighlight: Flow<GlassHighlight> =
-        context.dataStore.data.map { prefs ->
-            parseGlassHighlight(prefs[Keys.LIQUID_GLASS_HIGHLIGHT])
-        }
-
-    suspend fun setGlassHighlight(value: GlassHighlight) {
-        mirror(glassHighlight = value)
-        edit { it[Keys.LIQUID_GLASS_HIGHLIGHT] = value.name }
-    }
-
-    /**
-     * 玻璃边缘的色散（彩色描边），默认**关**。
-     *
-     * AVBox 那边默认**开**，本项目取反：它是整条效果链里最贵的一处 —— 相对普通折射是
-     * 7 倍纹理采样，而且用的是**另一个 shader key**（首次绘制要现场编译），收益只是边缘
-     * 一道很淡的色边。按本项目「代价只应该由主动打开它的用户付」那条，这一档得自己开。
-     */
-    val glassDispersion: Flow<Boolean> =
-        context.dataStore.data.map { it[Keys.LIQUID_GLASS_DISPERSION] ?: false }
-
-    suspend fun setGlassDispersion(enabled: Boolean) {
-        mirror(glassDispersion = enabled)
-        edit { it[Keys.LIQUID_GLASS_DISPERSION] = enabled }
-    }
-
-    /** 三个强度一次回到默认值（主题页的「恢复默认」）。不动总开关，也不动色散那个开关。 */
-    suspend fun resetGlassStrength() {
-        mirror(
-            glassBlur = DEFAULT_GLASS_BLUR_DP,
-            glassDistortion = DEFAULT_GLASS_DISTORTION_DP,
-            glassTranslucency = DEFAULT_GLASS_TRANSLUCENCY,
-        )
-        edit {
-            it[Keys.LIQUID_GLASS_BLUR] = DEFAULT_GLASS_BLUR_DP
-            it[Keys.LIQUID_GLASS_DISTORTION] = DEFAULT_GLASS_DISTORTION_DP
-            it[Keys.LIQUID_GLASS_TRANSLUCENCY] = DEFAULT_GLASS_TRANSLUCENCY
-        }
-    }
-
     // ---------- 内置字体 ----------
 
     /**
@@ -741,12 +631,6 @@ class SettingsStore(
         seed: Int? = null,
         style: String? = null,
         colorSpec: String? = null,
-        glass: Boolean? = null,
-        glassBlur: Float? = null,
-        glassDistortion: Float? = null,
-        glassTranslucency: Float? = null,
-        glassHighlight: GlassHighlight? = null,
-        glassDispersion: Boolean? = null,
         bundledFont: Boolean? = null,
         blockScreenshots: Boolean? = null,
         immersiveView: Boolean? = null,
@@ -757,12 +641,6 @@ class SettingsStore(
             seed?.let { putInt(MIRROR_SEED, it) }
             style?.let { putString(MIRROR_STYLE, it) }
             colorSpec?.let { putString(MIRROR_COLOR_SPEC, it) }
-            glass?.let { putBoolean(MIRROR_GLASS, it) }
-            glassBlur?.let { putFloat(MIRROR_GLASS_BLUR, it) }
-            glassDistortion?.let { putFloat(MIRROR_GLASS_DISTORTION, it) }
-            glassTranslucency?.let { putFloat(MIRROR_GLASS_TRANSLUCENCY, it) }
-            glassHighlight?.let { putString(MIRROR_GLASS_HIGHLIGHT, it.name) }
-            glassDispersion?.let { putBoolean(MIRROR_GLASS_DISPERSION, it) }
             bundledFont?.let { putBoolean(MIRROR_BUNDLED_FONT, it) }
             blockScreenshots?.let { putBoolean(MIRROR_BLOCK_SCREENSHOTS, it) }
             immersiveView?.let { putBoolean(MIRROR_IMMERSIVE_VIEW, it) }
@@ -802,30 +680,8 @@ class SettingsStore(
         )
     }
 
-    /** 冷启动时同步读回的液态玻璃六元组。理由见 [liquidGlass] 的说明。 */
-    data class MirroredGlass(
-        val enabled: Boolean,
-        val blurDp: Float,
-        val distortionDp: Float,
-        val translucency: Float,
-        val highlight: GlassHighlight,
-        val dispersion: Boolean,
-    )
-
-    fun mirroredGlass(): MirroredGlass = MirroredGlass(
-        enabled = themeMirror.getBoolean(MIRROR_GLASS, true),
-        blurDp = themeMirror.getFloat(MIRROR_GLASS_BLUR, DEFAULT_GLASS_BLUR_DP)
-            .coerceIn(GLASS_BLUR_RANGE),
-        distortionDp = themeMirror.getFloat(MIRROR_GLASS_DISTORTION, DEFAULT_GLASS_DISTORTION_DP)
-            .coerceIn(GLASS_DISTORTION_RANGE),
-        translucency = themeMirror.getFloat(MIRROR_GLASS_TRANSLUCENCY, DEFAULT_GLASS_TRANSLUCENCY)
-            .coerceIn(GLASS_TRANSLUCENCY_RANGE),
-        highlight = parseGlassHighlight(themeMirror.getString(MIRROR_GLASS_HIGHLIGHT, null)),
-        dispersion = themeMirror.getBoolean(MIRROR_GLASS_DISPERSION, false),
-    )
-
     /**
-     * 同步读回「应用内置字体」。与 [mirroredGlass] 同一角色：它决定冷启动第一帧的字形，
+     * 同步读回「应用内置字体」，决定冷启动第一帧的字形。镜像为空时默认开启。
      * 关掉它的用户异步读的话会先看到一帧内置字体再跳走。镜像为空时就是默认值（开）。
      */
     fun mirroredBundledFont(): Boolean = themeMirror.getBoolean(MIRROR_BUNDLED_FONT, true)
@@ -846,12 +702,6 @@ class SettingsStore(
         const val MIRROR_SEED = "seed"
         const val MIRROR_STYLE = "style"
         const val MIRROR_COLOR_SPEC = "color_spec"
-        const val MIRROR_GLASS = "glass"
-        const val MIRROR_GLASS_BLUR = "glass_blur"
-        const val MIRROR_GLASS_DISTORTION = "glass_distortion"
-        const val MIRROR_GLASS_TRANSLUCENCY = "glass_translucency"
-        const val MIRROR_GLASS_HIGHLIGHT = "glass_highlight"
-        const val MIRROR_GLASS_DISPERSION = "glass_dispersion"
         const val MIRROR_BUNDLED_FONT = "bundled_font"
         const val MIRROR_BLOCK_SCREENSHOTS = "block_screenshots"
         const val MIRROR_IMMERSIVE_VIEW = "immersive_view"
@@ -1076,9 +926,6 @@ class SettingsStore(
     }
 
     suspend fun setSelectedLine(baseUrl: String) = edit { it[Keys.SELECTED_LINE] = baseUrl }
-
-    /** 解除固定，回到自动择优。 */
-    suspend fun clearSelectedLine() = edit { it.remove(Keys.SELECTED_LINE) }
 
     suspend fun setPinnedImgDomain(domain: String?) = edit {
         if (domain.isNullOrBlank()) it.remove(Keys.PINNED_IMG_DOMAIN) else it[Keys.PINNED_IMG_DOMAIN] = domain

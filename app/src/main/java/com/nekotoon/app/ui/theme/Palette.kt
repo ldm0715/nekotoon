@@ -5,8 +5,6 @@ import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.PaletteStyle
@@ -125,16 +123,6 @@ internal fun appColorScheme(
 
     // 低版本回落本项目的默认蓝，不用 M3 紫基线
     else -> appColorSchemeFor(DefaultSeedArgb, DefaultPaletteStyle, dark, colorSpec)
-}
-
-@Composable
-internal fun rememberAppColorScheme(
-    seedArgb: Int,
-    style: PaletteStyle,
-    dark: Boolean,
-    colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
-): ColorScheme = remember(seedArgb, style, dark, colorSpec) {
-    appColorSchemeFor(seedArgb, style, dark, colorSpec)
 }
 
 /** 窗口底色用。`ColorDrawable` 只吃 ARGB int。 */

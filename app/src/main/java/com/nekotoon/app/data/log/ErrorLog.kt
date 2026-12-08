@@ -263,7 +263,6 @@ object ErrorLog {
             // 多要几条再过滤：`maxNum` 是**过滤前**的上限，而我们要的三种 reason
             // 未必排在最近那几条里。
             val infos = manager.getHistoricalProcessExitReasons(null, 0, EXIT_HISTORY_SCAN)
-                ?: return@runCatching
             val known = list().mapTo(HashSet()) { it.at }
             infos.filter { it.reason in EXIT_REASONS && it.timestamp !in known }
                 .take(MAX_PAST_EXITS)

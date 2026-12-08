@@ -97,7 +97,7 @@ fun rememberPrefetcher(
 
     val pageWidthPx = rememberPageWidthPx(pagesPerScreen)
     val colorActive = aiState?.colorActive == true
-    val colorPagesMap = if (colorActive) aiState?.mcolor?.pagesMap else null
+    val colorPagesMap = if (colorActive) aiState.mcolor.pagesMap else null
 
     return remember(pages, highSpeed, workMode, pageWidthPx, colorActive, colorPagesMap) {
         val prefetched = mutableSetOf<Int>()
@@ -111,7 +111,7 @@ fun rememberPrefetcher(
                 if (index in prefetched) continue
                 val page = pages[index]
                 prefetched += index
-                val colorUrl = if (colorActive) aiState?.colorUrlFor(page) else null
+                val colorUrl = if (colorActive) aiState.colorUrlFor(page) else null
                 if (colorUrl == null && page.isLocal) continue
                 val request = buildWorkSafeRequest(
                     context = context,

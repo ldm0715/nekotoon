@@ -139,10 +139,6 @@ class UpdateDownloader(
         notifier.clearReady()
     }
 
-    fun consumeError() {
-        _error.value = null
-    }
-
     /**
      * 清掉 `cacheDir/update/` 下**别的**版本的残留包（上一次更新留下的）。
      *

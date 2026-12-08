@@ -20,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -352,7 +351,7 @@ private fun PageSlot(
                 overrideData = colorUrl,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (mtrPage != null && aiState != null) {
+            if (mtrPage != null) {
                 MtrOverlay(
                     page = mtrPage,
                     natW = page.width,

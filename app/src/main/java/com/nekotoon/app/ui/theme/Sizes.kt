@@ -176,12 +176,6 @@ object Sizes {
      */
     val BrightnessRailMaxHeight = 240.dp
 
-    /** 4dp：亮度滑轨的轨道粗细 —— 已填充段与未填充段同宽。 */
-    val BrightnessTrack = 4.dp
-
-    /** 16dp：亮度滑轨的圆钮直径。取 M3 `Slider` 的默认旋钮那一档。 */
-    val BrightnessThumb = 16.dp
-
     /** 8dp：阅读器 AI 翻译气泡的圆角半径（对齐官方 `MtrOverlay.box.borderRadius`）。 */
     val MtrBubbleRadius = 8.dp
 
@@ -196,9 +190,6 @@ object Sizes {
 
     /** 章节目录每一行的缩略图宽（3:4，96dp 高）。参考截图里缩略图约占行宽三成，竖图取这一档等高 */
     val ChapterThumbWidth = 72.dp
-
-    /** 112dp：详情页封面的宽度。 */
-    val CoverDetail = 112.dp
 
     /** 124dp：详情页横向推荐行单张卡片宽度，手机一屏露出约 2.5 张以提示可横滑。 */
     val CardRow = 124.dp
@@ -262,19 +253,6 @@ object Sizes {
      * 整行挤成一条，`FlowRow` 的折行也就失去意义了。
      */
     val ChipMaxWidth = 200.dp
-
-    /**
-     * 240dp：**分组名**的宽度上限（分组弹层里每一行的名字）。
-     *
-     * ⚠️ **和 [ChipMaxWidth] 是两个值，不是一个疏漏。** 统一的冲动在这里是错的：
-     * 分组名最长可以到 `GroupNameDialog.MAX_GROUP_NAME` = **12 个汉字**，
-     * 按这个倒推需要 230dp 出头；而 200dp 会在第 11 个字上开始省略，
-     * 用户起的名字当场被吃掉一个字 —— 那是个可见的功能回归。
-     *
-     * 普通胶囊装的是标签和搜索词，长度不可控、也不需要完整显示；
-     * 分组名是用户自己起的、会很在意它显示全不全。两者的约束不同，所以值不同。
-     */
-    val GroupChipMaxWidth = 240.dp
 
     // ---------- 锁屏输入 ----------
 

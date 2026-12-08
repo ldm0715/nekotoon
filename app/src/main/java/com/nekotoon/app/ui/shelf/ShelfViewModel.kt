@@ -8,7 +8,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DoneRow
-import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ShelfRow
@@ -207,18 +206,6 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * ⚠️ 不可逆。调用方必须先弹 `AlertDialog` 二次确认。
-     *
-     * 这里只删内容不取消任务 —— 「已缓存」列出的都是 `DONE`，本来就没有在跑的 work。
-     * 要连任务一起处理（比如删一本正在下的）请走下载页，那边用的是
-     * `DownloadScheduler.remove`。
-     */
-    fun deleteDownload(aid: Long) {
-        viewModelScope.launch { runCatching { container.downloadRepo.deleteLocal(aid) } }
-    }
-
-    /** 钉住 / 取消钉住。钉住的才出现在顶部胶囊条上。 */
-    /**
      * 把这几本从**当前分组**里移出。**不动收藏本身，也不碰别的分组。**
      *
      * 和 [unfavorite] 是两件事，别混 —— 这个只是解除归属。
@@ -258,7 +245,7 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** 批量删除已缓存。逐条走 [deleteDownload] 那条路径（删目录 + 删行）。 */
+    /** 批量删除已缓存（删本地目录与下载记录）。 */
     fun deleteDownloads(aids: List<Long>) {
         if (aids.isEmpty()) return
         viewModelScope.launch { runCatching { container.downloadRepo.deleteLocalMany(aids) } }

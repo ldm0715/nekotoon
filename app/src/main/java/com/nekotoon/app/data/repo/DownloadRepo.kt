@@ -9,7 +9,6 @@ import com.nekotoon.app.data.db.QueueRow
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.download.AlbumScan
 import com.nekotoon.app.data.download.DownloadStore
-import com.nekotoon.app.data.download.PageSink
 import com.nekotoon.app.data.net.ImageHostMapper
 import com.nekotoon.app.data.net.RetryBackoff
 import java.io.IOException

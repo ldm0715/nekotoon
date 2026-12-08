@@ -6,7 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,19 +15,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BrightnessAuto
@@ -36,13 +32,10 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,21 +50,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.materialkolor.PaletteStyle
 import com.nekotoon.app.data.net.CnDirectPrefs
 import com.nekotoon.app.data.net.CnDirectState
 import com.nekotoon.app.data.prefs.AppLockState
 import com.nekotoon.app.data.prefs.AutoSpeed
-import com.nekotoon.app.data.prefs.GLASS_BLUR_RANGE
-import com.nekotoon.app.data.prefs.GLASS_DISTORTION_RANGE
-import com.nekotoon.app.data.prefs.GLASS_TRANSLUCENCY_RANGE
-import com.nekotoon.app.data.prefs.GlassHighlight
-import com.nekotoon.app.data.prefs.LockMethod
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.StartTab
@@ -84,11 +70,9 @@ import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
-import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.EmptyBox
-import com.nekotoon.app.ui.common.FilterChipButton
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.PageActionButton
 import com.nekotoon.app.ui.common.PrimaryButton
@@ -105,7 +89,6 @@ import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
 import com.nekotoon.app.ui.common.SettingsOption
 import com.nekotoon.app.ui.common.SettingsRow
-import com.nekotoon.app.ui.common.SettingsSliderRow
 import com.nekotoon.app.ui.common.SettingsSubPageScaffold
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.SettingsValueBadge
@@ -114,18 +97,13 @@ import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.lock.LockSetupScreen
 import com.nekotoon.app.ui.lock.rememberBiometricUnlock
 import com.nekotoon.app.ui.update.UpdateViewModel
-import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalThemeReveal
 import com.nekotoon.app.ui.theme.PaletteStyles
-import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.paletteStyleOf
 import com.nekotoon.app.ui.theme.themeRevealOrigin
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
  * 设置二级页的分发。每个分支对应一个独立页面，各页自带头栏（返回 + 标题 + 自身动作）。

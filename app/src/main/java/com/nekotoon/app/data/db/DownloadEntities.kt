@@ -34,9 +34,6 @@ enum class DownloadStatus {
     CANCELLED,
     ;
 
-    /** 终态：不会再自己动。 */
-    val isTerminal: Boolean get() = this == DONE || this == FAILED || this == CANCELLED
-
     /** 下完了 —— 书架「已缓存」那一栏，也是下载页把条目移除的门槛。 */
     val isDownloaded: Boolean get() = this == DONE
 

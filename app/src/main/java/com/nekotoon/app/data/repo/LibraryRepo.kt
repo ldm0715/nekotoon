@@ -197,10 +197,6 @@ class LibraryRepo(
 
     fun observeGroupIdsOf(aid: Long): Flow<List<Long>> = dao.observeGroupIdsOf(aid)
 
-    /** 全局收藏的标签名，按收藏时间倒序。轻量单表查询，理由同 [observeFavoriteIds]。 */
-    fun observeFavoriteTags(): Flow<List<String>> =
-        dao.observeTags().map { rows -> rows.map { it.name } }.distinctUntilChanged()
-
     /** 带分组归属的标签行。书架「标签」列按它分抽屉。 */
     fun observeTagRows(): Flow<List<FavoriteTagEntity>> =
         dao.observeTags().distinctUntilChanged()

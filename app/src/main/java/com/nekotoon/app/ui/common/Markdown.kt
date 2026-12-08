@@ -43,6 +43,7 @@ import com.nekotoon.app.ui.theme.cardContainer
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.commonmark.CommonMarkFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
@@ -112,7 +113,10 @@ private val FLAVOUR = CommonMarkFlavourDescriptor()
 /** 解析成块列表。[src] 为空白时返回空列表（调用方据此整块不渲染）。 */
 fun markdownBlocks(src: String): List<MdBlock> {
     if (src.isBlank()) return emptyList()
-    val tree = runCatching { MarkdownParser(FLAVOUR).buildMarkdownTreeFromString(src) }
+    val tree = runCatching {
+        MarkdownParser(FLAVOUR, cancellationToken = CancellationToken.NonCancellable)
+            .buildMarkdownTreeFromString(src as CharSequence)
+    }
         .getOrNull()
         // 解析器自己挂了（畸形输入）也要给出内容，而不是一片空白
         ?: return listOf(MdBlock.Para(listOf(MdSpan(src))))

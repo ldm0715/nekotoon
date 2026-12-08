@@ -118,7 +118,6 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.WindowWidth
-import com.nekotoon.app.ui.theme.cardContainer
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
