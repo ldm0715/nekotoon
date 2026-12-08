@@ -29,10 +29,10 @@
   胶囊高 30dp（标题行右侧附件胶囊 `ChipSmall` 26dp）；列表行尾按钮高 30dp（胶囊）。
 - 底栏浮动胶囊高 `NavBarHeight` 58dp、宽度上限 `NavBarMaxWidth` 268dp，右侧配等高圆形独立搜索钮（间距 `NavBarSearchGap` 10dp），让位量 `NavBarOverlap` 70dp。
 - 设置行最小高 `SettingsRowMin` 52dp（无副标题单行收至 `TouchTarget` 48dp）；分组选择行最小高 48dp。
-- 设置主页行首裸线性图标 `SettingsLeadingIcon` 22dp（固定低饱和画册色，见 `SettingsIconColors.kt`）；设置行右侧当前值限宽 `SettingsValueMaxWidth` 120dp。
-- 列表行缩略图宽 `ThumbRowTall` 92dp（按 3:4 得约 123dp 高）；详情页封面 112dp；详情页横向推荐行单卡宽 `CardRow` 124dp。
-- **首页推荐流**（`ui/home/RecommendPane.kt`）：每个分组最多 2 行网格（`homeGridColumns`，基于 `Sizes.HomeGridCardMin` 128dp，手机保底 3 列共 6 本，中屏 4 列共 8 本，平板 5 列共 10 本），页边距 16dp、列间距 8dp、行间距 12dp，卡片启用 `compact = true`（16dp 角标、标题 Medium、去掉进度槽占位）。
-- **详情页推荐行**（`ui/detail/RecommendRow.kt`）：一排通栏自由横滑的 `LazyRow`，卡宽 `Sizes.CardRow`（124dp），左右 `contentPadding = Spacing.lg` 与标题对齐，卡间距 `Spacing.sm`（8dp）。
+- 设置主页行首图标走 32dp 同色极淡圆底（`SettingsBadge`，浅色 12% / 深色 18%）+ 18dp 鲜明系统级色板图标（`SettingsBadgeGlyph`，见 `SettingsIconColors.kt`）；设置行右侧当前值限宽 `SettingsValueMaxWidth` 120dp。
+- 列表行缩略图宽 `ThumbRowTall` 92dp（按 3:4 得约 123dp 高）；详情页裸封面与横向推荐行单卡宽统一取 `CardRow` 124dp。
+- **首页推荐流**（`ui/home/RecommendPane.kt`）：每个分组最多 2 行网格（`homeGridColumns`，基于 `Sizes.HomeGridCardMin` 128dp，手机保底 3 列共 6 本，中屏 4 列共 8 本，平板 5 列共 10 本），页边距 16dp、列间距 `Spacing.md`（12dp）、行间距 `Spacing.lg`（16dp），卡片启用 `compact = true` + `pagesAtTopEnd = true`（16dp 角标、裸海报无白框、单行居中标题、仅右上角页数/话数轻胶囊）。
+- **详情页推荐行**（`ui/detail/RecommendRow.kt`）：一排通栏自由横滑的 `LazyRow`，卡宽 `Sizes.CardRow`（124dp），左右 `contentPadding = Spacing.lg` 与标题对齐，卡间距 `Spacing.md`（12dp），同样走 `compact = true` + `pagesAtTopEnd = true`。
 - 角标：网格 20dp / 列表与紧凑三列卡 16dp。胶囊文字限宽 200dp；分组名限宽 240dp。色板圆点 36dp。
 - 图标键（`ui/common/Buttons.kt` 的 `IconButtonSurface`）：**圆形**，工具条上 30dp（`ChipHeight`，横向槽宽 40dp、纵向槽高 48dp）、二级页顶栏返回键 40dp（`IconButtonSlot` + 22dp 图标）、浮起舱 48dp（`TouchTarget`）。
 - 锁屏圆盘（`ui/lock` 的 `LockDisc`）：数字键与重试圆盘 64dp，九宫格九点 40dp；矮屏或宽屏（`高度 < LockRoomyMin` 720dp 或 `宽度 ≥ LockWideMin` 600dp）时宽度上限收至 `LockContentWidthTight`（280dp），格子边长取列宽平分与高度平分四行里更紧者。
@@ -77,22 +77,22 @@
 ## 二、全局颜色规范
 
 - 强调色由种子色派生（MaterialKolor），来源二选一：`SYSTEM`（莫奈取色，默认；Android 12 以下回落默认种子色 `#528AD2`）/ `CUSTOM`（自选种子色 + 九种风格 + 色彩规范 2021/2025）。
-- **中性族统一走 `CleanPalette.kt` 的 `applyCleanNeutrals`**：固定暖纸灰（浅色 `#F6F5F2` 底 / `#FFFFFF` 卡片）与暖炭黑（深色 `#101012` 底 / `#17171B` 卡片 / `#1A1A1E` `cardContainer`），仅向 `primary` 轻偏 0.8%（深色 1.2%）。页面底在任意配色下保持中性，强调色只落在可交互元素与选中态上。
+- **中性族统一走 `CleanPalette.kt` 的 `applyCleanNeutrals`**：固定清冷浅灰白（浅色 `#F4F5F7` 底 / `#FFFFFF` 卡片 / `#ECEEF2` 抬升面）与冷炭黑（深色 `#101114` 底 / `#181A1F` 卡片 / `#1E2128` `cardContainer`），仅向 `primary` 轻偏 0.8%（深色 1.2%）。页面底在任意配色下保持中性，强调色只落在可交互元素与选中态上。
 - **`surfaceTint` 恒为 `Color.Transparent`**，防止液态玻璃染层把整屏玻璃面染偏色。
-- **装饰性元素不上强调色**（区块标题竖线、`SectionTitle` 行首图标、详情页「查看全部」入口统一用 `onSurfaceVariant`）。
-- **选中态规范**（大面积保持中性，强调色只落在前景与描边）：
-  - 底栏 / 侧栏选中：中性 `surfaceContainerHighest` 胶囊 + `primary` 图标与文字（SemiBold）。
-  - 顶部分段胶囊（`AppTabRow`）：中性高亮胶囊 + `onSurface` SemiBold。
+- **装饰性元素不上强调色**（详情页「查看全部」入口统一用 `onSurfaceVariant`；区块标题 `SectionHeader` 与小节标题 `SectionTitle` 均不挂左侧竖线或装饰图标）。
+- **选中态规范**（大面积保持中性，强调色落在前景、描边或轻透胶囊上）：
+  - 底栏 / 侧栏选中：半透明轻胶囊 `onSurface @ 8%` + `primary` 图标与文字（SemiBold）。
+  - 顶部无外框胶囊切页（`AppTabRow`）：选中项 `primary @ 14%` 淡主色胶囊 + `primary` SemiBold 文字，未选中透明底 + `onSurfaceVariant` Medium。
   - 取值 chip（`FilterChipButton`）：中性 `cardContainer` 底 + `primary` 描边 + `primary` 标签。
   - `TonalButton` 保持 M3 的 `secondaryContainer`；`WarningBanner` 用 8% 语义淡底 + 24% 0.5dp 语义细描边。
 - **全项目零阴影**：禁止 `elevation` / `tonalElevation`；唯一例外为液态玻璃自带的高光边与内外阴影。
 - **测速语义色**经 `LocalSpeedColors` 取（浅色 `#2E7D32` / `#E65100` / `#C62828`，深色 `#81C784` / `#FFB74D` / `#E57373`），不进 `secondary` / `tertiary`。
-- **封面叠加物**用固定黑白（黑 55% 胶囊底 + 白前景），不铺底部渐变；**页图叠加文字/图标**用 `OutlinedText` / `OutlinedIcon`（白填充 + 1dp 深描边）。
+- **封面叠加物**用固定黑白（全圆角胶囊 `AppShapes.Button` + 黑 48% 底 + 白前景，角标圆用黑 55% 底），不铺底部渐变；**页图叠加文字/图标**用 `OutlinedText` / `OutlinedIcon`（白填充 + 1dp 深描边）。
 - 封面占位底取 `outlineVariant`；窗口底色由 `MainActivity` 在 `setContent` 前按当前色板设置；`LocalContentColor` 由 `Theme.kt` 根部 `Surface` 提供。
 
 ### 液态玻璃
 
-- **唯一入口 `Modifier.appGlass(shape, bodyColor, backdrop, minDimension)`**（`ui/theme/Glass.kt`），薄晶参数 `GlassConfig.Default` 常驻启用（API < 31 自动回落实心）。
+- **唯一入口 `Modifier.appGlass(shape, bodyColor, backdrop, minDimension)`**（`ui/theme/Glass.kt`），参数对齐 AVBox 源码常驻启用（`blur = 20dp`、`distortion = 30dp`、`bodyAlpha = 0.45f`、`refractionDepthRatio = 0.4f`、`ambientIntensity = 0.55f / 0.45f`、外阴影 8dp、内阴影下缘 4dp / `alpha = 0.3f`，API < 31 自动回落实心）。
 - 三种落法：有源层（真模糊，底栏与 `FloatingTopBarScaffold` 顶栏采样带）/ 空源层（玻璃壳，仅跑 `blur()`）/ API < 31 实心回落。
 - 体色在绘制期经 `rememberUpdatedState` 读取；边饰按短边相对 48dp（`TouchTarget`）等比缩放；浅色小件高光用纯白 + `SrcOver`；玻璃件淡入淡出需用 `CompositingStrategy.ModulateAlpha`，不得套会开离屏层的 `fadeIn`/`fadeOut`。
 - `Surface` 配合玻璃时必须用 `glassSolidColor` / `glassSolidBorder` 让位；禁止把玻璃挂在带 `onClick` 的 M3 `Surface` 上（避免内部 MIS 撑出双同心圆），须用非点击 `Surface` + 自行挂手势。
@@ -117,13 +117,19 @@
 
 ### 作品网格卡 `AlbumCard`
 
-- 圆角 `AppShapes.Card`（16dp），底 `surfaceContainerLow`，多选选中态换 `secondaryContainer`。
-- 3:4 出血封面 + 底部文字区（标题 `bodyMedium` SemiBold，紧凑三列卡 Medium，固定 2 行）；常规卡底部进度槽无条件占位（首页 `compact` 推荐卡不占位）。
-- 页边距 16dp、列距 8dp、行距 16dp。
+- **裸海报形态**（无外层白底框）：直接铺 3:4 封面（圆角 `AppShapes.Card` 16dp）+ 封面下方 6dp 落标题（与封面同宽），多选选中态给封面加 2dp 主色描边。
+- 常规网格卡（分类 / 排行 / 搜索 / 书架）：标题 `bodyMedium` Medium 固定 2 行左对齐；阅读进度条贴封面底缘内侧（无进度不占位）；页边距 16dp、列距 12dp、行距 16dp。
+- 紧凑卡（首页三列推荐 / 详情页推荐行，`compact = true` + `pagesAtTopEnd = true`）：封面仅右上角保留 1 枚页数/话数轻胶囊（不叠类别），标题 `bodyMedium` Medium 单行居中。
+
+### 详情页首屏与区块
+
+- **首屏 Hero**：无外层白底框，左侧 `124dp`（`Sizes.CardRow`）裸封面（`AppShapes.Card`），右侧 4 层信息自上而下排布：标题（`titleLarge`）→ 可点主色上传者链接 → 核心信息轻胶囊行（`AppShapes.Chip` + `surfaceContainerHigh`，突出类别、页数/话数、合集连载状态）→ 次要信息单行弱字（上传日期 · `#编号`）。
+- **操作行**：主按钮 `开始阅读`（占剩余宽度）与右侧等高 42dp 圆形「收藏（支持长按选分组）」「下载 / 下载章节」按钮同行排布；顶栏仅保留等尺寸 40dp「返回」「回首页」「分享」三枚圆形玻璃键。
+- **简介 / 标签 / 章节 / 内容预览**：小节标题统一走无左侧图标的 `SectionTitle`，右侧操作入口统一走 `SectionActionLink`（保持行高恒定、切换选择态不跳动）；简介默认折叠 3 行，文本视觉溢出时显示「展开 / 收起」并配 `animateContentSize(Motion.settleSize)`；章节卡选中描边 `1.5dp`。
 
 ### 封面 `AlbumCover`
 
-四角落位：左上页码/话数胶囊（走 `pagesLabel()`）、右上类别胶囊、左下多选勾选标记 + 收藏分组名（仅网格卡）、右下状态角标（♥ 收藏 / ⬇✓ 已缓存 / ⬇ 队列中，已缓存优先）。四边用 `Row` + `SpaceBetween`，占位侧带 `weight(1f, fill = false)` 防重叠。
+四角落位（内边距 6dp）：常规卡左上页码/话数胶囊（走 `pagesLabel()`）、右上类别胶囊；紧凑卡（`pagesAtTopEnd = true`）页码/话数收至右上角、左上仅在有 AI 成品时显示徽标；左下多选勾选标记 + 收藏分组名（仅网格卡）；右下状态角标（♥ 收藏 / ⬇✓ 已缓存 / ⬇ 队列中，已缓存优先）。四边用 `Row` + `SpaceBetween`，占位侧带 `weight(1f, fill = false)` 防重叠。
 
 ### 列表行
 
@@ -136,7 +142,7 @@
 - 组内相邻行无缝衔接（`gap = 0dp`），外圈四角取 `AppShapes.GroupCardCorner`（24dp）、内角 0dp；中间行与末行顶部画 0.5dp 缩进发丝线（左右 `Spacing.lg`）。
 - 组间 `Spacing.xxl`（20dp）；底色 `cardContainer`；行组件自身不画底色与圆角。
 - 分区标题用 `SettingsHeaderCard` 放在组内第一张卡；非行内容用 `SettingsContentCard`（最小 52dp、左右 16dp、上下 8dp，主题页传 16dp）；禁用整卡 alpha 0.45，行内禁用文字 alpha 0.38。
-- 设置主页行首图标走 22dp 裸线性图标（`SettingsIconColors.kt`）；开关、单选、滑块统一走 `AppSwitch` / `AppRadio` / `AppSlider`（不使用默认 M3 `Switch` / `RadioButton` / `Slider`）。
+- 设置主页行首图标走 32dp 同色极淡圆底 + 18dp 鲜明色图标（`SettingsIconColors.kt`）；开关、单选、滑块统一走 `AppSwitch` / `AppRadio` / `AppSlider`（不使用默认 M3 `Switch` / `RadioButton` / `Slider`）。
 
 ### 居中弹窗与全局提示条
 
@@ -148,8 +154,8 @@
 ## 四、按钮组件规范
 
 - 全部按钮走 `ui/common/Buttons.kt` 胶囊包装件：`PrimaryButton` / `SecondaryButton` / `TonalButton` / `AppTextButton` / `PageActionButton`。
-- 列表行尾按钮走 `RowActionButton`（高 30dp、`labelMedium` 11sp、胶囊、平分列宽）；区块标题行右侧动作走 `PillButton`（高 26dp `ChipSmall`，展开/收起带 14dp 箭头）。
-- 小胶囊（`CountPill` / `PillButton` / `FilterChipButton`）统一 `labelMedium`（11sp）+ 12dp 内边距。
+- 列表行尾按钮走 `RowActionButton`（高 30dp、`labelMedium` 11sp、胶囊、平分列宽）；内容区区块标题右侧的轻量动作统一走 `SectionActionLink`（无实心底，文字 + 可选箭头，支持 `emphasized` 主色高亮）；工具条并排胶囊动作走 `PillButton`。
+- 小胶囊（`CountPill` / `PillButton` / `FilterChipButton`）统一 `labelMedium`（11sp）+ 12dp 内边距；`PillButton` 与 `CountPill` 共用 `PillSurface`（可点态由外层 `Box` 承接 48dp 触达槽与点击，内层 `Surface` 绘玻璃胶囊），保证并排时视觉完全一致。
 - 图标键走 `IconButtonSurface`（圆形，工具条 30dp、顶栏返回键 40dp、浮起舱 48dp）。
 - 分段控件统一走 `CapsuleSegmentedButton`（不用 M3 原生 `SegmentedButton`）；图标仅用于分节/切路，尺寸钉死 14dp（`IconInline`）。
 - 覆盖 / 删除类动作必须先弹 `AppDialog` 确认，数字来自真实内容、比对集合而非数量差、只陈述已比对项。
@@ -191,12 +197,12 @@
 
 ### 底部与左侧导航
 
-- **底栏**（`COMPACT`）：居中悬浮胶囊（高 58dp、最大宽 268dp）+ 右侧 58dp 圆形搜索钮，采样 pager 底部条带做液态玻璃折射；选中态为滑动 `surfaceContainerHighest` 胶囊 + `primary` 图标与文字（SemiBold），手势节点与选中胶囊同尺寸。二级页入场时用 `Motion.settleOffset` 从下缘滑出，与 `LocalBottomBarOverlap` 同相。
-- **左侧栏**（`EXPANDED`）：自绘常驻竖栏（宽 80dp、条目高 64dp），选中胶囊与底栏同款（`surfaceContainerHighest` + `Motion.tabIndicator` + `primary`），`LocalBottomBarOverlap` 为 0（阅读器除外），不挂底栏采样带。
+- **底栏**（`COMPACT`）：居中悬浮胶囊（高 58dp、最大宽 268dp）+ 右侧 58dp 圆形搜索钮，采样 pager 底部条带做液态玻璃折射；选中态为滑动 `onSurface @ 8%` 轻透胶囊 + `primary` 图标与文字（SemiBold），手势节点与选中胶囊同尺寸。二级页入场时用 `Motion.settleOffset` 从下缘滑出，与 `LocalBottomBarOverlap` 同相。
+- **左侧栏**（`EXPANDED`）：自绘常驻竖栏（宽 80dp、条目高 64dp），选中胶囊与底栏同款（`onSurface @ 8%` + `Motion.tabIndicator` + `primary`），`LocalBottomBarOverlap` 为 0（阅读器除外），不挂底栏采样带。
 
 ### 悬浮顶栏
 
-- **首页 / 书架顶部切页**：统一走 `AppTabRow` 滑动分段胶囊（高 `ToolbarHeight` 42dp，嵌在 `TouchTarget` 48dp 槽位内，边距 top 8 / horizontal 16 / bottom 4）。首页套 `FloatingTopBarScaffold`（顶栏玻璃真折射 + `TopScrim` 渐变遮罩），右侧附显示级别圆钮。
+- **首页 / 书架顶部切页**：统一走无外框轻量胶囊切页 `AppTabRow`（`primary @ 14%` 淡主色选中胶囊 + `primary` SemiBold 文字，未选中透明底，嵌在 `TouchTarget` 48dp 槽位内，边距 top 8 / horizontal 16 / bottom 4）。首页套 `FloatingTopBarScaffold`（`TopScrim` 渐变遮罩），右侧附 40dp 玻璃显示级别圆钮。
 - **详情页与设置二级页**：走 `FloatingTopBarScaffold` / `SettingsSubPageScaffold` + `AppTopBar`（40dp 圆形玻璃返回键 + `headlineSmall` 标题），内容从顶栏与 `TopScrim` 背后滚过。
 
 ### 页面外壳与手势
@@ -226,10 +232,10 @@
 
 ## 八、阅读器覆盖层
 
-阅读器自铺纯黑、自管系统栏，覆盖层分四块：**顶栏 · 底栏 · 信息行 · 左侧亮度滑轨**（前三块共用 `AnimatedVisibility`，滑轨同步 `chromeVisible` 从左滑入）。
+阅读器自铺纯黑、自管系统栏，控制层**固定走暗色沉浸玻璃材质**（`readerDarkGlass`：深炭玻璃底 `#1A1D24` + 14% 白发丝边 + 柔白前景，不受应用浅/深色主题影响），分三块：**顶栏 · 底部综合控制面板 · 左侧亮度胶囊**（共用 `chromeVisible` 同进同出）。
 
-- **顶栏 / 底栏**：普通 `Row` + `Modifier.appGlass`（不用 `Surface` 避免吞拖拽），高 48dp、圆角 `AppShapes.Sheet`（28dp）。浅色下前景经 `readerChromeTint()` 统一取纯黑防发虚；底栏进度条走 `AppSlider`。
-- **信息行**：位于底栏上方，无底色，仅 `OutlinedText` / `OutlinedIcon`（标题过 `maskedTitle()` + 24 小时制 `HH:mm` + 旋转 90° 的横排电池图标）。
-- **亮度滑轨**：左侧竖直玻璃胶囊（宽 48dp、最大高 240dp），进程级会话态不落盘，合集切话靠 `ReaderBrightnessScope` 进出计数避免互相覆盖。
+- **顶栏**：顶部柔和黑→透明渐变托底，左侧独立 42dp 圆形暗色玻璃返回键，右侧紧凑暗色玻璃动作胶囊（目录 / AI / 自动滚动 / 收藏 / 下载），中间留白不吞拖拽（不用 `Surface`）。
+- **底部综合控制面板**：底部透明→黑渐变托底 + 整块 `AppShapes.GroupCard` 暗色玻璃面板，将信息行（`ReaderInfoBar`：过 `maskedTitle()` 的标题 + 24 小时制 `HH:mm` + 旋转 90° 的横排电池图标）与进度条（`AppSlider`，柔白已读轨 + 22% 白未读轨）、页码、阅读设置整合为一体。
+- **亮度胶囊**：左侧控制中心式 40dp（`IconButtonSlot`）竖直暗色玻璃胶囊（最大高 240dp），整条可点可拖、由底向上填充柔白水位 + 底部自适应反色太阳图标；进程级会话态不落盘，合集切话靠 `ReaderBrightnessScope` 进出计数避免互相覆盖。
 - **合集切话**：`ChapterPullBox` 嵌套滚动阻尼拉伸（上限 120dp、阻尼 0.65、过 65% 松手切话，不认惯性），导航替换不增返回栈；目录走 `ChapterSheet`。
 - **设置面板**（`ReaderSettingsSheet` / `ReaderAiSheet`）：`ModalBottomSheet` + 透明 scrim + 顶部分段胶囊（带 14dp 图标）+ `animateContentSize(Motion.settleSize)` + `GroupScroll`，内部控件统一走 `AppSwitch` / `AppSlider` / `CapsuleSegmentedButton`。
