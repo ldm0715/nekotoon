@@ -1,20 +1,30 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -23,11 +33,13 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.cardContainer
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
@@ -255,24 +267,38 @@ private fun inlineOf(
 
 // ---------- 渲染 ----------
 
-/**
- * 把 [markdownBlocks] 的结果画出来。
- *
- * ⚠️ 字号只从 `AppTypography` 取、间距只从 `Spacing` 取、颜色只从 `colorScheme` 取 ——
- * 同 `.claude/rules/ui-design.md` 第一节。唯一的例外是**代码块用等宽族**：
- * 那是语义要求（等宽才能读代码），不是排版偏好 —— 正文族一律由 `AppTypography`
- * 指定，页面内不得再写 `fontFamily`。
- */
+/** 将 [markdownBlocks] 解析结果按主题 token 渲染。 */
 @Composable
 fun MarkdownBody(blocks: List<MdBlock>, modifier: Modifier = Modifier) {
     if (blocks.isEmpty()) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        blocks.forEach { MarkdownBlock(it) }
+    val scheme = MaterialTheme.colorScheme
+    val firstHeadingIndex = blocks.indexOfFirst { it is MdBlock.Heading }
+
+    Column(modifier) {
+        blocks.forEachIndexed { index, block ->
+            if (index > 0) {
+                val prev = blocks[index - 1]
+                when {
+                    block is MdBlock.Heading && prev !is MdBlock.Rule -> {
+                        Spacer(Modifier.height(Spacing.md))
+                        HorizontalDivider(
+                            thickness = Spacing.divider,
+                            color = scheme.outlineVariant.copy(alpha = 0.6f),
+                        )
+                        Spacer(Modifier.height(Spacing.md))
+                    }
+                    else -> Spacer(Modifier.height(Spacing.sm))
+                }
+            }
+            val leadPara = block is MdBlock.Para &&
+                (firstHeadingIndex < 0 || index < firstHeadingIndex)
+            MarkdownBlock(block = block, leadPara = leadPara)
+        }
     }
 }
 
 @Composable
-private fun MarkdownBlock(block: MdBlock) {
+private fun MarkdownBlock(block: MdBlock, leadPara: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
@@ -280,46 +306,51 @@ private fun MarkdownBlock(block: MdBlock) {
         is MdBlock.Heading -> Text(
             text = annotated(block.spans),
             style = when (block.level) {
-                // ⚠️ 三级及以下必须 ≥ `titleMedium`(16)。原来给的是 `titleSmall`(14/20 Medium)，
-                // 而正文是 `bodyMedium`(14/20) —— **同字号**，而正文里的粗体是 SemiBold、
-                // 比 Medium 的标题还重，于是「### 新增」看着比它管的正文还小。
-                // 三级标题在 ui-design 里的对应角色就是 `titleMedium`（区块标题）。
                 1 -> typography.headlineSmall
                 2 -> typography.titleLarge
                 else -> typography.titleMedium
             },
             color = scheme.onSurface,
-            // 标题上方多一口气，否则和下面前一条正文黏在一起（`MarkdownBody` 只给 8dp）
-            modifier = Modifier.padding(top = Spacing.sm),
         )
 
         is MdBlock.Para -> Text(
             text = annotated(block.spans),
             style = typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
+            color = if (leadPara) scheme.onSurface else scheme.onSurfaceVariant,
         )
 
-        is MdBlock.Bullet -> ListBlock(block.items) { "·" }
+        is MdBlock.Bullet -> BulletListBlock(block.items)
 
-        is MdBlock.Ordered -> ListBlock(block.items, marker = { "${it + 1}." })
+        is MdBlock.Ordered -> OrderedListBlock(block.items)
 
-        is MdBlock.Code -> Text(
-            text = block.text,
-            style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = scheme.onSurfaceVariant,
+        is MdBlock.Code -> Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppShapes.Chip,
+            color = scheme.cardContainer,
+            border = BorderStroke(Spacing.divider, scheme.outlineVariant),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = block.text,
+                    style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                )
+            }
+        }
+
+        is MdBlock.Quote -> Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(scheme.surfaceContainerLowest, AppShapes.Chip)
-                .padding(Spacing.md),
-        )
-
-        is MdBlock.Quote -> Row(Modifier.fillMaxWidth()) {
-            // 左边那道竖线：引用块唯一的视觉标记，零阴影下用色块而不是缩进表达层级
+                .height(IntrinsicSize.Min),
+        ) {
             Box(
                 Modifier
-                    .width(Sizes.Stroke)
-                    .align(Alignment.CenterVertically)
-                    .background(scheme.outlineVariant),
+                    .width(Spacing.hairline)
+                    .fillMaxHeight()
+                    .background(scheme.outline, AppShapes.Button),
             )
             Text(
                 text = annotated(block.spans),
@@ -331,26 +362,39 @@ private fun MarkdownBlock(block: MdBlock) {
 
         MdBlock.Rule -> HorizontalDivider(
             modifier = Modifier.padding(vertical = Spacing.xs),
+            thickness = Spacing.divider,
             color = scheme.outlineVariant,
         )
     }
 }
 
 @Composable
-private fun ListBlock(items: List<List<MdSpan>>, marker: (Int) -> String = { "·" }) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        items.forEachIndexed { index, spans ->
+private fun BulletListBlock(items: List<List<MdSpan>>) {
+    val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    // 圆点盒高对齐正文首行行高，系统字体缩放时保持垂直居中
+    val firstLineHeight = with(LocalDensity.current) { typography.bodyMedium.lineHeight.toDp() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        items.forEach { spans ->
             Row(Modifier.fillMaxWidth()) {
-                Text(
-                    text = marker(index),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(Spacing.xl),
-                )
+                Box(
+                    modifier = Modifier
+                        .width(Spacing.sm)
+                        .height(firstLineHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(Sizes.BulletDot)
+                            .background(scheme.outline, CircleShape),
+                    )
+                }
+                Spacer(Modifier.width(Spacing.sm))
                 Text(
                     text = annotated(spans),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -358,26 +402,54 @@ private fun ListBlock(items: List<List<MdSpan>>, marker: (Int) -> String = { "·
     }
 }
 
-/**
- * 片段 → `AnnotatedString`。
- *
- * 链接走 `LinkAnnotation.Url` 而不是老的 `pushStringAnnotation`：后者要配
- * `ClickableText`（已废弃），而 `LinkAnnotation` 让普通的 `Text` 自己就可点。
- */
+@Composable
+private fun OrderedListBlock(items: List<List<MdSpan>>) {
+    val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        items.forEachIndexed { index, spans ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "${index + 1}.",
+                    style = typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.width(Spacing.lg),
+                )
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    text = annotated(spans),
+                    style = typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun annotated(spans: List<MdSpan>): AnnotatedString {
     val scheme = MaterialTheme.colorScheme
-    val linkStyle = TextLinkStyles(style = SpanStyle(color = scheme.primary))
+    val linkStyle = TextLinkStyles(
+        style = SpanStyle(
+            color = scheme.primary,
+            textDecoration = TextDecoration.Underline,
+        ),
+    )
 
     return buildAnnotatedString {
         spans.forEach { span ->
-            // 本项目这版 Compose 里 SpanStyle 的颜色参数是 `Color.Unspecified` 而不是 null
             val style = SpanStyle(
-                fontWeight = if (span.bold) FontWeight.Bold else null,
+                fontWeight = if (span.bold) FontWeight.SemiBold else null,
                 fontStyle = if (span.italic) FontStyle.Italic else null,
                 fontFamily = if (span.code) FontFamily.Monospace else null,
-                color = if (span.code) scheme.primary else Color.Unspecified,
-                background = if (span.code) scheme.surfaceContainerLowest else Color.Unspecified,
+                color = when {
+                    span.url != null -> Color.Unspecified
+                    span.bold || span.code -> scheme.onSurface
+                    else -> Color.Unspecified
+                },
+                background = if (span.code) scheme.surfaceContainerHigh else Color.Unspecified,
             )
             val url = span.url
             if (url != null) {

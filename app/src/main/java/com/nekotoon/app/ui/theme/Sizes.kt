@@ -154,6 +154,12 @@ object Sizes {
      */
     val LoginCardWidth = 360.dp
 
+    /** 420dp：更新弹窗的宽度上限，与 [AboutDescMaxWidth] 同档，兼顾手机满宽与宽屏阅读舒适度。 */
+    val UpdateDialogWidth = 420.dp
+
+    /** 4dp：Markdown 无序列表实心圆点直径。 */
+    val BulletDot = 4.dp
+
     // ---------- 缩略图与封面 ----------
 
     /** 92dp：列表行左侧缩略图宽度（按 CoverAspect 3:4 得约 123dp 高），三处列表行共用。 */

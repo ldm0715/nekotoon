@@ -243,6 +243,7 @@ fun AppTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    colors: androidx.compose.material3.ButtonColors = ButtonDefaults.textButtonColors(),
     content: @Composable RowScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -252,6 +253,7 @@ fun AppTextButton(
             modifier = modifier.pressScale(interactionSource),
             enabled = enabled,
             shape = AppShapes.Button,
+            colors = colors,
             contentPadding = contentPadding,
             interactionSource = interactionSource,
             content = content,

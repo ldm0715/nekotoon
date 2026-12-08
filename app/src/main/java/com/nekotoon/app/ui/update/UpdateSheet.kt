@@ -1,73 +1,66 @@
 package com.nekotoon.app.ui.update
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.repo.ReleaseInfo
+import com.nekotoon.app.ui.common.AppDialogShell
 import com.nekotoon.app.ui.common.AppTextButton
-import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.MarkdownBody
+import com.nekotoon.app.ui.common.MdBlock
 import com.nekotoon.app.ui.common.PrimaryButton
-import com.nekotoon.app.ui.common.SecondaryButton
-import com.nekotoon.app.ui.common.SHEET_PADDING
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.formatDate
+import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.cardContainer
+
+private const val NOTES_MAX_HEIGHT_RATIO = 0.44f
 
 /**
- * 发现新版时的弹层：头部（版本变化 + 日期）+ 更新说明（Markdown）+ 四个动作。
- *
- * ## 为什么是 `ModalBottomSheet` 而不是 `AlertDialog`
- *
- * 说明可能很长。本项目所有 `AlertDialog` 的 `text` 槽都是短文本，**没有塞过长正文的先例**；
- * 而弹层这一侧已经有现成的「限高可滚区」零件 [GroupScroll]，直接复用。
- *
- * ⚠️ 所以正文**必须**包在 [GroupScroll] 里 —— `ModalBottomSheet` 给内容的是**无限高约束**，
- * 裸的 `verticalScroll` / `LazyColumn` 会直接崩（`GroupScroll` 的 KDoc 记了这条）。
- *
- * ## 头部是**一块**，不是散在各处的三样东西
- *
- * 两行、左对齐、间距只有 [Spacing.xs]：上行是「发现新版本 · 日期」，下行是版本变化。
- * 三样信息（有新版 / 从哪到哪 / 什么时候发的）挤在同一块里，扫一眼就读完。
- *
- * ⚠️ **不要把日期推到右边去**（`SpaceBetween`）—— 弹层是通栏宽，两端一撑开，
- * 标签和日期看着就是两条互不相干的信息，而不是同一句话。
- *
- * 主视觉是 **新版本号**：`headlineSmall` + 主色，旧版本号退成小字弱色。整个弹层就是
- * 「升到哪个版本」这一件事，「新版本」三个字本身是废话 —— 所以不重复写版本号，
- * 也不另做一枚胶囊（早先那版是「标题带版本 + 胶囊再来一遍」，同一个号出现两次）。
+ * 发现新版本时的居中更新弹窗：版本头部 + 可滚更新说明 + 三态操作区。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateSheet(
     info: ReleaseInfo,
     localVersion: String,
-    /** 非空 = 正在下载。负值 = 服务器没给长度（不确定态）。 */
+    /** 非空 = 正在下载，负值表示未知总长度。 */
     progress: Float?,
-    /** 已下好、等安装。 */
+    /** 已下载完成、等待安装。 */
     ready: Boolean,
     onDismiss: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -77,112 +70,82 @@ fun UpdateSheet(
     onSkipVersion: () -> Unit,
     onSnoozeToday: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // 说明是几十 KB 级别的文本，解析 + 掐头一次就够 —— 每次重组重跑纯属浪费
     val blocks = remember(info.notes, info.version) { releaseNotesBlocks(info.notes, info.version) }
 
-    ModalBottomSheet(
+    AppDialogShell(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        // 同 SettingsOptionSheet：面板走页面底色，避免和卡片色撞在一起
-        containerColor = MaterialTheme.colorScheme.background,
+        maxWidth = Sizes.UpdateDialogWidth,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = Spacing.lg),
-        ) {
-            UpdateHeader(localVersion = localVersion, info = info)
+        UpdateHeader(localVersion = localVersion, info = info)
 
-            if (blocks.isNotEmpty()) {
-                GroupScroll {
-                    MarkdownBody(
-                        blocks = blocks,
-                        modifier = Modifier.padding(horizontal = SHEET_PADDING, vertical = Spacing.sm),
-                    )
-                }
-            }
+        if (blocks.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.md))
+            ReleaseNotesBox(blocks = blocks)
+        }
 
-            // 下载 / 待安装时那两组「更新说明之下」的动作整块换掉 —— 三态互斥
-            when {
-                progress != null -> DownloadProgress(progress, onCancel = onCancelDownload)
-                ready -> ReadyAction(onInstall = onInstall)
-                else -> {
-                    UpdateActions(
-                        hasApk = info.apkUrl != null,
-                        onOpenBrowser = onOpenBrowser,
-                        onUpdate = onUpdate,
-                    )
-                    TextActions(onSkipVersion = onSkipVersion, onSnoozeToday = onSnoozeToday)
-                }
+        Spacer(Modifier.height(Spacing.lg))
+
+        when {
+            progress != null -> DownloadProgress(progress = progress, onCancel = onCancelDownload)
+            ready -> ReadyAction(onInstall = onInstall)
+            else -> {
+                UpdateActions(
+                    hasApk = info.apkUrl != null,
+                    onOpenBrowser = onOpenBrowser,
+                    onUpdate = onUpdate,
+                )
+                TextActions(onSkipVersion = onSkipVersion, onSnoozeToday = onSnoozeToday)
             }
         }
     }
 }
 
-/**
- * 头部：标题（带日期）+ 一枚「从哪到哪」的胶囊。
- *
- * ⚠️ 标题必须**明显大于正文**（正文 `bodyMedium` 是 14）。这里给的是 `titleLarge`(18/26 SemiBold) ——
- * 它在本项目里的角色就是「二级页顶栏标题、卡片大标题」；早先试过 `labelLarge`(14)，
- * 跟正文同字号，看着比正文里的粗体还弱。
- *
- * ⚠️ 版本号**只出现在胶囊里**，标题上不再写一遍。「新版本」三个字本身是废话
- * （整个弹层就是更新提示），真正有信息量的是「从哪个版本到哪个版本」。
- *
- * @param localVersion 本机正在跑的版本，胶囊的起点。
- */
 @Composable
 private fun UpdateHeader(localVersion: String, info: ReleaseInfo) {
     val date = info.publishedAt.takeIf { it > 0L }?.let { formatDate(it) }
 
     Column(
-        modifier = Modifier.padding(
-            start = SHEET_PADDING,
-            end = SHEET_PADDING,
-            top = Spacing.xs,
-            bottom = Spacing.md,
-        ),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Text(
-            // 日期跟标题同一句，中间是项目惯用的 ` · `
-            text = if (date != null) "新版本 · $date" else "新版本",
+            text = "发现新版本",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
 
-        VersionChip(
-            from = localVersion,
-            to = info.version,
-            modifier = Modifier.padding(top = Spacing.sm),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VersionChip(from = localVersion, to = info.version)
+            if (date != null) {
+                Text(
+                    text = date,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
-/**
- * 「从哪个版本到哪个版本」。
- *
- * 底色 `cardContainer` + `outlineVariant` 描边 —— 同 ui-design 那条「药丸的底色恒有、
- * 恒中性」；这是个**取值显示**，不是选中态，所以不上 `secondaryContainer`。
- *
- * 新版本那端压主色 + SemiBold：这一屏要传达的就是「后面那个是新的」。
- * 中间用 `ArrowForward` 图标而不是 `→` 字符 —— 它跟着字号走，字符不会。
- */
 @Composable
 private fun VersionChip(from: String, to: String, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val label = MaterialTheme.typography.labelLarge
+    val label = MaterialTheme.typography.labelMedium
 
     Surface(
         shape = CircleShape,
-        color = scheme.cardContainer,
+        color = scheme.background,
         contentColor = scheme.onSurfaceVariant,
-        border = BorderStroke(Sizes.Stroke, scheme.outlineVariant),
+        border = BorderStroke(Spacing.divider, scheme.outlineVariant),
         modifier = modifier,
     ) {
         Row(
             modifier = Modifier
-                .height(Sizes.ChipHeight)
+                .height(Sizes.ChipSmall)
                 .padding(horizontal = Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -192,7 +155,7 @@ private fun VersionChip(from: String, to: String, modifier: Modifier = Modifier)
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
                 modifier = Modifier
-                    .padding(horizontal = Spacing.sm)
+                    .padding(horizontal = Spacing.xs)
                     .size(Sizes.IconInline),
             )
             Text(
@@ -204,6 +167,67 @@ private fun VersionChip(from: String, to: String, modifier: Modifier = Modifier)
     }
 }
 
+/**
+ * 限高可滚动的更新说明容器，上下边缘在可滚时叠加柔和羽化遮罩。
+ */
+@Composable
+private fun ReleaseNotesBox(blocks: List<MdBlock>) {
+    val scheme = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * NOTES_MAX_HEIGHT_RATIO).dp
+    val surfaceColor = scheme.background
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AppShapes.Card,
+        color = surfaceColor,
+        border = BorderStroke(Spacing.divider, scheme.outlineVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            ) {
+                MarkdownBody(blocks = blocks)
+            }
+
+            AnimatedVisibility(
+                visible = scrollState.canScrollBackward,
+                enter = fadeIn(Motion.fade(Motion.Duration.Fast)),
+                exit = fadeOut(Motion.fade(Motion.Duration.Fast)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(Spacing.xl)
+                        .background(Brush.verticalGradient(listOf(surfaceColor, Color.Transparent))),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = scrollState.canScrollForward,
+                enter = fadeIn(Motion.fade(Motion.Duration.Fast)),
+                exit = fadeOut(Motion.fade(Motion.Duration.Fast)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(Spacing.xl)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, surfaceColor))),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun UpdateActions(
     hasApk: Boolean,
@@ -211,72 +235,89 @@ private fun UpdateActions(
     onUpdate: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SHEET_PADDING, vertical = Spacing.md),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        // 两个都 `weight(1f)`：只给一个加权重会做出「通栏大按钮旁边挤着一个小字按钮」，
-        // 读不出层级（`GroupSheetActions` 的 KDoc 原话）
-        SecondaryButton(onClick = onOpenBrowser, modifier = Modifier.weight(1f)) { Text("前往下载") }
-
         if (hasApk) {
-            PrimaryButton(onClick = onUpdate, modifier = Modifier.weight(1f)) { Text("更新") }
+            TonalButton(onClick = onOpenBrowser, modifier = Modifier.weight(1f)) {
+                Text("前往下载")
+            }
+            PrimaryButton(onClick = onUpdate, modifier = Modifier.weight(1f)) {
+                Text("立即更新")
+            }
+        } else {
+            PrimaryButton(onClick = onOpenBrowser, modifier = Modifier.fillMaxWidth()) {
+                Text("前往下载")
+            }
         }
     }
 }
 
 @Composable
 private fun TextActions(onSkipVersion: () -> Unit, onSnoozeToday: () -> Unit) {
+    val mutedColors = ButtonDefaults.textButtonColors(
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SHEET_PADDING),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        AppTextButton(onClick = onSkipVersion, modifier = Modifier.weight(1f)) { Text("跳过此版本") }
-        AppTextButton(onClick = onSnoozeToday, modifier = Modifier.weight(1f)) { Text("今日不再提醒") }
+        AppTextButton(
+            onClick = onSkipVersion,
+            modifier = Modifier.weight(1f),
+            colors = mutedColors,
+        ) {
+            Text(text = "跳过此版本", style = MaterialTheme.typography.labelMedium)
+        }
+        AppTextButton(
+            onClick = onSnoozeToday,
+            modifier = Modifier.weight(1f),
+            colors = mutedColors,
+        ) {
+            Text(text = "今日不再提醒", style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
-/**
- * 下载中那一行 + 一枚「取消下载」。
- *
- * ⚠️ 轨道色必须显式给 `outlineVariant` —— M3 默认是 `surfaceVariant`，而本主题把它
- * 映射成了卡片色（浅色下与面板底几乎同色，进度条会「隐形」）。同 `DownloadsScreen`。
- *
- * 取消键用 `TonalButton`（不是描边）：那是本项目对「破坏性 / 中途取消」的定义，
- * 见 `ui/common/Buttons.kt`。
- */
 @Composable
 private fun DownloadProgress(progress: Float, onCancel: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SHEET_PADDING, vertical = Spacing.md),
-    ) {
-        Text(
-            text = if (progress < 0f) "正在下载…" else "正在下载 ${(progress * 100).toInt()}%",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (progress < 0f) "正在下载…" else "正在下载",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (progress >= 0f) {
+                Text(
+                    text = "${(progress * 100).toInt().coerceIn(0, 100)}%",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurface,
+                )
+            }
+        }
         val barModifier = Modifier
             .fillMaxWidth()
             .padding(top = Spacing.sm)
             .height(Sizes.ProgressSlot)
-        // 服务器没给长度时走不确定态，别挂一条停住的实心条
+            .clip(AppShapes.Button)
         if (progress < 0f) {
             LinearProgressIndicator(
                 modifier = barModifier,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                color = scheme.primary,
+                trackColor = scheme.outlineVariant,
             )
         } else {
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { progress.coerceIn(0f, 1f) },
                 modifier = barModifier,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                color = scheme.primary,
+                trackColor = scheme.outlineVariant,
             )
         }
         TonalButton(
@@ -290,16 +331,11 @@ private fun DownloadProgress(progress: Float, onCancel: () -> Unit) {
     }
 }
 
-/** 已下好那一格：装，或者（没授「安装未知应用」时）被支去系统设置。 */
 @Composable
 private fun ReadyAction(onInstall: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SHEET_PADDING, vertical = Spacing.md),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "已下载完成",
+            text = "安装包已下载完成",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -309,7 +345,7 @@ private fun ReadyAction(onInstall: () -> Unit) {
                 .fillMaxWidth()
                 .padding(top = Spacing.sm),
         ) {
-            Text("安装")
+            Text("立即安装")
         }
     }
 }

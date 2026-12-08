@@ -16,7 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nekotoon.app.ui.theme.AppShapes
@@ -33,6 +33,7 @@ import com.nekotoon.app.ui.theme.cardContainer
 fun AppDialogShell(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    maxWidth: Dp = Sizes.LoginCardWidth,
     dismissOnBackPress: Boolean = true,
     dismissOnClickOutside: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -47,9 +48,9 @@ fun AppDialogShell(
     ) {
         Surface(
             modifier = modifier
-                .fillMaxWidth()
                 .padding(horizontal = Spacing.xl)
-                .widthIn(max = Sizes.LoginCardWidth)
+                .widthIn(max = maxWidth)
+                .fillMaxWidth()
                 .imePadding(),
             shape = AppShapes.GroupCard,
             color = MaterialTheme.colorScheme.cardContainer,
