@@ -67,7 +67,7 @@ internal fun ShareSheet(
                                 imageVector = shareItemIcon(item.label),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(Sizes.SettingsLeadingIcon),
+                                modifier = Modifier.size(Sizes.IconBar),
                             )
                             Spacer(Modifier.width(Spacing.md))
                             Column(modifier = Modifier.weight(1f)) {

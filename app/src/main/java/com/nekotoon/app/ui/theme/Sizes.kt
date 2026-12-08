@@ -110,14 +110,11 @@ object Sizes {
     /** 52dp：设置页单行的最小高度（去副标题后紧凑但不低于 48dp 触达下限）。 */
     val SettingsRowMin = 52.dp
 
-    /** 36dp：设置行行首圆形图标底的直径（Material 档使用）。 */
-    val SettingsBadge = 36.dp
+    /** 32dp：设置行行首淡色圆形图标底的直径。 */
+    val SettingsBadge = 32.dp
 
     /** 18dp：圆形图标底内图标的边长，与 IconRow 同档。 */
     val SettingsBadgeGlyph = IconRow
-
-    /** 22dp：简洁 / Editorial 档设置行去底裸图标边长。 */
-    val SettingsLeadingIcon = IconBar
 
     /** 50dp × 30dp：胶囊开关轨道尺寸与 24dp 滑块直径。 */
     val SwitchWidth = 50.dp

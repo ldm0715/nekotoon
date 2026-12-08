@@ -1,13 +1,16 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.UnfoldMore
@@ -17,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -76,15 +80,26 @@ internal fun SettingsRowShell(
     )
 }
 
-/** 设置主页入口行的行首图标：22dp 裸线性图标配固定低饱和画册色，不随种子色变化。 */
+/** 设置主页入口行的行首图标：32dp 极淡同色圆底 + 18dp 鲜明线性图标，不随种子色变化。 */
 @Composable
 internal fun SettingsIconBadge(icon: ImageVector) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = settingsIconColor(icon.name, dark = !isLightScheme()),
-        modifier = Modifier.size(Sizes.SettingsLeadingIcon),
-    )
+    val dark = !isLightScheme()
+    val tint = settingsIconColor(icon.name, dark = dark)
+    val bgAlpha = if (dark) 0.18f else 0.12f
+    Box(
+        modifier = Modifier
+            .size(Sizes.SettingsBadge)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(Sizes.SettingsBadgeGlyph),
+        )
+    }
 }
 
 @Composable
