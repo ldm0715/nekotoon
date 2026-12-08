@@ -4,7 +4,11 @@ import com.nekotoon.app.data.api.dto.CnDirectStatusData
 import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.api.dto.MtrQuotaData
 import com.nekotoon.app.ui.settings.AiQuotaUiState
-import com.nekotoon.app.ui.settings.isAccountVip
+import com.nekotoon.app.ui.settings.hasTranslationPass
+import com.nekotoon.app.ui.settings.packageStatusText
+import com.nekotoon.app.ui.settings.packageSubtitle
+import com.nekotoon.app.ui.settings.translationPassStatusText
+import com.nekotoon.app.ui.settings.translationPassSubtitle
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,13 +147,30 @@ class CnDirectUrlTest {
     }
 
     @Test
-    fun `VIP 状态按 AI 月卡或直连月包判定`() {
-        assertFalse(isAccountVip(AiQuotaUiState(), CnDirectState()))
-        assertFalse(isAccountVip(AiQuotaUiState(), CnDirectState(hasPkg = true, expired = true)))
-        assertTrue(isAccountVip(AiQuotaUiState(), CnDirectState(hasPkg = true, expired = false)))
-        assertTrue(isAccountVip(AiQuotaUiState(mtr = MtrQuotaData(vip = 1)), CnDirectState()))
-        assertTrue(isAccountVip(AiQuotaUiState(color = McolorQuotaData(vip_active = 1)), CnDirectState()))
-        assertTrue(isAccountVip(AiQuotaUiState(color = McolorQuotaData(vip_days = 5)), CnDirectState()))
+    fun `增值服务购买状态按 AI 翻译月卡与直连加速月包分别展示`() {
+        val unloadedAi = AiQuotaUiState()
+        assertFalse(unloadedAi.hasTranslationPass)
+        assertEquals("—", unloadedAi.translationPassStatusText())
+
+        val noPassAi = AiQuotaUiState(loaded = true)
+        assertFalse(noPassAi.hasTranslationPass)
+        assertEquals("未购买", noPassAi.translationPassStatusText())
+        assertNull(noPassAi.translationPassSubtitle())
+
+        val withPassAi = AiQuotaUiState(
+            loaded = true,
+            mtr = MtrQuotaData(vip = 1),
+            color = McolorQuotaData(vip_active = 1, vip_days = 12),
+        )
+        assertTrue(withPassAi.hasTranslationPass)
+        assertEquals("已购买", withPassAi.translationPassStatusText())
+        assertEquals("剩 12 天", withPassAi.translationPassSubtitle())
+
+        assertEquals("未购买", CnDirectState(loaded = true).packageStatusText())
+        assertEquals("已过期", CnDirectState(loaded = true, expired = true).packageStatusText())
+        val activePkg = CnDirectState(loaded = true, hasPkg = true, expireDate = "2027-01-08")
+        assertEquals("已购买", activePkg.packageStatusText())
+        assertEquals("至 2027-01-08", activePkg.packageSubtitle())
     }
 
     @Test

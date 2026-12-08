@@ -1058,14 +1058,39 @@ data class AiQuotaUiState(
     }
 }
 
-/** 是否拥有有效 VIP 权益（AI 翻译月卡或直连加速月包任一有效即为真）。 */
-internal fun isAccountVip(aiQuota: AiQuotaUiState, cnDirect: CnDirectState): Boolean {
-    val hasAiVip = (aiQuota.mtr?.vip ?: 0) > 0 ||
-        (aiQuota.color?.vip_active ?: 0) > 0 ||
-        (aiQuota.color?.vip_days ?: 0) > 0
-    val hasDirectVip = cnDirect.hasPkg && !cnDirect.expired
-    return hasAiVip || hasDirectVip
+/** 是否已购买有效的 AI 翻译月卡。 */
+internal val AiQuotaUiState.hasTranslationPass: Boolean
+    get() = (mtr?.vip ?: 0) > 0 ||
+        (color?.vip_active ?: 0) > 0 ||
+        (color?.vip_days ?: 0) > 0
+
+/** AI 翻译月卡购买状态文案（账号详情页用）。 */
+internal fun AiQuotaUiState.translationPassStatusText(): String = when {
+    loading && !loaded -> "读取中…"
+    !loaded -> "—"
+    hasTranslationPass -> "已购买"
+    else -> "未购买"
 }
+
+/** AI 翻译月卡剩余天数说明；无数据时返回 `null`。 */
+internal fun AiQuotaUiState.translationPassSubtitle(): String? {
+    if (!hasTranslationPass) return null
+    val days = color?.vip_days ?: 0
+    return if (days > 0) "剩 $days 天" else null
+}
+
+/** 直连加速月包购买状态文案（账号详情页用）。 */
+internal fun CnDirectState.packageStatusText(): String = when {
+    loading && !loaded -> "读取中…"
+    !loaded -> "—"
+    hasPkg && !expired -> "已购买"
+    expired -> "已过期"
+    else -> "未购买"
+}
+
+/** 直连加速月包到期说明；未购买或无日期时返回 `null`。 */
+internal fun CnDirectState.packageSubtitle(): String? =
+    if (hasPkg && !expired && expireDate.isNotBlank()) "至 $expireDate" else null
 
 /** 直连加速流量额度文案，复用全 App 字节格式化口径。 */
 internal fun CnDirectState.quotaSummaryText(

@@ -259,16 +259,33 @@ private fun LoggedInPanel(
         SettingsCard(SettingsCardPosition.FIRST) {
             SettingsRow(title = "用户名", valueText = user.username)
         }
-        SettingsCard(SettingsCardPosition.MIDDLE) {
+        SettingsCard(SettingsCardPosition.LAST) {
             SettingsRow(
                 title = "账号 ID",
                 valueText = user.uid.takeIf { it > 0 }?.toString(),
             )
         }
+    }
+
+    SettingsGroup {
+        SettingsHeaderCard(
+            position = SettingsCardPosition.FIRST,
+            title = "增值服务",
+        )
+        SettingsCard(SettingsCardPosition.MIDDLE) {
+            SettingsRow(
+                title = "AI 翻译月卡",
+                subtitle = quota.translationPassSubtitle(),
+                valueText = quota.translationPassStatusText(),
+                valueEmphasis = quota.hasTranslationPass,
+            )
+        }
         SettingsCard(SettingsCardPosition.LAST) {
             SettingsRow(
-                title = "会员",
-                trailing = { VipBadge(active = isAccountVip(quota, cnDirect)) },
+                title = "直连加速月包",
+                subtitle = cnDirect.packageSubtitle(),
+                valueText = cnDirect.packageStatusText(),
+                valueEmphasis = cnDirect.hasPkg && !cnDirect.expired,
             )
         }
     }

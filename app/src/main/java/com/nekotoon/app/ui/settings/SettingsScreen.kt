@@ -3,7 +3,6 @@ package com.nekotoon.app.ui.settings
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
@@ -57,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -426,26 +423,17 @@ private fun AccountHeaderCard(
                         .weight(1f)
                         .padding(start = Spacing.lg),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        Text(
-                            text = when (account) {
-                                AccountState.Unknown -> "账号"
-                                AccountState.LoggedOut -> "未登录"
-                                is AccountState.LoggedIn -> account.user.username
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (account is AccountState.LoggedIn) {
-                            VipBadge(active = isAccountVip(aiQuota, cnDirect))
-                        }
-                    }
+                    Text(
+                        text = when (account) {
+                            AccountState.Unknown -> "账号"
+                            AccountState.LoggedOut -> "未登录"
+                            is AccountState.LoggedIn -> account.user.username
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = when (account) {
                             AccountState.Unknown -> "正在读取账号状态…"
@@ -590,55 +578,6 @@ private fun QuotaSummaryCell(
             )
         }
         AiQuotaProgressBar(progress = progress)
-    }
-}
-
-/** 账号 VIP 徽章：开通亮起主色，未开通呈中性灰态。 */
-@Composable
-internal fun VipBadge(
-    active: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(
-        targetValue = if (active) scheme.primary.copy(alpha = 0.14f) else scheme.outlineVariant.copy(alpha = 0.45f),
-        animationSpec = Motion.fade(),
-        label = "vip-badge-bg",
-    )
-    val border by animateColorAsState(
-        targetValue = if (active) scheme.primary.copy(alpha = 0.36f) else scheme.outlineVariant,
-        animationSpec = Motion.fade(),
-        label = "vip-badge-border",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (active) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
-        animationSpec = Motion.fade(),
-        label = "vip-badge-fg",
-    )
-    Surface(
-        modifier = modifier,
-        shape = AppShapes.Button,
-        color = bg,
-        border = BorderStroke(Spacing.divider, border),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.hairline),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.hairline),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.WorkspacePremium,
-                contentDescription = if (active) "已开通 VIP" else "未开通 VIP",
-                tint = fg,
-                modifier = Modifier.size(Sizes.IconInline),
-            )
-            Text(
-                text = "VIP",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = fg,
-            )
-        }
     }
 }
 

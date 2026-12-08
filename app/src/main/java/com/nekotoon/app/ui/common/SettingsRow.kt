@@ -32,7 +32,6 @@ fun SettingsRow(
     valueEmphasis: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     SettingsRowShell(
@@ -63,7 +62,6 @@ fun SettingsRow(
                     .padding(start = Spacing.sm),
             )
         }
-        trailing?.invoke()
 
         if (onClick != null) {
             RowChevron(enabled = enabled)
