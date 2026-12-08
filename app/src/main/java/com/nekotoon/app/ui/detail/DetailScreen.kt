@@ -68,11 +68,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.isolateHorizontalScroll
 import com.nekotoon.app.ui.common.pagesLabel
@@ -282,6 +282,7 @@ fun DetailScreen(
                 series = if (state.isSeries) {
                     SeriesBlockData(
                         chapters = state.chapters,
+                        downloads = state.seriesDownloads,
                         failed = state.chaptersFailed,
                         selected = state.selectedChapter,
                         selectedPage = state.chapterProgress?.pageIndex?.takeIf { it > 0 },
@@ -572,6 +573,15 @@ private fun DetailContent(
     }
 
     val selectedChapter = series?.selected
+    val firstPreviewPage = previewPages.firstOrNull()
+    val heroCoverModel = remember(detail.cover, selectedChapter, firstPreviewPage, imgDomains) {
+        chapterCoverModel(
+            chapter = selectedChapter,
+            seriesCover = detail.cover,
+            firstPage = firstPreviewPage,
+            imgDomains = imgDomains,
+        )
+    }
     val readLabel = when {
         series != null -> seriesReadLabel(
             chapter = series.selected,
@@ -615,7 +625,7 @@ private fun DetailContent(
         if (immersive) {
             ImmersiveDetailHero(
                 detail = detail,
-                imgDomains = imgDomains,
+                coverModel = heroCoverModel,
                 readLabel = readLabel,
                 readEnabled = readEnabled,
                 onReadClick = onReadClick,
@@ -652,7 +662,8 @@ private fun DetailContent(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
                             AlbumCover(
-                                coverUrl = coverUrl(detail.cover, imgDomains),
+                                coverUrl = null,
+                                coverModel = heroCoverModel,
                                 albumId = detail.id,
                                 modifier = Modifier
                                     .width(Sizes.CardRow)
@@ -1077,8 +1088,9 @@ private fun Modifier.titleLongPress(onLongPress: (() -> Unit)?): Modifier =
 @Composable
 private fun ChapterCard(
     chapter: ChapterBrief,
-    coverUrl: String?,
+    coverModel: Any?,
     selected: Boolean,
+    downloadStatus: DownloadStatus?,
     onClick: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -1090,9 +1102,13 @@ private fun ChapterCard(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         AlbumCover(
-            coverUrl = coverUrl,
+            coverUrl = null,
+            coverModel = coverModel,
             albumId = chapter.id,
             iconSize = Sizes.IconRow,
+            badgeSize = Sizes.BadgeList,
+            cached = downloadStatus == DownloadStatus.DONE,
+            queued = downloadStatus != null && downloadStatus != DownloadStatus.DONE,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(Sizes.CoverAspect)
@@ -1120,6 +1136,7 @@ private fun ChapterCard(
 
 private data class SeriesBlockData(
     val chapters: List<ChapterBrief>?,
+    val downloads: List<DownloadEntity>,
     val failed: Boolean,
     val selected: ChapterBrief?,
     val selectedPage: Int?,
@@ -1137,6 +1154,9 @@ private fun SeriesBlock(
     modifier: Modifier = Modifier,
 ) {
     val chapters = series.chapters
+    val statusOf = remember(series.downloads) {
+        series.downloads.associateBy({ it.aid }, { it.status })
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SectionTitle(
             text = "章节",
@@ -1183,13 +1203,14 @@ private fun SeriesBlock(
                         val selected = chapter.id == series.selected?.id
                         ChapterCard(
                             chapter = chapter,
-                            coverUrl = when {
-                                chapter.cover.isNotBlank() -> coverUrl(chapter.cover, imgDomains)
-                                // 本地页没有 URL（`url` 为空），这时退回合集封面
-                                selected && !firstPage?.url.isNullOrBlank() -> firstPage!!.urlFor(highSpeed = true)
-                                else -> coverUrl(seriesCover, imgDomains)
-                            },
+                            coverModel = chapterCoverModel(
+                                chapter = chapter,
+                                seriesCover = seriesCover,
+                                firstPage = firstPage.takeIf { selected },
+                                imgDomains = imgDomains,
+                            ),
                             selected = selected,
+                            downloadStatus = statusOf[chapter.id],
                             onClick = { series.onSelect(chapter) },
                         )
                     }

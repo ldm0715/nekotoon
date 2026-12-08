@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.AiInlineBadges
@@ -88,7 +87,7 @@ private val DetailHeroImageFadeMask = Brush.verticalGradient(
 @Composable
 internal fun ImmersiveDetailHero(
     detail: AlbumDetail,
-    imgDomains: List<String>,
+    coverModel: Any?,
     readLabel: String,
     readEnabled: Boolean,
     onReadClick: () -> Unit,
@@ -112,8 +111,8 @@ internal fun ImmersiveDetailHero(
     val pageBackground = MaterialTheme.colorScheme.background
     val scope = rememberCoroutineScope()
 
-    val cover = remember(detail.cover, imgDomains) { coverUrl(detail.cover, imgDomains) }
-    var dominantArgb by remember(cover) { mutableStateOf(CoverPalette.cached(cover)) }
+    val paletteKey = remember(coverModel) { coverModel?.toString() }
+    var dominantArgb by remember(paletteKey) { mutableStateOf(CoverPalette.cached(paletteKey)) }
     val ambientColor by animateColorAsState(
         targetValue = ambientColorOf(dominantArgb, pageBackground, darkTheme),
         animationSpec = Motion.fade(Motion.Duration.Slow),
@@ -143,7 +142,8 @@ internal fun ImmersiveDetailHero(
                 .height(heroHeight),
         ) {
             AlbumCover(
-                coverUrl = cover,
+                coverUrl = null,
+                coverModel = coverModel,
                 albumId = detail.id,
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
@@ -156,7 +156,7 @@ internal fun ImmersiveDetailHero(
                 onImageLoaded = { image ->
                     if (dominantArgb == null) {
                         scope.launch {
-                            CoverPalette.extract(cover, image)?.let { dominantArgb = it }
+                            CoverPalette.extract(paletteKey, image)?.let { dominantArgb = it }
                         }
                     }
                 },

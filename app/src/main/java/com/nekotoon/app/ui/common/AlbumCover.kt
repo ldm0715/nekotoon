@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,6 +139,7 @@ fun AlbumCover(
     coverUrl: String?,
     albumId: Long,
     modifier: Modifier = Modifier,
+    coverModel: Any? = null,
     contentScale: ContentScale = ContentScale.Crop,
     contentAlignment: Alignment = Alignment.Center,
     iconSize: Dp = Sizes.IconEmpty,
@@ -174,12 +176,14 @@ fun AlbumCover(
     onImageLoaded: ((Image) -> Unit)? = null,
 ) {
     val mode = LocalWorkMode.current
-    // coverUrl 变了就是另一张图，状态必须重置
-    var state by remember(coverUrl) { mutableStateOf(CoverState.LOADING) }
+    val imageModel = coverModel ?: coverUrl
+    val latestOnImageLoaded by rememberUpdatedState(onImageLoaded)
+    // 封面来源变了就是另一张图，状态必须重置
+    var state by remember(imageModel) { mutableStateOf(CoverState.LOADING) }
     // ⚠️ **`attempt` 必须进 `key`，重试才真的重发** —— 只改一个计数，`ImageRequest` 的数据
     //    没变，`AsyncImagePainter` 认为输入没变不会重启（`ReaderPageImage` 踩过）。
-    var attempt by remember(coverUrl) { mutableIntStateOf(0) }
-    var backingOff by remember(coverUrl) { mutableStateOf(false) }
+    var attempt by remember(imageModel) { mutableIntStateOf(0) }
+    var backingOff by remember(imageModel) { mutableStateOf(false) }
     val retryScope = rememberCoroutineScope()
 
     // 形变飞行中这张要隐身 —— 真正在飞的是 `MorphFlightOverlay` 里那份。
@@ -227,7 +231,7 @@ fun AlbumCover(
             key(mode, attempt) {
                 AsyncImage(
                     // 工作场合模式决定原图 / 马赛克；NO_IMAGES 上面已经拦掉了
-                    model = workSafeImageModel(coverUrl),
+                    model = workSafeImageModel(imageModel),
                     contentDescription = null,
                     contentScale = contentScale,
                     alignment = contentAlignment,
@@ -235,7 +239,7 @@ fun AlbumCover(
                     onSuccess = { result ->
                         state = CoverState.LOADED
                         if (mode == WorkMode.OFF) {
-                            onImageLoaded?.invoke(result.result.image)
+                            latestOnImageLoaded?.invoke(result.result.image)
                         }
                     },
                     onError = {
