@@ -100,9 +100,12 @@ import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.ai.AiCenterScreen
 import com.nekotoon.app.ui.ai.AiCenterViewModel
 import com.nekotoon.app.ui.ai.AiMod
+import com.nekotoon.app.ui.inbox.InboxScreen
+import com.nekotoon.app.ui.inbox.InboxViewModel
 import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
@@ -207,6 +210,7 @@ object Routes {
      */
     const val DOWNLOADS_PAGE = "downloads_page"
     const val AI_CENTER = "ai_center?mod={mod}"
+    const val INBOX = "inbox"
 
     fun aiCenter(mod: String = "mtr") = "ai_center?mod=$mod"
 
@@ -556,6 +560,20 @@ fun AppNavHost(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val accountState by settingsViewModel.account.collectAsStateWithLifecycle()
+    val unreadInboxCount by container.inboxRepo.unreadCount.collectAsStateWithLifecycle()
+
+    LaunchedEffect(accountState, currentRoute) {
+        when (accountState) {
+            is AccountState.LoggedIn -> {
+                if (currentRoute == null || currentRoute == Routes.SHELL || currentRoute == Routes.AI_CENTER) {
+                    container.inboxRepo.refreshUnread()
+                }
+            }
+            AccountState.LoggedOut -> container.inboxRepo.reset()
+            AccountState.Unknown -> Unit
+        }
+    }
 
     /**
      * 当前是不是停在 tab 层（没有二级页压着）。
@@ -859,6 +877,7 @@ fun AppNavHost(
                                     // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
                                     onSearchClick = { navController.navigate(Routes.search()) },
                                     onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
+                                    hasUnreadNotice = unreadInboxCount > 0,
                                     topInset = if (immersiveView) statusTopInset else 0.dp,
                                 )
                             }
@@ -905,6 +924,8 @@ fun AppNavHost(
                                 updateViewModel = updateViewModel,
                                 onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
                                 onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
+                                onOpenInbox = { navController.navigate(Routes.INBOX) },
+                                unreadInboxCount = unreadInboxCount,
                                 modifier = nonImmersiveTabMod,
                             )
                         }
@@ -1203,9 +1224,21 @@ fun AppNavHost(
                         ),
                         settingsViewModel = settingsViewModel,
                         imgDomains = imgDomains,
+                        unreadInboxCount = unreadInboxCount,
                         onBack = { navController.popBackStack() },
+                        onOpenInbox = { navController.navigate(Routes.INBOX) },
                         onOpenDetail = { aid -> navController.navigate(Routes.detail(aid)) },
                         onOpenReader = { aid -> navController.navigate(Routes.reader(aid)) },
+                        modifier = Modifier.pageChrome(),
+                    )
+                }
+
+                composable(Routes.INBOX) {
+                    InboxScreen(
+                        viewModel = viewModel(factory = InboxViewModel.factory(container)),
+                        settingsViewModel = settingsViewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenDetail = { aid -> navController.navigate(Routes.detail(aid)) },
                         modifier = Modifier.pageChrome(),
                     )
                 }

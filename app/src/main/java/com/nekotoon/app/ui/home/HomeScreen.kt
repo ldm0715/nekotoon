@@ -50,6 +50,7 @@ fun HomeScreen(
     onAlbumClick: (AlbumBrief) -> Unit,
     @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit,
     onOpenAiCenter: () -> Unit,
+    hasUnreadNotice: Boolean = false,
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
 ) {
@@ -83,6 +84,7 @@ fun HomeScreen(
                     scope.launch { container.settings.setWorkMode(workMode.next()) }
                 },
                 onOpenAiCenter = onOpenAiCenter,
+                hasUnreadNotice = hasUnreadNotice,
                 floatingGlass = immersive,
             )
         },

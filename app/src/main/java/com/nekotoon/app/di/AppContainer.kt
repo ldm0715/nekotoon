@@ -40,6 +40,7 @@ import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.GalleryRepo
+import com.nekotoon.app.data.repo.InboxRepo
 import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.UpdateRepo
@@ -355,6 +356,13 @@ class AppContainer(
         accountRepo = accountRepo,
         downloadClient = downloadClient,
         json = json,
+    )
+
+    /** 系统通知（只读收件箱）数据仓库。 */
+    val inboxRepo = InboxRepo(
+        service = service,
+        lines = lineManager,
+        accountRepo = accountRepo,
     )
 
     /** 书架数据库。升版本要写 `Migration`，**不要 `fallbackToDestructiveMigration()`**。 */

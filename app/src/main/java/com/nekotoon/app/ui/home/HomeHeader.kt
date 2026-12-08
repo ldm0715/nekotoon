@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +91,7 @@ fun HomeHeader(
     workMode: WorkMode,
     onCycleWorkMode: () -> Unit,
     onOpenAiCenter: () -> Unit,
+    hasUnreadNotice: Boolean = false,
     modifier: Modifier = Modifier,
     floatingGlass: Boolean = false,
 ) {
@@ -117,8 +119,9 @@ fun HomeHeader(
             Spacer(Modifier.width(Spacing.sm))
         }
         IconButtonSurface(
-            icon = Icons.Outlined.AutoAwesome,
-            contentDescription = "AI 中心",
+            icon = if (hasUnreadNotice) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome,
+            contentDescription = if (hasUnreadNotice) "AI 中心（有未读系统通知）" else "AI 中心",
+            emphasized = hasUnreadNotice,
             onClick = onOpenAiCenter,
             size = Sizes.IconButtonSlot,
             iconSize = Sizes.IconBar,

@@ -28,11 +28,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -100,7 +101,9 @@ fun AiCenterScreen(
     viewModel: AiCenterViewModel,
     settingsViewModel: SettingsViewModel,
     imgDomains: List<String>,
+    unreadInboxCount: Int,
     onBack: () -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenDetail: (Long) -> Unit,
     onOpenReader: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -136,24 +139,18 @@ fun AiCenterScreen(
         }
     }
 
-    val isRefreshing = state.summaryLoading || when (activeTab) {
-        AiCenterTab.MY_TASKS -> state.myTasks.refreshing || state.myTasks.loading
-        AiCenterTab.HALL -> state.hall.refreshing || state.hall.loading
-        AiCenterTab.CROWD -> state.crowd.refreshing || state.crowd.loading
-    }
-
     Column(modifier.fillMaxSize()) {
         if (account is AccountState.LoggedIn) {
             AiCenterTopBar(
                 mod = state.mod,
-                refreshing = isRefreshing,
+                hasUnreadInbox = unreadInboxCount > 0,
                 onBack = onBack,
                 onSelectMod = { mod -> viewModel.selectMod(mod, activeTab) },
+                onOpenInbox = onOpenInbox,
                 onOpenQuota = {
                     viewModel.ensureSummaryLoaded()
                     showQuota = true
                 },
-                onRefresh = { viewModel.refreshAll(activeTab) },
             )
         } else {
             AppTopBar(onBack = onBack, title = "AI 中心")
@@ -288,15 +285,15 @@ fun AiCenterScreen(
     }
 }
 
-/** 顶栏：整排严格对齐 40dp（Sizes.IconButtonSlot）的玻璃控件：返回键 + 模块下拉胶囊 + 额度图标键 + 刷新键。 */
+/** 顶栏：整排严格对齐 40dp（Sizes.IconButtonSlot）的左 2 右 2 对称布局：返回 + 模块下拉 / 收件箱 + 额度。 */
 @Composable
 private fun AiCenterTopBar(
     mod: AiMod,
-    refreshing: Boolean,
+    hasUnreadInbox: Boolean,
     onBack: () -> Unit,
     onSelectMod: (AiMod) -> Unit,
+    onOpenInbox: () -> Unit,
     onOpenQuota: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val pillColor = MaterialTheme.colorScheme.cardContainer
@@ -392,18 +389,18 @@ private fun AiCenterTopBar(
         Spacer(Modifier.weight(1f))
 
         IconButtonSurface(
-            icon = Icons.Outlined.AccountBalanceWallet,
-            contentDescription = "查看 AI 额度",
-            onClick = onOpenQuota,
+            icon = if (hasUnreadInbox) Icons.Filled.Notifications else Icons.Outlined.NotificationsNone,
+            contentDescription = if (hasUnreadInbox) "系统通知（有未读）" else "系统通知",
+            emphasized = hasUnreadInbox,
+            onClick = onOpenInbox,
             size = Sizes.IconButtonSlot,
             iconSize = Sizes.IconBar,
         )
 
         IconButtonSurface(
-            icon = Icons.Filled.Refresh,
-            contentDescription = "刷新",
-            busy = refreshing,
-            onClick = onRefresh,
+            icon = Icons.Outlined.AccountBalanceWallet,
+            contentDescription = "查看 AI 额度",
+            onClick = onOpenQuota,
             size = Sizes.IconButtonSlot,
             iconSize = Sizes.IconBar,
         )

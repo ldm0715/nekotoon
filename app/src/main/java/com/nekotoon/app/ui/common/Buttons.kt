@@ -327,6 +327,8 @@ fun IconButtonSurface(
     size: Dp = Sizes.ChipHeight,
     iconSize: Dp = Sizes.IconRow,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** 主色实底强调态（如存在未读系统通知时自动变为实心主色圆钮）。 */
+    emphasized: Boolean = false,
     enabled: Boolean = true,
     /** 忙碌态：把图标换成小转圈，并吃掉点击。给「点一下要等一会儿」的动作键用。 */
     busy: Boolean = false,
@@ -336,6 +338,7 @@ fun IconButtonSurface(
     val interactionSource = remember { MutableInteractionSource() }
     val slotWidth = maxOf(size, Sizes.IconButtonSlot)
     val slotHeight = maxOf(size, Sizes.TouchTarget)
+    val resolvedTint = if (emphasized) MaterialTheme.colorScheme.onPrimary else iconTint
 
     val content: @Composable () -> Unit = {
         Box(
@@ -351,23 +354,31 @@ fun IconButtonSurface(
                 CircularProgressIndicator(
                     modifier = Modifier.size(iconSize),
                     strokeWidth = 2.dp,
-                    color = iconTint,
+                    color = resolvedTint,
                 )
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = iconTint,
+                    tint = resolvedTint,
                     modifier = Modifier.size(iconSize).then(iconModifier),
                 )
             }
         }
     }
 
-    val surfaceColor = glassSolidColor(MaterialTheme.colorScheme.cardContainer)
-    val surfaceBorder = glassSolidBorder(
-        BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-    )
+    val surfaceColor = if (emphasized) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        glassSolidColor(MaterialTheme.colorScheme.cardContainer)
+    }
+    val surfaceBorder = if (emphasized) {
+        null
+    } else {
+        glassSolidBorder(
+            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+        )
+    }
 
     // 外层 Box 承接紧凑触达槽（横 40dp × 纵 48dp）与手势命中，内层 Surface 只画可见圆底与按压反馈。
     Box(
@@ -398,12 +409,18 @@ fun IconButtonSurface(
         Surface(
             modifier = Modifier
                 .size(size)
-                .glassPressExpand(interactionSource, enabled = enabled && !busy && glass)
-                .appGlass(
-                    shape = shape,
-                    bodyColor = MaterialTheme.colorScheme.cardContainer,
-                    backdrop = topBackdrop,
-                    minDimension = size,
+                .glassPressExpand(interactionSource, enabled = enabled && !busy && (glass || emphasized))
+                .then(
+                    if (emphasized) {
+                        Modifier
+                    } else {
+                        Modifier.appGlass(
+                            shape = shape,
+                            bodyColor = MaterialTheme.colorScheme.cardContainer,
+                            backdrop = topBackdrop,
+                            minDimension = size,
+                        )
+                    },
                 )
                 .clip(shape)
                 .indication(interactionSource, LocalIndication.current),

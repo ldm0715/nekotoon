@@ -21,6 +21,8 @@ import com.nekotoon.app.data.api.dto.McolorResultData
 import com.nekotoon.app.data.api.dto.McolorStatusData
 import com.nekotoon.app.data.api.dto.MtrStatusData
 import com.nekotoon.app.data.api.dto.PagesData
+import com.nekotoon.app.data.api.dto.SixinDialogData
+import com.nekotoon.app.data.api.dto.SixinListData
 import com.nekotoon.app.data.api.dto.SuggestData
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -199,6 +201,14 @@ interface WnacgService {
         @Field("aid") aid: String,
         @Field("pages") pages: Int,
     ): ApiEnvelope<AiCrowdContribData>
+
+    /** `act=sixin&page=` — 站内会话列表（`partner_uid == 0` 为系统通知）。 */
+    @GET
+    suspend fun sixinList(@Url url: String): ApiEnvelope<SixinListData>
+
+    /** `act=sixin_dialog&repid=` — 拉取某会话消息流并在服务端自动标记已读。 */
+    @GET
+    suspend fun sixinDialog(@Url url: String): ApiEnvelope<SixinDialogData>
 
     /** `act=cn_direct_status` — 查询中国直连加速状态、流量额度与直连节点。 */
     @GET

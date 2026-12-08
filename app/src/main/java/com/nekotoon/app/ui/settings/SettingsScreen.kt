@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
@@ -111,6 +112,8 @@ fun SettingsScreen(
     updateViewModel: UpdateViewModel,
     onOpenSection: (SettingsSection) -> Unit,
     onOpenAiCenter: () -> Unit,
+    onOpenInbox: () -> Unit,
+    unreadInboxCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
@@ -194,12 +197,21 @@ fun SettingsScreen(
 
             item("ai-center") {
                 SettingsGroup {
-                    SettingsCard(SettingsCardPosition.SINGLE) {
+                    SettingsCard(SettingsCardPosition.FIRST) {
                         SettingsRow(
                             title = "AI 中心",
                             icon = Icons.Outlined.AutoAwesome,
                             valueText = "任务与众筹",
                             onClick = onOpenAiCenter,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = "系统通知",
+                            icon = Icons.Outlined.NotificationsNone,
+                            valueText = if (unreadInboxCount > 0) "$unreadInboxCount 条未读" else null,
+                            valueEmphasis = unreadInboxCount > 0,
+                            onClick = onOpenInbox,
                         )
                     }
                 }
