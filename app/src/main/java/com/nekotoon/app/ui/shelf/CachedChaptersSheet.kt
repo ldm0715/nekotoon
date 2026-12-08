@@ -1,14 +1,18 @@
 package com.nekotoon.app.ui.shelf
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -35,6 +39,7 @@ import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.chapterSubtitles
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.maskedTitle
+import com.nekotoon.app.ui.reader.chapterGapLabel
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 
@@ -52,6 +57,7 @@ internal fun CachedChaptersSheet(
     onReadChapter: (aid: Long) -> Unit,
     onDeleteChapter: (aid: Long) -> Unit,
     onDismiss: () -> Unit,
+    resumeAid: Long? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val ordered = remember(chapters) {
@@ -95,8 +101,18 @@ internal fun CachedChaptersSheet(
         GroupSheetBody {
             GroupScroll {
                 GroupCard {
-                    ordered.forEach { chapter ->
+                    ordered.forEachIndexed { index, chapter ->
+                        if (index > 0) {
+                            val gap = chapterGapLabel(
+                                ordered[index - 1].download.chapterIdx,
+                                chapter.download.chapterIdx,
+                            )
+                            if (gap != null) {
+                                CachedChapterGapRow(gap)
+                            }
+                        }
                         val item = chapter.download
+                        val isResume = item.aid == resumeAid
                         val subtitle = subtitles[item.aid].orEmpty()
                         val heading = buildString {
                             append(chapterLabel(item.chapterIdx))
@@ -130,7 +146,8 @@ internal fun CachedChaptersSheet(
                                 Text(
                                     text = heading,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (chapter.hasProgress) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (isResume || chapter.hasProgress) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isResume) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -140,6 +157,16 @@ internal fun CachedChaptersSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isResume) {
+                                Icon(
+                                    imageVector = Icons.Filled.Place,
+                                    contentDescription = "上次读到",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(end = Spacing.xs)
+                                        .size(Sizes.IconRow),
                                 )
                             }
                             IconButton(onClick = { onDeleteChapter(item.aid) }) {
@@ -155,6 +182,36 @@ internal fun CachedChaptersSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CachedChapterGapRow(label: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(Spacing.divider)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(Spacing.divider)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
     }
 }
 

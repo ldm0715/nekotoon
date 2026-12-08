@@ -120,6 +120,18 @@ enum class PageSource {
     LOCAL,
 }
 
+/** 章节目录数据来源。 */
+enum class ChapterSource {
+    /** 尚未加载 */
+    NONE,
+
+    /** 仅来自本机已缓存记录 */
+    LOCAL,
+
+    /** 联网拉取的完整目录 */
+    REMOTE,
+}
+
 /**
  * 一次「跳到某一页」的请求。
  *
@@ -203,13 +215,27 @@ data class ReaderUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 所属合集 id；普通作品为 `null` */
+    val seriesId: Long? = null,
+    /** 缓存阅读模式（从已缓存 / 离线详情进入）：默认只在已缓存章节间串联 */
+    val cachedOnly: Boolean = false,
+    /** 合集标题（来自本地库），供章节目录剥离公共前缀 */
+    val seriesTitle: String = "",
+    /** 合集已知总话数（来自本地库或远端 detail） */
+    val seriesTotal: Int = 0,
     /** 合集里的位置；普通作品为 `null` */
     val series: SeriesNav? = null,
-    /** 目录弹层用的全部章节。首次打开目录才拉，`null` = 没拉 / 拉不到 */
+    /** 目录弹层用的章节列表。`null` = 尚未加载 */
     val chapters: List<ChapterBrief>? = null,
+    /** 当前 [chapters] 的数据来源 */
+    val chaptersSource: ChapterSource = ChapterSource.NONE,
+    /** 是否正在后台拉取全集目录 */
+    val chaptersLoading: Boolean = false,
     /** 这个合集已有的下载行，目录里标状态 */
     val seriesDownloads: List<DownloadEntity> = emptyList(),
-)
+) {
+    val isSeries: Boolean get() = seriesId != null
+}
 
 class ReaderViewModel(
     private val repo: ReaderRepo,
@@ -229,6 +255,7 @@ class ReaderViewModel(
     /** 所属合集（打开的是合集的某一话时才有）。收藏 / 浏览记录记在它上面。 */
     private val sid: Long? = null,
     startPage: Int? = null,
+    private val cachedOnly: Boolean = false,
 ) : ViewModel() {
 
     private val aiController = ReaderAiController(
@@ -247,7 +274,12 @@ class ReaderViewModel(
     /** [startPage] 的一次性副本。初值用完之后置空。 */
     private var pendingStartPage: Int? = startPage
 
-    private val _state = MutableStateFlow(ReaderUiState())
+    private val _state = MutableStateFlow(
+        ReaderUiState(
+            seriesId = sid,
+            cachedOnly = cachedOnly,
+        ),
+    )
     val state: StateFlow<ReaderUiState> = _state.asStateFlow()
 
     /**
@@ -349,14 +381,50 @@ class ReaderViewModel(
             }
         }
         aiController.start()
-        viewModelScope.launch { loadRemoteDetail() }
         if (sid != null) {
+            // 先读本地合集元数据与已缓存章节，0ms 建立本地导航，不阻塞在网络请求上
+            viewModelScope.launch {
+                val seriesAlbum = runCatching { library.albumOf(sid) }.getOrNull()
+                if (seriesAlbum != null) {
+                    _state.update { s ->
+                        val total = maxOf(s.seriesTotal, seriesAlbum.pages)
+                        s.copy(
+                            seriesTitle = seriesAlbum.title.ifBlank { s.seriesTitle },
+                            seriesTotal = total,
+                            series = s.series?.let { nav ->
+                                nav.copy(total = maxOf(nav.total, total))
+                            },
+                        )
+                    }
+                }
+            }
             viewModelScope.launch {
                 downloads.observeSeries(sid).collect { rows ->
-                    _state.update { it.copy(seriesDownloads = rows) }
+                    val offline = offlineChaptersOf(rows)
+                    _state.update { s ->
+                        val shouldUpdateNav = s.series == null || s.cachedOnly || s.series.localOnly
+                        val nextNav = if (shouldUpdateNav) {
+                            seriesNavOf(
+                                sid = sid,
+                                chapters = offline,
+                                aid = aid,
+                                total = s.seriesTotal,
+                                localOnly = true,
+                            ) ?: s.series
+                        } else {
+                            s.series
+                        }
+                        val nextChapters = if (s.chaptersSource == ChapterSource.LOCAL) offline else s.chapters
+                        s.copy(
+                            seriesDownloads = rows,
+                            series = nextNav,
+                            chapters = nextChapters,
+                        )
+                    }
                 }
             }
         }
+        viewModelScope.launch { loadRemoteDetail() }
         viewModelScope.launch {
             library.observeGroupIdsOf(favoriteAid).collect { ids ->
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
@@ -588,26 +656,47 @@ class ReaderViewModel(
 
     /**
      * 并行拉一次 `act=detail`：一份响应同时喂给 AI 入口（`mtr`/`mcolor`）与合集相邻话导航，
-     * 避免重复请求；离线或失败时静默降级（本地译文缓存与本地章节照常可用）。
+     * 避免重复请求；离线或失败时静默保持本地已缓存导航。
      */
     private suspend fun loadRemoteDetail() {
         val remote: AlbumDetail? = runCatching { detailRepo.detail(aid, sid) }.getOrNull()
         if (remote != null) aiController.onDetailLoaded(remote)
         val seriesId = sid ?: return
         val ref = remote?.series
+        if (ref != null && ref.total > 0) {
+            _state.update { s ->
+                val total = maxOf(s.seriesTotal, ref.total)
+                s.copy(
+                    seriesTotal = total,
+                    series = s.series?.let { nav -> nav.copy(total = maxOf(nav.total, total)) },
+                )
+            }
+        }
+        // 缓存阅读模式下，只在已缓存章节间串联，不用远端未缓存章节覆盖相邻话
+        if (cachedOnly) return
         val nav = if (ref != null && (ref.prev_aid > 0 || ref.next_aid > 0 || ref.idx > 0)) {
             SeriesNav(
                 sid = seriesId,
                 idx = ref.idx,
-                total = ref.total,
+                total = maxOf(ref.total, _state.value.seriesTotal),
                 title = remote.title,
                 prevAid = ref.prev_aid.takeIf { it > 0 },
                 nextAid = ref.next_aid.takeIf { it > 0 },
+                prevIdx = if (ref.prev_aid > 0 && ref.idx > 1) ref.idx - 1 else null,
+                nextIdx = if (ref.next_aid > 0 && ref.idx > 0) ref.idx + 1 else null,
+                localOnly = false,
             )
         } else {
-            val cached = runCatching { downloads.seriesOnce(seriesId) }.getOrDefault(emptyList())
-                .map { ChapterBrief(id = it.aid, title = it.title, idx = it.chapterIdx, pages = it.pageCount) }
-            seriesNavOf(seriesId, cached, aid)
+            val cached = offlineChaptersOf(
+                runCatching { downloads.seriesOnce(seriesId) }.getOrDefault(emptyList()),
+            )
+            seriesNavOf(
+                sid = seriesId,
+                chapters = cached,
+                aid = aid,
+                total = _state.value.seriesTotal,
+                localOnly = true,
+            )
         }
         if (nav != null) _state.update { it.copy(series = nav) }
     }
@@ -628,18 +717,54 @@ class ReaderViewModel(
     fun requestMcolor() = aiController.requestMcolor()
     fun exchangeMcolor(days: Int) = aiController.exchangeMcolor(days)
 
-    /** 目录弹层打开时调。网络不可用时回落到本地已缓存章节列表，离线仍可切话。 */
-    fun loadChapters() {
+    /**
+     * 目录弹层打开或点击刷新时调：本地已缓存章节 0ms 先上屏，再按需联网升级为全集。
+     * 缓存阅读模式下默认不主动发网，只有用户手动点「加载全部」（[forceRemote] = true）才拉全集。
+     */
+    fun loadChapters(forceRemote: Boolean = false) {
         val sid = sid ?: return
-        if (_state.value.chapters != null) return
+        val cur = _state.value
+        if (cur.chaptersSource == ChapterSource.REMOTE && !forceRemote) return
+        if (cur.chaptersLoading) return
+
         viewModelScope.launch {
-            val remote = runCatching { detailRepo.allChapters(sid) }.getOrNull()
-            val list = if (!remote.isNullOrEmpty()) {
-                remote
-            } else {
-                offlineChaptersOf(runCatching { downloads.seriesOnce(sid) }.getOrDefault(emptyList()))
+            val rows = _state.value.seriesDownloads.ifEmpty {
+                runCatching { downloads.seriesOnce(sid) }.getOrDefault(emptyList())
             }
-            if (list.isNotEmpty()) _state.update { it.copy(chapters = list) }
+            val local = offlineChaptersOf(rows)
+            if (_state.value.chapters == null && local.isNotEmpty()) {
+                _state.update { it.copy(chapters = local, chaptersSource = ChapterSource.LOCAL) }
+            }
+            if (cachedOnly && !forceRemote) {
+                if (_state.value.chapters == null) {
+                    _state.update { it.copy(chapters = local, chaptersSource = ChapterSource.LOCAL) }
+                }
+                return@launch
+            }
+
+            _state.update { it.copy(chaptersLoading = true) }
+            val remote = runCatching { detailRepo.allChapters(sid) }.getOrNull()
+            if (!remote.isNullOrEmpty()) {
+                _state.update {
+                    it.copy(
+                        chapters = remote,
+                        chaptersSource = ChapterSource.REMOTE,
+                        chaptersLoading = false,
+                        seriesTotal = maxOf(it.seriesTotal, remote.size),
+                    )
+                }
+            } else {
+                val latestLocal = offlineChaptersOf(
+                    runCatching { downloads.seriesOnce(sid) }.getOrDefault(rows),
+                )
+                _state.update {
+                    it.copy(
+                        chapters = latestLocal,
+                        chaptersSource = ChapterSource.LOCAL,
+                        chaptersLoading = false,
+                    )
+                }
+            }
         }
     }
 
@@ -856,6 +981,7 @@ class ReaderViewModel(
             aid: Long,
             startPage: Int? = null,
             sid: Long? = null,
+            cachedOnly: Boolean = false,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReaderViewModel(
@@ -872,6 +998,7 @@ class ReaderViewModel(
                     aid = aid,
                     sid = sid,
                     startPage = startPage,
+                    cachedOnly = cachedOnly,
                 )
             }
         }

@@ -177,7 +177,7 @@ object Routes {
      */
     const val SEARCH = "search?kw={kw}&fill={fill}"
     const val DETAIL = "detail/{aid}"
-    const val READER = "reader/{aid}?page={page}&sid={sid}"
+    const val READER = "reader/{aid}?page={page}&sid={sid}&cachedOnly={cachedOnly}"
     const val UPLOADER = "uploader/{uid}?name={name}"
 
     /**
@@ -211,8 +211,17 @@ object Routes {
      * 从详情页的预览缩略图点进来时带它 —— 那时用户的意图是「我要看这一页」，
      * 不该被阅读进度拽回上次的位置。
      */
-    fun reader(aid: Long, page: Int? = null, sid: Long? = null): String {
-        val query = listOfNotNull(page?.let { "page=$it" }, sid?.let { "sid=$it" })
+    fun reader(
+        aid: Long,
+        page: Int? = null,
+        sid: Long? = null,
+        cachedOnly: Boolean = false,
+    ): String {
+        val query = listOfNotNull(
+            page?.let { "page=$it" },
+            sid?.let { "sid=$it" },
+            if (cachedOnly) "cachedOnly=true" else null,
+        )
         return if (query.isEmpty()) "reader/$aid" else "reader/$aid?" + query.joinToString("&")
     }
 
@@ -243,6 +252,7 @@ object Routes {
     const val ARG_AID = "aid"
     const val ARG_PAGE = "page"
     const val ARG_SID = "sid"
+    const val ARG_CACHED_ONLY = "cachedOnly"
 
     /** [ARG_SID] 的默认值：不是合集的一话。 */
     const val NO_SERIES = -1L
@@ -842,7 +852,11 @@ fun AppNavHost(
                                     onOpenDetail = { navController.navigate(Routes.detail(it)) },
                                     // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
                                     onContinueReading = { navController.navigate(Routes.reader(it)) },
-                                    onReadChapter = { aid, sid -> navController.navigate(Routes.reader(aid, sid = sid)) },
+                                    onReadChapter = { aid, sid, cachedOnly ->
+                                        navController.navigate(
+                                            Routes.reader(aid, sid = sid, cachedOnly = cachedOnly),
+                                        )
+                                    },
                                     // 与详情页点标签同一条路径：普通关键词搜索
                                     onTagSearch = { tag -> navController.navigate(Routes.search(tag)) },
                                     // 未配置时的出口。设置二级页是同一个 destination，
@@ -996,8 +1010,8 @@ fun AppNavHost(
                             scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
                             navController.popBackStack(Routes.SHELL, inclusive = false)
                         },
-                        onRead = { target, startPage, sid ->
-                            navController.navigate(Routes.reader(target, startPage, sid))
+                        onRead = { target, startPage, sid, cachedOnly ->
+                            navController.navigate(Routes.reader(target, startPage, sid, cachedOnly))
                         },
                         // 点标签 = 搜这个词。push 而不是 popUpTo ——
                         // 系统返回键应该回到这本作品的详情页。
@@ -1162,6 +1176,10 @@ fun AppNavHost(
                             type = NavType.LongType
                             defaultValue = Routes.NO_SERIES
                         },
+                        navArgument(Routes.ARG_CACHED_ONLY) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
                     ),
                     // ⚠️ 阅读器**也走和别的二级页同一套转场**（2026-09-21 用户要求统一）。
                     // 原来是 `EnterTransition.None` —— 见上面那条 KDoc 里的取舍与风险。
@@ -1177,23 +1195,24 @@ fun AppNavHost(
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     val sid = entry.arguments?.getLong(Routes.ARG_SID)?.takeIf { it != Routes.NO_SERIES }
+                    val cachedOnly = entry.arguments?.getBoolean(Routes.ARG_CACHED_ONLY) ?: false
                     val startPage = entry.arguments
                         ?.getInt(Routes.ARG_PAGE)
                         ?.takeIf { it != Routes.NO_START_PAGE }
                     // ⚠️ 不挂 pageChrome() —— 它自己铺纯黑、自己处理系统栏
                     ReaderScreen(
-                        // ⚠️ 显式 key：同一路由换章节时必须是新的 VM
+                        // ⚠️ 显式 key：同一路由换章节或切换缓存模式时必须是新的 VM
                         viewModel = viewModel(
-                            key = "reader-$aid",
-                            factory = ReaderViewModel.factory(container, aid, startPage, sid),
+                            key = "reader-$aid-$cachedOnly",
+                            factory = ReaderViewModel.factory(container, aid, startPage, sid, cachedOnly),
                         ),
                         imgDomains = imgDomains,
                         onBack = { navController.popBackStack() },
                         // 切话 = 用新的一话替换当前阅读器，返回栈不越切越长。
                         // 先标记交接：只有这条路进来的新实例才接过上一话的会话态
-                        onOpenChapter = { target, page ->
+                        onOpenChapter = { target, page, nextCachedOnly ->
                             sid?.let(SeriesSession::markHandoff)
-                            navController.navigate(Routes.reader(target, page, sid)) {
+                            navController.navigate(Routes.reader(target, page, sid, nextCachedOnly)) {
                                 popUpTo(entry.destination.id) { inclusive = true }
                             }
                         },

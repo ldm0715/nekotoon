@@ -184,9 +184,15 @@ class DownloadRepoTest {
         val repo = repo()
         seed(repo, 7L, 3)
 
-        val remote = (0 until 3).map { ReaderPage(it, "https://x/$it", null, 100, 200) }
-        val pages = runBlocking { repo.localFirstPages(7L, remote) }
+        var remoteCalled = false
+        val pages = runBlocking {
+            repo.localFirstPages(7L) {
+                remoteCalled = true
+                (0 until 3).map { ReaderPage(it, "https://x/$it", null, 100, 200) }
+            }
+        }
 
+        assertFalse(remoteCalled)
         assertEquals(3, pages.size)
         pages.forEach { page ->
             assertEquals(store.pageFile(7L, page.index), page.localModel)
@@ -200,7 +206,7 @@ class DownloadRepoTest {
         writePage(7L, 1)
 
         val remote = (0 until 3).map { ReaderPage(it, "https://x/$it", null, 100, 200) }
-        val pages = runBlocking { repo.localFirstPages(7L, remote) }
+        val pages = runBlocking { repo.localFirstPages(7L) { remote } }
 
         assertEquals(3, pages.size)
         assertNull(pages[0].localModel)

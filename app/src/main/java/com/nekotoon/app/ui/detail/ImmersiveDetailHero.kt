@@ -103,6 +103,7 @@ internal fun ImmersiveDetailHero(
     onUploaderClick: (uid: Long, name: String) -> Unit,
     onTitleLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    showSeriesDownload: Boolean = true,
 ) {
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
     val heroHeight = if (wide) Sizes.ImmersiveDetailHeroHeightWide else Sizes.ImmersiveDetailHeroHeight
@@ -287,12 +288,14 @@ internal fun ImmersiveDetailHero(
             )
 
             if (detail.is_series) {
-                IconButton(onClick = onOpenDownloadChapters) {
-                    Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = "下载章节",
-                        tint = iconTint,
-                    )
+                if (showSeriesDownload) {
+                    IconButton(onClick = onOpenDownloadChapters) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = "下载章节",
+                            tint = iconTint,
+                        )
+                    }
                 }
             } else {
                 DownloadToggle(

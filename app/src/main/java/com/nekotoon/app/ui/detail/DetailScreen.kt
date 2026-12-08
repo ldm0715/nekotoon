@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
@@ -101,10 +102,13 @@ import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.NoticeTone
+import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
+import com.nekotoon.app.ui.common.WarningBanner
 import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
@@ -166,9 +170,9 @@ fun DetailScreen(
     onBackToHome: () -> Unit,
     /**
      * 打开阅读器。[aid] 是要读的那一本（合集时是某一话），`sid` 是所属合集（普通作品为 `null`），
-     * `startPage` 为 null 表示按保存的进度继续。
+     * `startPage` 为 null 表示按保存的进度继续，`cachedOnly` 为 true 时仅串联本地已缓存章节。
      */
-    onRead: (aid: Long, startPage: Int?, sid: Long?) -> Unit,
+    onRead: (aid: Long, startPage: Int?, sid: Long?, cachedOnly: Boolean) -> Unit,
     /** 点标签 = 用这个词去搜。 */
     onTagClick: (String) -> Unit,
     /** 点「热门推荐」里的一本 = 进那本的详情页。 */
@@ -278,11 +282,15 @@ fun DetailScreen(
                 onShare = { shareOpen = true },
                 onBackToHome = onBackToHome,
                 immersive = immersive,
+                offlineFallback = state.offlineFallback,
+                onRetryOffline = viewModel::load,
                 onHeroAtTopChanged = { heroAtTop = it },
                 series = if (state.isSeries) {
                     SeriesBlockData(
                         chapters = state.chapters,
                         downloads = state.seriesDownloads,
+                        localOnly = state.chaptersLocalOnly,
+                        totalChapters = state.detail?.chapterCount ?: 0,
                         failed = state.chaptersFailed,
                         selected = state.selectedChapter,
                         selectedPage = state.chapterProgress?.pageIndex?.takeIf { it > 0 },
@@ -297,30 +305,36 @@ fun DetailScreen(
                 previewLoading = state.previewLoading,
                 previewFailed = state.previewFailed,
                 onRetryPreview = viewModel::retryPreview,
-                recommends = listOf(
-                    RecommendSectionData(
-                        title = "看过这本的人也看了",
-                        icon = Icons.Outlined.Group,
-                        albums = state.alsoRead,
-                        failed = state.alsoReadFailed,
-                        onRetry = viewModel::retryAlsoRead,
-                    ),
-                    RecommendSectionData(
-                        title = "相似标签推荐",
-                        icon = Icons.Outlined.Tag,
-                        albums = state.tagRec,
-                        failed = state.tagRecFailed,
-                        onRetry = viewModel::retryTagRec,
-                    ),
-                    RecommendSectionData(
-                        title = "热门推荐",
-                        icon = Icons.Outlined.Whatshot,
-                        albums = state.recommend,
-                        failed = state.recommendFailed,
-                        onRetry = viewModel::retryRecommend,
-                    ),
-                ),
-                onRead = onRead,
+                recommends = if (state.offlineFallback) {
+                    emptyList()
+                } else {
+                    listOf(
+                        RecommendSectionData(
+                            title = "看过这本的人也看了",
+                            icon = Icons.Outlined.Group,
+                            albums = state.alsoRead,
+                            failed = state.alsoReadFailed,
+                            onRetry = viewModel::retryAlsoRead,
+                        ),
+                        RecommendSectionData(
+                            title = "相似标签推荐",
+                            icon = Icons.Outlined.Tag,
+                            albums = state.tagRec,
+                            failed = state.tagRecFailed,
+                            onRetry = viewModel::retryTagRec,
+                        ),
+                        RecommendSectionData(
+                            title = "热门推荐",
+                            icon = Icons.Outlined.Whatshot,
+                            albums = state.recommend,
+                            failed = state.recommendFailed,
+                            onRetry = viewModel::retryRecommend,
+                        ),
+                    )
+                },
+                onRead = { target, startPage, sid ->
+                    onRead(target, startPage, sid, state.offlineFallback || state.chaptersLocalOnly)
+                },
                 onTagClick = onTagClick,
                 onManageTags = {
                     state.detail?.let { detail ->
@@ -405,6 +419,9 @@ fun DetailScreen(
             onPick = viewModel::selectChapter,
             onDownload = viewModel::addChaptersToQueue,
             onDismiss = { chapterSheet = null },
+            localOnly = state.chaptersLocalOnly,
+            totalChapters = state.detail?.chapterCount ?: 0,
+            onRefreshRemote = if (state.offlineFallback) viewModel::load else viewModel::retryChapters,
         )
     }
 
@@ -527,6 +544,8 @@ private fun DetailContent(
     onShare: () -> Unit,
     onBackToHome: () -> Unit,
     immersive: Boolean,
+    offlineFallback: Boolean,
+    onRetryOffline: () -> Unit,
     onHeroAtTopChanged: (Boolean) -> Unit,
     /** 合集才有；普通作品为 `null` */
     series: SeriesBlockData?,
@@ -640,8 +659,37 @@ private fun DetailContent(
                 onBackToHome = onBackToHome,
                 onUploaderClick = onUploaderClick,
                 onTitleLongPress = onTitleLongPress,
+                showSeriesDownload = !offlineFallback,
             )
+            if (offlineFallback) {
+                WarningBanner(
+                    text = "当前离线，仅显示本机已缓存内容",
+                    tone = NoticeTone.Caution,
+                    icon = Icons.Outlined.CloudOff,
+                    action = {
+                        PillButton(
+                            text = "重试",
+                            onClick = onRetryOffline,
+                            height = Sizes.ChipSmall,
+                        )
+                    },
+                )
+            }
         } else {
+            if (offlineFallback) {
+                WarningBanner(
+                    text = "当前离线，仅显示本机已缓存内容",
+                    tone = NoticeTone.Caution,
+                    icon = Icons.Outlined.CloudOff,
+                    action = {
+                        PillButton(
+                            text = "重试",
+                            onClick = onRetryOffline,
+                            height = Sizes.ChipSmall,
+                        )
+                    },
+                )
+            }
             // 首屏：封面 + 标题 + 元信息，宽屏下右栏并排标签。
             var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
 
@@ -759,13 +807,15 @@ private fun DetailContent(
                         )
 
                         if (detail.is_series) {
-                            IconButtonSurface(
-                                icon = Icons.Outlined.Download,
-                                contentDescription = "下载章节",
-                                onClick = onOpenDownloadChapters,
-                                size = Sizes.ToolbarHeight,
-                                iconSize = Sizes.IconBar,
-                            )
+                            if (!offlineFallback) {
+                                IconButtonSurface(
+                                    icon = Icons.Outlined.Download,
+                                    contentDescription = "下载章节",
+                                    onClick = onOpenDownloadChapters,
+                                    size = Sizes.ToolbarHeight,
+                                    iconSize = Sizes.IconBar,
+                                )
+                            }
                         } else {
                             DownloadToggle(
                                 download = download,
@@ -1137,6 +1187,8 @@ private fun ChapterCard(
 private data class SeriesBlockData(
     val chapters: List<ChapterBrief>?,
     val downloads: List<DownloadEntity>,
+    val localOnly: Boolean,
+    val totalChapters: Int,
     val failed: Boolean,
     val selected: ChapterBrief?,
     val selectedPage: Int?,
@@ -1163,7 +1215,12 @@ private fun SeriesBlock(
             action = if (!chapters.isNullOrEmpty()) {
                 {
                     SectionActionLink(
-                        text = "全部 ${chapters.size} 话",
+                        text = when {
+                            series.localOnly && series.totalChapters > 0 ->
+                                "已缓存 ${chapters.size}/${series.totalChapters} 话"
+                            series.localOnly -> "已缓存 ${chapters.size} 话"
+                            else -> "全部 ${chapters.size} 话"
+                        },
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         onClick = series.onOpenAll,
                     )

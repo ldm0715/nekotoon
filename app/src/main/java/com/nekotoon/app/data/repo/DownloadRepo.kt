@@ -145,18 +145,15 @@ class DownloadRepo(
     suspend fun localPagesOrNull(aid: Long): List<ReaderPage>? = pagesFromScan(aid, store().scan(aid))
 
     /**
-     * 详情页预览用：本地完整就直接给整本的本地页，否则把已下好的页贴到 [remotePages] 上。
-     *
-     * ⚠️ 存在的唯一理由是**只扫一次目录**。原来详情页写的是
-     * `localPagesOrNull(aid) ?: overlayLocal(aid, readerRepo.pages(aid))` ——
-     * 本地不完整时那是两次完整的目录列举。
-     *
-     * `remotePages` 是**立即求值**的（和改动前一样），所以本地已经完整时这一次网络请求
-     * 仍然会发出去。要省掉它得改成 lambda，那是另一个决定，别在这里顺手做。
+     * 详情页预览用：先扫一次磁盘，本地完整就直接返回本地页（不触发远程请求），
+     * 否则惰性调用 [fetchRemote] 再把已下好的页贴上去。
      */
-    suspend fun localFirstPages(aid: Long, remotePages: List<ReaderPage>): List<ReaderPage> {
+    suspend fun localFirstPages(
+        aid: Long,
+        fetchRemote: suspend () -> List<ReaderPage>,
+    ): List<ReaderPage> {
         val scan = store().scan(aid)
-        return pagesFromScan(aid, scan) ?: overlayFromScan(remotePages, scan)
+        return pagesFromScan(aid, scan) ?: overlayFromScan(fetchRemote(), scan)
     }
 
     /** 给网络页列表逐页贴上已有的本地文件（下了一部分时也有用）。 */

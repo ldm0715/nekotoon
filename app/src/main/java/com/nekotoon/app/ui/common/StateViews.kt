@@ -80,6 +80,7 @@ fun ErrorBox(
     error: UiError,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val detail = error.detail
     var showDetail by rememberSaveable(detail) { mutableStateOf(false) }
@@ -114,6 +115,7 @@ fun ErrorBox(
                     }
                 }
             }
+            secondaryAction?.invoke()
 
             if (detail != null) {
                 AnimatedVisibility(

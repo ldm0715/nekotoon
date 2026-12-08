@@ -81,8 +81,7 @@ internal enum class PullAxis { VERTICAL, HORIZONTAL, HORIZONTAL_RTL }
 @Composable
 internal fun ChapterPullBox(
     axis: PullAxis,
-    hasPrev: Boolean,
-    hasNext: Boolean,
+    nav: SeriesNav?,
     onCommit: (next: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
@@ -95,8 +94,8 @@ internal fun ChapterPullBox(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val commit by rememberUpdatedState(onCommit)
-    val prevOk by rememberUpdatedState(hasPrev)
-    val nextOk by rememberUpdatedState(hasNext)
+    val prevOk by rememberUpdatedState(nav?.prevAid != null)
+    val nextOk by rememberUpdatedState(nav?.nextAid != null)
 
     // 容器坐标里的位移 → 「朝下一话为正」
     fun toward(offset: Offset): Float = when (axis) {
@@ -173,20 +172,27 @@ internal fun ChapterPullBox(
         )
         val visible by remember { derivedStateOf { pull.value > 0f } }
         if (visible) {
-            PullHint(axis = axis, next = side.sign > 0, armed = armed, progress = { pull.value / maxPx })
+            PullHint(
+                axis = axis,
+                nav = nav,
+                next = side.sign > 0,
+                armed = armed,
+                progress = { pull.value / maxPx },
+            )
         }
     }
 }
 
 /** 拉出来那一截里的提示。位置跟着拉动的那一侧走。 */
 @Composable
-private fun BoxScope.PullHint(axis: PullAxis, next: Boolean, armed: Boolean, progress: () -> Float) {
-    val text = when {
-        armed && next -> "松手进入下一话"
-        armed -> "松手进入上一话"
-        next -> "继续拉动进入下一话"
-        else -> "继续拉动进入上一话"
-    }
+private fun BoxScope.PullHint(
+    axis: PullAxis,
+    nav: SeriesNav?,
+    next: Boolean,
+    armed: Boolean,
+    progress: () -> Float,
+) {
+    val text = chapterPullHint(nav = nav, next = next, armed = armed)
     val alignment = when (axis) {
         PullAxis.VERTICAL -> if (next) Alignment.BottomCenter else Alignment.TopCenter
         PullAxis.HORIZONTAL -> if (next) Alignment.CenterEnd else Alignment.CenterStart

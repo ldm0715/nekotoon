@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ fun WarningBanner(
     modifier: Modifier = Modifier,
     tone: NoticeTone = NoticeTone.Warning,
     icon: ImageVector = Icons.Outlined.WarningAmber,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val accent = when (tone) {
         NoticeTone.Warning -> MaterialTheme.colorScheme.error
@@ -47,7 +49,8 @@ fun WarningBanner(
     ) {
         Row(
             modifier = Modifier.padding(Spacing.md),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = if (action != null) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Icon(
                 imageVector = icon,
@@ -58,8 +61,9 @@ fun WarningBanner(
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = Spacing.sm),
+                modifier = Modifier.weight(1f),
             )
+            action?.invoke()
         }
     }
 }

@@ -51,12 +51,16 @@ fun ChapterEndCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                SecondaryButton(onClick = onPrev, enabled = nav.prevAid != null) { Text("上一话") }
+                SecondaryButton(onClick = onPrev, enabled = nav.prevAid != null) {
+                    Text(chapterEndPrevLabel(nav))
+                }
                 SecondaryButton(onClick = onToc) { Text("目录") }
-                PrimaryButton(onClick = onNext, enabled = nav.nextAid != null) { Text("下一话") }
+                PrimaryButton(onClick = onNext, enabled = nav.nextAid != null) {
+                    Text(chapterEndNextLabel(nav))
+                }
             }
             Text(
-                text = if (nav.nextAid != null) "继续拉动进入下一话" else "已是最新一话",
+                text = chapterEndHint(nav),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = HINT_ALPHA),
                 textAlign = TextAlign.Center,

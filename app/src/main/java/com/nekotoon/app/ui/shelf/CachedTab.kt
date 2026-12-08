@@ -262,6 +262,7 @@ fun CachedTab(
             seriesTitle = sheetEntry.card.download.title,
             seriesTotal = sheetEntry.card.seriesTotal,
             chapters = sheetEntry.chapters,
+            resumeAid = sheetEntry.resumeAid,
             onReadChapter = { aid -> onReadChapter(aid, sheetEntry.seriesId) },
             onDeleteChapter = { aid -> onRequestDelete(listOf(aid), true) },
             onDismiss = { sheetSeriesId = null },

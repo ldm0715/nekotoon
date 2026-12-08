@@ -1,14 +1,19 @@
 package com.nekotoon.app.ui.reader
 
 import com.nekotoon.app.data.api.dto.ChapterBrief
+import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.SeriesGroup
 import com.nekotoon.app.ui.common.expandKeys
 import com.nekotoon.app.ui.common.groupBySeries
 import com.nekotoon.app.ui.common.pagesLabel
+import com.nekotoon.app.ui.detail.buildOfflineDetail
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChapterNavTest {
@@ -84,5 +89,91 @@ class ChapterNavTest {
         assertEquals(listOf(10L, 30L, 40L), result.map { it.id })
         assertEquals(listOf(1, 3, 0), result.map { it.idx })
         assertEquals(listOf(12, 10, 8), result.map { it.pages })
+    }
+
+    @Test
+    fun sparseCachedChaptersExposeGapsAndHints() {
+        val list = listOf(
+            ChapterBrief(id = 10, idx = 1),
+            ChapterBrief(id = 20, idx = 2),
+            ChapterBrief(id = 50, idx = 5),
+            ChapterBrief(id = 80, idx = 8),
+        )
+        val navAt2 = seriesNavOf(sid = 1, chapters = list, aid = 20, total = 10, localOnly = true)!!
+        assertEquals(1, navAt2.prevIdx)
+        assertEquals(5, navAt2.nextIdx)
+        assertFalse(navAt2.hasPrevGap)
+        assertTrue(navAt2.hasNextGap)
+        assertEquals("上一话", chapterEndPrevLabel(navAt2))
+        assertEquals("第 5 话", chapterEndNextLabel(navAt2))
+        assertEquals("第 3-4 话未缓存，继续拉动将跳至第 5 话", chapterEndHint(navAt2))
+        assertEquals("松手跳至第 5 话", chapterPullHint(navAt2, next = true, armed = true))
+        assertEquals("继续拉动进入上一话", chapterPullHint(navAt2, next = false, armed = false))
+
+        val navAt8 = seriesNavOf(sid = 1, chapters = list, aid = 80, total = 10, localOnly = true)!!
+        assertEquals(5, navAt8.prevIdx)
+        assertNull(navAt8.nextAid)
+        assertTrue(navAt8.hasPrevGap)
+        assertEquals("第 5 话", chapterEndPrevLabel(navAt8))
+        assertEquals("已是最后缓存的一话（后续章节未缓存）", chapterEndHint(navAt8))
+
+        val navAtLastOnline = seriesNavOf(sid = 1, chapters = list, aid = 80, total = 8, localOnly = true)!!
+        assertEquals("已是最新一话", chapterEndHint(navAtLastOnline))
+    }
+
+    @Test
+    fun chapterGapLabelHandlesAscendingDescendingSingleAndInvalid() {
+        assertNull(chapterGapLabel(1, 2))
+        assertNull(chapterGapLabel(2, 1))
+        assertNull(chapterGapLabel(0, 5))
+        assertEquals("第 3 话未缓存", chapterGapLabel(2, 4))
+        assertEquals("第 3-4 话未缓存", chapterGapLabel(2, 5))
+        assertEquals("第 3-4 话未缓存", chapterGapLabel(5, 2))
+    }
+
+    @Test
+    fun buildOfflineDetailSupportsSeriesSingleAndEmptyFallback() {
+        val seriesAlbum = AlbumEntity(
+            aid = 100L,
+            title = "合集名",
+            cover = "//c/series.webp",
+            category = "单行本",
+            pages = 12,
+            isSeries = true,
+            seriesStatus = 1,
+        )
+        val rows = listOf(
+            DownloadEntity(aid = 105L, title = "c5", cover = "//c/5.webp", pageCount = 20, doneCount = 20, status = DownloadStatus.DONE, seriesId = 100L, chapterIdx = 5),
+            DownloadEntity(aid = 102L, title = "c2", cover = "//c/2.webp", pageCount = 18, doneCount = 4, status = DownloadStatus.PAUSED, seriesId = 100L, chapterIdx = 2),
+            DownloadEntity(aid = 101L, title = "c1", cover = "//c/1.webp", pageCount = 22, doneCount = 22, status = DownloadStatus.DONE, seriesId = 100L, chapterIdx = 1),
+        )
+        val seriesFallback = buildOfflineDetail(100L, seriesAlbum, null, rows)
+        assertNotNull(seriesFallback)
+        assertEquals("合集名", seriesFallback!!.detail.title)
+        assertEquals(12, seriesFallback.detail.chapterCount)
+        assertTrue(seriesFallback.detail.is_series)
+        assertEquals(listOf(101L, 105L), seriesFallback.chapters!!.map { it.id })
+
+        val singleDone = DownloadEntity(
+            aid = 200L,
+            title = "单本",
+            cover = "//c/200.webp",
+            pageCount = 30,
+            doneCount = 30,
+            status = DownloadStatus.DONE,
+        )
+        val singleFallback = buildOfflineDetail(200L, null, singleDone, emptyList())
+        assertNotNull(singleFallback)
+        assertFalse(singleFallback!!.detail.is_series)
+        assertEquals(30, singleFallback.detail.pages)
+        assertNull(singleFallback.chapters)
+
+        val emptyFallback = buildOfflineDetail(
+            300L,
+            seriesAlbum.copy(aid = 300L),
+            singleDone.copy(aid = 300L, status = DownloadStatus.PAUSED),
+            emptyList(),
+        )
+        assertNull(emptyFallback)
     }
 }

@@ -19,11 +19,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
@@ -74,12 +89,15 @@ import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalPlayingPages
 import com.nekotoon.app.ui.common.LocalReaderImmersive
 import com.nekotoon.app.ui.common.ReaderImmersive
+import com.nekotoon.app.ui.common.SeriesIcon
+import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.series.ChapterSheet
 import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -127,6 +145,7 @@ private const val BEYOND_VIEWPORT_PAGES = 1
  * - 预热是**定长有界**的（前后各 2 页 × 按显示尺寸 ≈ 25MB），不是当年那种按原图解码的
  *   「预加载 4 张 ~74MB」；再往上有 [com.nekotoon.app.di.AppContainer] 的内存缓存上限兜底
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
@@ -134,7 +153,7 @@ fun ReaderScreen(
     imgDomains: List<String>,
     onBack: () -> Unit,
     /** 切到同一合集的另一话。`page` 为 null 按进度继续，[LAST_PAGE] 落在最后一页。 */
-    onOpenChapter: (aid: Long, page: Int?) -> Unit = { _, _ -> },
+    onOpenChapter: (aid: Long, page: Int?, cachedOnly: Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -285,13 +304,29 @@ fun ReaderScreen(
     // 是因为 `ChapterSheet` / `FavoriteGroupPickerSheet` 挂在**这个函数**里。
     CompositionLocalProvider(LocalReaderImmersive provides true) {
         Box(modifier.fillMaxSize().background(Color.Black)) {
+            val openToc = {
+                viewModel.loadChapters()
+                tocOpen = true
+            }
+            val hasCachedChapters = remember(state.seriesDownloads) {
+                state.seriesDownloads.any { it.status == DownloadStatus.DONE }
+            }
             when {
                 // ⚠️ 门禁是 ready 而不是「pages 非空」：页列表与进度**双双**就绪才允许组合
                 // ReaderContent，否则 initialIndex 会先落在 0 上，恢复位置失效。
                 !state.ready && state.error == null -> LoadingBox()
-                state.error != null -> ErrorBox(state.error!!, onRetry = { viewModel.load() })
-                state.pages.isEmpty() ->
-                    ErrorBox(UiError("没有取到任何页"), onRetry = { viewModel.load() })
+                state.error != null -> ReaderErrorOverlay(
+                    error = state.error!!,
+                    onRetry = { viewModel.load() },
+                    onBack = onBack,
+                    onOpenCachedChapters = if (state.isSeries && hasCachedChapters) openToc else null,
+                )
+                state.pages.isEmpty() -> ReaderErrorOverlay(
+                    error = UiError("没有取到任何页"),
+                    onRetry = { viewModel.load() },
+                    onBack = onBack,
+                    onOpenCachedChapters = if (state.isSeries && hasCachedChapters) openToc else null,
+                )
                 else -> ReaderContent(
                     state = state,
                     aiState = aiState,
@@ -318,11 +353,8 @@ fun ReaderScreen(
                     // 重载是为了换一份新鲜签名，位置要保住
                     onReload = { viewModel.load(keepCurrentIndex = true) },
                     onBack = onBack,
-                    onOpenChapter = onOpenChapter,
-                    onOpenToc = {
-                        viewModel.loadChapters()
-                        tocOpen = true
-                    },
+                    onOpenChapter = { target, page -> onOpenChapter(target, page, state.cachedOnly) },
+                    onOpenToc = openToc,
                     onOpenAi = {
                         if (!aiState.hasMtr && aiState.hasMcolor) aiSheetTab = AiSheetTab.COLOR
                         else if (aiState.hasMtr && !aiState.hasMcolor) aiSheetTab = AiSheetTab.TRANSLATE
@@ -354,19 +386,31 @@ fun ReaderScreen(
         }
 
         if (tocOpen) {
+            val doneIds = remember(state.seriesDownloads) {
+                state.seriesDownloads
+                    .filter { it.status == DownloadStatus.DONE }
+                    .mapTo(HashSet()) { it.aid }
+            }
             ChapterSheet(
                 mode = ChapterSheetMode.PICK,
-                sid = state.series?.sid ?: 0L,
+                sid = state.seriesId ?: 0L,
                 chapters = state.chapters,
                 downloads = state.seriesDownloads,
                 currentAid = state.album?.aid,
-                // 阅读器只有这一话的元数据：合集名靠章节标题的公共前缀去掉，封面用这一话自己的
-                seriesTitle = "",
+                seriesTitle = state.seriesTitle,
                 seriesCover = state.album?.cover.orEmpty(),
                 imgDomains = imgDomains,
-                onPick = { chapter -> onOpenChapter(chapter.id, null) },
+                onPick = { chapter ->
+                    // 缓存阅读模式下，如果用户主动加载全部并选了未缓存章节，切出 cachedOnly
+                    val nextCachedOnly = state.cachedOnly && chapter.id in doneIds
+                    onOpenChapter(chapter.id, null, nextCachedOnly)
+                },
                 onDownload = {},
                 onDismiss = { tocOpen = false },
+                localOnly = state.chaptersSource == ChapterSource.LOCAL,
+                totalChapters = state.seriesTotal,
+                refreshing = state.chaptersLoading,
+                onRefreshRemote = { viewModel.loadChapters(forceRemote = true) },
             )
         }
 
@@ -381,6 +425,62 @@ fun ReaderScreen(
                     groupPickerOpen = false
                 },
             )
+        }
+    }
+}
+
+/**
+ * 阅读器加载失败时的兜底页：左上角保留返回键，合集且本机有已缓存章节时提供目录逃生出口。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReaderErrorOverlay(
+    error: UiError,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    onOpenCachedChapters: (() -> Unit)?,
+) {
+    Box(Modifier.fillMaxSize()) {
+        ErrorBox(
+            error = error,
+            onRetry = onRetry,
+            secondaryAction = onOpenCachedChapters?.let { open ->
+                {
+                    TonalButton(onClick = open) {
+                        Icon(
+                            imageVector = SeriesIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(Sizes.IconInline),
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                        Text("查看已缓存章节")
+                    }
+                }
+            },
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(
+                    WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
+                )
+                .padding(start = Spacing.lg, top = Spacing.sm)
+                .size(Sizes.ToolbarHeight)
+                .readerDarkGlass(
+                    shape = CircleShape,
+                    backdrop = null,
+                    minDimension = Sizes.ToolbarHeight,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = readerChromeTint(),
+                    modifier = Modifier.size(Sizes.IconBar),
+                )
+            }
         }
     }
 }
@@ -608,8 +708,7 @@ private fun ReaderContent(
                     state.direction == ReaderDirection.RTL -> PullAxis.HORIZONTAL_RTL
                     else -> PullAxis.HORIZONTAL
                 },
-                hasPrev = nav?.prevAid != null,
-                hasNext = nav?.nextAid != null,
+                nav = nav,
                 onCommit = onEdge,
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -738,7 +837,7 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
-                onOpenToc = if (nav != null) onOpenToc else null,
+                onOpenToc = if (state.isSeries) onOpenToc else null,
                 aiState = aiState,
                 onOpenAi = onOpenAi,
                 favorite = state.favorite,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,7 @@ import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.chapterSubtitles
 import com.nekotoon.app.ui.common.maskedTitle
+import com.nekotoon.app.ui.reader.chapterGapLabel
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -134,12 +136,22 @@ fun ChapterSheet(
     onPick: (ChapterBrief) -> Unit,
     onDownload: (List<ChapterBrief>) -> Unit,
     onDismiss: () -> Unit,
+    /** 当前传入的 [chapters] 仅包含本机已缓存章节 */
+    localOnly: Boolean = false,
+    /** 合集已知总话数（用于展示「已缓存 X/N 话」） */
+    totalChapters: Int = 0,
+    /** 正在后台拉取全集目录 */
+    refreshing: Boolean = false,
+    /** 本地模式时允许用户手动尝试加载全集 */
+    onRefreshRemote: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val saved = remember(sid) { ChapterSheetMemory.of(sid) }
     var desc by remember(sid) { mutableStateOf(saved.desc) }
     // 格子视图：一话一格只写序号，几百话也能一屏扫完
     var grid by remember(sid) { mutableStateOf(saved.grid) }
+    // 全集模式下可按「仅已缓存」过滤，便于在长连载里快速定位分散下载的章节
+    var filterCached by remember(sid, localOnly) { mutableStateOf(false) }
     // 两个视图各有一份滚动，切过去时各自回到上次的位置
     val listScroll = rememberScrollState(saved.listScroll)
     val gridScroll = rememberScrollState(saved.gridScroll)
@@ -156,7 +168,20 @@ fun ChapterSheet(
     val statusOf = remember(downloads) { downloads.associateBy({ it.aid }, { it.status }) }
     val workMode = LocalWorkMode.current
 
-    val list = chapters.orEmpty().let { if (desc) it.reversed() else it }
+    val rawChapters = chapters.orEmpty()
+    val cachedCount = remember(rawChapters, statusOf) {
+        rawChapters.count { statusOf[it.id] == DownloadStatus.DONE }
+    }
+    val canFilterCached = mode == ChapterSheetMode.PICK && !localOnly && cachedCount > 0 && cachedCount < rawChapters.size
+    val showingCachedOnly = localOnly || (canFilterCached && filterCached)
+    val filtered = remember(rawChapters, filterCached, canFilterCached, statusOf) {
+        if (canFilterCached && filterCached) {
+            rawChapters.filter { statusOf[it.id] == DownloadStatus.DONE }
+        } else {
+            rawChapters
+        }
+    }
+    val list = remember(filtered, desc) { if (desc) filtered.reversed() else filtered }
     val selectable = list.filter { statusOf[it.id] == null }
     // 只留每一话自己的那部分标题；去不掉就保留原样（见 `chapterSubtitles`）
     val subtitles = remember(chapters, seriesTitle) {
@@ -170,17 +195,23 @@ fun ChapterSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
+                    .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Text(
                     text = when {
                         mode == ChapterSheetMode.DOWNLOAD -> "下载章节"
-                        chapters.isNullOrEmpty() -> "全部章节"
+                        chapters == null -> "全部章节"
+                        localOnly && totalChapters > 0 -> "已缓存章节（${chapters.size}/$totalChapters）"
+                        localOnly -> "已缓存章节（${chapters.size}）"
+                        showingCachedOnly -> "已缓存章节（${filtered.size}/${chapters.size}）"
+                        chapters.isEmpty() -> "全部章节"
                         else -> "全部章节（${chapters.size}）"
                     },
                     style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (mode == ChapterSheetMode.DOWNLOAD && selectable.isNotEmpty()) {
@@ -205,6 +236,47 @@ fun ChapterSheet(
                     height = Sizes.ChipSmall,
                 )
             }
+            if (localOnly || canFilterCached) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    Text(
+                        text = when {
+                            localOnly && refreshing -> "正在尝试加载全部章节…"
+                            localOnly -> "仅显示本机已缓存章节"
+                            filterCached -> "已筛选本机已缓存的 $cachedCount 话"
+                            else -> "本机已缓存 $cachedCount 话"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (localOnly && onRefreshRemote != null) {
+                        PillButton(
+                            text = if (refreshing) "加载中" else "加载全部",
+                            onClick = onRefreshRemote,
+                            enabled = !refreshing,
+                            icon = Icons.Filled.Refresh,
+                            height = Sizes.ChipSmall,
+                        )
+                    } else if (canFilterCached) {
+                        PillButton(
+                            text = if (filterCached) "显示全部" else "仅看已缓存",
+                            onClick = { filterCached = !filterCached },
+                            icon = Icons.Filled.DownloadDone,
+                            height = Sizes.ChipSmall,
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(Spacing.xs))
+            }
             GroupSheetDivider()
 
             GroupSheetBody {
@@ -212,7 +284,9 @@ fun ChapterSheet(
                     // ⚠️ 必须给定高：`LoadingBox` 是 `fillMaxSize`，只给下限会在弹层里撑满整屏，
                     // 数据回来再缩回去（读起来是「先飞满全屏才正常」）
                     chapters == null -> LoadingBox(Modifier.height(Sizes.EmptyArtwork * 2))
-                    chapters.isEmpty() -> GroupSheetEmpty("这个合集还没有章节")
+                    chapters.isEmpty() -> GroupSheetEmpty(
+                        if (localOnly) "本机还没有已缓存章节" else "这个合集还没有章节",
+                    )
                     // ⚠️ 按视图换一个 `ScrollState`：格子与列表的内容高度差几倍，共用一份会落到错的位置
                     else -> GroupScroll(state = if (grid) gridScroll else listScroll) {
                         val onRowClick: (ChapterBrief) -> Unit = { chapter ->
@@ -234,7 +308,13 @@ fun ChapterSheet(
                         } else {
                             // 行直接铺在弹层底上、不套卡片：缩略图本身就是每一行的边界
                             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                                list.forEach { chapter ->
+                                list.forEachIndexed { index, chapter ->
+                                    if (showingCachedOnly && index > 0) {
+                                        val gap = chapterGapLabel(list[index - 1].idx, chapter.idx)
+                                        if (gap != null) {
+                                            ChapterGapSeparator(gap)
+                                        }
+                                    }
                                     val status = statusOf[chapter.id]
                                     ChapterRow(
                                         chapter = chapter,
@@ -468,6 +548,34 @@ private fun ChapterCell(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ChapterGapSeparator(label: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .height(Spacing.divider)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(Spacing.divider)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
     }
 }
 

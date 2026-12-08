@@ -8,10 +8,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
-import com.nekotoon.app.data.db.SeriesProgressEntity
+import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ProgressEntity
+import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
@@ -26,6 +28,7 @@ import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
+import com.nekotoon.app.ui.reader.offlineChaptersOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,8 +77,12 @@ data class DetailUiState(
     val favoriteTags: Map<String, Long?> = emptyMap(),
     /** 标签分组名单，弹层里给每颗标签选归属用。 */
     val tagGroups: List<FavoriteTagGroupEntity> = emptyList(),
-    /** 合集的全部章节（正序）。`null` = 还没拉到；普通作品恒为 `null`。 */
+    /** 当前详情是否由本机已缓存数据离线降级而来 */
+    val offlineFallback: Boolean = false,
+    /** 合集的章节列表（正序）。`null` = 还没拉到；普通作品恒为 `null`。 */
     val chapters: List<ChapterBrief>? = null,
+    /** 当前 [chapters] 是否仅来自本机已缓存章节 */
+    val chaptersLocalOnly: Boolean = false,
     val chaptersFailed: Boolean = false,
     /** 预览当前展示的那一话 */
     val selectedChapter: ChapterBrief? = null,
@@ -160,7 +167,14 @@ class DetailViewModel(
         viewModelScope.launch {
             runCatching { repo.detail(aid) }
                 .onSuccess { detail ->
-                    _state.update { it.copy(detail = detail, loading = false) }
+                    _state.update {
+                        it.copy(
+                            detail = detail,
+                            loading = false,
+                            offlineFallback = false,
+                            chaptersLocalOnly = false,
+                        )
+                    }
                     // 记一笔浏览：写元数据 + 刷 viewedAt。书架靠这张表取标题和封面。
                     runCatching { library.recordViewed(detail) }
                     // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
@@ -174,7 +188,34 @@ class DetailViewModel(
                     if (detail.is_series) loadChapters() else loadPreview(aid)
                 }
                 .onFailure { e ->
-                    _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
+                    val album = runCatching { library.albumOf(aid) }.getOrNull()
+                    val single = runCatching { downloads.get(aid) }.getOrNull()
+                    val seriesRows = runCatching { downloads.seriesOnce(aid) }.getOrDefault(emptyList())
+                    val fallback = buildOfflineDetail(aid, album, single, seriesRows)
+                    if (fallback != null) {
+                        _state.update {
+                            it.copy(
+                                detail = fallback.detail,
+                                loading = false,
+                                error = null,
+                                offlineFallback = true,
+                                chapters = fallback.chapters,
+                                chaptersLocalOnly = fallback.chapters != null,
+                                chaptersFailed = false,
+                            )
+                        }
+                        val chapters = fallback.chapters
+                        if (chapters != null) {
+                            val saved = runCatching { library.seriesProgressOf(aid) }.getOrNull()
+                            val first = chapters.firstOrNull { it.id == saved?.chapterAid }
+                                ?: chapters.firstOrNull()
+                            if (first != null) selectChapter(first)
+                        } else {
+                            loadPreview(aid)
+                        }
+                    } else {
+                        _state.update { s -> s.copy(loading = false, error = e.toUiError()) }
+                    }
                 }
         }
     }
@@ -184,12 +225,32 @@ class DetailViewModel(
         viewModelScope.launch {
             runCatching { repo.allChapters(aid) }
                 .onSuccess { list ->
-                    _state.update { it.copy(chapters = list) }
+                    _state.update { it.copy(chapters = list, chaptersLocalOnly = false) }
                     val saved = runCatching { library.seriesProgressOf(aid) }.getOrNull()
                     val first = list.firstOrNull { it.id == saved?.chapterAid } ?: list.firstOrNull()
                     if (first != null) selectChapter(first)
                 }
-                .onFailure { _state.update { it.copy(chaptersFailed = true) } }
+                .onFailure {
+                    val local = offlineChaptersOf(
+                        runCatching { downloads.seriesOnce(aid) }.getOrDefault(emptyList()),
+                    )
+                    if (local.isNotEmpty()) {
+                        _state.update {
+                            it.copy(
+                                chapters = local,
+                                chaptersLocalOnly = true,
+                                chaptersFailed = false,
+                            )
+                        }
+                        if (_state.value.selectedChapter == null) {
+                            val saved = runCatching { library.seriesProgressOf(aid) }.getOrNull()
+                            val first = local.firstOrNull { it.id == saved?.chapterAid } ?: local.first()
+                            selectChapter(first)
+                        }
+                    } else {
+                        _state.update { it.copy(chaptersFailed = true) }
+                    }
+                }
         }
     }
 
@@ -225,9 +286,7 @@ class DetailViewModel(
         previewJob?.cancel()
         previewJob = viewModelScope.launch {
             runCatching {
-                // ⚠️ 用 `localFirstPages` 而不是 `localPagesOrNull() ?: overlayLocal(…)` ——
-                // 后者在本地不完整时会**扫两遍目录**，SAF 下就是两次 ContentProvider 往返。
-                downloads.localFirstPages(target, readerRepo.pages(target))
+                downloads.localFirstPages(target) { readerRepo.pages(target) }
             }
                 .onSuccess { pages ->
                     _state.update {
@@ -426,6 +485,51 @@ internal fun chapterDownloadTitle(seriesTitle: String, chapter: ChapterBrief): S
         .filter { it.isNotBlank() }.joinToString(" "))
         .filter { it.isNotBlank() }
         .joinToString(" · ")
+
+internal data class OfflineDetailFallback(
+    val detail: AlbumDetail,
+    val chapters: List<ChapterBrief>?,
+)
+
+/**
+ * 断网或拉详情失败时，尝试用本机已缓存记录拼出可阅读的离线详情态。
+ * 本机既没有已完成的单本下载也没有已完成的合集章节时返回 `null`。
+ */
+internal fun buildOfflineDetail(
+    aid: Long,
+    album: AlbumEntity?,
+    singleDownload: DownloadEntity?,
+    seriesDownloads: List<DownloadEntity>,
+): OfflineDetailFallback? {
+    val doneChapters = offlineChaptersOf(seriesDownloads)
+    val singleDone = singleDownload?.takeIf { it.status == DownloadStatus.DONE }
+    if (doneChapters.isEmpty() && singleDone == null) return null
+
+    val isSeries = doneChapters.isNotEmpty() || album?.isSeries == true
+    val firstChapter = doneChapters.firstOrNull()
+    val seriesTotal = maxOf(album?.pages ?: 0, doneChapters.size)
+    val detail = AlbumDetail(
+        id = aid,
+        title = album?.title?.takeIf { it.isNotBlank() }
+            ?: singleDone?.title?.takeIf { it.isNotBlank() }
+            ?: firstChapter?.title.orEmpty(),
+        cover = album?.cover?.takeIf { it.isNotBlank() }
+            ?: singleDone?.cover?.takeIf { it.isNotBlank() }
+            ?: firstChapter?.cover.orEmpty(),
+        category = album?.category.orEmpty(),
+        pages = if (isSeries) seriesTotal else singleDone?.pageCount?.takeIf { it > 0 } ?: album?.pages ?: 0,
+        author = album?.author.orEmpty(),
+        is_series = isSeries,
+        series_status = album?.seriesStatus ?: 0,
+        chapters_total = if (isSeries) seriesTotal else 0,
+        has_mtr = album?.hasMtr ?: false,
+        has_mcolor = album?.hasMcolor ?: false,
+    )
+    return OfflineDetailFallback(
+        detail = detail,
+        chapters = if (isSeries) doneChapters else null,
+    )
+}
 
 internal fun relatedAlbums(albums: List<AlbumBrief>, aid: Long): List<AlbumBrief> =
     albums.filterNot { it.id == aid }

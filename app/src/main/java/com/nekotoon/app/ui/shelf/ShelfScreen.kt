@@ -194,8 +194,8 @@ fun ShelfScreen(
     imgDomains: List<String>,
     onOpenDetail: (Long) -> Unit,
     onContinueReading: (Long) -> Unit,
-    /** 合集：续读某一话（章节 aid, 合集 sid） */
-    onReadChapter: (aid: Long, sid: Long) -> Unit,
+    /** 合集：续读某一话（章节 aid, 合集 sid, 是否缓存阅读模式） */
+    onReadChapter: (aid: Long, sid: Long, cachedOnly: Boolean) -> Unit,
     /** 同步键在未配置 WebDAV 时的出口：设置 WebDAV 备份。 */
     onOpenWebdavSettings: () -> Unit,
     /** 「标签」列点一行 = 用这个标签去搜。 */
@@ -337,7 +337,7 @@ fun ShelfScreen(
         val row = allFavorites.firstOrNull { it.album.aid == id } ?: history.firstOrNull { it.album.aid == id }
         val chapter = row?.seriesChapterAid
         when {
-            row?.album?.isSeries == true && chapter != null -> onReadChapter(chapter, id)
+            row?.album?.isSeries == true && chapter != null -> onReadChapter(chapter, id, false)
             row?.album?.isSeries == true -> onOpenDetail(id)
             else -> onContinueReading(id)
         }
@@ -703,7 +703,7 @@ fun ShelfScreen(
                             }
                         },
                         onRead = { row -> onContinueReading(row.download.aid) },
-                        onReadChapter = { aid, sid -> onReadChapter(aid, sid) },
+                        onReadChapter = { aid, sid -> onReadChapter(aid, sid, true) },
                         onToggleSelect = ::toggleSelect,
                         selectedOf = { key -> if (selecting) key in effectiveSelected else null },
                         onRequestDelete = { aids, isChapter ->
