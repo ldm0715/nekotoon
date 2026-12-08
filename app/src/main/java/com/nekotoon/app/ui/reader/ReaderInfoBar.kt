@@ -55,8 +55,15 @@ fun ReaderInfoBar(
     title: String,
     albumId: Long,
     modifier: Modifier = Modifier,
+    /** 合集独立话序前导（如「第 3/12 话」），独立于 [maskedTitle] 避免工作场合模式抹掉话序。 */
+    chapterTag: String? = null,
 ) {
     val battery = rememberBattery()
+    val masked = maskedTitle(title, albumId, LocalWorkMode.current)
+    val heading = listOfNotNull(
+        chapterTag?.takeIf { it.isNotBlank() },
+        masked.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -64,7 +71,7 @@ fun ReaderInfoBar(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Text(
-            text = maskedTitle(title, albumId, LocalWorkMode.current),
+            text = heading,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = readerChromeTint(),

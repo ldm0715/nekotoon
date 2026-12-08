@@ -1124,12 +1124,20 @@ private fun ShelfTab(
             state = gridState,
             progressOf = progressBarOf,
             groupOf = groupOf,
+            subtitleOf = { brief -> rowByAid[brief.id]?.let(::shelfGridSubtitle) },
             showFavoriteBadge = showFavoriteBadge,
             selectedOf = selectedOf,
             menuActions = menuActions,
             clickMorph = false,
         )
     }
+}
+
+/** 书架网格卡片的标题下方副信息：合集有阅读进度时展示读到第几话，其余返回 null 不占位。 */
+internal fun shelfGridSubtitle(row: ShelfRow): String? {
+    if (!row.album.isSeries) return null
+    val idx = row.seriesChapterIdx?.takeIf { it > 0 } ?: return null
+    return if (row.album.pages > 0) "读到第 $idx/${row.album.pages} 话" else "读到第 $idx 话"
 }
 
 /**

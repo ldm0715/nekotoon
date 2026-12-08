@@ -4,11 +4,13 @@ import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.ui.common.SeriesGroup
 import com.nekotoon.app.ui.common.expandKeys
 import com.nekotoon.app.ui.common.groupBySeries
 import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.detail.buildOfflineDetail
+import com.nekotoon.app.ui.shelf.shelfGridSubtitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -175,5 +177,30 @@ class ChapterNavTest {
             emptyList(),
         )
         assertNull(emptyFallback)
+    }
+
+    @Test
+    fun readerChapterBadgeAndCleanTitleAvoidDuplicateChapterPrefix() {
+        assertNull(readerChapterBadge(null))
+        val navWithTotal = SeriesNav(sid = 1L, idx = 3, total = 12, title = "合集名 · 第 3 话 副标题", prevAid = null, nextAid = null)
+        assertEquals("第 3/12 话", readerChapterBadge(navWithTotal))
+        assertEquals("副标题", readerCleanTitle(navWithTotal, "合集名 · 第 3 话 副标题", "合集名"))
+
+        val navNoSub = SeriesNav(sid = 1L, idx = 3, total = 0, title = "第 3 话", prevAid = null, nextAid = null)
+        assertEquals("第 3 话", readerChapterBadge(navNoSub))
+        assertEquals("合集名", readerCleanTitle(navNoSub, "第 3 话", "合集名"))
+
+        assertEquals("普通本子", readerCleanTitle(null, "普通本子", ""))
+    }
+
+    @Test
+    fun shelfGridSubtitleShowsSeriesChapterProgressOnly() {
+        val series = AlbumEntity(aid = 1L, title = "S", cover = "", pages = 12, isSeries = true)
+        assertEquals("读到第 3/12 话", shelfGridSubtitle(ShelfRow(album = series, seriesChapterIdx = 3)))
+        assertEquals("读到第 3 话", shelfGridSubtitle(ShelfRow(album = series.copy(pages = 0), seriesChapterIdx = 3)))
+        assertNull(shelfGridSubtitle(ShelfRow(album = series, seriesChapterIdx = null)))
+
+        val single = AlbumEntity(aid = 2L, title = "A", cover = "", pages = 40, isSeries = false)
+        assertNull(shelfGridSubtitle(ShelfRow(album = single, pageIndex = 10, pageCount = 40)))
     }
 }

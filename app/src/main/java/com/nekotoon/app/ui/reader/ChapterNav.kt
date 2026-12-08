@@ -111,6 +111,34 @@ internal fun chapterEndHint(nav: SeriesNav): String = when {
     else -> "已是最新一话"
 }
 
+/** 阅读器底栏的独立话序标签（不随工作场合模式被脱敏）。 */
+internal fun readerChapterBadge(nav: SeriesNav?): String? {
+    if (nav == null || nav.idx <= 0) return null
+    return if (nav.total > 0) "第 ${nav.idx}/${nav.total} 话" else "第 ${nav.idx} 话"
+}
+
+/**
+ * 阅读器底栏的作品标题：合集模式下剥掉下载表拼接出的「合集名 · 第 N 话」重复前缀，
+ * 避免与 [readerChapterBadge] 拼出重复的话序。
+ */
+internal fun readerCleanTitle(nav: SeriesNav?, albumTitle: String, seriesTitle: String): String {
+    if (nav == null) return albumTitle
+    var cleaned = nav.title.ifBlank { albumTitle }.trim()
+    val seriesPrefix = seriesTitle.trim()
+    if (seriesPrefix.isNotBlank() && cleaned.startsWith("$seriesPrefix · ")) {
+        cleaned = cleaned.removePrefix("$seriesPrefix · ").trim()
+    }
+    if (nav.idx > 0) {
+        val chapterPrefix = "第 ${nav.idx} 话"
+        if (cleaned.startsWith(chapterPrefix)) {
+            cleaned = cleaned.removePrefix(chapterPrefix)
+                .trimStart(' ', '·', '・', '-', '：', ':')
+                .trim()
+        }
+    }
+    return cleaned.ifBlank { seriesPrefix.ifBlank { albumTitle } }
+}
+
 /**
  * 离线目录兜底：从本地下载表筛出已缓存完成的章节并按话序排好，供阅读器目录与详情页离线态使用。
  */

@@ -267,6 +267,7 @@ fun ReaderBottomPanel(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
+    chapterTag: String? = null,
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     val lastSeekAt = remember { mutableLongStateOf(0L) }
@@ -309,6 +310,7 @@ fun ReaderBottomPanel(
             ReaderInfoBar(
                 title = title,
                 albumId = albumId,
+                chapterTag = chapterTag,
                 modifier = Modifier.padding(end = Spacing.sm),
             )
 

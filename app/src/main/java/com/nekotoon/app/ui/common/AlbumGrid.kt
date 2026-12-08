@@ -116,6 +116,8 @@ fun AlbumCard(
     pagesAtTopEnd: Boolean = false,
     /** 紧凑模式（首页三列推荐卡）：收小角标、单行居中标题。 */
     compact: Boolean = false,
+    /** 标题下方的一行弱色副信息（如书架合集读到第几话）；null 或紧凑模式不显示。 */
+    subtitle: String? = null,
 ) {
     val shape = AppShapes.Card
     val ids = LocalLibraryIds.current
@@ -236,6 +238,18 @@ fun AlbumCard(
                     .fillMaxWidth()
                     .padding(top = Spacing.xs + Spacing.hairline),
             )
+            if (!compact && !subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Spacing.hairline),
+                )
+            }
         }
 
         if (menuActions != null && onLongClickAt == null) {
@@ -317,6 +331,8 @@ fun AlbumGrid(
     entryBatch: Int = 0,
     /** 点击时封面要不要飞。**书架那几列要传 `false`** —— 见 `AlbumCard` 的同名参数。 */
     clickMorph: Boolean = true,
+    /** 标题下方的一行弱色副信息（书架网格合集显示读到第几话用）。 */
+    subtitleOf: (AlbumBrief) -> String? = { null },
 ) {
     val gridState = state
 
@@ -374,6 +390,7 @@ fun AlbumGrid(
                 onClick = { onAlbumClick(album) },
                 progress = progressOf(album),
                 groupLabel = groupOf(album),
+                subtitle = subtitleOf(album),
                 showFavoriteBadge = showFavoriteBadge,
                 selected = selectedOf(album),
                 menuActions = menuActions,

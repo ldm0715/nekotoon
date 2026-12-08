@@ -92,7 +92,6 @@ import com.nekotoon.app.ui.common.ReaderImmersive
 import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.UiError
-import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.series.ChapterSheet
 import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.ui.theme.LocalWindowWidth
@@ -861,8 +860,7 @@ private fun ReaderContent(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ReaderBottomPanel(
-                title = nav?.let { "${chapterLabel(it.idx)} · ${state.album?.title.orEmpty()}" }
-                    ?: state.album?.title.orEmpty(),
+                title = readerCleanTitle(nav, state.album?.title.orEmpty(), state.seriesTitle),
                 albumId = state.album?.aid ?: 0L,
                 pageIndex = pageIndex,
                 total = pages.size,
@@ -870,6 +868,7 @@ private fun ReaderContent(
                 onSeek = onSeek,
                 onOpenSettings = { showSettings = true },
                 backdrop = readerBackdrop.takeIf { glassOn },
+                chapterTag = readerChapterBadge(nav),
             )
         }
     }

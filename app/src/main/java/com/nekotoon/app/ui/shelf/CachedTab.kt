@@ -242,6 +242,7 @@ fun CachedTab(
                 CachedCard(
                     row = entry.card,
                     caption = entry.card.seriesCaption(),
+                    subtitle = entry.chapterText?.let { "读到$it" },
                     progress = entry.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(entry.card.download.aid),
@@ -395,6 +396,7 @@ private fun CachedRow(
 private fun CachedCard(
     row: DoneRow,
     caption: String?,
+    subtitle: String?,
     progress: Float?,
     imgDomains: List<String>,
     selected: Boolean?,
@@ -432,6 +434,7 @@ private fun CachedCard(
             category = row.category?.takeIf { it.isNotBlank() },
             showDownloadBadge = false,
             topStart = caption ?: pagesLabel(item.pageCount, false),
+            subtitle = subtitle,
         )
 
         AnchoredMenuBox(menuAnchor) {
