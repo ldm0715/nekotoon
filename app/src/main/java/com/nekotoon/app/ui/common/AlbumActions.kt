@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.dto.AlbumBrief
@@ -80,7 +81,9 @@ fun FavoriteToggle(
     onToggle: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     container: Boolean = false,
-    /** 未收藏时的图标色。阅读器那两条控制栏在简洁档浅色下要纯黑，见 `readerChromeTint`。 */
+    containerSize: Dp = Sizes.ChipHeight,
+    containerIconSize: Dp = Sizes.IconRow,
+    /** 未收藏时的图标色。 */
     idleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val active = MaterialTheme.colorScheme.primary
@@ -96,6 +99,8 @@ fun FavoriteToggle(
             icon = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             contentDescription = if (favorite) "取消收藏" else "收藏",
             onClick = toggle,
+            size = containerSize,
+            iconSize = containerIconSize,
             iconTint = if (favorite) active else idle,
             onLongClick = onLongClick,
         )
@@ -360,6 +365,8 @@ fun DownloadToggle(
     onAdd: () -> Unit,
     onRemove: () -> Unit,
     container: Boolean = false,
+    containerSize: Dp = Sizes.ChipHeight,
+    containerIconSize: Dp = Sizes.IconRow,
     /** 未加入下载时的图标色。理由同 [FavoriteToggle] 的 `idleTint`。 */
     idleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
@@ -385,6 +392,8 @@ fun DownloadToggle(
             icon = if (download == null) Icons.Outlined.Download else Icons.Filled.DownloadDone,
             contentDescription = if (download == null) "加入下载队列" else "从下载队列移除",
             onClick = onPress,
+            size = containerSize,
+            iconSize = containerIconSize,
             iconTint = if (download == null) idle else active,
         )
     } else {

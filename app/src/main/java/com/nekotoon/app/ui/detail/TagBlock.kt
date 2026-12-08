@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,10 +23,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.PillButton
+import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.tagMorphKey
@@ -184,16 +182,14 @@ fun TagBlock(
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 SectionTitle(
-                    icon = Icons.Outlined.Sell,
                     text = "标签",
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (selecting) {
-                            // 选择态：收起「收藏标签」与「展开」，只留这两个小动作
                             PillButton(
                                 text = "取消",
                                 onClick = onCancelSelecting,
@@ -205,19 +201,15 @@ fun TagBlock(
                                 height = Sizes.ChipSmall,
                             )
                         } else {
-                            // 小图标键，不跟标签抢视觉重心；展开仍是文字胶囊（它带方向箭头）
-                            IconButtonSurface(
-                                icon = Icons.Outlined.BookmarkAdd,
-                                contentDescription = "收藏标签",
+                            SectionActionLink(
+                                text = "管理",
                                 onClick = onManageTags,
                             )
-                            // 没被裁就不出现 —— 一个点了没反应的「展开」比没有更糟
                             if (collapsible && hasOverflow) {
-                                PillButton(
+                                SectionActionLink(
                                     text = if (expanded) "收起" else "展开",
                                     icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                     onClick = { expanded = !expanded },
-                                    height = Sizes.ChipSmall,
                                 )
                             }
                         }

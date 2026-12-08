@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,8 +63,7 @@ import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
-import com.nekotoon.app.ui.common.PillButton
-import com.nekotoon.app.ui.common.SeriesIcon
+import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.isolateHorizontalScroll
 import com.nekotoon.app.ui.common.pagesLabel
@@ -93,6 +94,7 @@ import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowChevron
+import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
@@ -203,38 +205,23 @@ fun DetailScreen(
         AppTopBar(
             onBack = onBack,
             actions = {
-                IconButtonSurface(
-                    icon = Icons.Outlined.Home,
-                    contentDescription = "回到首页",
-                    onClick = onBackToHome,
-                )
-                state.detail?.let { detail ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     IconButtonSurface(
-                        icon = Icons.Outlined.Share,
-                        contentDescription = "分享",
-                        onClick = { shareOpen = true },
+                        icon = Icons.Outlined.Home,
+                        contentDescription = "回到首页",
+                        onClick = onBackToHome,
+                        size = Sizes.IconButtonSlot,
+                        iconSize = Sizes.IconBar,
                     )
-                    if (detail.is_series) {
+                    if (state.detail != null) {
                         IconButtonSurface(
-                            icon = Icons.Outlined.Download,
-                            contentDescription = "下载章节",
-                            onClick = { chapterSheet = ChapterSheetMode.DOWNLOAD },
-                        )
-                    } else {
-                        DownloadToggle(
-                            download = state.download,
-                            pageCount = detail.pages,
-                            onAdd = viewModel::addToQueue,
-                            onRemove = viewModel::removeFromQueue,
-                            container = true,
+                            icon = Icons.Outlined.Share,
+                            contentDescription = "分享",
+                            onClick = { shareOpen = true },
+                            size = Sizes.IconButtonSlot,
+                            iconSize = Sizes.IconBar,
                         )
                     }
-                    FavoriteToggle(
-                        favorite = state.favorite,
-                        onToggle = viewModel::toggleFavorite,
-                        onLongClick = { groupPickerOpen = true },
-                        container = true,
-                    )
                 }
             },
         )
@@ -256,6 +243,13 @@ fun DetailScreen(
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
+                favorite = state.favorite,
+                download = state.download,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onOpenGroupPicker = { groupPickerOpen = true },
+                onAddDownload = viewModel::addToQueue,
+                onRemoveDownload = viewModel::removeFromQueue,
+                onOpenDownloadChapters = { chapterSheet = ChapterSheetMode.DOWNLOAD },
                 series = if (state.isSeries) {
                     SeriesBlockData(
                         chapters = state.chapters,
@@ -447,7 +441,6 @@ fun DetailScreen(
  */
 @Composable
 private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
-    // 只有「飞行内容是封面」时才画得出来；标签那条腿跟这一页无关
     val cover = flight.content as? MorphContent.Cover ?: return
     val key = flight.key ?: return
 
@@ -457,39 +450,25 @@ private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
             bottom = Spacing.sm,
         ),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.Card,
-                color = MaterialTheme.colorScheme.cardContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(Spacing.lg),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    AlbumCover(
-                        coverUrl = cover.url,
-                        albumId = cover.albumId,
-                        modifier = Modifier
-                            .width(Sizes.CoverDetail)
-                            .aspectRatio(Sizes.CoverAspect)
-                            .clip(AppShapes.Cover)
-                            // 形变用：结构没变化，它得和 `DetailContent` 里那处一样报落点。
-                            // ⚠️ **带上 key** —— 页面会叠好几层，报落点必须按 key
-                            // 找自己那条腿，不能写栈顶（见 `MorphFlight.arrive`）。
-                            .onGloballyPositioned { coords ->
-                                flight.arrive(key, coords.boundsInWindow())
-                            },
-                    )
-                    // 右栏留空即可 —— 它的高度其实不参与卡片高度（封面更高），
-                    // 放个转圈反而会在数据回来时闪一下
-                    Box(Modifier.weight(1f))
-                }
-            }
+            AlbumCover(
+                coverUrl = cover.url,
+                albumId = cover.albumId,
+                modifier = Modifier
+                    .width(Sizes.CardRow)
+                    .aspectRatio(Sizes.CoverAspect)
+                    .clip(AppShapes.Card)
+                    .onGloballyPositioned { coords ->
+                        flight.arrive(key, coords.boundsInWindow())
+                    },
+            )
+            Box(Modifier.weight(1f))
         }
     }
 }
@@ -499,6 +478,13 @@ private fun DetailContent(
     detail: AlbumDetail,
     imgDomains: List<String>,
     resumePage: Int?,
+    favorite: Boolean,
+    download: DownloadEntity?,
+    onToggleFavorite: () -> Unit,
+    onOpenGroupPicker: () -> Unit,
+    onAddDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
+    onOpenDownloadChapters: () -> Unit,
     /** 合集才有；普通作品为 `null` */
     series: SeriesBlockData?,
     previewPages: List<ReaderPage>,
@@ -567,7 +553,7 @@ private fun DetailContent(
         //
         // 初值取**封面那一格的高度** —— 卡片至少这么高，首帧不会比实际矮太多。
         val density = LocalDensity.current
-        var leftHeight by remember { mutableStateOf(Sizes.CoverDetail / Sizes.CoverAspect) }
+        var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
 
         Row(
             modifier = Modifier.padding(horizontal = Spacing.lg),
@@ -577,34 +563,21 @@ private fun DetailContent(
                 modifier = Modifier
                     .weight(1f)
                     .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
             ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.Card,
-                color = MaterialTheme.colorScheme.cardContainer,
-            ) {
-                Column(
-                    modifier = Modifier.padding(Spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
+                // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     Row(
-                        // ⚠️ **垂直居中，不是默认的 Top。** 封面固定 168dp 高，右栏内容
-                        // （标题最多 78dp + 元信息 70dp）通常矮得多 —— 顶端对齐的话，
-                        // 右栏下面会空出一大截，看上去「东西全挤在上面」。
-                        // 居中之后两边各自留白，封面也不再孤零零地往下伸一截。
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                     ) {
                         AlbumCover(
                             coverUrl = coverUrl(detail.cover, imgDomains),
                             albumId = detail.id,
                             modifier = Modifier
-                                .width(Sizes.CoverDetail)
+                                .width(Sizes.CardRow)
                                 .aspectRatio(Sizes.CoverAspect)
-                                .clip(AppShapes.Cover)
-                                // 形变用：报上落点。只在本次飞行还没记到时写一次（`arrive` 里有守卫），
-                                // 否则页面一滚动落点就跟着变，飞行中的封面会追着手指跑。
+                                .clip(AppShapes.Card)
                                 .onGloballyPositioned { coords ->
                                     flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
                                 },
@@ -614,34 +587,43 @@ private fun DetailContent(
                             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             Text(
-                                // 标题是这一页唯一的第一优先级元素
                                 text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
                                 style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.titleLongPress(onTitleLongPress),
                             )
 
-                            // 元信息逐项带标签。之前是「分类 · 页数 · 日期」点号拼一行，
-                            // 唯独作者写了「作者：」——同一块信息两种规矩，扫读时找不准。
-                            //
-                            // 紧跟在标题下面（而不是甩到封面行下方占满整宽）：四个标签等宽（都是
-                            // 两个字），值天然对齐成一列 —— 这是这一块唯一的「扫读锚点」。
-                            // 元信息本身不加图标（`ui-design.md` §三「无图标」）；唯一的例外是
-                            // 上传者行尾那枚尖括号 —— 它标的是「点了会去别处」，不是字段图标。
-                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                detailMeta(detail, onUploaderClick).forEach { item ->
-                                    MetaRow(
-                                        label = item.label,
-                                        value = item.value,
-                                        onClick = item.onClick,
-                                    )
-                                }
+                            if (detail.author.isNotBlank()) {
+                                UploaderLinkRow(
+                                    name = detail.author,
+                                    onClick = if (detail.uid > 0L) {
+                                        { onUploaderClick(detail.uid, detail.author) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+
+                            val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
+                            if (primaryBadges.isNotEmpty()) {
+                                DetailMetaBadges(primaryBadges)
+                            }
+
+                            val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
+                            if (secondaryMeta.isNotEmpty()) {
+                                Text(
+                                    text = secondaryMeta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
 
-                    // AI 标签通栏放在封面行下方，避免在窄右栏里折成两行把封面显得偏小。
                     if (detail.has_mtr || detail.has_mcolor) {
                         AiInlineBadges(
                             hasMtr = detail.has_mtr,
@@ -651,43 +633,75 @@ private fun DetailContent(
                         )
                     }
                 }
-            }
 
-            // 撑满**左列**（上面的卡片同宽）。宽屏下它因为左列变窄而自然比原来小，
-            // 窄屏下左列就是整行 —— 与原来的通栏一致。
-            // 合集读的是「继续那一话」，章节没拉到之前按钮禁用
-            val selectedChapter = series?.selected
-            PrimaryButton(
-                onClick = {
-                    if (series == null) {
-                        onRead(detail.id, null, null)
-                    } else {
-                        selectedChapter?.let { onRead(it.id, null, detail.id) }
-                    }
-                },
-                enabled = series == null || selectedChapter != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    // 和书架那两处「页数」meta 同一个书形图标，全 App 只有这一个「读书」语义
-                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = null,
-                    // 走全 App 四档图标尺寸里的「行首」一档，不单开一个按钮专用值
-                    modifier = Modifier.size(Sizes.IconRow),
-                )
-                Text(
-                    text = when {
-                        series != null -> seriesReadLabel(
-                            chapter = series.selected,
-                            firstChapterId = series.chapters?.firstOrNull()?.id,
-                            page = series.selectedPage,
+                // 操作行：主按钮开始阅读 + 右侧等高圆形收藏与下载按钮
+                val selectedChapter = series?.selected
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PrimaryButton(
+                        onClick = {
+                            if (series == null) {
+                                onRead(detail.id, null, null)
+                            } else {
+                                selectedChapter?.let { onRead(it.id, null, detail.id) }
+                            }
+                        },
+                        enabled = series == null || selectedChapter != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(Sizes.IconRow),
                         )
-                        resumePage != null -> "继续阅读（第 ${resumePage + 1} / ${detail.pages} 页）"
-                        else -> "开始阅读（${detail.pages} 页）"
-                    },
-                    modifier = Modifier.padding(start = Spacing.sm),
-                )
-            }
+                        Text(
+                            text = when {
+                                series != null -> seriesReadLabel(
+                                    chapter = series.selected,
+                                    firstChapterId = series.chapters?.firstOrNull()?.id,
+                                    page = series.selectedPage,
+                                )
+                                resumePage != null -> "继续阅读 · ${resumePage + 1}/${detail.pages}"
+                                else -> "开始阅读 · ${detail.pages}P"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = Spacing.sm),
+                        )
+                    }
+
+                    FavoriteToggle(
+                        favorite = favorite,
+                        onToggle = onToggleFavorite,
+                        onLongClick = onOpenGroupPicker,
+                        container = true,
+                        containerSize = Sizes.ToolbarHeight,
+                        containerIconSize = Sizes.IconBar,
+                    )
+
+                    if (detail.is_series) {
+                        IconButtonSurface(
+                            icon = Icons.Outlined.Download,
+                            contentDescription = "下载章节",
+                            onClick = onOpenDownloadChapters,
+                            size = Sizes.ToolbarHeight,
+                            iconSize = Sizes.IconBar,
+                        )
+                    } else {
+                        DownloadToggle(
+                            download = download,
+                            pageCount = detail.pages,
+                            onAdd = onAddDownload,
+                            onRemove = onRemoveDownload,
+                            container = true,
+                            containerSize = Sizes.ToolbarHeight,
+                            containerIconSize = Sizes.IconBar,
+                        )
+                    }
+                }
             }
 
             // 宽屏：标签挪到这一行的右边，高度**封顶在左列上**（=「开始阅读」的下缘），
@@ -874,68 +888,88 @@ private fun InlineRetryRow(
     }
 }
 
-/**
- * 首屏要展示的元信息，按「标签 to 值」给。
- *
- * 缺项直接不出现 —— `category` 可能空串（回落成「未分类」）、`pages` 可能 0、
- * `author` 可能空串、`time` 也可能空串。硬凑成固定四行会显示一堆「——」。
- *
- * 顺带说明 `time`：接口文档没写明它是上传时间还是更新时间（样本值是当天日期），
- * 这里按站内的通用语义标成「上传」。若哪天确认是别的含义，改这一个字符串即可。
- */
-private fun detailMeta(
-    detail: AlbumDetail,
-    onUploaderClick: (uid: Long, name: String) -> Unit,
-): List<MetaItem> = buildList {
-    add(MetaItem("类型", detail.category.ifBlank { "未分类" }))
-    // 与 `maskedTitle` 里 `albumId <= 0` 的守卫同一套：id 拿不到就不显示，
-    // 不摆一行「编号 0」。复制入口在顶栏的分享面板里，这一行只负责显示。
-    if (detail.id > 0L) add(MetaItem("编号", detail.id.toString()))
+/** 首屏核心元信息（类别、页数/话数、合集连载状态），以轻胶囊突出展示。 */
+private fun detailPrimaryBadges(detail: AlbumDetail): List<String> = buildList {
+    add(detail.category.ifBlank { "未分类" })
     if (detail.is_series) {
-        pagesLabel(detail.chapterCount, true)?.let { add(MetaItem("章节", it)) }
-        seriesStatusLabel(detail.series_status)?.let { add(MetaItem("状态", it)) }
+        pagesLabel(detail.chapterCount, true)?.let { add(it) }
+        seriesStatusLabel(detail.series_status)?.let { add(it) }
     } else if (detail.pages > 0) {
-        add(MetaItem("页数", "${detail.pages}P"))
+        add("${detail.pages}P")
     }
-    // `author` / `uid` 是**投稿者**（常是汉化组 / 搬运号），不是原作者。
-    // `uid = 0` 表示服务端没给，点进去只会是一页空白 —— 那种情况不挂跳转。
-    if (detail.author.isNotBlank()) {
-        add(
-            MetaItem(
-                label = "上传者",
-                value = detail.author,
-                onClick = if (detail.uid > 0L) {
-                    { onUploaderClick(detail.uid, detail.author) }
-                } else {
-                    null
-                },
-            ),
-        )
-    }
-    if (detail.time.isNotBlank()) add(MetaItem("上传", detail.time))
 }
 
-/** 元信息的一行。只有「点了会去别处」的行才带 [onClick]。 */
-private data class MetaItem(
-    val label: String,
-    val value: String,
-    val onClick: (() -> Unit)? = null,
-)
+/** 首屏次要元信息（上传日期 · 编号），单行弱色展示。 */
+private fun detailSecondaryMeta(detail: AlbumDetail): String = buildList {
+    if (detail.time.isNotBlank()) add(detail.time)
+    if (detail.id > 0L) add("#${detail.id}")
+}.joinToString(" · ")
 
-/**
- * 标题的长按手势。`null` 时不挂任何节点（条件性地加修饰符，不是条件性地生效）。
- *
- * 走 `combinedClickable` 是为了吃 `LocalIndication`：Material 档是水波纹、简洁档是
- * `PressIndication` 的缩放，两档各自的按压反馈都不用在这里分支。长按自带震动。
- * 单击不做事，标题本来就不是入口。
- */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailMetaBadges(badges: List<String>) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        badges.forEach { text ->
+            Surface(
+                shape = AppShapes.Chip,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        horizontal = Spacing.sm,
+                        vertical = Spacing.xs,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploaderLinkRow(name: String, onClick: (() -> Unit)?) {
+    Row(
+        modifier = if (onClick == null) {
+            Modifier
+        } else {
+            Modifier
+                .clip(AppShapes.Button)
+                .clickable(onClick = onClick)
+                .padding(vertical = Spacing.hairline)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (onClick != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (onClick != null) {
+            RowChevron(modifier = Modifier.size(Sizes.IconInline))
+        }
+    }
+}
+
 @Composable
 private fun Modifier.titleLongPress(onLongPress: (() -> Unit)?): Modifier =
     if (onLongPress == null) {
         this
     } else {
         this
-            // 先裁再挂手势，水波纹才不会露出圆角外
             .clip(AppShapes.Chip)
             .combinedClickable(
                 onClick = {},
@@ -944,51 +978,6 @@ private fun Modifier.titleLongPress(onLongPress: (() -> Unit)?): Modifier =
             )
     }
 
-/**
- * 一行元信息：标签弱、值正常。
- *
- * 标签不设固定宽度 —— 五个标签都是两个汉字，字宽天然一致，
- * 写死 dp 宽度反而会在系统大字体下被撑破。
- *
- * 可点的行（上传者）整行挂手势，行尾补一枚 `ChevronRight` ——
- * 尖括号只画在「点了会去别处」的地方，这是全 App 的约定。
- */
-@Composable
-private fun MetaRow(label: String, value: String, onClick: (() -> Unit)? = null) {
-    Row(
-        modifier = if (onClick == null) {
-            Modifier
-        } else {
-            // 先裁再挂手势，水波纹才不会露出圆角外
-            Modifier
-                .clip(AppShapes.Chip)
-                .clickable(onClick = onClick)
-        },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = Spacing.sm),
-        )
-        if (onClick != null) {
-            RowChevron(modifier = Modifier.size(Sizes.IconInline))
-        }
-    }
-}
-
-/**
- * 一张小章节卡：3:4 封面 + 下面一行「第 N 话」。选中时封面描一圈强调色、文字转主色。
- * 封面走 `AlbumCover`（工作场合模式的门禁在里面）。
- */
 @Composable
 private fun ChapterCard(
     chapter: ChapterBrief,
@@ -1000,7 +989,7 @@ private fun ChapterCard(
     Column(
         modifier = Modifier
             .width(Sizes.ChapterCardWidth)
-            .clip(AppShapes.Chip)
+            .clip(AppShapes.Card)
             .clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
@@ -1014,7 +1003,7 @@ private fun ChapterCard(
                 .clip(AppShapes.Cover)
                 .then(
                     if (selected) {
-                        Modifier.border(Sizes.Stroke * 2, accent, AppShapes.Cover)
+                        Modifier.border(Sizes.Stroke * 1.5f, accent, AppShapes.Cover)
                     } else {
                         Modifier
                     },
@@ -1033,46 +1022,34 @@ private fun ChapterCard(
     }
 }
 
-/** 详情页合集那一块要的数据与回调。 */
 private data class SeriesBlockData(
     val chapters: List<ChapterBrief>?,
     val failed: Boolean,
     val selected: ChapterBrief?,
-    /** 选中那一话读到的页（0 基）；没读过为 `null` */
     val selectedPage: Int?,
     val onSelect: (ChapterBrief) -> Unit,
     val onRetry: () -> Unit,
     val onOpenAll: () -> Unit,
 )
 
-/**
- * 合集的章节区块：标题行 +「全部 N 话」，下面一排横滑的小章节卡（封面 +「第 N 话」）。
- *
- * 封面取接口给的章节封面；没给时选中那一话用预览的第一张，其余退回合集封面 ——
- * 为每一话单独拉一次页列表只为一张缩略图，代价太大。
- */
 @Composable
 private fun SeriesBlock(
     series: SeriesBlockData,
     imgDomains: List<String>,
-    /** 合集自己的封面，章节没封面时兜底 */
     seriesCover: String,
-    /** 选中那一话的第一张页图，章节没封面时优先用它 */
     firstPage: ReaderPage?,
     modifier: Modifier = Modifier,
 ) {
     val chapters = series.chapters
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SectionTitle(
-            icon = SeriesIcon,
             text = "章节",
             action = if (!chapters.isNullOrEmpty()) {
                 {
-                    PillButton(
+                    SectionActionLink(
                         text = "全部 ${chapters.size} 话",
-                        onClick = series.onOpenAll,
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        height = Sizes.ChipSmall,
+                        onClick = series.onOpenAll,
                     )
                 }
             } else {

@@ -36,8 +36,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.LocalWorkMode
-import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.ReaderPageImage
+import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.imagesSuppressed
 import com.nekotoon.app.ui.theme.AppShapes
@@ -119,16 +119,13 @@ fun PreviewGrid(
         // 早先整行可点是因为右侧只有一个 24dp 的箭头（单戳它太小），现在胶囊自己
         // 有文字标签、32dp 高、带 48dp 触达槽，不再需要整行兜底。
         SectionTitle(
-            icon = Icons.Outlined.GridView,
             text = "内容预览",
             modifier = Modifier.fillMaxWidth(),
             action = {
-                // 页数不在这里再报一遍 —— 上面那行「阅读」已经给了。
-                PillButton(
+                SectionActionLink(
                     text = if (expanded) "收起" else "展开",
                     icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     onClick = { expanded = !expanded },
-                    height = Sizes.ChipSmall,
                 )
             },
         )
