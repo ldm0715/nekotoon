@@ -141,36 +141,55 @@ class LineManager(
     /** 冷启动用：先把持久化的状态恢复出来，**不发任何请求**。 */
     suspend fun bootstrapIfNeeded() {
         if (_state.value.lines.isNotEmpty()) return
-        val persisted = runCatching { settings.knownLines.first() }.getOrNull().orEmpty()
-        val domains = runCatching { settings.imgDomains.first() }.getOrNull().orEmpty()
+        val rawPersisted = runCatching { settings.knownLines.first() }.getOrNull().orEmpty()
+        val persisted = rawPersisted.filter { isActiveApiLine(it.baseUrl) }
+        val rawDomains = runCatching { settings.imgDomains.first() }.getOrNull().orEmpty()
+        val domains = normalizeImgDomains(rawDomains)
         val pinned = runCatching { settings.selectedLine.first() }.getOrNull()
         val pinnedImg = runCatching { settings.pinnedImgDomain.first() }.getOrNull()
-        val pinnedLine = persisted.firstOrNull { it.baseUrl == pinned }
+            ?.let(::normalizeImgDomain)
+            ?.takeIf { it.isNotBlank() }
 
-        // 首次安装时没有任何持久化状态，也要**立刻定下一条**来用。
-        // 以前这里是「不定，等探测决定」，于是每次冷启动都得先探一轮才有线路可用 ——
-        // 现在默认就是种子第一条，零请求即可开始工作。
+        val activePinned = pinned?.takeIf { isActiveApiLine(it) }?.let(::normalizeApiBase)
+        val pinnedLine = persisted.firstOrNull { normalizeApiBase(it.baseUrl) == activePinned }
+
+        // 首次安装或旧版持久化线路全部废弃时，立刻定下有效默认线路（零请求）。
         val defaultBase = persisted.firstOrNull { it.rttMs != null }?.baseUrl
             ?: persisted.firstOrNull()?.baseUrl
             ?: SEED_LINES.first()
         val selected = pinnedLine?.baseUrl ?: defaultBase
 
+        // 旧默认图片池（含已下架的 wnimg5.cfd 且无 wnimg6.cfd）自动迁移到 1.2.5 OTA 列表。
+        val resolvedDomains = if (domains.isEmpty() || ("wnimg5.cfd" in domains && "wnimg6.cfd" !in domains)) {
+            DEFAULT_IMG_DOMAINS
+        } else {
+            domains
+        }
+        val resolvedPinnedImg = pinnedImg?.takeIf { it in resolvedDomains } ?: resolvedDomains.first()
+
         _state.value = LinesUiState(
-            // ⚠️ 兜底不可省，与下面的 `imgDomains.ifEmpty` 对称。从没点过 ↻ 时
-            // `knownLines` 是空的，直接映射会让这一组**一条行都不显示** ——
-            // 而 `currentBase` 早已回落到种子第一条，等于「正在用一条列表里看不见的线路」。
-            lines = persisted.map { Line(it.baseUrl, it.rttMs) }
+            lines = persisted.map { Line(normalizeApiBase(it.baseUrl), it.rttMs) }
+                .distinctBy { it.baseUrl }
                 .ifEmpty { SEED_LINES.map { Line(it) } },
             currentBase = selected,
             pinnedBase = selected,
-            imgDomains = domains.ifEmpty { DEFAULT_IMG_DOMAINS },
-            pinnedImgDomain = pinnedImg ?: DEFAULT_IMG_DOMAINS.first(),
+            imgDomains = resolvedDomains,
+            pinnedImgDomain = resolvedPinnedImg,
         )
 
-        // 把默认值落盘，之后就一直是「用户固定的那条」。
-        // 只在确实没有时才写，避免每次启动都写一遍 DataStore。
-        if (pinnedLine == null) runCatching { settings.setSelectedLine(selected) }
-        if (pinnedImg == null) runCatching { settings.setPinnedImgDomain(DEFAULT_IMG_DOMAINS.first()) }
+        // 仅在缺失或剔除了废弃线路时回写 DataStore，避免每次启动空写。
+        if (persisted.size != rawPersisted.size && persisted.isNotEmpty()) {
+            runCatching { settings.setKnownLines(persisted) }
+        }
+        if (pinnedLine == null || pinned != selected) {
+            runCatching { settings.setSelectedLine(selected) }
+        }
+        if (resolvedDomains != rawDomains && rawDomains.isNotEmpty()) {
+            runCatching { settings.setImgDomains(resolvedDomains) }
+        }
+        if (pinnedImg == null || pinnedImg != resolvedPinnedImg) {
+            runCatching { settings.setPinnedImgDomain(resolvedPinnedImg) }
+        }
     }
 
     /**
@@ -210,15 +229,13 @@ class LineManager(
             //
             // 现在先把当前显示顺序摆在前面，再补上还没进列表的（首次启动时列表是空的，
             // 就完全按种子顺序来）。
-            val known = (
+            val known = filterActiveApiLines(
                 _state.value.lines.map { it.baseUrl } +
                     SEED_LINES +
-                    settings.knownLines.first().map { it.baseUrl }
-                ).distinct()
+                    settings.knownLines.first().map { it.baseUrl },
+            )
 
-            // ① 串行探测已知线路。**每回来一条就写回一条，且不排序** ——
-            //    用户看到的是数字一个接一个落下来，而不是最后同一帧全蹦出来
-            //    （那正是「一下子全部延迟数据出来了」）。
+            // ① 串行探测已知线路。每回来一条就写回一条，且不排序。
             val first = probeSerially(
                 bases = known,
                 onStart = { base -> _state.update { it.copy(probingBase = base) } },
@@ -227,27 +244,27 @@ class LineManager(
                 },
             )
             val best = first.filter { it.line.isReachable }.minByOrNull { it.line.rttMs!! }
-            if (best == null) {
-                // ⚠️ 「全被限速」和「线路全不可达」是两回事，不能报同一句话。
-                // 限速时线路本身是好的，让用户以为线路坏了会把人引到完全错误的方向
-                // （去换线路、去改设置，而真正该做的是换个网络或等一会儿）。
+
+            // ② 从最快线路拉 app_config；若全部不可达且非限速，则尝试控制面域名兜底。
+            val payload: AppConfigPayload? = if (best != null) {
+                best.payload ?: fetchConfig(best.line.baseUrl)
+            } else {
                 val allThrottled = first.isNotEmpty() && first.all { it.throttled }
-                _state.update { it.copy(
-                    lines = first.map { it.line },
-                    probing = false,
-                    lastError = if (allThrottled) THROTTLED_MESSAGE
-                    else "所有 ${first.size} 条线路均不可达",
-                ) }
-                return
+                if (allThrottled) {
+                    _state.update {
+                        it.copy(
+                            lines = first.map { r -> r.line },
+                            probing = false,
+                            lastError = THROTTLED_MESSAGE,
+                        )
+                    }
+                    return
+                }
+                rescueConfigFromControlOrigins()
             }
 
-            // ② 从最快的那条拉 app_config
-            val payload = best.payload ?: fetchConfig(best.line.baseUrl)
-
-            // ③ 服务端下发的线路里，只探测没见过的那几条。
-            //    回调用的是同一个 `withProbed` —— 这几条是新面孔，不在 `lines` 里，
-            //    它会走「追加」那个分支。
-            val fresh = payload?.domains?.api.orEmpty().filter { it !in known }
+            // ③ 服务端下发的线路里，只探测没见过且未废弃的新线路。
+            val fresh = filterActiveApiLines(payload?.domains?.api.orEmpty()).filter { it !in known }
             val second = if (fresh.isEmpty()) emptyList() else probeSerially(
                 bases = fresh,
                 onStart = { base -> _state.update { it.copy(probingBase = base) } },
@@ -261,22 +278,38 @@ class LineManager(
                 .sortedWith(compareBy({ !it.line.isReachable }, { it.line.rttMs ?: Long.MAX_VALUE }))
                 .map { it.line }
 
-            val fastest = merged.firstOrNull { it.isReachable }?.baseUrl ?: best.line.baseUrl
+            val fastest = merged.firstOrNull { it.isReachable }?.baseUrl
+            if (fastest == null) {
+                _state.update {
+                    it.copy(
+                        lines = merged,
+                        probing = false,
+                        lastError = "所有 ${merged.size} 条线路均不可达",
+                    )
+                }
+                return
+            }
 
-            // ★ 整轮里**唯一**一次重排就在这一句。上面每测完一条都是原地替换，
-            //   所以用户只会在最后看到一次「按快慢排好了」，而不是每测一条抖一下。
-            _state.update { it.copy(
-                lines = merged,
-                currentBase = fastest,
-                pinnedBase = fastest,
-                imgDomains = payload?.domains?.img.orEmpty().ifEmpty { DEFAULT_IMG_DOMAINS },
-                lastError = null,
-            ) }
+            val nextImgDomains = normalizeImgDomains(payload?.domains?.img.orEmpty())
+                .ifEmpty { DEFAULT_IMG_DOMAINS }
+
+            // 整轮里唯一一次重排。
+            _state.update {
+                it.copy(
+                    lines = merged,
+                    currentBase = fastest,
+                    pinnedBase = fastest,
+                    imgDomains = nextImgDomains,
+                    pinnedImgDomain = it.pinnedImgDomain?.takeIf { d -> d in nextImgDomains }
+                        ?: nextImgDomains.first(),
+                    lastError = null,
+                )
+            }
 
             settings.setKnownLines(merged.map { SettingsStore.LineRecord(it.baseUrl, it.rttMs) })
             settings.setImgDomains(_state.value.imgDomains)
-            // 测速结果直接生效：把最快的那条记成用户的选择
             settings.setSelectedLine(fastest)
+            _state.value.pinnedImgDomain?.let { settings.setPinnedImgDomain(it) }
         } catch (e: CancellationException) {
             // ⚠️ **必须原样抛出。** `CancellationException` 也是 `Exception`，
             // 被下面那个 catch 吃掉的话协程的取消语义就断了 —— 而「用户退出页面就停止测速」
@@ -565,6 +598,19 @@ class LineManager(
         }
     }
 
+    /** 已知 API 线路全部不可达时，尝试官方控制面域名兜底拉取 `app_config`。 */
+    private suspend fun rescueConfigFromControlOrigins(): AppConfigPayload? {
+        for (origin in CONTROL_ORIGINS) {
+            val result = probe(origin)
+            val payload = result.payload
+            if (payload != null && filterActiveApiLines(payload.domains.api).isNotEmpty()) {
+                Log.i(TAG, "通过控制面 $origin 恢复了最新线路池")
+                return payload
+            }
+        }
+        return null
+    }
+
     private suspend fun fetchConfig(base: String): AppConfigPayload? = withContext(Dispatchers.IO) {
         runCatching {
             client.newCall(Request.Builder().url(apiUrl(base, "app_config")).build())
@@ -625,12 +671,34 @@ class LineManager(
          */
         private const val PROBE_COOLDOWN_MILLIS = 60_000L
 
-        /** 本地种子。首次启动时服务端列表还是空的，只能靠这几条先连上。 */
-        val SEED_LINES = listOf(
+        /** 官方 1.2.5 OTA 确认已废弃的旧接口域名，加载与刷新时主动剔除。 */
+        val DEPRECATED_API_LINES: Set<String> = setOf(
             "https://api.wnacgapp1.date",
             "https://api.wnacgapp2.date",
             "https://api.wnapi1.cfd",
             "https://api.wnapi2.cfd",
+            "https://api.wnapi3.cfd",
+            "https://api.wnapi4.cfd",
+            "https://api.wnapi5.cfd",
+            "https://api.wnfun1.buzz",
+            "https://api.wnfun1.site",
+        )
+
+        /** 官方 1.2.5 OTA 控制面兜底域名（仅用于拉 `app_config`，不作为业务 API 线路）。 */
+        val CONTROL_ORIGINS: List<String> = listOf(
+            "https://beacon.flintmetric.com",
+            "https://gateway.quarrynode.net",
+        )
+
+        private val CONTROL_ORIGIN_SET: Set<String> =
+            CONTROL_ORIGINS.map(::normalizeApiBase).toSet()
+
+        /** 本地种子（对齐官方 1.2.5 OTA）。首次启动时零请求直接使用第一条。 */
+        val SEED_LINES = listOf(
+            "https://api.wnfun2.buzz",
+            "https://api.wnfun2.site",
+            "https://api.wnfun3.buzz",
+            "https://api.wnfun3.site",
         )
 
         /**
@@ -641,18 +709,45 @@ class LineManager(
         val DEFAULT_BASE: String = SEED_LINES.first()
 
         /**
-         * 首次启动时的图片域名兜底。
+         * 首次启动时的图片域名兜底（对齐官方 1.2.5 OTA prod 列表）。
          *
-         * `qy0.ru` 排第一 —— 实测 `img5.qy0.ru` 可直连返回 200。
-         * `wnimg*.cfd` 是**裸域名**，必须与原 subdomain 拼接后才能用（见 `ImageHostMapper`）。
+         * `qy0.ru` 排第一，`wnimg*.cfd` 为裸域名，需与原 subdomain 拼接后使用。
          */
         val DEFAULT_IMG_DOMAINS = listOf(
             "qy0.ru",
-            "wnimg1.cfd",
             "wnimg2.cfd",
+            "wnimg1.cfd",
             "wnimg3.cfd",
             "wnimg4.cfd",
-            "wnimg5.cfd",
+            "wnimg6.cfd",
         )
+
+        /** 规范化接口 baseUrl（去首尾空白、去末尾斜杠、小写）。 */
+        internal fun normalizeApiBase(raw: String): String =
+            raw.trim().trimEnd('/').lowercase()
+
+        /** 判断是否为有效业务 API 线路（排除已废弃旧域名与控制面域名）。 */
+        internal fun isActiveApiLine(raw: String): Boolean {
+            val norm = normalizeApiBase(raw)
+            if (norm.isEmpty()) return false
+            return norm !in DEPRECATED_API_LINES && norm !in CONTROL_ORIGIN_SET
+        }
+
+        /** 过滤废弃域名与控制面域名并去重保序。 */
+        internal fun filterActiveApiLines(bases: List<String>): List<String> =
+            bases.map(::normalizeApiBase)
+                .filter(::isActiveApiLine)
+                .distinct()
+
+        /** 规范化图片裸域名（剥掉可能附带的 `https://` 前缀与末尾 `/`）。 */
+        internal fun normalizeImgDomain(raw: String): String =
+            raw.trim()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .trimEnd('/')
+                .lowercase()
+
+        internal fun normalizeImgDomains(domains: List<String>): List<String> =
+            domains.map(::normalizeImgDomain).filter { it.isNotBlank() }.distinct()
     }
 }
