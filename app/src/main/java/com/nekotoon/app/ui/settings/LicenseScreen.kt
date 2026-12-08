@@ -1,21 +1,22 @@
 package com.nekotoon.app.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.RawRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,226 +27,471 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.R
 import com.nekotoon.app.ui.common.AppTopBar
-import com.nekotoon.app.ui.common.PillButton
-import com.nekotoon.app.ui.common.RowSubtitle
-import com.nekotoon.app.ui.common.RowTitle
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
-import com.nekotoon.app.ui.common.SettingsRowShell
-import com.nekotoon.app.ui.theme.Motion
+import com.nekotoon.app.ui.common.SettingsRow
+import com.nekotoon.app.ui.common.settingsCardPosition
 import com.nekotoon.app.ui.theme.Spacing
 
 /**
- * 「开源许可」二级页。
+ * 「开源许可」二级页：顶部居中应用信息 + 组件许可清单，点击任意条目查看完整协议原文。
  *
- * 四组：本应用 / 内置字体 / 第三方组件的 Apache-2.0 组 / 第三方组件的 MIT 组。
- * 除「本应用」外每组一张卡，卡内自上而下是：
- *
- * ```
- * 内置字体                  [OFL 1.1 ⌄]   ← 行；右端那枚胶囊是这一组唯一的点击目标
- * NekoToon Serif 由 Noto Serif SC 派生…   ← 说明
- * （展开时）Copyright 2012 Google Inc. …  ← 协议全文
- * ```
- *
- * ⚠️ 标题与说明之间**不画分割线** —— 分割线是本项目固定不用的形态（分组靠 2dp 缝、
- * 行靠内边距分层），整页只有这一处例外的话就成了又一种语言。
- *
- * 协议名从标题里挪进胶囊：标题那一行放不下「第三方组件 · Apache License 2.0」这么长
- * 一串再加一个控件，硬塞必然把协议名截掉。
- *
- * **组件清单常驻可见，协议全文默认收起。** 清单是给人看的（这一页要回答的是
- * 「包里有什么」），17KB 英文正文是给法律看的 —— 直接铺开会把清单淹掉。
- *
- * 三份全文（OFL 1.1 / Apache-2.0 / MIT）从 `res/raw/` 原样读出，**不要改写、
- * 翻译或摘要** —— 协议要求随分发附上的就是那几份原文。
- *
- * ⚠️ 组件清单是静态文字，而 `app/build.gradle.kts` 把 `META-INF/LICENSE*` /
- * `NOTICE*` 排除在 APK 之外，所以这一页是唯一的合规出口。改依赖后对着
- * `./gradlew app:dependencies --configuration releaseRuntimeClasspath` 核一遍。
- *
- * 不用 `MarkdownBody`：这几份都是纯文本，交给 Markdown 会把段内单换行压成空格
- * （见 `Markdown.kt`），`---` 分隔行也会变成画出来的分割线。
- * 也不放 GPL-3.0 全文（约 35KB）：本应用自己的协议走仓库链接就够，
- * 为它再铺一屏正文不划算。
+ * 依赖清单对照 `./gradlew app:dependencies --configuration releaseRuntimeClasspath` 核对；
+ * 协议全文从 `res/raw/` 原样读取，不改写或翻译。
  */
 @Composable
 fun LicenseSection(onBack: () -> Unit) {
+    val version = rememberAppVersion()
+    val listState = rememberLazyListState()
+    var selected by remember { mutableStateOf<PackageLicenseEntry?>(null) }
+
+    BackHandler(enabled = selected != null) {
+        selected = null
+    }
+
+    val current = selected
+    if (current == null) {
+        LicenseListView(
+            version = version,
+            listState = listState,
+            onSelect = { selected = it },
+            onBack = onBack,
+        )
+    } else {
+        LicenseDetailView(
+            entry = current,
+            onBack = { selected = null },
+        )
+    }
+}
+
+@Composable
+private fun LicenseListView(
+    version: String,
+    listState: LazyListState,
+    onSelect: (PackageLicenseEntry) -> Unit,
+    onBack: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         AppTopBar(onBack = onBack, title = SettingsSection.LICENSE.title)
 
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = Spacing.lg,
+                top = Spacing.sm,
+                end = Spacing.lg,
+                bottom = Spacing.xl,
+            ),
+        ) {
+            item(key = "header") {
+                LicenseAppHeader(version = version)
+                Spacer(Modifier.height(Spacing.xl))
+            }
+
+            itemsIndexed(
+                items = LICENSE_ENTRIES,
+                key = { _, entry -> entry.name },
+            ) { index, entry ->
+                SettingsCard(
+                    position = settingsCardPosition(index, LICENSE_ENTRIES.size),
+                ) {
+                    SettingsRow(
+                        title = entry.name,
+                        subtitle = "${entry.licenses.size} 份许可",
+                        onClick = { onSelect(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenseAppHeader(version: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text(
+            text = "NekoToon",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        if (version.isNotBlank()) {
+            Text(
+                text = version,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            text = "GNU General Public License v3.0",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "Powered by Kotlin & Jetpack Compose",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LicenseDetailView(
+    entry: PackageLicenseEntry,
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        AppTopBar(onBack = onBack, title = entry.name)
+
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                // 左右 16dp 内边距由**页面**提供，卡片自身不带
                 .padding(horizontal = Spacing.lg)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            SettingsGroup {
-                SettingsHeaderCard(
-                    position = SettingsCardPosition.SINGLE,
-                    title = "本应用",
-                    subtitle = "NekoToon 以 GNU General Public License v3.0 授权。" +
-                        "完整源码与协议全文见「关于」里的 GitHub 仓库。",
-                )
-            }
+            entry.licenses.forEach { license ->
+                val text = rawText(license.kind.rawRes)
+                val subtitle = buildString {
+                    license.notice?.takeIf { it.isNotBlank() }?.let { append(it) }
+                    if (license.artifacts.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n")
+                        append(license.artifacts.joinToString("、"))
+                    }
+                }.ifBlank { null }
 
-            SettingsGroup {
-                LicenseGroup(
-                    title = "内置字体",
-                    licenseName = "OFL 1.1",
-                    subtitle = "NekoToon Serif 由 Noto Serif SC 派生，属于 OFL 意义上的修改版：" +
-                        "做了子集化与改名，并对齐了垂直度量与拉丁字宽。",
-                    text = rawText(R.raw.ofl),
-                )
-            }
-
-            SettingsGroup {
-                LicenseGroup(
-                    title = "第三方组件",
-                    licenseName = "Apache-2.0",
-                    subtitle = "版权归各自作者所有。",
-                    text = rawText(R.raw.apache2),
-                ) {
-                    ComponentList()
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = license.kind.label,
+                        subtitle = subtitle,
+                    )
+                    SettingsContentCard(
+                        position = SettingsCardPosition.LAST,
+                        verticalPadding = Spacing.lg,
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
-
-            SettingsGroup {
-                LicenseGroup(
-                    title = "第三方组件",
-                    licenseName = "MIT",
-                    subtitle = "MaterialKolor — Copyright (c) 2025 Jordon de Hoog。\n" +
-                        "Colormath — Copyright 2021 AJ Alt。",
-                    text = rawText(R.raw.mit),
-                )
-            }
         }
     }
 }
 
-/**
- * 一组「标题卡 +（可选的）附带内容卡」。
- *
- * 点标题行右端那枚胶囊开合协议全文。**整行不可点** —— 触达区只留在胶囊上
- * （[PillButton] 自己带 48dp 的槽位），免得点标题也展开、把「标题」读成一个开关。
- *
- * 卡片 `position` 只看有没有附带内容卡，**不随展开状态变**：标题卡无论如何都在，
- * 所以展开时不会出现圆角在 28dp / 4dp 之间跳一下。
- */
-@Composable
-private fun LicenseGroup(
-    title: String,
-    licenseName: String,
-    subtitle: String,
-    text: String,
-    content: (@Composable () -> Unit)? = null,
+private enum class LicenseKind(
+    val label: String,
+    @param:RawRes val rawRes: Int,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    SettingsCard(
-        position = if (content == null) SettingsCardPosition.SINGLE else SettingsCardPosition.FIRST,
-    ) {
-        SettingsRowShell(onClick = null, enabled = true) {
-            Column(modifier = Modifier.weight(1f)) {
-                RowTitle(title = title, enabled = true)
-            }
-            PillButton(
-                text = licenseName,
-                icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                onClick = { expanded = !expanded },
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.md),
-        ) {
-            RowSubtitle(text = subtitle, enabled = true)
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = Motion.settleSize,
-                    expandFrom = Alignment.Top,
-                ) + fadeIn(animationSpec = Motion.fade()),
-                exit = shrinkVertically(
-                    animationSpec = Motion.settleSize,
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(animationSpec = Motion.fade()),
-            ) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Spacing.md),
-                )
-            }
-        }
-    }
-
-    if (content != null) {
-        val tail = content
-        SettingsContentCard(
-            position = SettingsCardPosition.LAST,
-            verticalPadding = Spacing.md,
-        ) {
-            tail()
-        }
-    }
+    APACHE_2("Apache License 2.0", R.raw.apache2),
+    MIT("MIT License", R.raw.mit),
+    OFL_1_1("SIL Open Font License 1.1", R.raw.ofl),
 }
 
-/** Apache-2.0 那一组按上游项目分组。⚠️ **不写版本号** —— 版本号腐烂得比组件名快。 */
-private val APACHE_COMPONENTS: List<Pair<String, String>> = listOf(
-    "AndroidX / Jetpack Compose（Google）" to
-        "activity、annotation、appcompat、arch.core、autofill、biometric、collection、" +
-        "compose.animation、compose.foundation、compose.material、compose.material3、" +
-        "compose.runtime、compose.ui、concurrent、core、cursoradapter、customview、datastore、" +
-        "drawerlayout、emoji2、exifinterface、fragment、graphics、interpolator、lifecycle、" +
-        "loader、navigation、navigationevent、profileinstaller、resourceinspection、room、" +
-        "savedstate、sqlite、startup、tracing、vectordrawable、versionedparcelable、viewpager、" +
-        "window、work",
-    "Google（AndroidX 之外的库）" to
-        "Accompanist Drawable Painter、Guava ListenableFuture、" +
-        "Material Color Utilities（material-foundation，经 MaterialKolor 改写为 Kotlin）",
-    "JetBrains" to
-        "Kotlin 标准库、kotlinx.coroutines、kotlinx.serialization、Markdown、Annotations、" +
-        "Compose Multiplatform 运行时",
-    "Square" to "OkHttp、Okio、Retrofit",
-    "Coil 3（Coil Contributors）" to "coil、coil-compose、coil-gif、coil-network-okhttp",
-    "Kyant" to
-        "Shapes。另有 Backdrop 的本地修改版（改了源层局部记录与离屏录制缓存两处）。",
-    "JSpecify、Poko 注解" to "jspecify、poko-annotations（Drew Hamilton）",
+private data class LicenseItem(
+    val kind: LicenseKind,
+    val notice: String? = null,
+    val artifacts: List<String> = emptyList(),
 )
 
-@Composable
-private fun ComponentList() {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        APACHE_COMPONENTS.forEach { (owner, modules) ->
-            Column {
-                Text(
-                    text = owner,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = modules,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Spacing.xs),
-                )
-            }
-        }
-    }
-}
+private data class PackageLicenseEntry(
+    val name: String,
+    val licenses: List<LicenseItem>,
+)
+
+/**
+ * 全部运行时开源组件与内置字体清单（按名称字母序排列）。
+ */
+private val LICENSE_ENTRIES: List<PackageLicenseEntry> = listOf(
+    PackageLicenseEntry(
+        name = "Accompanist",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Google LLC",
+                artifacts = listOf("com.google.accompanist:accompanist-drawablepainter"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "AndroidX",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright The Android Open Source Project",
+                artifacts = listOf(
+                    "activity", "annotation", "appcompat", "arch.core", "autofill",
+                    "biometric", "collection", "concurrent", "core", "cursoradapter",
+                    "customview", "datastore", "drawerlayout", "emoji2", "exifinterface",
+                    "fragment", "graphics", "interpolator", "lifecycle", "loader",
+                    "navigation", "navigationevent", "profileinstaller",
+                    "resourceinspection", "room", "savedstate", "sqlite", "startup",
+                    "tracing", "vectordrawable", "versionedparcelable", "viewpager",
+                    "window", "work",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Backdrop",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright 2025 Kyant（本地修改版，fork 自 Kyant0/backdrop，改了源层局部记录与离屏录制缓存）",
+                artifacts = listOf(":libs:backdrop"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Coil 3",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Coil Contributors",
+                artifacts = listOf(
+                    "io.coil-kt.coil3:coil",
+                    "coil-compose",
+                    "coil-compose-core",
+                    "coil-core",
+                    "coil-gif",
+                    "coil-network-core",
+                    "coil-network-okhttp",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Colormath",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.MIT,
+                notice = "Copyright 2021 AJ Alt",
+                artifacts = listOf("com.github.ajalt.colormath:colormath"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Compose Multiplatform",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf(
+                    "org.jetbrains.compose.animation",
+                    "org.jetbrains.compose.foundation",
+                    "org.jetbrains.compose.material",
+                    "org.jetbrains.compose.material3",
+                    "org.jetbrains.compose.runtime",
+                    "org.jetbrains.compose.ui",
+                    "org.jetbrains.androidx.lifecycle",
+                    "org.jetbrains.androidx.savedstate",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Guava",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright The Guava Authors",
+                artifacts = listOf("com.google.guava:listenablefuture"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "JetBrains Annotations",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf("org.jetbrains:annotations"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "JetBrains Markdown",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf("org.jetbrains:markdown-jvm"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Jetpack Compose",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright The Android Open Source Project",
+                artifacts = listOf(
+                    "androidx.compose.animation",
+                    "androidx.compose.foundation",
+                    "androidx.compose.material",
+                    "androidx.compose.material3",
+                    "androidx.compose.runtime",
+                    "androidx.compose.ui",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "JSpecify",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright The JSpecify Authors",
+                artifacts = listOf("org.jspecify:jspecify"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Kotlin",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf(
+                    "org.jetbrains.kotlin:kotlin-stdlib",
+                    "kotlin-parcelize-runtime",
+                    "kotlin-android-extensions-runtime",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "kotlinx.coroutines",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf(
+                    "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+                    "kotlinx-coroutines-android",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "kotlinx.serialization",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright JetBrains s.r.o.",
+                artifacts = listOf(
+                    "org.jetbrains.kotlinx:kotlinx-serialization-core",
+                    "kotlinx-serialization-json",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "MaterialKolor",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.MIT,
+                notice = "Copyright (c) 2025 Jordon de Hoog",
+                artifacts = listOf("com.materialkolor:material-kolor"),
+            ),
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Material Color Utilities（material-foundation，由 MaterialKolor 移植为 Kotlin）",
+                artifacts = listOf("com.materialkolor:material-color-utilities"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "NekoToon Serif (Noto Serif SC)",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.OFL_1_1,
+                notice = "由 Noto Serif SC 派生（OFL 修改版：子集化、改名并对齐垂直度量与拉丁字宽）",
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "OkHttp",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Square, Inc.",
+                artifacts = listOf(
+                    "com.squareup.okhttp3:okhttp",
+                    "com.squareup.okhttp3:logging-interceptor",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Okio",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Square, Inc.",
+                artifacts = listOf("com.squareup.okio:okio"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Poko",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Drew Hamilton",
+                artifacts = listOf("dev.drewhamilton.poko:poko-annotations"),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Retrofit",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Square, Inc.",
+                artifacts = listOf(
+                    "com.squareup.retrofit2:retrofit",
+                    "com.squareup.retrofit2:converter-kotlinx-serialization",
+                ),
+            ),
+        ),
+    ),
+    PackageLicenseEntry(
+        name = "Shapes",
+        licenses = listOf(
+            LicenseItem(
+                kind = LicenseKind.APACHE_2,
+                notice = "Copyright Kyant",
+                artifacts = listOf("io.github.kyant0:shapes"),
+            ),
+        ),
+    ),
+)
 
 @Composable
 private fun rawText(@RawRes id: Int): String {
