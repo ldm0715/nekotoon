@@ -470,7 +470,6 @@ fun ShelfScreen(
                 labels = SHELF_TABS,
                 selectedIndex = tabPager.index,
                 onSelect = tabPager::select,
-                cleanHeight = Sizes.ToolbarHeight,
             )
         }
 

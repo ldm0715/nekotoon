@@ -147,8 +147,10 @@ fun AlbumCover(
     topStart: String? = null,
     /** 左上角胶囊的行首图标。只有合集传（[seriesIconOf]），尺寸由胶囊定。 */
     topStartIcon: ImageVector? = null,
-    /** 右上角胶囊：**类别**。网格卡和列表行都传。 */
+    /** 右上角胶囊：默认类别或紧凑卡页数。 */
     topEnd: String? = null,
+    /** 右上角胶囊的行首图标（如合集话数放在右上角时使用）。 */
+    topEndIcon: ImageVector? = null,
     /**
      * 左下角的收藏**分组名**。`null` = 不画。
      *
@@ -259,17 +261,17 @@ fun AlbumCover(
         // 多选态下左下角让位给勾选标记，避免叠满
         val showBottomAi = hasAi && aiPosition == AiBadgePosition.BOTTOM_START && selected == null
 
+        val cornerPad = Spacing.xs + Spacing.hairline
+
         if (topStart != null || showTopAi || topEnd != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopStart)
-                    .padding(Spacing.sm),
+                    .padding(cornerPad),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 这一层嵌套 `Row` 可能是空的 —— 不能删：
-                // `SpaceBetween` 只有一个子项时会把它放在开头，删了它类别就被推到左边去了。
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -282,8 +284,7 @@ fun AlbumCover(
                     }
                 }
                 if (topEnd != null) {
-                    // `weight(1f, fill = false)`：类别正常时贴右边缘；左边太宽时先截类别自己。
-                    CoverCaption(topEnd, Modifier.weight(1f, fill = false))
+                    CoverCaption(topEnd, Modifier.weight(1f, fill = false), icon = topEndIcon)
                 }
             }
         }
@@ -293,7 +294,7 @@ fun AlbumCover(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomStart)
-                    .padding(Spacing.sm),
+                    .padding(cornerPad),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -432,9 +433,9 @@ private fun CoverBadge(
 private fun CoverCaption(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Row(
         modifier = modifier
-            .background(Color.Black.copy(alpha = 0.55f), AppShapes.Chip)
-            .padding(horizontal = Spacing.xs, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            .background(Color.Black.copy(alpha = 0.48f), AppShapes.Button)
+            .padding(horizontal = Spacing.xs + Spacing.hairline, vertical = Spacing.hairline),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.hairline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {

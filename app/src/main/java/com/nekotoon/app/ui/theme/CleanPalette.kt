@@ -25,35 +25,35 @@ private data class CleanNeutrals(
 )
 
 private val CleanLightNeutrals = CleanNeutrals(
-    background = Color(0xFFF6F5F2),
-    surfaceDim = Color(0xFFE7E4DE),
+    background = Color(0xFFF4F5F7),
+    surfaceDim = Color(0xFFE6E9EE),
     containerLowest = Color(0xFFFFFFFF),
     containerLow = Color(0xFFFFFFFF),
-    container = Color(0xFFFAF9F6),
-    containerHigh = Color(0xFFEFECE6),
-    containerHighest = Color(0xFFE6E2DA),
-    onSurface = Color(0xFF1A1918),
-    onSurfaceVariant = Color(0xFF6B6862),
-    outline = Color(0xFF8C8880),
-    outlineVariant = Color(0xFFE5E2DC),
-    inverseSurface = Color(0xFF282725),
-    inverseOnSurface = Color(0xFFF4F3EF),
+    container = Color(0xFFF9FAFB),
+    containerHigh = Color(0xFFECEEF2),
+    containerHighest = Color(0xFFE3E6EC),
+    onSurface = Color(0xFF181A1F),
+    onSurfaceVariant = Color(0xFF646A75),
+    outline = Color(0xFF8A909C),
+    outlineVariant = Color(0xFFE1E4EA),
+    inverseSurface = Color(0xFF252830),
+    inverseOnSurface = Color(0xFFF4F5F7),
 )
 
 private val CleanDarkNeutrals = CleanNeutrals(
-    background = Color(0xFF101012),
-    surfaceDim = Color(0xFF0B0B0D),
-    containerLowest = Color(0xFF0A0A0C),
-    containerLow = Color(0xFF17171B),
-    container = Color(0xFF1B1B1F),
-    containerHigh = Color(0xFF242429),
-    containerHighest = Color(0xFF2E2E35),
-    onSurface = Color(0xFFF2F1EE),
-    onSurfaceVariant = Color(0xFF9E9B95),
-    outline = Color(0xFF84817B),
-    outlineVariant = Color(0xFF2C2C32),
-    inverseSurface = Color(0xFFE8E6E1),
-    inverseOnSurface = Color(0xFF1B1B1E),
+    background = Color(0xFF101114),
+    surfaceDim = Color(0xFF0B0C0E),
+    containerLowest = Color(0xFF0A0B0D),
+    containerLow = Color(0xFF181A1F),
+    container = Color(0xFF1C1E24),
+    containerHigh = Color(0xFF252830),
+    containerHighest = Color(0xFF2E323C),
+    onSurface = Color(0xFFF2F4F8),
+    onSurfaceVariant = Color(0xFF9AA0AD),
+    outline = Color(0xFF818794),
+    outlineVariant = Color(0xFF2B2E38),
+    inverseSurface = Color(0xFFE8EBF0),
+    inverseOnSurface = Color(0xFF1A1C21),
 )
 
 private const val CleanTintLight = 0.008f
@@ -88,7 +88,7 @@ internal fun ColorScheme.applyCleanNeutrals(dark: Boolean): ColorScheme {
         // 简洁档必须置空 —— 否则搜索框、图标键、标签、顶栏按钮这些玻璃面全被色卡
         // 点缀成暖色，正是「部分简洁、部分 Material」的来源。
         surfaceTint = Color.Transparent,
-        surfaceBright = if (dark) neutral(Color(0xFF1A1A1E)) else card,
+        surfaceBright = if (dark) neutral(Color(0xFF1E2128)) else card,
         surfaceDim = neutral(n.surfaceDim),
         surfaceContainerLowest = neutral(n.containerLowest),
         surfaceContainerLow = card,

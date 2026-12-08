@@ -1431,7 +1431,10 @@ private fun TabBar(
                         .fillMaxHeight()
                         .padding(Spacing.xs)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        .background(
+                            // 对齐 AVBox FloatingNavBar：半透明轻指示器，保持底栏液态玻璃通透感。
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        ),
                 )
 
                 Row(Modifier.fillMaxSize()) {

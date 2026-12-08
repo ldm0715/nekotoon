@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
@@ -111,9 +112,9 @@ fun AlbumCard(
     showDownloadBadge: Boolean = true,
     /** 封面左上角胶囊：默认页数/话数。 */
     topStart: String? = pagesLabel(album.pages, album.is_series),
-    /** 将页数/话数胶囊挪到封面左下角，避免较窄的推荐卡片顶部挤占类别显示。 */
-    pagesAtBottomStart: Boolean = false,
-    /** 紧凑模式（首页三列推荐卡）：收小角标、收紧文字内边距、去掉进度条占位。 */
+    /** 将页数/话数胶囊挪到封面右上角并隐藏类别胶囊（首页三列与推荐行用）。 */
+    pagesAtTopEnd: Boolean = false,
+    /** 紧凑模式（首页三列推荐卡）：收小角标、单行居中标题。 */
     compact: Boolean = false,
 ) {
     val shape = AppShapes.Card
@@ -151,7 +152,7 @@ fun AlbumCard(
     }
 
     Box(modifier = modifier) {
-        Surface(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
@@ -166,84 +167,75 @@ fun AlbumCard(
                     onLongClickLabel = resolvedLongClick?.let { LONG_CLICK_LABEL },
                     onLongClick = resolvedLongClick,
                 ),
-            shape = shape,
-            color = if (selected == true) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(Sizes.CoverAspect)
-                        .onGloballyPositioned {
-                            val rect = it.boundsInWindow()
-                            coverRect = rect
-                            onCoverRect(rect)
-                        },
-                ) {
-                    val pagesIcon = seriesIconOf(album.is_series)
-                    AlbumCover(
-                        coverUrl = coverUrl(album.cover, imgDomains),
-                        albumId = album.id,
-                        favorite = showFavoriteBadge && favorite,
-                        cached = showDownloadBadge && album.id in ids.cached,
-                        queued = showDownloadBadge && album.id in ids.queued,
-                        badgeSize = if (compact) Sizes.BadgeList else Sizes.BadgeGrid,
-                        selected = selected,
-                        topStart = if (pagesAtBottomStart) null else topStart,
-                        topStartIcon = if (pagesAtBottomStart) null else pagesIcon,
-                        topEnd = category,
-                        bottomStartText = if (pagesAtBottomStart) topStart else groupLabel,
-                        bottomStartIcon = if (pagesAtBottomStart) pagesIcon else null,
-                        hasMtr = album.has_mtr,
-                        hasMcolor = album.has_mcolor,
-                        aiPosition = if (pagesAtBottomStart) {
-                            AiBadgePosition.TOP_START
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(Sizes.CoverAspect)
+                    .clip(shape)
+                    .then(
+                        if (selected == true) {
+                            Modifier.border(Spacing.hairline, MaterialTheme.colorScheme.primary, shape)
                         } else {
-                            AiBadgePosition.BOTTOM_START
+                            Modifier
                         },
-                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = Spacing.sm,
-                            vertical = if (compact) Spacing.xs + Spacing.hairline else Spacing.sm,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    Text(
-                        text = maskedTitle(album.title, album.id, LocalWorkMode.current),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold,
-                        minLines = 2,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    .onGloballyPositioned {
+                        val rect = it.boundsInWindow()
+                        coverRect = rect
+                        onCoverRect(rect)
+                    },
+            ) {
+                val pagesIcon = seriesIconOf(album.is_series)
+                AlbumCover(
+                    coverUrl = coverUrl(album.cover, imgDomains),
+                    albumId = album.id,
+                    favorite = showFavoriteBadge && favorite,
+                    cached = showDownloadBadge && album.id in ids.cached,
+                    queued = showDownloadBadge && album.id in ids.queued,
+                    badgeSize = if (compact) Sizes.BadgeList else Sizes.BadgeGrid,
+                    selected = selected,
+                    topStart = if (pagesAtTopEnd) null else topStart,
+                    topStartIcon = if (pagesAtTopEnd) null else pagesIcon,
+                    topEnd = if (pagesAtTopEnd) topStart else category,
+                    topEndIcon = if (pagesAtTopEnd) pagesIcon else null,
+                    bottomStartText = groupLabel,
+                    hasMtr = album.has_mtr,
+                    hasMcolor = album.has_mcolor,
+                    aiPosition = if (pagesAtTopEnd) {
+                        AiBadgePosition.TOP_START
+                    } else {
+                        AiBadgePosition.BOTTOM_START
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(Sizes.ProgressSlot),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Black.copy(alpha = 0.32f),
+                        drawStopIndicator = {},
                     )
-                    if (!compact) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(Sizes.ProgressSlot),
-                        ) {
-                            if (progress != null) {
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxWidth().height(Sizes.ProgressSlot),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                                )
-                            }
-                        }
-                    }
                 }
             }
+
+            Text(
+                text = maskedTitle(album.title, album.id, LocalWorkMode.current),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = if (compact) TextAlign.Center else TextAlign.Start,
+                minLines = if (compact) 1 else 2,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.xs + Spacing.hairline),
+            )
         }
 
         if (menuActions != null && onLongClickAt == null) {
@@ -361,10 +353,7 @@ fun AlbumGrid(
             end = Spacing.lg,
             bottom = Spacing.lg + LocalBottomBarOverlap.current,
         ),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        // 竖缝是横缝的两倍 —— 官方列表页实测就是这个比例（页边距 : 横缝 : 竖缝
-        // = 1 : 0.51 : 1.02）。两列之间贴得近、行与行之间拉开，扫读时才分得清「一张卡」
-        // 和「下一行」。
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         if (header != null) {

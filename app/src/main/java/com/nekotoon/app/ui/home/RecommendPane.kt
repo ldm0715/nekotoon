@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.home
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -16,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -26,6 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,10 +45,10 @@ import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalListTopConnection
 import com.nekotoon.app.ui.common.LocalTopBarOverlap
-import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.SectionHeader
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -168,31 +173,44 @@ private fun SectionGrid(
             title = section.title,
             emphasis = Emphasis.STRONG,
             action = {
-                PillButton(
-                    text = "更多",
-                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    onClick = onMore,
-                    height = Sizes.ChipSmall,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(AppShapes.Button)
+                        .clickable(onClick = onMore)
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "更多",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(Sizes.IconRow),
+                    )
+                }
             },
         )
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = Spacing.md, start = Spacing.lg, end = Spacing.lg),
+                .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg),
         ) {
             val columns = homeGridColumns(maxWidth)
             val rows = homeGridRows(section.items.size, columns)
             if (rows > 0) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                 ) {
                     repeat(rows) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                         ) {
                             repeat(columns) { column ->
                                 val album = section.items.getOrNull(row * columns + column)
@@ -202,7 +220,7 @@ private fun SectionGrid(
                                             album = album,
                                             imgDomains = imgDomains,
                                             onClick = { onAlbumClick(album) },
-                                            pagesAtBottomStart = true,
+                                            pagesAtTopEnd = true,
                                             compact = true,
                                             modifier = Modifier.weight(1f),
                                         )

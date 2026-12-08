@@ -71,14 +71,13 @@ fun HomeHeader(
             selectedIndex = selectedIndex,
             onSelect = onSelectTab,
             modifier = Modifier.weight(1f),
-            cleanHeight = Sizes.ToolbarHeight,
         )
         Spacer(Modifier.width(Spacing.sm))
         IconButtonSurface(
             icon = workMode.icon,
             contentDescription = "显示级别：${workMode.label}（点击切换到${workMode.next().label}）",
             onClick = onCycleWorkMode,
-            size = Sizes.ToolbarHeight,
+            size = Sizes.IconButtonSlot,
             iconSize = Sizes.IconBar,
         )
     }

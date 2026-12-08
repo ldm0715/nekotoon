@@ -44,14 +44,15 @@ fun RecommendRow(
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             items(albums, key = { it.id }) { album ->
                 AlbumCard(
                     album = album,
                     imgDomains = imgDomains,
                     onClick = { onAlbumClick(album) },
-                    pagesAtBottomStart = true,
+                    pagesAtTopEnd = true,
+                    compact = true,
                     modifier = Modifier.width(Sizes.CardRow),
                 )
             }

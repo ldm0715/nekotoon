@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
@@ -26,6 +27,7 @@ import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
+import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_BLUR_DP
 import com.nekotoon.app.data.prefs.DEFAULT_GLASS_DISTORTION_DP
@@ -182,19 +184,23 @@ private val GlassEdgeReference = Sizes.TouchTarget
 private fun edgeScale(minDimension: Dp): Float =
     (minDimension / GlassEdgeReference).coerceIn(0.5f, 1f)
 
-/** 玻璃体的基础不透明度（浅色 62% / 深色 58%），保证压在彩色漫画封面上文字锐利不发灰。 */
-private const val GLASS_BODY_ALPHA_LIGHT = 0.62f
-private const val GLASS_BODY_ALPHA_DARK = 0.58f
+/** 玻璃体的基础不透明度（对齐 AVBox 45%），保留底下内容的通透折射。 */
+private const val GLASS_BODY_ALPHA_LIGHT = 0.45f
+private const val GLASS_BODY_ALPHA_DARK = 0.45f
 
-/** 玻璃底色里的配色染色强度（0 = 纯中性薄晶，避免暖色主题把玻璃染黄）。 */
+/** 玻璃底色里的配色染色强度（0 = 纯中性薄晶）。 */
 private const val GLASS_TINT_ALPHA = 0.00f
 
-/** 折射衰减深度与位移量之比，集中在边缘窄带形成干净的薄晶光晕。 */
-private const val GLASS_REFRACTION_DEPTH_RATIO = 0.35f
+/** 折射衰减深度与位移量之比（对齐 AVBox `REFRACTION_DEPTH_RATIO = 0.4f`）。 */
+private const val GLASS_REFRACTION_DEPTH_RATIO = 0.4f
 
-/** 方向性高光：正上方 -90° 受光，浅色 0.75 / 深色 0.28。 */
-private const val GLASS_AMBIENT_INTENSITY_LIGHT = 0.75f
-private const val GLASS_AMBIENT_INTENSITY_DARK = 0.28f
+/** 内阴影下缘厚度感（对齐 AVBox `GLASS_THICKNESS_DP / GLASS_THICKNESS_ALPHA`）。 */
+private const val GLASS_THICKNESS_DP = 4f
+private const val GLASS_THICKNESS_ALPHA = 0.3f
+
+/** 方向性高光：正上方 -90° 受光（对齐 AVBox `GLASS_AMBIENT_INTENSITY = 0.55f`）。 */
+private const val GLASS_AMBIENT_INTENSITY_LIGHT = 0.55f
+private const val GLASS_AMBIENT_INTENSITY_DARK = 0.45f
 private const val GLASS_LIGHT_ANGLE = -90f
 
 private val GlassAmbientStyleLight = HighlightStyle.Ambient(
@@ -373,11 +379,18 @@ fun Modifier.appGlass(
         },
         shadow = {
             Shadow(
-                radius = 12.dp * edge,
-                color = Color.Black.copy(if (isLightTheme) 0.07f else 0.22f),
+                radius = 8.dp * edge,
+                color = Color.Black.copy(if (isLightTheme) 0.08f else 0.16f),
             )
         },
-        innerShadow = null,
+        innerShadow = {
+            val thickness = (GLASS_THICKNESS_DP * edge).dp
+            InnerShadow(
+                radius = thickness,
+                offset = DpOffset(0.dp, -thickness),
+                alpha = GLASS_THICKNESS_ALPHA,
+            )
+        },
         onDrawSurface = {
             val scale = glassState.value.containerAlphaScale
             val baseAlpha = if (isLightTheme) GLASS_BODY_ALPHA_LIGHT else GLASS_BODY_ALPHA_DARK

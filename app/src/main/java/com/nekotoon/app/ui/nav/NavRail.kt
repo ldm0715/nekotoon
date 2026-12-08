@@ -139,7 +139,7 @@ internal fun NavRail(
                         .height(Sizes.NavRailItemHeight)
                         // ⚠️ `clip` 必须在 `background` 之前，否则方角色块会露在圆角外面
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                 )
 
                 Column {
