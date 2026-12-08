@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.detail
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,8 +29,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Share
@@ -44,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +103,7 @@ import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalWindowWidth
+import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.WindowWidth
@@ -729,30 +733,12 @@ private fun DetailContent(
             }
         }
 
-        // 简介。**排在标签与内容预览之上** —— 预览是增值信息（只有 8 张，取不到还能
-        // 整块消失），让一句正文压在它下面要划过整个九宫格才看得到，不合适。
-        //
-        // 空串就整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则：
-        // 实测样本 aid=385414 就是 ""，给一块只写「暂无简介」的死块不如让它消失。
-        //
-        // 隐蔽模式下同样整块收起 —— 简介里常常就是标题原文，标题都遮成「作品 #id」了，
-        // 底下再叉一段原文等于白遮。
+        // 简介：仅在非空且 WorkMode.OFF 下显示；超长默认收起至 3 行，支持展开查看。
         if (detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
-            Column(
+            DescriptionBlock(
+                desc = detail.desc,
                 modifier = Modifier.padding(horizontal = Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                SectionTitle(icon = Icons.AutoMirrored.Outlined.Article, text = "简介")
-                // 只有正文可长按选中复制 —— `SelectionContainer` 只包这一段，
-                // 封面卡 / 按钮 / 标签胶囊 / 九宫格 / 推荐行都不在选区里
-                // （长按缩略图不该选中旁边那行字）。
-                //
-                // ⚠️ 门禁**不用另加**：这一整块本身就只在 `WorkMode.OFF` 下渲染
-                // （见上面那个 if），隐蔽 / 不出图两档里根本不存在可复制的简介。
-                SelectionContainer {
-                    Text(text = detail.desc, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
+            )
         }
 
         // tags 可能为空数组，也可能有值 —— 两种都要能正常显示，
@@ -885,6 +871,59 @@ private fun InlineRetryRow(
             modifier = Modifier.weight(1f),
         )
         AppTextButton(onClick = onRetry) { Text("重试") }
+    }
+}
+
+/** 简介折叠态最多展示行数。 */
+private const val DESC_COLLAPSED_LINES = 3
+
+/**
+ * 详情页简介区块：默认最多展示 [DESC_COLLAPSED_LINES] 行，文本溢出时在标题右侧提供展开/收起。
+ * `SelectionContainer` 仅包裹正文，门禁由调用方 `freeTextSuppressed` 保证。
+ */
+@Composable
+private fun DescriptionBlock(
+    desc: String,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by rememberSaveable(desc) { mutableStateOf(false) }
+    var overflowed by remember(desc) { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(Motion.settleSize),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        SectionTitle(
+            text = "简介",
+            modifier = Modifier.fillMaxWidth(),
+            action = if (overflowed || expanded) {
+                {
+                    SectionActionLink(
+                        text = if (expanded) "收起" else "展开",
+                        icon = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        onClick = { expanded = !expanded },
+                    )
+                }
+            } else {
+                null
+            },
+        )
+        SelectionContainer {
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded) Int.MAX_VALUE else DESC_COLLAPSED_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!expanded) {
+                        overflowed = result.hasVisualOverflow
+                    }
+                },
+            )
+        }
     }
 }
 
