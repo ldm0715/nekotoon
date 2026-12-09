@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.detail
 
+import com.nekotoon.app.ui.common.fitInLines
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -146,5 +147,14 @@ class TagBlockTest {
                 reservedOnLastLine = 500f,
             ),
         )
+    }
+
+    @Test
+    fun `三行折叠时前两行不受留位影响，第三行按留位截断`() {
+        // 每行放两个（30+8+30=68），8 个标签排 4 行；maxLines = 3 不留位能放 6 个
+        val widths = List(8) { 30f }
+        assertEquals(6, fitInLines(widths, gap, line, maxLines = 3))
+        // 第三行留 40 给 +N 后只能放 1 个，总共 2 + 2 + 1 = 5 个
+        assertEquals(5, fitInLines(widths, gap, line, maxLines = 3, reservedOnLastLine = 40f))
     }
 }

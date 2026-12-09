@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,19 +19,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.TagChip
+import com.nekotoon.app.ui.common.rememberTagFlowLayout
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.takeOff
-import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import kotlin.math.min
 
 /** 折叠时最多显示几行。 */
 private const val TAG_LINES = 2
@@ -71,8 +66,8 @@ private const val TAG_LINES = 2
  * parameter has been deprecated"），只用 `maxLines` 则是悄悄裁掉，调用方无从知道
  * 有没有被裁 —— 那「展开」按钮就没法判断该不该出现。
  *
- * 所以这里用 `TextMeasurer` 量出每个标签的宽度，交给 [fitInLines] 自己算。
- * 那个函数是纯的，有单测。
+ * 所以这里用 `TextMeasurer` 量出每个标签的宽度，交给 [rememberTagFlowLayout] 自己算。
+ * 底层的 `fitInLines` 是纯函数，有单测。
  *
  * ## 右侧参差不齐是换行布局的固有形态
  *
@@ -116,66 +111,18 @@ fun TagBlock(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         BoxWithConstraints {
-            // 这一块自带 Spacing.lg 的左右页面边距（调用方从 `modifier` 传进来），
-            // 这里拿到的就是真实可用宽
-            val density = LocalDensity.current
-            val availablePx = with(density) { maxWidth.toPx() }
-            val gapPx = with(density) { Spacing.sm.toPx() }
-            val paddingPx = with(density) { Spacing.md.toPx() }
-            val maxChipPx = with(density) { Sizes.ChipMaxWidth.toPx() }
-            // ⚠️ 和 `TagChip` 渲染时用的字号**必须同源** —— 这里量出来的宽度决定
-            // 每行放得下几个，对不上就会出现「量得下、排不下」的错位。
-            val labelStyle = MaterialTheme.typography.labelMedium
-            val measurer = rememberTextMeasurer()
-
-            /**
-             * 一个胶囊占多宽：文字宽 + 左右内边距，再按 [Sizes.ChipMaxWidth] 截顶。
-             *
-             * 量出来的字宽和真正渲染的一致 —— 实测过：点「展开」后前两行的排布
-             * 和收起时完全相同，说明这套估算没有偏大或偏小。
-             */
-            fun chipWidthOf(text: String): Float = min(
-                measurer.measure(
-                    text = AnnotatedString(text),
-                    style = labelStyle,
-                    maxLines = 1,
-                ).size.width + paddingPx * 2,
-                maxChipPx,
+            val layout = rememberTagFlowLayout(
+                tags = tags,
+                availableWidth = maxWidth,
+                maxLines = TAG_LINES,
             )
+            val hasOverflow = layout.hasOverflow
 
-            val widths = remember(tags, labelStyle, availablePx) {
-                tags.map { chipWidthOf(it) }
-            }
-
-            // 不对「展开」按钮本身留位，只给行尾的 +N 指示胶囊留。
-            //
-            // N 会随 shown 变，而 N 的位数又影响胶囊宽度 —— 这是个环。不去迭代收敛，
-            // 直接按最坏情况算：N 取 tags.size（实际一定更小），保留量必够。
-            // 代价最多是多留一个字符的宽度。
-            val reservePx = remember(tags, labelStyle, availablePx) {
-                chipWidthOf("+${tags.size}") + gapPx
-            }
-
-            val fitCount = remember(widths, availablePx, gapPx) {
-                fitInLines(widths, gapPx, availablePx, TAG_LINES)
-            }
-            val hasOverflow = fitCount < tags.size
-
-            // 溢出时要重算一次，在最后一行给指示胶囊留出位置
-            val shown = remember(fitCount, widths, availablePx, gapPx, reservePx, hasOverflow) {
-                if (hasOverflow) {
-                    fitInLines(widths, gapPx, availablePx, TAG_LINES, reservePx)
-                } else {
-                    fitCount
-                }
-            }
-
-            // 一个都放不下也要给 1，否则这里会渲染出一个空的标签块。
-            // 选择态下不分页：要勾哪颗都得看得见。
+            // 一个都放不下也要给 1，否则会渲染出空的标签块；选择态一律全展开
             val visible = if (selecting || !collapsible || expanded) {
                 tags
             } else {
-                tags.take(maxOf(shown, 1))
+                tags.take(maxOf(layout.shownCount, 1))
             }
             val hidden = tags.size - visible.size
 
@@ -259,55 +206,4 @@ fun TagBlock(
             }
         }
     }
-}
-
-/**
- * 在一行宽 [available] 内按 [gap] 贪心排列宽度为 [widths] 的元素，
- * 返回**前 [maxLines] 行能放下的元素个数**。
- *
- * 贪心规则就是 `FlowRow` 的规则：每行的第一个元素不看 [gap]，
- * 放不下就换行。单个元素比整行还宽时仍然独占一行（返回 1 而不是 0）——
- * 返回 0 会让调用方渲染出一个空的标签块。
- *
- * 单独抽成纯函数是为了能单测：Compose 侧拿不到「这一行还能不能塞下下一个」，
- * 而 `FlowRow` 的 `overflow` 参数已被官方弃用，自己算反而可控。
- *
- * @param widths 元素宽度，单位与 [available] / [gap] 一致（px）
- * @param reservedOnLastLine 只在**第 [maxLines] 行**扣掉的宽度，给行尾的
- *   「+N」指示胶囊留位。其余各行不受影响。默认 0 = 不留位。
- *   前 [maxLines]−1 行永远不扣，所以它不会把第一行也挤掉。
- * @return 能放下的元素个数，范围 `0..widths.size`
- */
-internal fun fitInLines(
-    widths: List<Float>,
-    gap: Float,
-    available: Float,
-    maxLines: Int,
-    reservedOnLastLine: Float = 0f,
-): Int {
-    if (maxLines <= 0 || available <= 0f) return 0
-
-    var line = 1
-    var used = 0f
-    var count = 0
-
-    for (w in widths) {
-        // 最后一行的可用宽要扣掉给指示胶囊留的那块
-        val limit = if (line == maxLines) available - reservedOnLastLine else available
-
-        when {
-            // 每行的第一个元素不看 gap，也不因为「比整行还宽」而换行 ——
-            // 换行也解决不了它超宽，只会白白多占一行（`maxLines = 1` 时甚至会把
-            // 唯一的元素挤掉，返回 0）。
-            used == 0f -> used = w
-            used + gap + w <= limit -> used += gap + w
-            else -> {
-                line++
-                if (line > maxLines) return count
-                used = w
-            }
-        }
-        count++
-    }
-    return count
 }

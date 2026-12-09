@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -64,6 +65,7 @@ import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.TagChip
+import com.nekotoon.app.ui.common.rememberTagFlowLayout
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -74,7 +76,7 @@ import com.nekotoon.app.ui.theme.Spacing
  *
  * - 点一颗标签 = 用这个标签去搜（与详情页点标签同一条路径）
  * - 长按标签 = 移入分组 / 取消收藏
- * - 分组标题行点一下收起 / 展开；行尾 ⋮ 重命名 / 添加标签 / 删除标签 / 解散
+ * - 默认每个分组最多显示 3 行（溢出时行尾显示 +N）；点标题行或 +N 展开 / 收起；行尾更多菜单支持重命名 / 添加标签 / 删除标签 / 解散
  *
  * ## 手动添加标签
  *
@@ -92,6 +94,9 @@ import com.nekotoon.app.ui.theme.Spacing
  *
  * ⚠️ 展开 / 收起状态**只在本次会话里记**（`rememberSaveable`），不落盘。
  */
+
+/** 默认折叠态下每个分组最多显示的标签行数。 */
+private const val COLLAPSED_TAG_LINES = 3
 
 /** 编辑态下标签的抖动角度。 */
 private const val TAG_JIGGLE_DEGREES = 1.2f
@@ -125,8 +130,8 @@ fun TagShelfTab(
     modifier: Modifier = Modifier,
 ) {
     val drawers = remember(tags, groups) { buildTagDrawers(tags, groups) }
-    // 记「收起了哪些」，默认全展开。分组 id 稳定，重命名不影响。
-    var collapsed by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    // 记「展开了哪些」，默认全部折叠为最多 3 行。分组 id 稳定，重命名不影响。
+    var expandedGroups by rememberSaveable { mutableStateOf(listOf<Long>()) }
     var assignTarget by remember { mutableStateOf<FavoriteTagEntity?>(null) }
     var creatingGroup by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<FavoriteTagGroupEntity?>(null) }
@@ -147,8 +152,6 @@ fun TagShelfTab(
     fun startEdit(drawer: TagDrawer) {
         editingKey = drawer.key
         selectedTags = emptySet()
-        // 编辑态必须看得见标签
-        collapsed = collapsed - drawer.key
     }
 
     fun toggleTag(name: String) {
@@ -226,16 +229,16 @@ fun TagShelfTab(
                     val dimmed = editingKey != null && !editing
                     TagGroupPanel(
                         drawer = drawer,
-                        collapsed = drawer.key in collapsed,
+                        expanded = drawer.key in expandedGroups,
                         editing = editing,
                         selected = selectedTags,
                         dimmed = dimmed,
                         onToggle = {
                             if (editingKey == null) {
-                                collapsed = if (drawer.key in collapsed) {
-                                    collapsed - drawer.key
+                                expandedGroups = if (drawer.key in expandedGroups) {
+                                    expandedGroups - drawer.key
                                 } else {
-                                    collapsed + drawer.key
+                                    expandedGroups + drawer.key
                                 }
                             }
                         },
@@ -373,17 +376,12 @@ fun TagShelfTab(
     }
 }
 
-/**
- * 一个分组面板：卡片底 + 标题行 + 展开时的标签云。
- *
- * 底取 `surfaceContainerLow`（内容卡那一档）—— 标题与标签因此共享同一块背景，
- * 不再是「一条轻标题压着一排重药丸」。
- */
+/** 分组面板：卡片底 + 标题行 + 标签云（默认最多 3 行，溢出时点标题行或 +N 展开）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagGroupPanel(
     drawer: TagDrawer,
-    collapsed: Boolean,
+    expanded: Boolean,
     editing: Boolean,
     selected: Set<String>,
     dimmed: Boolean,
@@ -398,9 +396,9 @@ private fun TagGroupPanel(
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
-    val expanded = !collapsed
     // 一条时间轴驱动这一组的全部标签；chip 在绘制期读它，不触发重组
     val jiggle = if (editing) rememberTagJiggle() else null
+    val tagNames = remember(drawer.tags) { drawer.tags.map { it.name } }
 
     Surface(
         modifier = Modifier
@@ -409,28 +407,43 @@ private fun TagGroupPanel(
         shape = AppShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 高度跟着收起 / 展开变，走容器高度那一档弹簧（同阅读设置弹层切段）
-                .animateContentSize(Motion.settleSize),
-        ) {
-            TagGroupHeader(
-                name = drawer.name,
-                count = drawer.tags.size,
-                expanded = expanded,
-                editing = editing,
-                selectedCount = selected.size,
-                onToggle = onToggle,
-                onCancelEdit = onCancelEdit,
-                onDeleteSelected = onDeleteSelected,
-                onAddTag = onAddTag,
-                onBatchDelete = onBatchDelete,
-                onRename = onRename,
-                onDelete = onDelete,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val layout = rememberTagFlowLayout(
+                tags = tagNames,
+                availableWidth = maxWidth - Spacing.lg * 2,
+                maxLines = COLLAPSED_TAG_LINES,
             )
+            val collapsible = layout.hasOverflow
+            val showAll = editing || !collapsible || expanded
+            val visibleTags = if (showAll) {
+                drawer.tags
+            } else {
+                drawer.tags.take(maxOf(layout.shownCount, 1))
+            }
+            val hiddenCount = drawer.tags.size - visibleTags.size
 
-            if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(Motion.settleSize),
+            ) {
+                TagGroupHeader(
+                    name = drawer.name,
+                    count = drawer.tags.size,
+                    collapsible = collapsible,
+                    expanded = expanded,
+                    editing = editing,
+                    dimmed = dimmed,
+                    selectedCount = selected.size,
+                    onToggle = onToggle,
+                    onCancelEdit = onCancelEdit,
+                    onDeleteSelected = onDeleteSelected,
+                    onAddTag = onAddTag,
+                    onBatchDelete = onBatchDelete,
+                    onRename = onRename,
+                    onDelete = onDelete,
+                )
+
                 if (drawer.tags.isEmpty()) {
                     Text(
                         text = "还没有标签",
@@ -450,7 +463,7 @@ private fun TagGroupPanel(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
-                        drawer.tags.forEachIndexed { index, tag ->
+                        visibleTags.forEachIndexed { index, tag ->
                             ShelfTagChip(
                                 tag = tag,
                                 editing = editing,
@@ -461,6 +474,13 @@ private fun TagGroupPanel(
                                 onClick = { onTagClick(tag) },
                                 onAssign = onAssign,
                                 onRemove = onRemove,
+                            )
+                        }
+                        if (!showAll && hiddenCount > 0) {
+                            TagChip(
+                                text = "+$hiddenCount",
+                                muted = true,
+                                onClick = onToggle,
                             )
                         }
                     }
@@ -537,13 +557,15 @@ private fun ShelfTagChip(
     }
 }
 
-/** 分组标题：整行点一下收起 / 展开；分组自己的操作收在行尾的 ⋮ 里。 */
+/** 分组标题：有溢出时整行可点以展开 / 收起；分组操作收在行尾的更多菜单里。 */
 @Composable
 private fun TagGroupHeader(
     name: String,
     count: Int,
+    collapsible: Boolean,
     expanded: Boolean,
     editing: Boolean,
+    dimmed: Boolean,
     selectedCount: Int,
     onToggle: () -> Unit,
     onCancelEdit: () -> Unit,
@@ -560,7 +582,11 @@ private fun TagGroupHeader(
             .fillMaxWidth()
             .heightIn(min = Sizes.TouchTarget)
             .then(
-                if (editing) Modifier else Modifier.clickable(onClick = onToggle),
+                if (!editing && !dimmed && collapsible) {
+                    Modifier.clickable(onClick = onToggle)
+                } else {
+                    Modifier
+                },
             )
             .padding(start = Spacing.lg, end = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -671,12 +697,14 @@ private fun TagGroupHeader(
                     }
                 }
             }
-            Icon(
-                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = Spacing.xs).size(Sizes.IconRow),
-            )
+            if (collapsible) {
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.xs).size(Sizes.IconRow),
+                )
+            }
         }
     }
 }

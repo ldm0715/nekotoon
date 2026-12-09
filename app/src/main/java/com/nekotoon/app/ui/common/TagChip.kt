@@ -13,13 +13,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -116,4 +121,93 @@ fun TagChip(
             )
         }
     }
+}
+
+/** 标签流按最多指定行数折算的结果。 */
+internal data class TagFlowLayout(
+    val shownCount: Int,
+    val hasOverflow: Boolean,
+)
+
+/**
+ * 按 [TagChip] 的渲染参数测算每个标签的宽度，返回前 [maxLines] 行能放下的个数与是否溢出。
+ * 溢出时已在最后一行扣出行尾 `+N` 胶囊的占位宽。
+ */
+@Composable
+internal fun rememberTagFlowLayout(
+    tags: List<String>,
+    availableWidth: Dp,
+    maxLines: Int,
+): TagFlowLayout {
+    val density = LocalDensity.current
+    val availablePx = with(density) { availableWidth.toPx() }
+    val gapPx = with(density) { Spacing.sm.toPx() }
+    val paddingPx = with(density) { Spacing.md.toPx() }
+    val minChipPx = with(density) { Sizes.TouchTarget.toPx() }
+    val maxChipPx = with(density) { Sizes.ChipMaxWidth.toPx() }
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+
+    fun chipWidthOf(text: String): Float = (
+        measurer.measure(
+            text = AnnotatedString(text),
+            style = labelStyle,
+            maxLines = 1,
+        ).size.width + paddingPx * 2
+    ).coerceIn(minChipPx, maxChipPx)
+
+    val widths = remember(tags, labelStyle, density, availablePx) {
+        tags.map(::chipWidthOf)
+    }
+    // N 随 shown 变，这里取最坏情况 tags.size 预留行尾 +N 宽度
+    val reservePx = remember(tags.size, labelStyle, density, availablePx) {
+        chipWidthOf("+${tags.size}") + gapPx
+    }
+
+    return remember(widths, availablePx, gapPx, maxLines, reservePx) {
+        val fitCount = fitInLines(widths, gapPx, availablePx, maxLines)
+        val hasOverflow = fitCount < widths.size
+        val shown = if (hasOverflow) {
+            fitInLines(widths, gapPx, availablePx, maxLines, reservePx)
+        } else {
+            fitCount
+        }
+        TagFlowLayout(shownCount = shown, hasOverflow = hasOverflow)
+    }
+}
+
+/**
+ * 在行宽 [available] 内按 [gap] 贪心排列宽度为 [widths] 的元素，
+ * 返回前 [maxLines] 行能放下的元素个数。
+ *
+ * [reservedOnLastLine] 仅在最后一行扣减，用于给行尾 `+N` 胶囊留位。
+ */
+internal fun fitInLines(
+    widths: List<Float>,
+    gap: Float,
+    available: Float,
+    maxLines: Int,
+    reservedOnLastLine: Float = 0f,
+): Int {
+    if (maxLines <= 0 || available <= 0f) return 0
+
+    var line = 1
+    var used = 0f
+    var count = 0
+
+    for (w in widths) {
+        val limit = if (line == maxLines) available - reservedOnLastLine else available
+
+        when {
+            used == 0f -> used = w
+            used + gap + w <= limit -> used += gap + w
+            else -> {
+                line++
+                if (line > maxLines) return count
+                used = w
+            }
+        }
+        count++
+    }
+    return count
 }
