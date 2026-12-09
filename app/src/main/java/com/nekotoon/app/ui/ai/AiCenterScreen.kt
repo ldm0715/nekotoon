@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AiCrowdRow
+import com.nekotoon.app.data.api.dto.AiMyTasksCounts
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
@@ -495,7 +496,11 @@ private fun MyTasksPane(
             f to if (count != null) "${f.label} ($count)" else f.label
         }
     }
-    val currentLabel = filterOptions.firstOrNull { it.first == state.myFilter }?.second ?: state.myFilter.label
+    val currentLabel = if (state.myFilter == MyTaskFilter.ALL) {
+        state.myFilter.label
+    } else {
+        filterOptions.firstOrNull { it.first == state.myFilter }?.second ?: state.myFilter.label
+    }
 
     PullToRefreshBox(
         isRefreshing = page.refreshing,
@@ -512,13 +517,13 @@ private fun MyTasksPane(
     ) {
         if (page.items.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
-                AiFilterToolbar(
-                    label = currentLabel,
-                    active = state.myFilter != MyTaskFilter.ALL,
-                    options = filterOptions,
-                    selected = state.myFilter,
-                    onSelect = onSelectFilter,
-                    modifier = Modifier.padding(start = Spacing.lg, top = Spacing.xs, end = Spacing.lg),
+                MyTasksHeaderBlock(
+                    counts = state.myCounts,
+                    activeFilter = state.myFilter,
+                    currentLabel = currentLabel,
+                    filterOptions = filterOptions,
+                    onSelectFilter = onSelectFilter,
+                    modifier = Modifier.padding(start = Spacing.lg, top = Spacing.sm, end = Spacing.lg),
                 )
                 PullableState(
                     modifier = Modifier
@@ -552,19 +557,19 @@ private fun MyTasksPane(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = Spacing.lg,
-                    top = Spacing.xs,
+                    top = Spacing.sm,
                     end = Spacing.lg,
                     bottom = Spacing.xl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                item("filter") {
-                    AiFilterToolbar(
-                        label = currentLabel,
-                        active = state.myFilter != MyTaskFilter.ALL,
-                        options = filterOptions,
-                        selected = state.myFilter,
-                        onSelect = onSelectFilter,
+                item("header") {
+                    MyTasksHeaderBlock(
+                        counts = state.myCounts,
+                        activeFilter = state.myFilter,
+                        currentLabel = currentLabel,
+                        filterOptions = filterOptions,
+                        onSelectFilter = onSelectFilter,
                     )
                 }
                 itemsIndexed(
@@ -598,6 +603,36 @@ private fun MyTasksPane(
                 }
             }
         }
+    }
+}
+
+/** 「我的任务」共用头部（4 格数据总览卡 + 筛选行），与任务大厅对齐。 */
+@Composable
+private fun MyTasksHeaderBlock(
+    counts: AiMyTasksCounts?,
+    activeFilter: MyTaskFilter,
+    currentLabel: String,
+    filterOptions: List<Pair<MyTaskFilter, String>>,
+    onSelectFilter: (MyTaskFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        AiMyTasksSummaryCard(
+            counts = counts,
+            activeFilter = activeFilter,
+            onSelectFilter = onSelectFilter,
+        )
+        AiFilterToolbar(
+            label = currentLabel,
+            active = activeFilter != MyTaskFilter.ALL,
+            options = filterOptions,
+            selected = activeFilter,
+            onSelect = onSelectFilter,
+            trailingCount = counts?.all?.let { "共 $it 项" },
+        )
     }
 }
 

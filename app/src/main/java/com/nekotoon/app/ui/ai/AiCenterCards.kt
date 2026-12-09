@@ -43,6 +43,7 @@ import com.nekotoon.app.data.api.dto.AiCrowdRow
 import com.nekotoon.app.data.api.dto.AiHallRow
 import com.nekotoon.app.data.api.dto.AiHallSummaryData
 import com.nekotoon.app.data.api.dto.AiMyTaskRow
+import com.nekotoon.app.data.api.dto.AiMyTasksCounts
 import com.nekotoon.app.data.repo.crowdDefaultPages
 import com.nekotoon.app.data.repo.crowdPresets
 import com.nekotoon.app.data.repo.parseAiProgress
@@ -100,6 +101,115 @@ internal fun AiMaintBanner(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
+    }
+}
+
+/** 我的任务单行 4 格总览卡（与任务大厅同款），点按各格快捷切换筛选，再点一次恢复全部。 */
+@Composable
+internal fun AiMyTasksSummaryCard(
+    counts: AiMyTasksCounts?,
+    activeFilter: MyTaskFilter,
+    onSelectFilter: (MyTaskFilter) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val speed = LocalSpeedColors.current
+    val active = counts?.active ?: 0
+    val pool = counts?.pool ?: 0
+    val done = counts?.done ?: 0
+    val failed = counts?.failed ?: 0
+
+    fun toggle(target: MyTaskFilter) {
+        onSelectFilter(if (activeFilter == target) MyTaskFilter.ALL else target)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = AppShapes.Card,
+        color = MaterialTheme.colorScheme.cardContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            MyTaskStatCell(
+                label = "进行中",
+                value = active.toString(),
+                accent = MaterialTheme.colorScheme.primary,
+                selected = activeFilter == MyTaskFilter.ACTIVE,
+                onClick = { toggle(MyTaskFilter.ACTIVE) },
+                modifier = Modifier.weight(1f),
+            )
+            MyTaskStatCell(
+                label = "众筹中",
+                value = pool.toString(),
+                accent = speed.medium,
+                selected = activeFilter == MyTaskFilter.POOL,
+                onClick = { toggle(MyTaskFilter.POOL) },
+                modifier = Modifier.weight(1f),
+            )
+            MyTaskStatCell(
+                label = "已完成",
+                value = done.toString(),
+                accent = speed.fast,
+                selected = activeFilter == MyTaskFilter.DONE,
+                onClick = { toggle(MyTaskFilter.DONE) },
+                modifier = Modifier.weight(1f),
+            )
+            MyTaskStatCell(
+                label = "失败",
+                value = failed.toString(),
+                accent = if (failed > 0) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                selected = activeFilter == MyTaskFilter.FAILED,
+                onClick = { toggle(MyTaskFilter.FAILED) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MyTaskStatCell(
+    label: String,
+    value: String,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cellBg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    } else {
+        Color.Transparent
+    }
+    Column(
+        modifier = modifier
+            .clip(AppShapes.Chip)
+            .background(cellBg)
+            .clickable(onClick = onClick)
+            .padding(vertical = Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = accent,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
