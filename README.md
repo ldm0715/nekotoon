@@ -69,12 +69,6 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
 Release 签名配置（`RELEASE_STORE_FILE` 等四个键）写入 `local.properties` 即可生效，缺失时会退回生成未签名包；完整依赖与版本约束见 [gradle/libs.versions.toml](gradle/libs.versions.toml) 与 [app/build.gradle.kts](app/build.gradle.kts)。
 
-## 相关文档
-
-- **版本变更**：[CHANGELOG.md](CHANGELOG.md)
-- **学习与开发笔记**：[docs/learning/README.md](docs/learning/README.md)
-- **界面风格参考**：[AVBox](https://github.com/XiaochangXu/AVBox)
-
 ## 免责声明
 
 - 本项目为**第三方非官方客户端**，与站点运营方无任何隶属或合作关系。
@@ -84,3 +78,7 @@ Release 签名配置（`RELEASE_STORE_FILE` 等四个键）写入 `local.propert
 ## 许可证
 
 基于 [GNU General Public License v3.0 or later](LICENSE) 开源。内置字体采用 OFL 1.1，其余第三方依赖以 Apache-2.0 / MIT 为主，完整清单见应用内「设置 → 关于 → 开源许可」。
+
+## 鸣谢
+
+界面风格参考：**[AVBox](https://github.com/XiaochangXu/AVBox)**
