@@ -27,8 +27,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
 import com.nekotoon.app.data.prefs.extendPattern
 import com.nekotoon.app.ui.theme.Sizes
-import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import kotlin.math.min
 
@@ -185,7 +185,7 @@ private fun PatternDotView(on: Boolean) {
         bodyColor = if (on && !glassOn) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.cardContainer
+            glassNeutralBody()
         },
         border = when {
             on && glassOn -> BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.primary)

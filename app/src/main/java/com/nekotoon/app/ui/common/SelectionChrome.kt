@@ -98,10 +98,10 @@ fun SelectionIconAction(
         // 常规档用 `onSurfaceVariant` —— `IconButtonSurface` 的默认色，也是
         // `QueueActionsMenu` 那一簇用的（两处 KDoc 都写着「位置和长相完全一致」，
         // 那就得连图标色也一样）。
-        iconTint = when {
-            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            emphasized -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        iconTint = if (enabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         },
         enabled = enabled,
     )

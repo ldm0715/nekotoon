@@ -266,7 +266,7 @@ fun LockScreen(
                             Icons.Filled.Fingerprint
                         },
                         contentDescription = "重试$bioNoun",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         // 四档图标里最大的一档；这枚图形是那一格的唯一内容，24dp 撑不住
                         modifier = Modifier.size(Sizes.IconEmpty),
                     )

@@ -86,7 +86,7 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
@@ -296,7 +296,7 @@ private fun AiCenterTopBar(
     onOpenQuota: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val pillColor = MaterialTheme.colorScheme.cardContainer
+    val pillColor = glassNeutralBody()
     val arrowRotation by animateFloatAsState(
         targetValue = if (menuOpen) 180f else 0f,
         animationSpec = Motion.Snappy,
@@ -342,7 +342,7 @@ private fun AiCenterTopBar(
                     Icon(
                         imageVector = if (mod == AiMod.MTR) AiTranslateIcon else AiColorIcon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(Sizes.IconInline),
                     )
                     Text(
@@ -356,7 +356,7 @@ private fun AiCenterTopBar(
                     Icon(
                         imageVector = Icons.Filled.KeyboardArrowDown,
                         contentDescription = "切换 AI 模块",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         modifier = Modifier
                             .size(Sizes.IconRow)
                             .graphicsLayer { rotationZ = arrowRotation },

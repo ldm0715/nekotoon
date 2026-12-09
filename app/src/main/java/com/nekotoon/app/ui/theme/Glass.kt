@@ -124,6 +124,15 @@ fun glassActive(): Boolean =
 internal fun isLightScheme(): Boolean =
     MaterialTheme.colorScheme.background.luminance() > 0.5f
 
+private val GlassNeutralLight = Color(0xFFFFFFFF)
+private val GlassNeutralDark = Color(0xFF1E2128)
+
+/**
+ * 液态玻璃专用纯中性体色：不跟随主题种子色 / `primary` 偏移，确保所有玻璃件色彩绝对统一。
+ */
+@Composable
+fun glassNeutralBody(): Color = if (isLightScheme()) GlassNeutralLight else GlassNeutralDark
+
 /**
  * 交给 `Surface` 的底色：玻璃开着时必须是 `Transparent`。
  *

@@ -158,6 +158,7 @@ import com.nekotoon.app.ui.theme.WindowWidth
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
@@ -1522,6 +1523,7 @@ private fun TabBar(
         horizontalArrangement = Arrangement.spacedBy(Sizes.NavBarSearchGap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val glassBody = glassNeutralBody()
         Surface(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -1530,11 +1532,11 @@ private fun TabBar(
                 .height(Sizes.NavBarHeight)
                 .appGlass(
                     shape = shape,
-                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    bodyColor = glassBody,
                     backdrop = backdrop,
                 ),
             shape = shape,
-            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            color = glassSolidColor(glassBody),
             border = glassSolidBorder(
                 BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
             ),
@@ -1581,7 +1583,7 @@ private fun TabBar(
                 .glassPressExpand(searchInteraction, enabled = glass)
                 .appGlass(
                     shape = CircleShape,
-                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    bodyColor = glassBody,
                     backdrop = backdrop,
                     minDimension = Sizes.NavBarHeight,
                 )
@@ -1593,7 +1595,7 @@ private fun TabBar(
                     onClick = onSearchClick,
                 ),
             shape = CircleShape,
-            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            color = glassSolidColor(glassBody),
             border = glassSolidBorder(
                 BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
             ),

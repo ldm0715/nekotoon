@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -45,8 +47,8 @@ import com.nekotoon.app.ui.theme.CleanRippleScope
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
@@ -326,8 +328,8 @@ fun IconButtonSurface(
     shape: Shape = CircleShape,
     size: Dp = Sizes.ChipHeight,
     iconSize: Dp = Sizes.IconRow,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    /** 主色实底强调态（如存在未读系统通知时自动变为实心主色圆钮）。 */
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    /** 状态提醒标记（如未读系统通知）：保持中性液态玻璃形态，仅在右上角内侧显示中性圆点，不走主题色。 */
     emphasized: Boolean = false,
     enabled: Boolean = true,
     /** 忙碌态：把图标换成小转圈，并吃掉点击。给「点一下要等一会儿」的动作键用。 */
@@ -338,7 +340,7 @@ fun IconButtonSurface(
     val interactionSource = remember { MutableInteractionSource() }
     val slotWidth = maxOf(size, Sizes.IconButtonSlot)
     val slotHeight = maxOf(size, Sizes.TouchTarget)
-    val resolvedTint = if (emphasized) MaterialTheme.colorScheme.onPrimary else iconTint
+    val resolvedTint = if (enabled) iconTint else iconTint.copy(alpha = 0.38f)
 
     val content: @Composable () -> Unit = {
         Box(
@@ -364,21 +366,24 @@ fun IconButtonSurface(
                     modifier = Modifier.size(iconSize).then(iconModifier),
                 )
             }
+            if (emphasized && !busy) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Spacing.xs)
+                        .size(Sizes.AiStatusDot)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface),
+                )
+            }
         }
     }
 
-    val surfaceColor = if (emphasized) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        glassSolidColor(MaterialTheme.colorScheme.cardContainer)
-    }
-    val surfaceBorder = if (emphasized) {
-        null
-    } else {
-        glassSolidBorder(
-            BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
-        )
-    }
+    val glassBody = glassNeutralBody()
+    val surfaceColor = glassSolidColor(glassBody)
+    val surfaceBorder = glassSolidBorder(
+        BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
+    )
 
     // 外层 Box 承接紧凑触达槽（横 40dp × 纵 48dp）与手势命中，内层 Surface 只画可见圆底与按压反馈。
     Box(
@@ -409,18 +414,12 @@ fun IconButtonSurface(
         Surface(
             modifier = Modifier
                 .size(size)
-                .glassPressExpand(interactionSource, enabled = enabled && !busy && (glass || emphasized))
-                .then(
-                    if (emphasized) {
-                        Modifier
-                    } else {
-                        Modifier.appGlass(
-                            shape = shape,
-                            bodyColor = MaterialTheme.colorScheme.cardContainer,
-                            backdrop = topBackdrop,
-                            minDimension = size,
-                        )
-                    },
+                .glassPressExpand(interactionSource, enabled = enabled && !busy && glass)
+                .appGlass(
+                    shape = shape,
+                    bodyColor = glassBody,
+                    backdrop = topBackdrop,
+                    minDimension = size,
                 )
                 .clip(shape)
                 .indication(interactionSource, LocalIndication.current),

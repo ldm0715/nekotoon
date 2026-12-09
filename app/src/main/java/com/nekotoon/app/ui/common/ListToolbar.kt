@@ -37,8 +37,8 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.theme.cleanRippleConfiguration
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.pressScale
 
@@ -323,7 +323,7 @@ internal fun FilterChipButton(
     // ⚠️ 玻璃面与 chip 容器的圆角**必须完全重合**，差一点就会在四角露出一圈边，
     // 所以下面两处只能引用同一个变量。
     val shape = AppShapes.Button
-    val body = MaterialTheme.colorScheme.cardContainer
+    val body = glassNeutralBody()
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -340,6 +340,8 @@ internal fun FilterChipButton(
             LocalMinimumInteractiveComponentSize provides 0.dp,
             LocalRippleConfiguration provides cleanRippleConfiguration(),
         ) {
+            val normalColor = MaterialTheme.colorScheme.onSurface
+            val selectedColor = MaterialTheme.colorScheme.primary
             FilterChip(
                 selected = selected,
                 onClick = onClick,
@@ -349,11 +351,15 @@ internal fun FilterChipButton(
                 colors = FilterChipDefaults.filterChipColors(
                     containerColor = Color.Transparent,
                     selectedContainerColor = Color.Transparent,
+                    labelColor = normalColor,
+                    selectedLabelColor = selectedColor,
+                    iconColor = normalColor.copy(alpha = 0.78f),
+                    selectedTrailingIconColor = selectedColor,
                 ),
                 border = when {
                     selected -> BorderStroke(
                         Sizes.Stroke,
-                        MaterialTheme.colorScheme.primary,
+                        selectedColor,
                     )
 
                     else -> glassSolidBorder(
@@ -365,11 +371,7 @@ internal fun FilterChipButton(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            Color.Unspecified
-                        },
+                        color = if (selected) selectedColor else normalColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

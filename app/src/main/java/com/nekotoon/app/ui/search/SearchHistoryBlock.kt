@@ -38,7 +38,7 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
@@ -223,6 +223,7 @@ private fun HistoryChip(
     onLongClick: (() -> Unit)? = null,
     muted: Boolean = false,
 ) {
+    val glassBody = glassNeutralBody()
     Surface(
         modifier = Modifier
             // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的 chip 都是这个高度
@@ -236,7 +237,7 @@ private fun HistoryChip(
             // 液态玻璃壳（浮在内容之上，没有独立源层）。
             .appGlass(
                 shape = AppShapes.Button,
-                bodyColor = MaterialTheme.colorScheme.cardContainer,
+                bodyColor = glassBody,
                 minDimension = Sizes.ChipHeight,
             )
             // ⚠️ clip 必须在 combinedClickable **之前**：
@@ -250,9 +251,7 @@ private fun HistoryChip(
                 onLongClick = onLongClick,
             ),
         shape = AppShapes.Button,
-        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
-        // ⚠️ 选中态**不能**过 `glassSolidBorder`：玻璃开着时它会把边框置空，
-        // 结果只剩文字变色，选中态几乎看不出来（`TagChip` 那条注释同源）。
+        color = glassSolidColor(glassBody),
         border = if (selected) {
             BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.primary)
         } else {

@@ -24,7 +24,7 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
@@ -64,6 +64,7 @@ fun TagChip(
         Modifier.clickable(onClick = onClick)
     }
 
+    val glassBody = glassNeutralBody()
     Surface(
         modifier = modifier
             // 与 `Sizes.ChipHeight` 取同一个值 —— 全 App 的可点胶囊都是这个高度
@@ -83,21 +84,13 @@ fun TagChip(
             // 液态玻璃壳（它浮在页面内容之上，没有独立源层）。
             .appGlass(
                 shape = AppShapes.Button,
-                bodyColor = MaterialTheme.colorScheme.cardContainer,
+                bodyColor = glassBody,
                 minDimension = Sizes.ChipHeight,
             )
             .clip(AppShapes.Button)
             .then(clickModifier),
         shape = AppShapes.Button,
-        // 底与描边取全 App「取值胶囊」那一套（同 `ListToolbar` 的筛选胶囊、
-        // `SelectionCountPill`、`IconButtonSurface`）：`cardContainer` + `outlineVariant`。
-        //
-        // ⚠️ 不能是 `surfaceContainerLow` —— 那是**内容卡**那一档（`AlbumCard` 在用），
-        // 深色主题下比这里暗一整档，标签会明显比别处的胶囊发暗。
-        color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
-        // ⚠️ 选中态的描边**不能**再过 `glassSolidBorder`：玻璃开着时它会把边框置空
-        // （玻璃自带的边饰顶替描边），结果只剩文字变色，选中态几乎看不出来。
-        // 未选中仍走它，让玻璃自己画边。
+        color = glassSolidColor(glassBody),
         border = if (selected) {
             BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.primary)
         } else {

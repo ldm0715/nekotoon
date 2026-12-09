@@ -36,6 +36,7 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 
 /**
@@ -216,7 +217,7 @@ private fun RowScope.PinKey(
 internal fun LockDisc(
     modifier: Modifier = Modifier,
     size: Dp = Sizes.LockDisc,
-    bodyColor: Color = MaterialTheme.colorScheme.cardContainer,
+    bodyColor: Color = glassNeutralBody(),
     border: BorderStroke? = null,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,

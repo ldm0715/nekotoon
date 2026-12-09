@@ -52,7 +52,7 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
@@ -148,7 +148,7 @@ private fun FloatingGlassTabPill(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val currentLabel = labels.getOrNull(selectedIndex).orEmpty()
-    val pillColor = MaterialTheme.colorScheme.cardContainer
+    val pillColor = glassNeutralBody()
     val backdrop = LocalTopBarBackdrop.current
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -188,7 +188,7 @@ private fun FloatingGlassTabPill(
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = "切换首页分区",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                     modifier = Modifier
                         .size(Sizes.IconRow)
                         .graphicsLayer { rotationZ = arrowRotation },

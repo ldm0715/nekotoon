@@ -96,7 +96,7 @@ fun FavoriteToggle(
             onClick = toggle,
             size = containerSize,
             iconSize = containerIconSize,
-            iconTint = if (favorite) active else idle,
+            iconTint = if (favorite) active else MaterialTheme.colorScheme.onSurface,
             onLongClick = onLongClick,
         )
     } else {
@@ -380,7 +380,7 @@ fun DownloadToggle(
             onClick = onPress,
             size = containerSize,
             iconSize = containerIconSize,
-            iconTint = if (download == null) idle else active,
+            iconTint = if (download == null) MaterialTheme.colorScheme.onSurface else active,
         )
     } else {
         IconButton(

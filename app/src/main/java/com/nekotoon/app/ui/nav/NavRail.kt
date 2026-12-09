@@ -38,7 +38,7 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 import kotlin.math.roundToInt
@@ -92,18 +92,19 @@ internal fun NavRail(
             .padding(start = Spacing.md, top = Spacing.lg, bottom = Spacing.lg),
         contentAlignment = Alignment.Center,
     ) {
+        val glassBody = glassNeutralBody()
         Surface(
             modifier = Modifier
                 .width(Sizes.NavRailWidth)
                 // 有源层时是真模糊；没有时是玻璃壳。与底栏同一条路径。
                 .appGlass(
                     shape = shape,
-                    bodyColor = MaterialTheme.colorScheme.cardContainer,
+                    bodyColor = glassBody,
                     backdrop = backdrop,
                 ),
             shape = shape,
             // 玻璃那一路没有描边（分界来自高光边与外阴影），只有关着时才有 —— 同底栏。
-            color = glassSolidColor(MaterialTheme.colorScheme.cardContainer),
+            color = glassSolidColor(glassBody),
             border = glassSolidBorder(
                 BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
             ),

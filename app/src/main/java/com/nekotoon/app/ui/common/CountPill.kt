@@ -29,7 +29,7 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.appGlass
-import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
 
@@ -48,7 +48,7 @@ internal fun CountPill(
         modifier = modifier,
         onClick = null,
         minDimension = height,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         PillContent(text, icon, iconDescription, height, trailing = false)
     }
@@ -70,7 +70,11 @@ internal fun PillButton(
         modifier = modifier,
         onClick = if (enabled) onClick else null,
         minDimension = height,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = if (enabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        },
     ) {
         PillContent(text, icon, null, height, trailing = true)
     }
@@ -129,7 +133,7 @@ private fun PillSurface(
     content: @Composable () -> Unit,
 ) {
     val shape = AppShapes.Button
-    val body = MaterialTheme.colorScheme.cardContainer
+    val body = glassNeutralBody()
     val surfaceColor = glassSolidColor(body)
     val surfaceBorder = glassSolidBorder(
         BorderStroke(Sizes.Stroke, MaterialTheme.colorScheme.outlineVariant),
