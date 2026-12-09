@@ -1,3 +1,9 @@
+> [!CAUTION]  
+> **请勿在公开平台宣传、搬运、引流或二次包装推广本软件。本项目面向成年用户**  
+> **未满 18 周岁请勿下载、编译、安装或使用**
+>
+> **非官方项目**，与站点运营方无任何隶属或合作关系。免责声明见文末
+
 <p align="center">
   <img src="docs/images/logo_dark_256.png" alt="NekoToon" width="112">
 </p>
@@ -8,7 +14,7 @@ h3 没有下划线，整块才是完整的一个页眉。
 -->
 <h3 align="center">NekoToon</h3>
 
-<p align="center"><b>Kotlin + Jetpack Compose</b> 编写的第三方 Android 客户端<br>免登录浏览 · 无广告 · 无遥测</p>
+<p align="center"><b>Kotlin + Jetpack Compose</b> 编写的wnacg第三方 Android 客户端</p>
 
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&amp;logoColor=white">
@@ -22,9 +28,7 @@ h3 没有下划线，整块才是完整的一个页眉。
 
 ---
 
-NekoToon 是一个第三方漫画客户端，全部功能直连站点自有 API，不解析 HTML、不使用 WebView、无广告与遥测。基础浏览与离线阅读无需登录；登录官方账号后可使用 AI 翻译 / 上色与国内直连加速等服务。
-
-> **非官方项目**，与站点运营方无任何隶属或合作关系。免责声明见文末。
+NekoToon 是一个第三方漫画客户端，全部功能直连站点自有 API，不解析 HTML、不使用 WebView。基础浏览与离线阅读无需登录；登录官方账号后可使用 AI 翻译 / 上色与国内直连加速等服务。
 
 ## 核心特性
 
@@ -34,17 +38,6 @@ NekoToon 是一个第三方漫画客户端，全部功能直连站点自有 API�
 - **账号与加速（可选）**：支持登录官方账号，查看服务配额与系统收件箱、在 AI 中心跟踪与参与众筹任务；已开通服务可开启图片与下载的国内直连加速。
 - **网络与隐私**：内置 DoH、线路测速与控制源救灾恢复；支持工作场合模式（封面遮挡 / 不出图 / 脱敏标题）、应用锁（PIN / 手势 / 生物识别）与代理检测门禁。
 - **外观与更新**：Editorial Glass 液态玻璃界面（Android 11 及以下自动回落实心）、可选沉浸式视图、动态取色与种子色主题、内置 NekoToon Serif 字体，支持应用内校验签名更新。
-
-## 截图
-
-<!--
-六张图位于 docs/images/（已裁去顶部状态栏）。首页与详情页均提供标准 / 沉浸式对比。
--->
-|  |  |
-|---|---|
-| **首页（标准）**<br><img src="docs/images/home.png" width="260"> | **首页（沉浸式）**<br><img src="docs/images/home_immersive.png" width="260"> |
-| **详情页（标准）**<br><img src="docs/images/detail.png" width="260"> | **详情页（沉浸式）**<br><img src="docs/images/detail_immersive.png" width="260"> |
-| **阅读器**<br><img src="docs/images/reader.png" width="260"> | **设置页**<br><img src="docs/images/settings.png" width="260"> |
 
 ## 安装
 
@@ -75,10 +68,10 @@ Release 签名配置（`RELEASE_STORE_FILE` 等四个键）写入 `local.propert
 - 所有漫画内容、图片与商标均归原作者及站点所有；本客户端仅做接口调用与展示，不存储、不分发、不二次创作任何内容。
 - 本项目仅供学习与技术交流，软件按「原样」提供，不附带任何担保，使用产生的后果由使用者自行承担。
 
+## 鸣谢
+
+界面风格参考：[**AVBox**](https://github.com/XiaochangXu/AVBox)
+
 ## 许可证
 
 基于 [GNU General Public License v3.0 or later](LICENSE) 开源。内置字体采用 OFL 1.1，其余第三方依赖以 Apache-2.0 / MIT 为主，完整清单见应用内「设置 → 关于 → 开源许可」。
-
-## 鸣谢
-
-界面风格参考：**[AVBox](https://github.com/XiaochangXu/AVBox)**
