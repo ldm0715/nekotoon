@@ -120,16 +120,13 @@ private fun DeleteKind.title(count: Int): String = when (this) {
 }
 
 /**
- * 确认键上写的是**动作**，不是笼统的「确定」—— 四个动作差别很大，写清楚才防误触。
- *
- * ⚠️ 上一版这里按「筛没筛到某个分组」分岔（分组里叫「取消全部收藏」）。改成图标簇
- * 之后条上已经没有文字了，对话框是**唯一**说清范围的地方，索性一律写全 ——
- * 两种叫法在这里只多一个分支，不多一分信息。
+ * 确认键上写的是动作，不是笼统的「确定」—— 四个动作差别很大，写清楚才防误触。
+ * 作用范围（移出当前分组 vs 取消全部收藏）由对话框标题与正文交代，按钮保持 2~4 字避免撑高换行。
  */
 private fun DeleteKind.confirmLabel(): String = when (this) {
     DeleteKind.CACHED, DeleteKind.HISTORY -> "删除"
     DeleteKind.REMOVE_FROM_GROUP -> "移出"
-    DeleteKind.UNFAVORITE -> "取消全部收藏"
+    DeleteKind.UNFAVORITE -> "取消收藏"
 }
 
 private data class PendingDelete(

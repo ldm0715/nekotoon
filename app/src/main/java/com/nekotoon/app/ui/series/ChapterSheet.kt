@@ -349,7 +349,7 @@ fun ChapterSheet(
                         if (chosen.isNotEmpty()) onDownload(chosen)
                         onDismiss()
                     },
-                    confirmText = if (picked.isEmpty()) "加入下载" else "加入下载（${picked.size}）",
+                    confirmText = if (picked.isEmpty()) "加入下载" else "下载 (${picked.size})",
                 )
             }
         }

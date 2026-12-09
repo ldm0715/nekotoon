@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -355,7 +356,20 @@ internal fun GroupSheetActions(
             .padding(horizontal = SHEET_PADDING, vertical = Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        TonalButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-        PrimaryButton(onClick = onConfirm, modifier = Modifier.weight(1f)) { Text(confirmText) }
+        val buttonPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
+        TonalButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f),
+            contentPadding = buttonPadding,
+        ) {
+            Text("取消", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+        PrimaryButton(
+            onClick = onConfirm,
+            modifier = Modifier.weight(1f),
+            contentPadding = buttonPadding,
+        ) {
+            Text(confirmText, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

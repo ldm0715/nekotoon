@@ -365,7 +365,7 @@ private fun WebdavConfigDialog(
     AppDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = "连接配置",
-        confirmText = if (busy) "正在连接…" else "确定",
+        confirmText = if (busy) "连接中…" else "确定",
         confirmEnabled = !busy && credsOk,
         onConfirm = onConfirm,
         dismissText = "取消",
