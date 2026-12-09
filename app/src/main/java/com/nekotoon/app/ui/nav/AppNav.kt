@@ -1021,10 +1021,22 @@ fun AppNavHost(
                     //
                     // ⚠️ **退场那一侧走 `exitMorph`（比进场快）**：那一侧的时长直接等于
                     // 用户被挡住的时间 —— 页面在这个窗口里仍然占着满屏、照样吃点击。
-                    enterTransition = { if (immersiveView) pages.enter else fadeIn(Motion.entryMorph) },
+                    enterTransition = {
+                        if (immersiveView || initialState.destination.route == Routes.READER) {
+                            pages.enter
+                        } else {
+                            fadeIn(Motion.entryMorph)
+                        }
+                    },
                     exitTransition = { if (immersiveView) pages.exit else fadeOut(Motion.exitMorph) },
                     popEnterTransition = { if (immersiveView) pages.popEnter else fadeIn(Motion.entryMorph) },
-                    popExitTransition = { if (immersiveView) pages.popExit else fadeOut(Motion.exitMorph) },
+                    popExitTransition = {
+                        if (immersiveView || targetState.destination.route == Routes.READER) {
+                            pages.popExit
+                        } else {
+                            fadeOut(Motion.exitMorph)
+                        }
+                    },
                 ) { entry ->
                     val aid = entry.arguments?.getLong(Routes.ARG_AID) ?: return@composable
                     // ⚠️ **这一页不挂 `BackHandler`。**「该回程了」由 `MorphFlight.sync`
@@ -1055,7 +1067,25 @@ fun AppNavHost(
                             navController.popBackStack(Routes.SHELL, inclusive = false)
                         },
                         onRead = { target, startPage, sid, cachedOnly ->
-                            navController.navigate(Routes.reader(target, startPage, sid, cachedOnly))
+                            val prev = navController.previousBackStackEntry
+                            val prevSid = prev?.arguments
+                                ?.getLong(Routes.ARG_SID)
+                                ?.takeIf { it != Routes.NO_SERIES }
+                            val popExisting = shouldPopToExistingReader(
+                                previousRoute = prev?.destination?.route,
+                                previousAid = prev?.arguments?.getLong(Routes.ARG_AID),
+                                previousSid = prevSid,
+                                previousCachedOnly = prev?.arguments?.getBoolean(Routes.ARG_CACHED_ONLY),
+                                targetAid = target,
+                                startPage = startPage,
+                                targetSid = sid,
+                                targetCachedOnly = cachedOnly,
+                            )
+                            if (popExisting) {
+                                navController.popBackStack()
+                            } else {
+                                navController.navigate(Routes.reader(target, startPage, sid, cachedOnly))
+                            }
                         },
                         // 点标签 = 搜这个词。push 而不是 popUpTo ——
                         // 系统返回键应该回到这本作品的详情页。
@@ -1297,6 +1327,11 @@ fun AppNavHost(
                             }
                         },
                         onOpenAiCenter = { mod -> navController.navigate(Routes.aiCenter(mod)) },
+                        onOpenDetail = {
+                            val targetAid = readerDetailTargetAid(aid, sid)
+                            morphFlight.clear()
+                            navController.navigate(Routes.detail(targetAid))
+                        },
                     )
                 }
             }
@@ -1655,3 +1690,24 @@ private fun RowScope.TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
         }
     }
 }
+
+/** 阅读器跳转到详情页的目标 ID：合集进合集总详情，单本进作品详情。 */
+internal fun readerDetailTargetAid(aid: Long, sid: Long?): Long =
+    sid?.takeIf { it > 0L } ?: aid
+
+/** 详情页点继续阅读且上一页已是同一本/同一话的阅读器（无指定跳页）时直接返回，避免无限套娃。 */
+internal fun shouldPopToExistingReader(
+    previousRoute: String?,
+    previousAid: Long?,
+    previousSid: Long?,
+    previousCachedOnly: Boolean?,
+    targetAid: Long,
+    startPage: Int?,
+    targetSid: Long?,
+    targetCachedOnly: Boolean,
+): Boolean = previousRoute == Routes.READER &&
+    startPage == null &&
+    previousAid == targetAid &&
+    previousSid == targetSid &&
+    previousCachedOnly == targetCachedOnly
+

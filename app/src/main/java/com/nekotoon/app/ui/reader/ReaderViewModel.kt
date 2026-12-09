@@ -259,6 +259,9 @@ class ReaderViewModel(
     private val cachedOnly: Boolean = false,
 ) : ViewModel() {
 
+    /** 当前阅读的作品 ID（`state.album` 尚未入库或加载失败时用于兜底标题）。 */
+    val albumId: Long get() = aid
+
     private val aiController = ReaderAiController(
         aid = aid,
         aiRepo = aiRepo,

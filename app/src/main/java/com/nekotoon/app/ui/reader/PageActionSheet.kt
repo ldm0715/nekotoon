@@ -25,7 +25,6 @@ fun PageActionSheet(
         dismissText = "取消",
         onDismiss = onDismiss,
     ) {
-        // 阅读器隐藏系统栏，独立弹窗 window 需再次保持沉浸态。
         ImmersiveDialogWindow()
         Text(
             text = "将当前页原图保存到系统相册。",

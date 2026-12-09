@@ -154,6 +154,8 @@ fun ReaderScreen(
     onOpenChapter: (aid: Long, page: Int?, cachedOnly: Boolean) -> Unit = { _, _, _ -> },
     /** 从阅读器 AI 弹层直达 AI 中心。 */
     onOpenAiCenter: (mod: String) -> Unit = {},
+    /** 点击底栏作品标题快速查看作品详情。 */
+    onOpenDetail: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -239,7 +241,11 @@ fun ReaderScreen(
         // 重新拿到焦点时再藏一次：从别的 App 回来，以及关掉阅读器里的弹层之后 ——
         // `ModalBottomSheet` / `AlertDialog` 是独立 window，它们在前台时系统栏会露出来。
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-            if (focused && controller != null) ReaderImmersive.hide(controller)
+            if (focused && controller != null &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                ReaderImmersive.hide(controller)
+            }
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
 
@@ -360,6 +366,11 @@ fun ReaderScreen(
                         else if (aiState.hasMtr && !aiState.hasMcolor) aiSheetTab = AiSheetTab.TRANSLATE
                         aiSheetOpen = true
                     },
+                    onOpenDetail = {
+                        viewModel.flushProgress()
+                        onOpenDetail()
+                    },
+                    albumIdFallback = viewModel.albumId,
                 )
             }
         }
@@ -524,6 +535,8 @@ private fun ReaderContent(
     onOpenChapter: (aid: Long, page: Int?) -> Unit,
     onOpenToc: () -> Unit,
     onOpenAi: () -> Unit,
+    onOpenDetail: () -> Unit,
+    albumIdFallback: Long,
     modifier: Modifier = Modifier,
 ) {
     var chromeVisible by remember { mutableStateOf(true) }
@@ -863,7 +876,7 @@ private fun ReaderContent(
         ) {
             ReaderBottomPanel(
                 title = readerCleanTitle(nav, state.album?.title.orEmpty(), state.seriesTitle),
-                albumId = state.album?.aid ?: 0L,
+                albumId = state.album?.aid ?: albumIdFallback,
                 pageIndex = pageIndex,
                 total = pages.size,
                 offline = state.source == PageSource.LOCAL,
@@ -871,6 +884,7 @@ private fun ReaderContent(
                 onOpenSettings = { showSettings = true },
                 backdrop = readerBackdrop.takeIf { glassOn },
                 chapterTag = readerChapterBadge(nav),
+                onOpenDetail = onOpenDetail,
             )
         }
     }

@@ -111,14 +111,11 @@ object ReaderImmersive {
 }
 
 /**
- * 阅读器里开着的弹层也得躲开状态栏 —— 它是**独立 window**，不继承 Activity 那边藏起来的
- * 系统栏，弹层一出时钟和电量就压在页图顶上。
+ * 阅读器内弹窗 / 底部弹层（独立 window）的系统栏适配。
  *
- * 放在弹层自己的内容里调一次；[LocalReaderImmersive] 为 `false`（详情页 / 书架开同一个弹层）
- * 时什么也不做。
- *
- * ⚠️ 只藏状态栏，**不藏导航栏**：弹层内容按 `navigationBarsPadding()` 让了位，
- * 藏掉导航栏之后那些 inset 归零，最后一行会贴进屏幕底缘的手势区。
+ * 仅将状态栏图标设为浅色以适配阅读器暗底，**不再隐藏状态栏或设置 `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`**：
+ * 独立 `Dialog` 窗口开启沉浸隐藏会触发 ColorOS 等系统的全面屏防误触机制，导致侧滑返回必须划两次才能关闭弹窗。
+ * 弹窗关闭后焦点回到阅读器主窗口，`ReaderScreen` 会自动重新隐藏系统栏。
  */
 @Composable
 fun ImmersiveDialogWindow() {
@@ -128,13 +125,9 @@ fun ImmersiveDialogWindow() {
         val window = view.dialogWindow()
         val controller = window?.let { WindowInsetsControllerCompat(it, view) }
         controller?.let {
-            // 弹层底下是纯黑页图，图标同样得钉成浅色。
             it.isAppearanceLightStatusBars = false
-            it.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            it.hide(WindowInsetsCompat.Type.statusBars())
         }
-        onDispose { controller?.show(WindowInsetsCompat.Type.statusBars()) }
+        onDispose { }
     }
 }
 

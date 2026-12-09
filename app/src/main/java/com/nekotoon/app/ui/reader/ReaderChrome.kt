@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -268,6 +270,7 @@ fun ReaderBottomPanel(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
     chapterTag: String? = null,
+    onOpenDetail: (() -> Unit)? = null,
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     val lastSeekAt = remember { mutableLongStateOf(0L) }
@@ -305,14 +308,23 @@ fun ReaderBottomPanel(
                     backdrop = backdrop,
                     minDimension = Sizes.TouchTarget,
                 )
-                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.md, bottom = Spacing.xs),
+                // 拦截底栏玻璃卡空白处点击，避免点击穿透到底下阅读画布误把控制栏收起。
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.xs),
         ) {
             ReaderInfoBar(
                 title = title,
                 albumId = albumId,
                 chapterTag = chapterTag,
+                onOpenDetail = onOpenDetail,
                 modifier = Modifier.padding(end = Spacing.sm),
             )
+
+            Spacer(Modifier.height(Spacing.xs))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

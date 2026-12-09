@@ -5,11 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryFull
@@ -25,7 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +41,7 @@ import androidx.core.content.ContextCompat
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.formatClock
 import com.nekotoon.app.ui.common.maskedTitle
+import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
@@ -56,28 +64,70 @@ fun ReaderInfoBar(
     modifier: Modifier = Modifier,
     /** 合集独立话序前导（如「第 3/12 话」），独立于 [maskedTitle] 避免工作场合模式抹掉话序。 */
     chapterTag: String? = null,
+    onOpenDetail: (() -> Unit)? = null,
 ) {
     val battery = rememberBattery()
     val masked = maskedTitle(title, albumId, LocalWorkMode.current)
+    val fallbackTitle = if (albumId > 0L) "作品 #$albumId" else "作品详情"
     val heading = listOfNotNull(
         chapterTag?.takeIf { it.isNotBlank() },
         masked.takeIf { it.isNotBlank() },
-    ).joinToString(" · ")
+    ).joinToString(" · ").ifBlank { fallbackTitle }
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Text(
-            text = heading,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = readerChromeTint(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = Sizes.IconButtonSlot)
+                .clip(AppShapes.Chip)
+                .then(
+                    if (onOpenDetail != null) {
+                        Modifier.clickable(onClick = onOpenDetail)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Text(
+                text = heading,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = readerChromeTint(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onOpenDetail != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(AppShapes.Button)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .padding(start = Spacing.sm, end = Spacing.xs, top = Spacing.hairline, bottom = Spacing.hairline),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "详情",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = readerChromeTint(),
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "查看作品详情",
+                        tint = readerChromeTint(),
+                        modifier = Modifier.size(Sizes.IconInline),
+                    )
+                }
+            }
+        }
         Text(
             text = rememberClock(),
             style = MaterialTheme.typography.labelSmall,
