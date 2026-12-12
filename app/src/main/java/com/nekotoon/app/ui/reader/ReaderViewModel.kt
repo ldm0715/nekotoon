@@ -21,6 +21,7 @@ import com.nekotoon.app.data.prefs.MtrLang
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SettingsStore
+import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountRepo
 import com.nekotoon.app.data.repo.AiRepo
@@ -33,6 +34,7 @@ import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
+import com.nekotoon.app.data.repo.ShelfCoordinator
 import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
@@ -216,6 +218,8 @@ data class ReaderUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 当前书架模式（官方模式下分组单选）。 */
+    val shelfMode: ShelfMode = ShelfMode.LOCAL,
     /** 所属合集 id；普通作品为 `null` */
     val seriesId: Long? = null,
     /** 缓存阅读模式（从已缓存 / 离线详情进入）：默认只在已缓存章节间串联 */
@@ -244,6 +248,7 @@ class ReaderViewModel(
     private val aiRepo: AiRepo,
     private val accountRepo: AccountRepo,
     private val library: LibraryRepo,
+    private val shelf: ShelfCoordinator,
     private val downloads: DownloadRepo,
     /** 「长按页图 → 保存这一张到相册」，见 [savePageToGallery]。 */
     private val gallery: GalleryRepo,
@@ -368,9 +373,14 @@ class ReaderViewModel(
                 true
             }
         }
-        // 收藏与下载都是纯本地的订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
         viewModelScope.launch {
-            library.observeFavorite(favoriteAid).collect { faved ->
+            shelf.mode.collect { mode ->
+                _state.update { it.copy(shelfMode = mode) }
+            }
+        }
+        // 收藏与下载订阅，和页列表无关 —— 页列表拉失败时它们也该是准的
+        viewModelScope.launch {
+            shelf.observeFavorite(favoriteAid).collect { faved ->
                 _state.update { it.copy(favorite = faved) }
             }
         }
@@ -380,7 +390,7 @@ class ReaderViewModel(
             }
         }
         viewModelScope.launch {
-            library.observeGroups().collect { groups ->
+            shelf.observeGroups().collect { groups ->
                 _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(GroupFilter.In(g.id), g.name) }) }
             }
         }
@@ -430,7 +440,7 @@ class ReaderViewModel(
         }
         viewModelScope.launch { loadRemoteDetail() }
         viewModelScope.launch {
-            library.observeGroupIdsOf(favoriteAid).collect { ids ->
+            shelf.observeGroupIdsOf(favoriteAid).collect { ids ->
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
@@ -441,7 +451,10 @@ class ReaderViewModel(
                 .distinctUntilChanged()
                 .collect { index ->
                     val count = _state.value.pages.size
-                    if (count > 0) runCatching { library.saveProgress(aid, index, count) }
+                    if (count > 0) {
+                        runCatching { library.saveProgress(aid, index, count) }
+                        maybeReportReadMark(index)
+                    }
                 }
         }
         load()
@@ -582,6 +595,7 @@ class ReaderViewModel(
             }
 
             meta?.let { m -> _state.update { it.copy(album = m) } }
+            reportReadMarkNow(clamped)
         }
     }
 
@@ -820,25 +834,20 @@ class ReaderViewModel(
                 _state.update { it.copy(favorite = !next) }
                 return@launch
             }
-            runCatching { library.setFavorite(aid = favoriteAid, album = meta, favorite = next) }
+            runCatching { shelf.setFavorite(aid = favoriteAid, album = meta, favorite = next) }
+                .onFailure { _state.update { it.copy(favorite = !next) } }
         }
     }
 
     /**
      * 保存分组归属（长按 ♥ 弹层的确认）。
-     *
-     * ⚠️ 和 [toggleFavorite] 同一个守卫：勾选了分组就意味着要**写收藏**，
-     * 而 `observeFavorites()` 是内连接，元数据缺失会造出一条书架里看不见的收藏。
-     * 拿不到元数据就整个不写（连分组一起）—— 半写一半比不写更难查。
-     *
-     * 勾选为空时只清成员、不碰收藏，所以那条路径不需要元数据。
      */
     fun setGroups(ids: Set<Long>, newNames: List<String>) {
         viewModelScope.launch {
             val meta = albumMeta() ?: _state.value.album
             if (meta == null && (ids.isNotEmpty() || newNames.isNotEmpty())) return@launch
             runCatching {
-                library.setGroups(aid = favoriteAid, album = meta, ids = ids, newNames = newNames)
+                shelf.setGroups(aid = favoriteAid, album = meta, ids = ids, newNames = newNames)
             }
         }
     }
@@ -891,7 +900,7 @@ class ReaderViewModel(
      */
     private suspend fun localAlbum(): AlbumEntity? {
         albumCache?.let { return it }
-        return runCatching { library.albumOf(aid) }.getOrNull()?.also { albumCache = it }
+        return runCatching { shelf.albumOf(aid) }.getOrNull()?.also { albumCache = it }
     }
 
     /**
@@ -937,7 +946,45 @@ class ReaderViewModel(
         val index = _pageIndex.value
         val count = _state.value.pages.size
         if (count == 0) return
-        appScope.launch { runCatching { library.saveProgress(aid, index, count) } }
+        appScope.launch {
+            runCatching { library.saveProgress(aid, index, count) }
+            if (index != lastReportedPage) {
+                lastReportedPage = index
+                lastReportedAtMs = SystemClock.elapsedRealtime()
+                val historyAlbum = historyAlbumForOfficial()
+                val chIdx = _state.value.series?.idx ?: 0
+                shelf.reportReadMarkIfOfficial(aid, index, album = historyAlbum, readChIdx = chIdx)
+            }
+        }
+    }
+
+    private var lastReportedPage: Int = -1
+    private var lastReportedAtMs: Long = 0L
+
+    /** 官方浏览记录里要写的那一条：合集记合集本体，单本记当前作品。 */
+    private suspend fun historyAlbumForOfficial(): AlbumEntity? =
+        sid?.let { s -> runCatching { shelf.albumOf(s) }.getOrNull() }
+            ?: _state.value.album
+            ?: localAlbum()
+            ?: downloadAlbum()
+
+    private fun reportReadMarkNow(page: Int) {
+        lastReportedPage = page
+        lastReportedAtMs = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            val historyAlbum = historyAlbumForOfficial()
+            val chIdx = _state.value.series?.idx ?: 0
+            shelf.reportReadMarkIfOfficial(aid, page, album = historyAlbum, readChIdx = chIdx)
+        }
+    }
+
+    /** 对齐官方节奏：页码变化 >= 10 页或间隔 >= 30 秒时上报一次 read_mark。 */
+    private fun maybeReportReadMark(page: Int) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val deltaPages = kotlin.math.abs(page - lastReportedPage)
+        if (lastReportedPage < 0 || deltaPages >= 10 || nowMs - lastReportedAtMs >= 30_000L) {
+            reportReadMarkNow(page)
+        }
     }
 
     override fun onCleared() {
@@ -995,6 +1042,7 @@ class ReaderViewModel(
                     aiRepo = container.aiRepo,
                     accountRepo = container.accountRepo,
                     library = container.libraryRepo,
+                    shelf = container.shelfCoordinator,
                     downloads = container.downloadRepo,
                     gallery = container.galleryRepo,
                     settings = container.settings,

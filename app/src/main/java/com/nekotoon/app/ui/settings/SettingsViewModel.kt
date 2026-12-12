@@ -34,6 +34,7 @@ import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.data.prefs.SearchHistoryLimit
 import com.nekotoon.app.data.prefs.SettingsStore
+import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.prefs.StartTab
 import com.nekotoon.app.data.prefs.ThemeColorSpec
 import com.nekotoon.app.data.prefs.ThemeMode
@@ -44,6 +45,7 @@ import com.nekotoon.app.data.prefs.createCredential
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.BackupPreview
 import com.nekotoon.app.data.repo.BackupRepo
+import com.nekotoon.app.data.repo.OfficialSyncState
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.Notice
@@ -137,6 +139,56 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * 「未登录」，账号页会先闪一下登录表单再变成已登录。
      */
     val account: StateFlow<AccountState> = container.accountRepo.state
+
+    /** 当前书架模式（本地 / 官方）。 */
+    val shelfMode: StateFlow<ShelfMode> = container.settings.shelfMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShelfMode.LOCAL)
+
+    val officialSyncState: StateFlow<OfficialSyncState> = container.shelfCoordinator.officialSyncState
+
+    val officialSyncMeta: StateFlow<SettingsStore.OfficialSyncMeta> =
+        container.shelfCoordinator.officialSyncMeta
+            .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsStore.OfficialSyncMeta())
+
+    /** 官方书架的分类列表（供「默认收藏分组」下拉选择）。 */
+    val officialFavClasses: StateFlow<List<com.nekotoon.app.data.db.FavoriteGroupEntity>> =
+        container.officialShelfRepo.observeGroups()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 官方模式快捷收藏（点 ♥ 不选分组）的默认分类 ID；0 表示未分组。 */
+    val officialDefaultFavcid: StateFlow<Long> = container.settings.officialDefaultFavcid
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    fun setOfficialDefaultFavcid(favcid: Long) {
+        viewModelScope.launch { container.settings.setOfficialDefaultFavcid(favcid) }
+    }
+
+    fun setShelfMode(mode: ShelfMode) {
+        viewModelScope.launch {
+            container.settings.setShelfMode(mode)
+            if (mode == ShelfMode.OFFICIAL && account.value is AccountState.LoggedIn) {
+                container.shelfCoordinator.syncOfficialFavorites()
+                container.shelfCoordinator.syncOfficialHistory()
+            }
+        }
+    }
+
+    fun syncOfficialShelf(forceFull: Boolean = false) {
+        if (account.value !is AccountState.LoggedIn) {
+            postNotice("请先登录官方账号")
+            return
+        }
+        viewModelScope.launch {
+            val favRes = container.shelfCoordinator.syncOfficialFavorites(forceFull = forceFull)
+            val hisRes = container.shelfCoordinator.syncOfficialHistory()
+            val err = favRes.exceptionOrNull() ?: hisRes.exceptionOrNull()
+            if (err != null) {
+                postNotice(err.toUiError().message)
+            } else {
+                postNotice(if (forceFull) "官方书架已全量同步" else "官方书架已同步")
+            }
+        }
+    }
 
     /** 正在提交登录。 */
     val accountBusy: StateFlow<Boolean> = container.accountRepo.busy
@@ -253,6 +305,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.cnDirectManager.clear()
         viewModelScope.launch {
             container.accountRepo.logout()
+            runCatching { container.shelfCoordinator.clearOfficialMirror() }
             postNotice("已退出登录")
         }
     }

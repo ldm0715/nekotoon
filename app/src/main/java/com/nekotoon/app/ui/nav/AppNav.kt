@@ -421,7 +421,7 @@ fun AppNavHost(
     // `DownloadRepo.observeQueuedIds` 上。
     val libraryIds by remember(container) {
         combine(
-            container.libraryRepo.observeFavoriteIds(),
+            container.shelfCoordinator.observeFavoriteIds(),
             container.downloadRepo.observeDoneIds(),
             container.downloadRepo.observeQueuedIds(),
         ) { favorites, cached, queued -> LibraryIds(favorites, cached, queued) }

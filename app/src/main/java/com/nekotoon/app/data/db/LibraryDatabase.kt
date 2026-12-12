@@ -26,14 +26,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SeriesProgressEntity::class,
         FavoriteTagEntity::class,
         FavoriteTagGroupEntity::class,
+        OfficialFavoriteEntity::class,
+        OfficialFavClassEntity::class,
+        OfficialHistoryEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     abstract fun downloadDao(): DownloadDao
+
+    abstract fun officialShelfDao(): OfficialShelfDao
 
     companion object {
         const val NAME = "library.db"
@@ -176,6 +181,50 @@ abstract class LibraryDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `albums` ADD COLUMN `hasMtr` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `albums` ADD COLUMN `hasMcolor` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v8 → v9：加官方书架独立镜像表（收藏 / 分类 / 浏览记录）。 */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `official_favorites` (" +
+                        "`aid` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`cover` TEXT NOT NULL, " +
+                        "`category` TEXT NOT NULL, " +
+                        "`pages` INTEGER NOT NULL, " +
+                        "`isSeries` INTEGER NOT NULL, " +
+                        "`seriesStatus` INTEGER NOT NULL, " +
+                        "`hasMtr` INTEGER NOT NULL, " +
+                        "`hasMcolor` INTEGER NOT NULL, " +
+                        "`favcid` INTEGER NOT NULL, " +
+                        "`favTime` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`aid`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `official_favclasses` (" +
+                        "`id` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`sortOrder` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `official_history` (" +
+                        "`aid` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`cover` TEXT NOT NULL, " +
+                        "`category` TEXT NOT NULL, " +
+                        "`pages` INTEGER NOT NULL, " +
+                        "`isSeries` INTEGER NOT NULL, " +
+                        "`seriesStatus` INTEGER NOT NULL, " +
+                        "`hasMtr` INTEGER NOT NULL, " +
+                        "`hasMcolor` INTEGER NOT NULL, " +
+                        "`viewedAt` INTEGER NOT NULL, " +
+                        "`sortOrder` INTEGER NOT NULL, " +
+                        "`readChIdx` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`aid`))",
+                )
             }
         }
     }

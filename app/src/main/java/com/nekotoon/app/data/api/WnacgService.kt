@@ -20,6 +20,10 @@ import com.nekotoon.app.data.api.dto.McolorExchangeData
 import com.nekotoon.app.data.api.dto.McolorResultData
 import com.nekotoon.app.data.api.dto.McolorStatusData
 import com.nekotoon.app.data.api.dto.MtrStatusData
+import com.nekotoon.app.data.api.dto.OfficialFavClassListData
+import com.nekotoon.app.data.api.dto.OfficialFavSyncData
+import com.nekotoon.app.data.api.dto.OfficialFavoritesPageData
+import com.nekotoon.app.data.api.dto.OfficialHistoryData
 import com.nekotoon.app.data.api.dto.PagesData
 import com.nekotoon.app.data.api.dto.SixinDialogData
 import com.nekotoon.app.data.api.dto.SixinListData
@@ -232,4 +236,86 @@ interface WnacgService {
     /** `act=cn_direct_status` — 查询中国直连加速状态、流量额度与直连节点。 */
     @GET
     suspend fun cnDirectStatus(@Url url: String): ApiEnvelope<CnDirectStatusData>
+
+    /** `act=fav_sync` — 官方书架全量/增量收藏同步。 */
+    @GET
+    suspend fun favSync(@Url url: String): ApiEnvelope<OfficialFavSyncData>
+
+    /** `act=favorites&page=&favcid=` — 官方收藏分页列表（`fav_sync` 无数据时兜底）。 */
+    @GET
+    suspend fun officialFavorites(@Url url: String): ApiEnvelope<OfficialFavoritesPageData>
+
+    /** `act=favclass&aid=` — 官方收藏分类列表（`aid=0` 查全部分类）。 */
+    @GET
+    suspend fun favclass(@Url url: String): ApiEnvelope<OfficialFavClassListData>
+
+    /** `POST act=favclass_add` — 新建官方收藏分类，返回最新分类列表。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun favclassAdd(
+        @Url url: String,
+        @Field("name") name: String,
+    ): ApiEnvelope<OfficialFavClassListData>
+
+    /** `POST act=favclass_edit` — 重命名官方收藏分类，返回最新分类列表。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun favclassEdit(
+        @Url url: String,
+        @Field("id") id: Long,
+        @Field("name") name: String,
+    ): ApiEnvelope<OfficialFavClassListData>
+
+    /** `POST act=favclass_del` — 删除官方收藏分类，返回最新分类列表。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun favclassDel(
+        @Url url: String,
+        @Field("id") id: Long,
+    ): ApiEnvelope<OfficialFavClassListData>
+
+    /** `POST act=fav_add` — 加入官方收藏或移动到指定分类（`favcid` 可选）。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun favAdd(
+        @Url url: String,
+        @FieldMap fields: Map<String, String>,
+    ): ApiEnvelope<EmptyData>
+
+    /** `POST act=fav_del` — 取消官方收藏。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun favDel(
+        @Url url: String,
+        @Field("aid") aid: Long,
+    ): ApiEnvelope<EmptyData>
+
+    /** `act=history&page=` — 官方服务端浏览记录。 */
+    @GET
+    suspend fun officialHistory(@Url url: String): ApiEnvelope<OfficialHistoryData>
+
+    /** `POST act=history_del` — 删除单条官方浏览记录。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun historyDel(
+        @Url url: String,
+        @Field("aid") aid: Long,
+    ): ApiEnvelope<EmptyData>
+
+    /** `POST act=history_clear` — 清空官方浏览记录。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun historyClear(
+        @Url url: String,
+        @FieldMap fields: Map<String, String> = emptyMap(),
+    ): ApiEnvelope<EmptyData>
+
+    /** `POST act=read_mark` — 向官方上报阅读进度。 */
+    @FormUrlEncoded
+    @POST
+    suspend fun readMark(
+        @Url url: String,
+        @Field("aid") aid: Long,
+        @Field("page") page: Int,
+    ): ApiEnvelope<EmptyData>
 }

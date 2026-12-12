@@ -42,8 +42,8 @@ enum class SettingsSection(val id: String, val title: String) {
     /** 下载内容的存放位置。 */
     DOWNLOAD_LOCATION("download-location", "下载位置"),
 
-    /** 将收藏、分组与作品元数据备份到用户自建的 WebDAV 服务器。 */
-    WEBDAV("webdav", "WebDAV 备份"),
+    /** 书架模式（本地 / 官方）与 WebDAV 备份。 */
+    WEBDAV("webdav", "书架与同步"),
 
     /**
      * 从服务器选择一份备份恢复。

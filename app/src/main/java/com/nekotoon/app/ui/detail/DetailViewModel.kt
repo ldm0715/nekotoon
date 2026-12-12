@@ -15,6 +15,7 @@ import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.download.DownloadScheduler
+import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
@@ -24,6 +25,7 @@ import com.nekotoon.app.data.repo.LibraryRepo
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.RECOMMEND_LIMIT
+import com.nekotoon.app.data.repo.ShelfCoordinator
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
@@ -73,6 +75,8 @@ data class DetailUiState(
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预勾选。 */
     val memberGroupIds: Set<Long> = emptySet(),
+    /** 当前书架模式（官方模式下分组为单选）。 */
+    val shelfMode: ShelfMode = ShelfMode.LOCAL,
     /** 全局已收藏的标签（名字 → 分组 id）。标签弹层预勾选 = 这本的 tags ∩ 这个键集。 */
     val favoriteTags: Map<String, Long?> = emptyMap(),
     /** 标签分组名单，弹层里给每颗标签选归属用。 */
@@ -107,6 +111,7 @@ class DetailViewModel(
     private val repo: DetailRepo = container.detailRepo
     private val browse: BrowseRepo = container.browseRepo
     private val library: LibraryRepo = container.libraryRepo
+    private val shelf: ShelfCoordinator = container.shelfCoordinator
     private val readerRepo: ReaderRepo = container.readerRepo
     private val downloads: DownloadRepo = container.downloadRepo
 
@@ -115,7 +120,12 @@ class DetailViewModel(
 
     init {
         viewModelScope.launch {
-            library.observeFavorite(aid).collect { faved ->
+            shelf.mode.collect { mode ->
+                _state.update { it.copy(shelfMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            shelf.observeFavorite(aid).collect { faved ->
                 _state.update { it.copy(favorite = faved) }
             }
         }
@@ -129,12 +139,12 @@ class DetailViewModel(
             _state.update { it.copy(progress = saved) }
         }
         viewModelScope.launch {
-            library.observeGroups().collect { groups ->
+            shelf.observeGroups().collect { groups ->
                 _state.update { it.copy(groups = groups.map { g -> FavoriteGroupItem(GroupFilter.In(g.id), g.name) }) }
             }
         }
         viewModelScope.launch {
-            library.observeGroupIdsOf(aid).collect { ids ->
+            shelf.observeGroupIdsOf(aid).collect { ids ->
                 _state.update { it.copy(memberGroupIds = ids.toSet()) }
             }
         }
@@ -175,8 +185,10 @@ class DetailViewModel(
                             chaptersLocalOnly = false,
                         )
                     }
-                    // 记一笔浏览：写元数据 + 刷 viewedAt。书架靠这张表取标题和封面。
+                    // 记一笔浏览：写本地元数据 + 官方模式下同步更新官方浏览记录镜像
+                    val entity = detail.toEntity(System.currentTimeMillis())
                     runCatching { library.recordViewed(detail) }
+                    runCatching { shelf.recordViewedIfOfficial(entity) }
                     // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
                     // 推荐要按当前作品的分类去抽，而 cate_id 只有详情回来之后才知道。
                     // 两个新推荐只要 aid，但同样等详情成功：作品不存在时没必要再发三次请求。
@@ -365,30 +377,26 @@ class DetailViewModel(
 
     fun toggleFavorite() {
         val detail = _state.value.detail ?: return
-        val next = !_state.value.favorite
-        // 乐观更新：`observeFavorite` 的 Flow 很快会推回权威值，这里只是让按钮立刻响应
+        val prev = _state.value.favorite
+        val next = !prev
         _state.update { it.copy(favorite = next) }
         viewModelScope.launch {
             runCatching {
-                library.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
+                shelf.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
+            }.onFailure {
+                _state.update { it.copy(favorite = prev) }
             }
         }
     }
 
     /**
      * 保存分组归属。**长按弹层的确认是唯一入口。**
-     *
-     * 这里**不需要**先调一次 [toggleFavorite]：勾选非空时 `setGroups` 本来就会顺手把收藏
-     * 补上（不变式：在分组里 ⇒ 一定在收藏里）。先收藏再开弹层的话，
-     * 「打开弹层又点取消」会留下一次用户没要的收藏副作用。
-     *
-     * 勾选为空时 `setGroups` 只清成员、不动收藏 —— 取消收藏仍然归那个 ♥ 管。
      */
     fun setGroups(ids: Set<Long>, newNames: List<String>) {
         val detail = _state.value.detail ?: return
         viewModelScope.launch {
             runCatching {
-                library.setGroups(
+                shelf.setGroups(
                     aid = aid,
                     album = detail.toEntity(System.currentTimeMillis()),
                     ids = ids,

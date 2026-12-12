@@ -42,7 +42,9 @@ import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.data.repo.GalleryRepo
 import com.nekotoon.app.data.repo.InboxRepo
 import com.nekotoon.app.data.repo.LibraryRepo
+import com.nekotoon.app.data.repo.OfficialShelfRepo
 import com.nekotoon.app.data.repo.ReaderRepo
+import com.nekotoon.app.data.repo.ShelfCoordinator
 import com.nekotoon.app.data.repo.UpdateRepo
 import com.nekotoon.app.data.storage.IMAGE_CACHE_DIR_NAME
 import com.nekotoon.app.data.update.UpdateDownloader
@@ -376,10 +378,25 @@ class AppContainer(
             LibraryDatabase.MIGRATION_5_6,
             LibraryDatabase.MIGRATION_6_7,
             LibraryDatabase.MIGRATION_7_8,
+            LibraryDatabase.MIGRATION_8_9,
         )
         .build()
 
     val libraryRepo = LibraryRepo(database.libraryDao())
+
+    val officialShelfRepo = OfficialShelfRepo(
+        service = service,
+        lines = lineManager,
+        accountRepo = accountRepo,
+        dao = database.officialShelfDao(),
+        settings = settings,
+    )
+
+    val shelfCoordinator = ShelfCoordinator(
+        settings = settings,
+        local = libraryRepo,
+        official = officialShelfRepo,
+    )
 
     /**
      * 本机版本号。两个用途：写进备份文件的 `appVersion`（纯诊断信息，读不到就留空），

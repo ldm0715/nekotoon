@@ -40,11 +40,14 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
+import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.repo.ALL_GROUP_NAME
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.groupLabelOf
 import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toBrief
+import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AlbumGrid
 import com.nekotoon.app.ui.common.AlbumMenuActions
 import com.nekotoon.app.ui.common.AlbumRowMeta
@@ -222,26 +225,38 @@ fun ShelfScreen(
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
     val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
     val tagGroups by viewModel.tagGroups.collectAsStateWithLifecycle()
+    val shelfMode by viewModel.shelfMode.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    val officialSyncState by viewModel.officialSyncState.collectAsStateWithLifecycle()
+    val isOfficial = shelfMode == ShelfMode.OFFICIAL
+    val isLoggedIn = account is AccountState.LoggedIn
+    var showLoginDialog by remember { mutableStateOf(false) }
 
-    // ---- WebDAV 同步（收藏列的工具栏动作键） ----
-    //
-    // 复用设置页那套备份链路：`startBackup()` 先探云端，今天已有那份就弹覆盖确认框，
-    // 没有就直接上传；写入本身跑在 `appScope` 里，这里只订阅它的状态。
+    val notify = LocalNotifier.current
+    LaunchedEffect(viewModel) {
+        viewModel.notice.collect { notify(it) }
+    }
+
+    // 切入官方模式或官方模式下登录就绪时，自动静默同步一次收藏与浏览记录
+    LaunchedEffect(shelfMode, account) {
+        if (shelfMode == ShelfMode.OFFICIAL && account is AccountState.LoggedIn) {
+            viewModel.syncOfficialFavorites(silent = true)
+            viewModel.syncOfficialHistory(silent = true)
+        }
+    }
+
+    // ---- WebDAV 同步 / 官方同步（收藏与浏览记录工具栏动作键） ----
     val webdavSettings by settingsViewModel.webdavSettings.collectAsStateWithLifecycle()
     val webdavRunning by settingsViewModel.webdavRunning.collectAsStateWithLifecycle()
     val backupPreview by settingsViewModel.backupPreview.collectAsStateWithLifecycle()
     val webdavNotice by settingsViewModel.webdavNotice.collectAsStateWithLifecycle()
     val syncScope = rememberCoroutineScope()
-    // 只覆盖「探云端」那段网络；真正的写入由 `webdavRunning` 反映。页面作用域即可 ——
-    // 这一步什么都没写，离开页面就跟着取消，与设置页的 `checking` 同语义。
     var syncing by remember { mutableStateOf(false) }
     var syncGuideOpen by remember { mutableStateOf(false) }
 
-    // 「收藏」列工具条与「标签」列顶栏共用同一套备份入口：没配置就先弹引导，
-    // 配置好了就探云端 / 上传。两处只是图标位置不同，逻辑必须只有这一份。
-    val syncBusy = syncing || webdavRunning != null
-    val startSync: () -> Unit = {
-        if (!syncBusy) {
+    val webdavSyncBusy = syncing || webdavRunning != null
+    val startWebdavSync: () -> Unit = {
+        if (!webdavSyncBusy) {
             if (webdavSyncHint(webdavSettings) != null) {
                 syncGuideOpen = true
             } else {
@@ -256,10 +271,27 @@ fun ShelfScreen(
             }
         }
     }
+    val syncBusy = if (isOfficial) {
+        if (tabPager.index == SHELF_HISTORY_TAB) officialSyncState.historyLoading else officialSyncState.syncing
+    } else {
+        webdavSyncBusy
+    }
+    val startSync: () -> Unit = {
+        if (isOfficial) {
+            if (!isLoggedIn) {
+                showLoginDialog = true
+            } else if (tabPager.index == SHELF_HISTORY_TAB) {
+                viewModel.syncOfficialHistory()
+            } else {
+                viewModel.syncOfficialFavorites()
+            }
+        } else {
+            startWebdavSync()
+        }
+    }
 
     // 空态里那颗「去首页逛逛」。三列共用同一个 Local，见 `LocalGoHome`。
     val goHome = LocalGoHome.current
-    val notify = LocalNotifier.current
     // 这一页**常驻组合**（pager 四页都在）。同步的三个弹窗必须只在书架可见时组合 ——
     // 否则设置页触发的覆盖确认 / 结果弹窗会在这里再开一个 Dialog window。
     val shelfVisible = LocalActiveTab.current
@@ -422,6 +454,10 @@ fun ShelfScreen(
      * 能出现在列表里就说明行在。
      */
     fun placeholdersOf(aids: List<Long>): List<AlbumEntity> {
+        if (tabPager.index == SHELF_HISTORY_TAB) {
+            val byAid = history.associateBy { it.album.aid }
+            return aids.mapNotNull { byAid[it]?.album }
+        }
         if (tabPager.index != SHELF_CACHED_TAB) return emptyList()
         val byAid = cachedShown.associateBy { it.download.aid }
         return aids.mapNotNull { aid ->
@@ -550,18 +586,23 @@ fun ShelfScreen(
                     },
                     onSearchClick = { searching = true },
                     onSelectClick = { selecting = true },
-                    // 同步键只给「收藏」列；空列表时随其余动作一起撤掉（查 `showActions`）。
-                    action = if (tabPager.index == SHELF_FAVORITES_TAB) {
-                        ToolbarAction(
+                    // 同步键：本地模式仅在「收藏」列（WebDAV）；官方模式在「收藏」与「浏览记录」列均可用
+                    action = when {
+                        tabPager.index == SHELF_FAVORITES_TAB -> ToolbarAction(
                             icon = Icons.Filled.CloudSync,
-                            contentDescription = "同步收藏到 WebDAV",
+                            contentDescription = if (isOfficial) "同步官方收藏" else "同步收藏到 WebDAV",
                             busy = syncBusy,
                             onClick = startSync,
                         )
-                    } else {
-                        null
+                        isOfficial && tabPager.index == SHELF_HISTORY_TAB -> ToolbarAction(
+                            icon = Icons.Filled.CloudSync,
+                            contentDescription = "同步官方浏览记录",
+                            busy = syncBusy,
+                            onClick = startSync,
+                        )
+                        else -> null
                     },
-                    showActions = hasItems,
+                    showActions = hasItems || (isOfficial && (tabPager.index == SHELF_FAVORITES_TAB || tabPager.index == SHELF_HISTORY_TAB)),
                 )
             }
         }
@@ -593,10 +634,19 @@ fun ShelfScreen(
                         // 搜不到时不要说「还没有收藏」—— 那句会让用户以为收藏丢了
                         empty = {
                             when {
+                                isOfficial && !isLoggedIn -> EmptyBox(
+                                    icon = Icons.Filled.CloudSync,
+                                    title = "登录官方账号",
+                                    description = "当前为官方书架模式，登录后即可同步收藏与分类。",
+                                    action = {
+                                        PrimaryButton(onClick = { showLoginDialog = true }) {
+                                            Text("去登录")
+                                        }
+                                    },
+                                )
+
                                 query.isNotBlank() -> NoMatchBox()
 
-                                // 空分组 / 没有未归类的**都不给动作** —— 出路是上面那枚
-                                // 筛选 chip，把人往首页赶只会让他丢掉刚选的取值
                                 filter is GroupFilter.In -> EmptyBox(
                                     icon = Icons.Outlined.FolderOff,
                                     title = "这个分组还是空的",
@@ -612,8 +662,16 @@ fun ShelfScreen(
                                 else -> EmptyBox(
                                     icon = Icons.Filled.FavoriteBorder,
                                     title = "还没有收藏",
-                                    description = "在作品详情页点 ♥ 就加进来了。",
-                                    action = { GoHomeButton(goHome) },
+                                    description = if (isOfficial) "在作品详情页点 ♥ 或点击右上角同步官方收藏。" else "在作品详情页点 ♥ 就加进来了。",
+                                    action = {
+                                        if (isOfficial) {
+                                            PrimaryButton(onClick = { viewModel.syncOfficialFavorites() }) {
+                                                Text("同步官方收藏")
+                                            }
+                                        } else {
+                                            GoHomeButton(goHome)
+                                        }
+                                    },
                                 )
                             }
                         },
@@ -644,11 +702,19 @@ fun ShelfScreen(
                         // 那句会让用户以为记录被清空了
                         empty = {
                             when {
+                                isOfficial && !isLoggedIn -> EmptyBox(
+                                    icon = Icons.Filled.CloudSync,
+                                    title = "登录官方账号",
+                                    description = "当前为官方书架模式，登录后即可查看官方浏览记录。",
+                                    action = {
+                                        PrimaryButton(onClick = { showLoginDialog = true }) {
+                                            Text("去登录")
+                                        }
+                                    },
+                                )
+
                                 query.isNotBlank() -> NoMatchBox()
 
-                                // ⚠️ 判据是**未经筛选的那份**：真的什么都没有的时候
-                                // 说「这段时间没有记录」是在暗示「换个范围」，
-                                // 而用户根本没筛过任何东西。
                                 history.isNotEmpty() -> EmptyBox(
                                     icon = Icons.Outlined.HourglassEmpty,
                                     title = "这段时间没有记录",
@@ -658,8 +724,16 @@ fun ShelfScreen(
                                 else -> EmptyBox(
                                     icon = Icons.Outlined.History,
                                     title = "还没有浏览记录",
-                                    description = "看过的作品会自动出现在这里。",
-                                    action = { GoHomeButton(goHome) },
+                                    description = if (isOfficial) "看过的作品会同步到官方账号，也可手动拉取。" else "看过的作品会自动出现在这里。",
+                                    action = {
+                                        if (isOfficial) {
+                                            PrimaryButton(onClick = { viewModel.syncOfficialHistory() }) {
+                                                Text("同步浏览记录")
+                                            }
+                                        } else {
+                                            GoHomeButton(goHome)
+                                        }
+                                    },
                                 )
                             }
                         },
@@ -723,8 +797,8 @@ fun ShelfScreen(
                         onCreateGroup = viewModel::createTagGroup,
                         onRenameGroup = viewModel::renameTagGroup,
                         onDeleteGroup = viewModel::deleteTagGroup,
-                        onBackup = startSync,
-                        backupBusy = syncBusy,
+                        onBackup = startWebdavSync,
+                        backupBusy = webdavSyncBusy,
                     )
                 }
             }
@@ -883,13 +957,16 @@ fun ShelfScreen(
                     }
 
                     DeleteKind.HISTORY ->
-                        "将删除这 $count 本的浏览记录与阅读进度。"
+                        if (isOfficial) "将从官方账号的浏览记录中删除这 $count 本。"
+                        else "将删除这 $count 本的浏览记录与阅读进度。"
 
                     DeleteKind.REMOVE_FROM_GROUP ->
-                        "将这 $count 本移出「$groupName」，收藏与其他分组不受影响。"
+                        if (isOfficial) "将这 $count 本从「$groupName」移回未分组，收藏本身不受影响。"
+                        else "将这 $count 本移出「$groupName」，收藏与其他分组不受影响。"
 
                     DeleteKind.UNFAVORITE ->
-                        "将取消这 $count 本的收藏并从所有分组移除。"
+                        if (isOfficial) "将从官方账号取消这 $count 本的收藏。"
+                        else "将取消这 $count 本的收藏并从所有分组移除。"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -903,15 +980,13 @@ fun ShelfScreen(
         val aids = pending.aids
         FavoriteGroupPickerSheet(
             groups = groups,
-            // ⚠️ **永远从空白开始**。N 本的现有归属各不相同，勾选框表达不了它；
-            // 而这一条路径的保存是**只增不减**（见 `LibraryDao.addFavorites`），
-            // 预勾上任何一项都会把「取消勾 = 移出」那个单本弹层的读法带进来。
             checked = emptySet(),
             intent = if (pending.addFavorites) {
                 GroupPickerIntent.BatchFavorite(aids.size)
             } else {
                 GroupPickerIntent.BatchGroup(aids.size)
             },
+            singleChoice = isOfficial,
             onDismiss = { pendingGroups = null },
             onConfirm = { ids, newNames ->
                 // ⚠️ **先关窗再落库**：`ModalBottomSheet` 是独立 window，它还在的时候
@@ -971,6 +1046,7 @@ fun ShelfScreen(
             checked = memberships[album.id].orEmpty(),
             // 「收藏」tab 里的每一行都是收藏过的 —— 这里不能为了好看撒谎
             intent = GroupPickerIntent.Single(favorited = true),
+            singleChoice = isOfficial,
             onDismiss = { groupTarget = null },
             onConfirm = { ids, newNames ->
                 // 先关窗再落库 —— 同上面批量那条路径（提示条压在 sheet 下面看不见）
@@ -978,6 +1054,13 @@ fun ShelfScreen(
                 viewModel.setGroups(album.id, ids, newNames)
                 notify(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组")
             },
+        )
+    }
+
+    if (shelfVisible && showLoginDialog) {
+        AccountLoginDialog(
+            viewModel = settingsViewModel,
+            onDismiss = { showLoginDialog = false },
         )
     }
 

@@ -101,6 +101,7 @@ fun SettingsScreen(
     val dohProvider by viewModel.dohProvider.collectAsStateWithLifecycle()
     val downloadLocation by viewModel.downloadLocation.collectAsStateWithLifecycle()
     val webdavSettings by viewModel.webdavSettings.collectAsStateWithLifecycle()
+    val shelfMode by viewModel.shelfMode.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
     val aiQuota by viewModel.aiQuota.collectAsStateWithLifecycle()
     val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
@@ -220,7 +221,11 @@ fun SettingsScreen(
                         SettingsRow(
                             title = SettingsSection.WEBDAV.title,
                             icon = Icons.Outlined.CloudSync,
-                            valueText = if (webdavSettings.enabled) "已开启" else "已关闭",
+                            valueText = when (shelfMode) {
+                                com.nekotoon.app.data.prefs.ShelfMode.OFFICIAL -> "官方书架"
+                                com.nekotoon.app.data.prefs.ShelfMode.LOCAL ->
+                                    if (webdavSettings.enabled) "本地 · WebDAV" else "本地书架"
+                            },
                             onClick = { onOpenSection(SettingsSection.WEBDAV) },
                         )
                     }

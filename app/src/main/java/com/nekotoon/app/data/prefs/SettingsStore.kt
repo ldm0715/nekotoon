@@ -240,6 +240,15 @@ fun resolveThemeStyle(stored: String?, legacyPaletteId: String?): String =
         ?: LEGACY_PALETTE_SEEDS[legacyPaletteId]?.second
         ?: DEFAULT_THEME_STYLE
 
+/** 书架数据源模式：本地独立管理（含 WebDAV 备份）或官方账号同步。 */
+enum class ShelfMode(val label: String) {
+    LOCAL("本地书架"),
+    OFFICIAL("官方书架"),
+}
+
+fun parseShelfMode(raw: String?): ShelfMode =
+    if (raw == ShelfMode.OFFICIAL.name) ShelfMode.OFFICIAL else ShelfMode.LOCAL
+
 /**
  * 工作场合模式 —— 防止在工位等公共场合暴露 18+ 内容。
  *
@@ -315,6 +324,11 @@ class SettingsStore(
         val UPDATE_SKIPPED_VERSION = stringPreferencesKey("update_skipped_version")
         val CN_DIRECT_PREFS = stringPreferencesKey("cn_direct_prefs")
         val CN_DIRECT_SNAPSHOT = stringPreferencesKey("cn_direct_snapshot")
+        val SHELF_MODE = stringPreferencesKey("shelf_mode")
+        val OFFICIAL_SYNC_UID = longPreferencesKey("official_sync_uid")
+        val OFFICIAL_SYNC_SINCE = longPreferencesKey("official_sync_since")
+        val OFFICIAL_SYNC_AT = longPreferencesKey("official_sync_at")
+        val OFFICIAL_DEFAULT_FAVCID = longPreferencesKey("official_default_favcid")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -1096,6 +1110,52 @@ class SettingsStore(
     suspend fun setCnDirectSnapshot(snapshot: CnDirectSnapshot?) = edit {
         if (snapshot == null) it.remove(Keys.CN_DIRECT_SNAPSHOT)
         else it[Keys.CN_DIRECT_SNAPSHOT] = json.encodeToString(snapshot)
+    }
+
+    /** 书架模式：默认本地书架，切到官方书架不清空本地数据。 */
+    val shelfMode: Flow<ShelfMode> =
+        context.dataStore.data.map { parseShelfMode(it[Keys.SHELF_MODE]) }
+
+    suspend fun setShelfMode(mode: ShelfMode) = edit { prefs ->
+        if (mode == ShelfMode.LOCAL) prefs.remove(Keys.SHELF_MODE)
+        else prefs[Keys.SHELF_MODE] = mode.name
+    }
+
+    /** 官方书架同步状态（上次同步的账号 uid、服务端秒级游标 since 与本地成功时间 ms）。 */
+    data class OfficialSyncMeta(
+        val uid: Long = 0L,
+        val sinceSec: Long = 0L,
+        val syncedAtMs: Long = 0L,
+    )
+
+    val officialSyncMeta: Flow<OfficialSyncMeta> =
+        context.dataStore.data.map { prefs ->
+            OfficialSyncMeta(
+                uid = prefs[Keys.OFFICIAL_SYNC_UID] ?: 0L,
+                sinceSec = prefs[Keys.OFFICIAL_SYNC_SINCE] ?: 0L,
+                syncedAtMs = prefs[Keys.OFFICIAL_SYNC_AT] ?: 0L,
+            )
+        }
+
+    suspend fun setOfficialSyncMeta(meta: OfficialSyncMeta) = edit { prefs ->
+        if (meta.uid <= 0L) {
+            prefs.remove(Keys.OFFICIAL_SYNC_UID)
+            prefs.remove(Keys.OFFICIAL_SYNC_SINCE)
+            prefs.remove(Keys.OFFICIAL_SYNC_AT)
+        } else {
+            prefs[Keys.OFFICIAL_SYNC_UID] = meta.uid
+            prefs[Keys.OFFICIAL_SYNC_SINCE] = meta.sinceSec
+            prefs[Keys.OFFICIAL_SYNC_AT] = meta.syncedAtMs
+        }
+    }
+
+    /** 官方书架快捷收藏（点击 ♥ 不选分组）时的默认分类 ID；0 表示未分组。 */
+    val officialDefaultFavcid: Flow<Long> =
+        context.dataStore.data.map { (it[Keys.OFFICIAL_DEFAULT_FAVCID] ?: 0L).coerceAtLeast(0L) }
+
+    suspend fun setOfficialDefaultFavcid(favcid: Long) = edit { prefs ->
+        if (favcid <= 0L) prefs.remove(Keys.OFFICIAL_DEFAULT_FAVCID)
+        else prefs[Keys.OFFICIAL_DEFAULT_FAVCID] = favcid
     }
 
     /**

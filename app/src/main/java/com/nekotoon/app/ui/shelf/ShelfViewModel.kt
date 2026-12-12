@@ -12,18 +12,27 @@ import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ShelfRow
 import com.nekotoon.app.data.prefs.AlbumViewMode
+import com.nekotoon.app.data.prefs.ShelfMode
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.LibraryRepo
+import com.nekotoon.app.data.repo.OfficialSyncState
+import com.nekotoon.app.data.repo.ShelfCoordinator
 import com.nekotoon.app.data.repo.buildGroupItems
 import com.nekotoon.app.data.repo.favoritesInFilter
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
 import com.nekotoon.app.ui.common.removeAlbumFavorite
+import com.nekotoon.app.ui.common.toUiError
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -41,36 +50,32 @@ data class ShelfTabRequest(val id: Long, val index: Int)
 class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     private val library: LibraryRepo = container.libraryRepo
+    private val shelf: ShelfCoordinator = container.shelfCoordinator
 
-    /**
-     * 收藏**全集**。分组筛选是它上面的一层内存过滤（见 [favorites]），不另开查询 ——
-     * 这个列表本来就是全量加载的（`ShelfScreen` 把全部 `ShelfRow` 映射成 `AlbumBrief`）。
-     * 少三条 SQL、少一个索引，也顺带没有「换分组时重新订阅、先闪一帧上一组」的问题。
-     *
-     * ⚠️ 用 `WhileSubscribed` 而不是 `Eagerly`：Room 的 Flow 是**激活的查询**，
-     * 用 Eagerly 的话即使用户停在别的 tab，这几条查询也会一直跟着库变化重跑。
-     *
-     * ⚠️ 公开给 `ShelfScreen` 是为了**编号搜索**：那是精确查找，不该被当前分组挡住
-     * （理由见 `filterFavorites` 的 KDoc）。标题搜索用的仍是筛过的 [favorites]。
-     */
-    val allFavorites: StateFlow<List<ShelfRow>> = library.observeFavorites()
+    val shelfMode: StateFlow<ShelfMode> = shelf.mode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ShelfMode.LOCAL)
+
+    val account: StateFlow<AccountState> = container.accountRepo.state
+
+    val officialSyncState: StateFlow<OfficialSyncState> = shelf.officialSyncState
+
+    private val _notice = MutableSharedFlow<String>(
+        extraBufferCapacity = 2,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val notice: SharedFlow<String> = _notice.asSharedFlow()
+
+    val allFavorites: StateFlow<List<ShelfRow>> = shelf.observeFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val history: StateFlow<List<ShelfRow>> = library.observeHistory()
+    val history: StateFlow<List<ShelfRow>> = shelf.observeHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /**
-     * 「已缓存」tab。**只列下完的** —— 下载的任务管理全在底部那个「下载」tab，
-     * 这里只回答「本机上有哪些能断网读」。
-     *
-     * 类型是 `DoneRow` 而不是 `DownloadEntity`：那一行还要画阅读进度条，
-     * 进度在 `reading_progress` 表里，见 `DownloadDao.observeDone`。
-     */
     val cached: StateFlow<List<DoneRow>> = container.downloadRepo.observeDone()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** aid → 所属分组。筛选和长按弹层的预勾选都读这一份。 */
-    val memberships: StateFlow<Map<Long, Set<Long>>> = library.observeMemberships()
+    val memberships: StateFlow<Map<Long, Set<Long>>> = shelf.observeMemberships()
         .map { rows -> rows.groupBy({ it.aid }, { it.groupId }).mapValues { (_, v) -> v.toSet() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
@@ -110,7 +115,7 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 弹层的行，已含合成的「全部」与「未分组」。 */
     val groups: StateFlow<List<FavoriteGroupItem>> =
-        combine(library.observeGroups(), memberships, allFavorites) { groups, member, favs ->
+        combine(shelf.observeGroups(), memberships, allFavorites) { groups, member, favs ->
             buildGroupItems(groups, member, favs.mapTo(HashSet(favs.size)) { it.album.aid })
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -173,66 +178,52 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     fun createGroup(name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch { runCatching { library.createGroup(trimmed) } }
+        viewModelScope.launch {
+            runCatching { shelf.createGroup(trimmed) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
     }
 
     fun renameGroup(id: Long, name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch { runCatching { library.renameGroup(id, trimmed) } }
-    }
-
-    /**
-     * 解散分组：里面的作品退回「未分组」，**不动收藏本身**。
-     *
-     * ⚠️ 删的正是当前筛选的那个分组时，必须先把筛选退回「全部」——
-     * 否则列表会一直空着，筛选按钮上还挂着一个已经不存在的名字。
-     */
-    fun deleteGroup(id: Long) {
-        if (_filter.value == GroupFilter.In(id)) _filter.value = GroupFilter.All
-        viewModelScope.launch { runCatching { library.deleteGroup(id) } }
-    }
-
-    /**
-     * 长按弹层保存的分组归属。
-     *
-     * `album` 传 `null`：能出现在收藏列表里，就说明 `albums` 表里已经有它了。
-     * [newNames] 是这次顺带新建的分组名 —— 与勾选同一个事务落库。
-     */
-    fun setGroups(aid: Long, ids: Set<Long>, newNames: List<String> = emptyList()) {
         viewModelScope.launch {
-            runCatching { library.setGroups(aid = aid, album = null, ids = ids, newNames = newNames) }
+            runCatching { shelf.renameGroup(id, trimmed) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
         }
     }
 
-    /**
-     * 把这几本从**当前分组**里移出。**不动收藏本身，也不碰别的分组。**
-     *
-     * 和 [unfavorite] 是两件事，别混 —— 这个只是解除归属。
-     */
+    fun deleteGroup(id: Long) {
+        if (_filter.value == GroupFilter.In(id)) _filter.value = GroupFilter.All
+        viewModelScope.launch {
+            runCatching { shelf.deleteGroup(id) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
+    }
+
+    fun setGroups(aid: Long, ids: Set<Long>, newNames: List<String> = emptyList()) {
+        viewModelScope.launch {
+            runCatching { shelf.setGroups(aid = aid, album = null, ids = ids, newNames = newNames) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
+    }
+
     fun removeFromGroup(groupId: Long, aids: List<Long>) {
         if (aids.isEmpty()) return
-        viewModelScope.launch { runCatching { library.removeFromGroup(groupId, aids) } }
+        viewModelScope.launch {
+            runCatching { shelf.removeFromGroup(groupId, aids) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
     }
 
-    /**
-     * 批量取消收藏。**所有分组里都会消失。**
-     *
-     * ⚠️ 走 `LibraryRepo.unfavorite`，它逐个复用 `setFavorite` 那条带级联清理的路径 ——
-     * 直接 DELETE `favorites` 会留下孤儿成员行，「再收藏」时作品会回到原来的分组。
-     */
     fun unfavorite(aids: List<Long>) {
         if (aids.isEmpty()) return
-        viewModelScope.launch { runCatching { library.unfavorite(aids) } }
+        viewModelScope.launch {
+            runCatching { shelf.unfavorite(aids) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
     }
 
-    /**
-     * 批量加入收藏。「浏览记录」/「已缓存」两列多选后用，[ids] / [newNames] 是弹层里
-     * 顺手勾的与新建的分组（只增不减，不动已有的归属）。
-     *
-     * [albums] 是兜底元数据：浏览记录列传空（那一列是内连接，行本来就在 `albums` 表里），
-     * 已缓存列要传 `DoneRow` 兜出来的那份 —— 从没进过详情页的书只有下载表有元数据。
-     */
     fun addFavorites(
         aids: List<Long>,
         albums: List<AlbumEntity> = emptyList(),
@@ -241,7 +232,8 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         if (aids.isEmpty()) return
         viewModelScope.launch {
-            runCatching { library.addFavorites(aids, albums, ids, newNames) }
+            runCatching { shelf.addFavorites(aids, albums, ids, newNames) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
         }
     }
 
@@ -251,17 +243,34 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { runCatching { container.downloadRepo.deleteLocalMany(aids) } }
     }
 
-    /**
-     * 把这几本从「浏览记录」里彻底忘掉：**浏览记录 + 阅读进度一起删**。
-     *
-     * ⚠️ 不可逆，调用方必须先弹二次确认，而且**确认文案里要写明阅读进度也没了** ——
-     * 用户以为只是「从列表里去掉」，回头发现「继续阅读」的页数归零就是被骗了。
-     *
-     * 不动收藏：「收藏」和「浏览记录」是两件事。
-     */
     fun forgetHistory(aids: List<Long>) {
         if (aids.isEmpty()) return
-        viewModelScope.launch { runCatching { library.forget(aids) } }
+        viewModelScope.launch {
+            runCatching { shelf.forgetHistory(aids) }
+                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        }
+    }
+
+    /** 官方模式：同步收藏与分类（增量或全量）。 */
+    fun syncOfficialFavorites(forceFull: Boolean = false, silent: Boolean = false) {
+        viewModelScope.launch {
+            val res = shelf.syncOfficialFavorites(forceFull = forceFull)
+            if (!silent) {
+                res.onSuccess { _notice.tryEmit("官方收藏已同步") }
+                    .onFailure { _notice.tryEmit(it.toUiError().message) }
+            }
+        }
+    }
+
+    /** 官方模式：刷新服务端浏览记录。 */
+    fun syncOfficialHistory(silent: Boolean = false) {
+        viewModelScope.launch {
+            val res = shelf.syncOfficialHistory()
+            if (!silent) {
+                res.onSuccess { _notice.tryEmit("官方浏览记录已同步") }
+                    .onFailure { _notice.tryEmit(it.toUiError().message) }
+            }
+        }
     }
 
     // ---- 列表行的那两个动作 ----------------------------------------------------

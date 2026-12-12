@@ -47,8 +47,8 @@ fun addAlbumToQueue(container: AppContainer, scope: CoroutineScope, album: Album
 fun addAlbumFavorite(container: AppContainer, scope: CoroutineScope, album: AlbumBrief) {
     scope.launch {
         runCatching {
-            val existing = container.libraryRepo.albumOf(album.id)
-            container.libraryRepo.setFavorite(
+            val existing = container.shelfCoordinator.albumOf(album.id)
+            container.shelfCoordinator.setFavorite(
                 aid = album.id,
                 album = existing?.copy(
                     hasMtr = album.has_mtr || existing.hasMtr,
@@ -63,16 +63,12 @@ fun addAlbumFavorite(container: AppContainer, scope: CoroutineScope, album: Albu
 /**
  * 取消收藏。
  *
- * ⚠️ **不能只删 `favorites` 那一行** —— `LibraryDao.setFavorite(favorite = false)`
- * 会**同事务**清掉这本的分组归属，分两步写会在中间留出
- * 「取消收藏 → 再收藏 → 分组悄悄回来了」的窗口。所以走同一个入口。
- *
- * 被阅读进度 / 浏览记录引用的那份 `albums` 行**不动** —— 取消收藏不等于忘记读过。
+ * 本地模式会同事务清掉分组归属；官方模式先调 `fav_del` 再清镜像行。
  */
 fun removeAlbumFavorite(container: AppContainer, scope: CoroutineScope, album: AlbumBrief) {
     scope.launch {
         runCatching {
-            container.libraryRepo.setFavorite(aid = album.id, album = null, favorite = false)
+            container.shelfCoordinator.setFavorite(aid = album.id, album = null, favorite = false)
         }
     }
 }

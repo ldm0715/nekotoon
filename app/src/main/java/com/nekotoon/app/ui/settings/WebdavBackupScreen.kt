@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -32,6 +34,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nekotoon.app.data.prefs.ShelfMode
+import com.nekotoon.app.data.repo.AccountState
+import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.NoticeTone
@@ -39,7 +44,11 @@ import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.SettingsActionRow
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
+import com.nekotoon.app.ui.common.SettingsDropdownRow
 import com.nekotoon.app.ui.common.SettingsGroup
+import com.nekotoon.app.ui.common.SettingsHeaderCard
+import com.nekotoon.app.ui.common.SettingsOption
+import com.nekotoon.app.ui.common.SettingsOptionRow
 import com.nekotoon.app.ui.common.SettingsSwitchRow
 import com.nekotoon.app.ui.common.WarningBanner
 import com.nekotoon.app.ui.theme.AppShapes
@@ -79,8 +88,16 @@ fun WebdavBackupScreen(
     val running by viewModel.webdavRunning.collectAsStateWithLifecycle()
     val notice by viewModel.webdavNotice.collectAsStateWithLifecycle()
     val pending by viewModel.backupPreview.collectAsStateWithLifecycle()
+    val shelfMode by viewModel.shelfMode.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    val officialSyncState by viewModel.officialSyncState.collectAsStateWithLifecycle()
+    val officialSyncMeta by viewModel.officialSyncMeta.collectAsStateWithLifecycle()
+    val officialFavClasses by viewModel.officialFavClasses.collectAsStateWithLifecycle()
+    val officialDefaultFavcid by viewModel.officialDefaultFavcid.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
+    var showLoginForOfficial by remember { mutableStateOf(false) }
+    var defaultGroupDropdownOpen by remember { mutableStateOf(false) }
     var configOpen by rememberSaveable { mutableStateOf(false) }
     var urlDraft by rememberSaveable { mutableStateOf("") }
     var userDraft by rememberSaveable { mutableStateOf("") }
@@ -177,108 +194,197 @@ fun WebdavBackupScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                // 左右 16dp 由**页面**提供，卡片自身不带
                 .padding(horizontal = Spacing.lg)
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
-            if (isInsecureHttp(settings.url)) {
-                // ⚠️ 保留：http 下账号密码等同明文，这是安全后果，从地址栏看不出来。
-                WarningBanner(
-                    text = "http:// 会把账号密码明文发出去。",
-                    tone = NoticeTone.Caution,
-                )
-            }
-
-            // ⚠️ 仅在**确实失败**时显示红色横幅：常驻显示会使其失去提示作用。
-            if (last != null && last.failed) {
-                WarningBanner(
-                    text = "上次备份失败：${last.error}\n（${webdavStamp(last.errorAt)}）",
-                )
-            }
-
-            // 开关一组、其余四个动作一组：同一组里放「要不要用」和「怎么用」，
-            // 五行会被读成平级的五个选项。
             SettingsGroup {
-                SettingsCard(SettingsCardPosition.SINGLE) {
-                    SettingsSwitchRow(
-                        title = "启用 WebDAV 备份",
-                        subtitle = "明文备份",
-                        checked = settings.enabled,
-                        onCheckedChange = viewModel::setWebdavEnabled,
-                    )
-                }
-            }
-
-            SettingsGroup {
-                SettingsCard(SettingsCardPosition.FIRST) {
-                    SettingsActionRow(
-                        title = "配置",
-                        icon = Icons.Outlined.Tune,
-                        enabled = on,
-                        trailing = { RowChevron(enabled = on) },
-                        onClick = ::openConfig,
-                    )
-                }
+                SettingsHeaderCard(
+                    position = SettingsCardPosition.FIRST,
+                    title = "书架模式",
+                )
                 SettingsCard(SettingsCardPosition.MIDDLE) {
-                    // ⚠️ **文件夹不放在配置弹窗里。** 它是连接成功之后才谈得上的事，
-                    // 而且手敲路径很难猜 —— 单独一行，点进去从服务器上选。
-                    //
-                    // ⚠️ 判据是 `credsFilled` 而不是 `configured`：后者要求文件夹非空，
-                    // 而这一页正是把文件夹选出来的地方 —— 拿它当判据会把自己锁死。
-                    SettingsActionRow(
-                        title = "备份文件夹",
-                        icon = Icons.Outlined.FolderOpen,
-                        subtitle = webdavFolderLabel(settings.folder),
-                        enabled = on && credsFilled,
-                        trailing = { RowChevron(enabled = on && credsFilled) },
-                        onClick = onOpenFolderPicker,
-                    )
-                }
-                SettingsCard(SettingsCardPosition.MIDDLE) {
-                    // 动作行不用 `SettingsRow`：那个会给可跳转的行画尖括号，
-                    // 而这里只是就地触发一次备份。**也不给尖括号**，见 `RowChevron`。
-                    SettingsActionRow(
-                        title = "立即备份",
-                        icon = Icons.Outlined.CloudUpload,
-                        subtitle = when {
-                            // 「正在检查云端」必须有自己的文案：这一步要连一次服务器（一秒上下），
-                            // 期间什么都不显示的话，用户只会觉得点了没反应，然后去点第二遍。
-                            checking -> "正在检查云端…"
-                            running != null -> "正在${running?.label}…"
-                            // 灰着的时候要说清缺哪一步，不然用户只会觉得「点了没反应」
-                            !on -> "先打开上面的开关"
-                            settings.folder.isBlank() -> "先选一个「备份文件夹」"
-                            last?.hasSuccess == true -> buildString {
-                                append("最近备份：")
-                                append(webdavStamp(last.okAt))
-                                append(" · 收藏 ${last.favorites} 本")
-                                append(" · 分组 ${last.groups} 个")
-                                append(" · 标签 ${last.tags} 个")
-                            }
-                            else -> "还没有备份过"
-                        },
-                        enabled = ready && !checking,
-                        onClick = {
-                            checking = true
-                            scope.launch {
-                                viewModel.startBackup()
-                                checking = false
-                            }
-                        },
+                    SettingsOptionRow(
+                        title = ShelfMode.LOCAL.label,
+                        description = "独立管理，支持 WebDAV 备份",
+                        selected = shelfMode == ShelfMode.LOCAL,
+                        onClick = { viewModel.setShelfMode(ShelfMode.LOCAL) },
                     )
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
-                    SettingsActionRow(
-                        title = "从备份中恢复",
-                        icon = Icons.Outlined.CloudDownload,
-                        enabled = ready,
-                        trailing = { RowChevron(enabled = ready) },
-                        onClick = onOpenRestore,
+                    SettingsOptionRow(
+                        title = ShelfMode.OFFICIAL.label,
+                        description = "跟随官方账号同步",
+                        selected = shelfMode == ShelfMode.OFFICIAL,
+                        onClick = {
+                            if (account is AccountState.LoggedIn) {
+                                viewModel.setShelfMode(ShelfMode.OFFICIAL)
+                            } else {
+                                showLoginForOfficial = true
+                            }
+                        },
                     )
                 }
             }
+
+            if (shelfMode == ShelfMode.OFFICIAL) {
+                val loggedIn = account is AccountState.LoggedIn
+                val busy = officialSyncState.syncing || officialSyncState.historyLoading
+                if (officialSyncState.error != null) {
+                    WarningBanner(text = "上次同步失败：${officialSyncState.error}")
+                }
+                SettingsGroup {
+                    SettingsHeaderCard(
+                        position = SettingsCardPosition.FIRST,
+                        title = "官方书架同步",
+                    )
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        val defaultOptions = remember(officialFavClasses) {
+                            buildList {
+                                add(0L to "未分组")
+                                officialFavClasses.forEach { c -> add(c.id to c.name) }
+                            }
+                        }
+                        val selectedIdx = defaultOptions
+                            .indexOfFirst { it.first == officialDefaultFavcid }
+                            .coerceAtLeast(0)
+                        SettingsDropdownRow(
+                            title = "默认收藏分组",
+                            subtitle = "未指定分组时自动加入",
+                            options = defaultOptions.map { SettingsOption(label = it.second) },
+                            selectedIndex = selectedIdx,
+                            onSelect = { idx ->
+                                defaultOptions.getOrNull(idx)?.let { (cid, _) ->
+                                    viewModel.setOfficialDefaultFavcid(cid)
+                                }
+                            },
+                            expanded = defaultGroupDropdownOpen,
+                            onExpandedChange = { defaultGroupDropdownOpen = it },
+                            enabled = loggedIn,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        SettingsActionRow(
+                            title = "立即同步",
+                            icon = Icons.Outlined.Sync,
+                            subtitle = when {
+                                busy -> "正在同步官方书架…"
+                                !loggedIn -> "先登录官方账号"
+                                officialSyncMeta.syncedAtMs > 0L ->
+                                    "最近同步：${webdavStamp(officialSyncMeta.syncedAtMs)}"
+                                else -> "还没有同步过"
+                            },
+                            enabled = loggedIn && !busy,
+                            onClick = { viewModel.syncOfficialShelf(forceFull = false) },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsActionRow(
+                            title = "全量重新同步",
+                            icon = Icons.Outlined.Refresh,
+                            subtitle = "重新拉取全量收藏与分类",
+                            enabled = loggedIn && !busy,
+                            onClick = { viewModel.syncOfficialShelf(forceFull = true) },
+                        )
+                    }
+                }
+            } else {
+                if (isInsecureHttp(settings.url)) {
+                    WarningBanner(
+                        text = "http:// 会把账号密码明文发出去。",
+                        tone = NoticeTone.Caution,
+                    )
+                }
+
+                if (last != null && last.failed) {
+                    WarningBanner(
+                        text = "上次备份失败：${last.error}\n（${webdavStamp(last.errorAt)}）",
+                    )
+                }
+
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.SINGLE) {
+                        SettingsSwitchRow(
+                            title = "启用 WebDAV 备份",
+                            subtitle = "明文备份本地书架数据",
+                            checked = settings.enabled,
+                            onCheckedChange = viewModel::setWebdavEnabled,
+                        )
+                    }
+                }
+
+                SettingsGroup {
+                    SettingsCard(SettingsCardPosition.FIRST) {
+                        SettingsActionRow(
+                            title = "配置",
+                            icon = Icons.Outlined.Tune,
+                            enabled = on,
+                            trailing = { RowChevron(enabled = on) },
+                            onClick = ::openConfig,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        SettingsActionRow(
+                            title = "备份文件夹",
+                            icon = Icons.Outlined.FolderOpen,
+                            subtitle = webdavFolderLabel(settings.folder),
+                            enabled = on && credsFilled,
+                            trailing = { RowChevron(enabled = on && credsFilled) },
+                            onClick = onOpenFolderPicker,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
+                        SettingsActionRow(
+                            title = "立即备份",
+                            icon = Icons.Outlined.CloudUpload,
+                            subtitle = when {
+                                checking -> "正在检查云端…"
+                                running != null -> "正在${running?.label}…"
+                                !on -> "先打开上面的开关"
+                                settings.folder.isBlank() -> "先选一个「备份文件夹」"
+                                last?.hasSuccess == true -> buildString {
+                                    append("最近备份：")
+                                    append(webdavStamp(last.okAt))
+                                    append(" · 收藏 ${last.favorites} 本")
+                                    append(" · 分组 ${last.groups} 个")
+                                    append(" · 标签 ${last.tags} 个")
+                                }
+                                else -> "还没有备份过"
+                            },
+                            enabled = ready && !checking,
+                            onClick = {
+                                checking = true
+                                scope.launch {
+                                    viewModel.startBackup()
+                                    checking = false
+                                }
+                            },
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsActionRow(
+                            title = "从备份中恢复",
+                            icon = Icons.Outlined.CloudDownload,
+                            enabled = ready,
+                            trailing = { RowChevron(enabled = ready) },
+                            onClick = onOpenRestore,
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showLoginForOfficial) {
+        AccountLoginDialog(
+            viewModel = viewModel,
+            onDismiss = {
+                showLoginForOfficial = false
+                if (viewModel.account.value is AccountState.LoggedIn) {
+                    viewModel.setShelfMode(ShelfMode.OFFICIAL)
+                }
+            },
+        )
     }
 
     if (configOpen) {

@@ -43,10 +43,16 @@ sealed interface GroupPickerIntent {
             is BatchFavorite -> "为这 $count 本追加分组（可选）"
             is BatchGroup -> "为这 $count 本追加分组"
         }
+
+    fun hintFor(singleChoice: Boolean): String = if (!singleChoice) hint else when (this) {
+        is Single -> if (favorited) "官方书架每本仅归属一个分类，不选即未分组" else "选择一个分类并加入官方收藏"
+        is BatchFavorite -> "将这 $count 本加入官方收藏并归入所选分类（可选）"
+        is BatchGroup -> "将这 $count 本移动到所选分类（不选即移回未分组）"
+    }
 }
 
 /**
- * 长按作品 / 书架多选后的分组选择居中弹窗（支持多选、搜索与就地新建分组）。
+ * 长按作品 / 书架多选后的分组选择居中弹窗（支持多选/单选、搜索与就地新建分组）。
  * 采用居中可滚弹窗代替底部抽屉，分组数量多时视野更大、上下定位更稳。
  */
 @Composable
@@ -54,12 +60,15 @@ fun FavoriteGroupPickerSheet(
     groups: List<FavoriteGroupItem>,
     checked: Set<Long>,
     intent: GroupPickerIntent,
+    singleChoice: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (ids: Set<Long>, newNames: List<String>) -> Unit,
 ) {
     val userGroups = remember(groups) { groups.filter { it.id != null } }
 
-    var checkedIds by remember(checked) { mutableStateOf(checked) }
+    var checkedIds by remember(checked, singleChoice) {
+        mutableStateOf(if (singleChoice) checked.take(1).toSet() else checked)
+    }
     var pending by remember { mutableStateOf<List<String>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
@@ -84,7 +93,7 @@ fun FavoriteGroupPickerSheet(
     ) {
         ImmersiveDialogWindow()
         Text(
-            text = intent.hint,
+            text = intent.hintFor(singleChoice),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -118,10 +127,16 @@ fun FavoriteGroupPickerSheet(
                         label = item.name,
                         checked = item.id in checkedIds,
                         onClick = {
-                            checkedIds = if (item.id in checkedIds) {
-                                checkedIds - item.id!!
+                            val id = item.id!!
+                            if (singleChoice) {
+                                pending = emptyList()
+                                checkedIds = if (id in checkedIds) emptySet() else setOf(id)
                             } else {
-                                checkedIds + item.id!!
+                                checkedIds = if (id in checkedIds) {
+                                    checkedIds - id
+                                } else {
+                                    checkedIds + id
+                                }
                             }
                         },
                     )
@@ -170,7 +185,12 @@ fun FavoriteGroupPickerSheet(
             existing = existingNames,
             initial = draft,
             onConfirm = { name ->
-                pending = pending + name
+                if (singleChoice) {
+                    checkedIds = emptySet()
+                    pending = listOf(name)
+                } else {
+                    pending = pending + name
+                }
                 naming = false
                 draft = ""
                 query = ""
