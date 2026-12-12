@@ -432,6 +432,8 @@ fun ReaderScreen(
                 checked = state.memberGroupIds,
                 intent = GroupPickerIntent.Single(favorited = state.favorite),
                 singleChoice = state.shelfMode == com.nekotoon.app.data.prefs.ShelfMode.OFFICIAL,
+                defaultGroupId = state.defaultGroupId,
+                lastPickedGroupId = state.lastPickedGroupId,
                 onDismiss = { groupPickerOpen = false },
                 onConfirm = { ids, newNames ->
                     viewModel.setGroups(ids, newNames)

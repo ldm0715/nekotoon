@@ -220,6 +220,10 @@ data class ReaderUiState(
     val memberGroupIds: Set<Long> = emptySet(),
     /** 当前书架模式（官方模式下分组单选）。 */
     val shelfMode: ShelfMode = ShelfMode.LOCAL,
+    /** 当前模式下的默认收藏分组 ID（0 = 未分组）。 */
+    val defaultGroupId: Long = 0L,
+    /** 当前模式下上次选中的分组 ID（0 = 无记录）。 */
+    val lastPickedGroupId: Long = 0L,
     /** 所属合集 id；普通作品为 `null` */
     val seriesId: Long? = null,
     /** 缓存阅读模式（从已缓存 / 离线详情进入）：默认只在已缓存章节间串联 */
@@ -376,6 +380,16 @@ class ReaderViewModel(
         viewModelScope.launch {
             shelf.mode.collect { mode ->
                 _state.update { it.copy(shelfMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            shelf.observeDefaultGroupId().collect { gid ->
+                _state.update { it.copy(defaultGroupId = gid) }
+            }
+        }
+        viewModelScope.launch {
+            shelf.observeLastGroupId().collect { gid ->
+                _state.update { it.copy(lastPickedGroupId = gid) }
             }
         }
         // 收藏与下载订阅，和页列表无关 —— 页列表拉失败时它们也该是准的

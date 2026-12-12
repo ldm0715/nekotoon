@@ -61,14 +61,48 @@ fun FavoriteGroupPickerSheet(
     checked: Set<Long>,
     intent: GroupPickerIntent,
     singleChoice: Boolean = false,
+    defaultGroupId: Long? = null,
+    lastPickedGroupId: Long? = null,
     onDismiss: () -> Unit,
     onConfirm: (ids: Set<Long>, newNames: List<String>) -> Unit,
 ) {
-    val userGroups = remember(groups) { groups.filter { it.id != null } }
-
-    var checkedIds by remember(checked, singleChoice) {
-        mutableStateOf(if (singleChoice) checked.take(1).toSet() else checked)
+    val validDefaultId = remember(groups, defaultGroupId) {
+        defaultGroupId?.takeIf { id -> id > 0L && groups.any { it.id == id } }
     }
+    val validLastId = remember(groups, lastPickedGroupId) {
+        lastPickedGroupId?.takeIf { id -> id > 0L && groups.any { it.id == id } }
+    }
+    val preferredId = validLastId ?: validDefaultId
+    val userGroups = remember(groups, validLastId, validDefaultId) {
+        val list = groups.filter { it.id != null }
+        if (validLastId == null && validDefaultId == null) {
+            list
+        } else {
+            list.sortedBy {
+                when (it.id) {
+                    validLastId -> 0
+                    validDefaultId -> 1
+                    else -> 2
+                }
+            }
+        }
+    }
+
+    val initialChecked = remember(checked, singleChoice, intent, preferredId) {
+        val base = if (
+            checked.isEmpty() &&
+            preferredId != null &&
+            intent is GroupPickerIntent.Single &&
+            !intent.favorited
+        ) {
+            setOf(preferredId)
+        } else {
+            checked
+        }
+        if (singleChoice) base.take(1).toSet() else base
+    }
+
+    var checkedIds by remember(initialChecked) { mutableStateOf(initialChecked) }
     var pending by remember { mutableStateOf<List<String>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
@@ -123,6 +157,14 @@ fun FavoriteGroupPickerSheet(
                 visible.forEach { item ->
                     if (hasRows) GroupRowDivider()
                     hasRows = true
+                    val isLast = validLastId != null && item.id == validLastId
+                    val isDefault = validDefaultId != null && item.id == validDefaultId
+                    val badgeText = when {
+                        isLast && isDefault -> "上次 · 默认"
+                        isLast -> "上次"
+                        isDefault -> "默认"
+                        else -> null
+                    }
                     GroupPickRow(
                         label = item.name,
                         checked = item.id in checkedIds,
@@ -137,6 +179,15 @@ fun FavoriteGroupPickerSheet(
                                 } else {
                                     checkedIds + id
                                 }
+                            }
+                        },
+                        trailing = badgeText?.let { tag ->
+                            {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         },
                     )

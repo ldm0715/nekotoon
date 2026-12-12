@@ -248,11 +248,12 @@ class OfficialShelfRepo(
         }
     }
 
-    /** 登出或切换账号时清空官方镜像、同步游标与默认分类绑定。 */
+    /** 登出或切换账号时清空官方镜像、同步游标与默认/上次分类绑定。 */
     suspend fun clearMirror() {
         dao.clearAll()
         settings.setOfficialSyncMeta(SettingsStore.OfficialSyncMeta())
         settings.setOfficialDefaultFavcid(0L)
+        settings.setOfficialLastFavcid(0L)
         _syncState.value = OfficialSyncState()
     }
 
@@ -362,6 +363,7 @@ class OfficialShelfRepo(
                 ),
             )
         }
+        if (targetFavcid > 0L) settings.setOfficialLastFavcid(targetFavcid)
     }
 
     /** 批量将作品加入官方收藏并归入指定单分组（串行请求，避免触发服务端限流）。 */
@@ -382,6 +384,7 @@ class OfficialShelfRepo(
         aids.forEach { aid ->
             setFavorite(aid = aid, album = byAid[aid], favorite = true, favcid = targetFavcid)
         }
+        if (targetFavcid > 0L) settings.setOfficialLastFavcid(targetFavcid)
     }
 
     /** 批量将作品移出当前分类（置为 `favcid = 0` 默认收藏夹）。 */
@@ -451,6 +454,9 @@ class OfficialShelfRepo(
         dao.clearFavcid(id)
         if (settings.officialDefaultFavcid.first() == id) {
             settings.setOfficialDefaultFavcid(0L)
+        }
+        if (settings.officialLastFavcid.first() == id) {
+            settings.setOfficialLastFavcid(0L)
         }
         if (data.list.isNotEmpty()) {
             dao.replaceAllFavClasses(data.list.toEntities())

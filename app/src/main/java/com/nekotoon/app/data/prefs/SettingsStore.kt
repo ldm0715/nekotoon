@@ -329,6 +329,7 @@ class SettingsStore(
         val OFFICIAL_SYNC_SINCE = longPreferencesKey("official_sync_since")
         val OFFICIAL_SYNC_AT = longPreferencesKey("official_sync_at")
         val OFFICIAL_DEFAULT_FAVCID = longPreferencesKey("official_default_favcid")
+        val OFFICIAL_LAST_FAVCID = longPreferencesKey("official_last_favcid")
     }
 
     /** 探测过的线路（含 RTT），按快慢排序。 */
@@ -1156,6 +1157,15 @@ class SettingsStore(
     suspend fun setOfficialDefaultFavcid(favcid: Long) = edit { prefs ->
         if (favcid <= 0L) prefs.remove(Keys.OFFICIAL_DEFAULT_FAVCID)
         else prefs[Keys.OFFICIAL_DEFAULT_FAVCID] = favcid
+    }
+
+    /** 官方书架上次在分组弹窗里选过的分类 ID；0 表示无记录。 */
+    val officialLastFavcid: Flow<Long> =
+        context.dataStore.data.map { (it[Keys.OFFICIAL_LAST_FAVCID] ?: 0L).coerceAtLeast(0L) }
+
+    suspend fun setOfficialLastFavcid(favcid: Long) = edit { prefs ->
+        if (favcid <= 0L) prefs.remove(Keys.OFFICIAL_LAST_FAVCID)
+        else prefs[Keys.OFFICIAL_LAST_FAVCID] = favcid
     }
 
     /**

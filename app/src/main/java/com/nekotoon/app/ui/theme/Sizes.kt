@@ -254,6 +254,9 @@ object Sizes {
      */
     val ChipMaxWidth = 200.dp
 
+    /** 280dp：下拉弹出菜单（AppDropdownMenu）最大高度，超出后内部纵向滚动。 */
+    val DropdownMaxHeight = 280.dp
+
     // ---------- 锁屏输入 ----------
 
     /**

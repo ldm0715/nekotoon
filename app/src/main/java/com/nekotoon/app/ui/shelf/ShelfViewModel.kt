@@ -55,6 +55,12 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     val shelfMode: StateFlow<ShelfMode> = shelf.mode
         .stateIn(viewModelScope, SharingStarted.Eagerly, ShelfMode.LOCAL)
 
+    val defaultGroupId: StateFlow<Long> = shelf.observeDefaultGroupId()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val lastPickedGroupId: StateFlow<Long> = shelf.observeLastGroupId()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     val account: StateFlow<AccountState> = container.accountRepo.state
 
     val officialSyncState: StateFlow<OfficialSyncState> = shelf.officialSyncState

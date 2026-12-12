@@ -249,7 +249,7 @@ fun WebdavBackupScreen(
                             .indexOfFirst { it.first == officialDefaultFavcid }
                             .coerceAtLeast(0)
                         SettingsDropdownRow(
-                            title = "默认收藏分组",
+                            title = "默认书架",
                             subtitle = "未指定分组时自动加入",
                             options = defaultOptions.map { SettingsOption(label = it.second) },
                             selectedIndex = selectedIdx,

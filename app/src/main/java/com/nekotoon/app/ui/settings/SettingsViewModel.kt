@@ -150,7 +150,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.shelfCoordinator.officialSyncMeta
             .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsStore.OfficialSyncMeta())
 
-    /** 官方书架的分类列表（供「默认收藏分组」下拉选择）。 */
+    /** 官方书架的分类列表（供「默认书架」下拉选择）。 */
     val officialFavClasses: StateFlow<List<com.nekotoon.app.data.db.FavoriteGroupEntity>> =
         container.officialShelfRepo.observeGroups()
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

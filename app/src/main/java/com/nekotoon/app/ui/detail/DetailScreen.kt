@@ -432,6 +432,8 @@ fun DetailScreen(
             // 勾上任意分组再保存，`setGroups` 会顺手把这本一起收藏。
             intent = GroupPickerIntent.Single(favorited = state.favorite),
             singleChoice = state.shelfMode == com.nekotoon.app.data.prefs.ShelfMode.OFFICIAL,
+            defaultGroupId = state.defaultGroupId,
+            lastPickedGroupId = state.lastPickedGroupId,
             onDismiss = { groupPickerOpen = false },
             onConfirm = { ids, newNames ->
                 viewModel.setGroups(ids, newNames)

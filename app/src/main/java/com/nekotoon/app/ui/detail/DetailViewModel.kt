@@ -77,6 +77,10 @@ data class DetailUiState(
     val memberGroupIds: Set<Long> = emptySet(),
     /** 当前书架模式（官方模式下分组为单选）。 */
     val shelfMode: ShelfMode = ShelfMode.LOCAL,
+    /** 当前模式下的默认收藏分组 ID（0 = 未分组）。 */
+    val defaultGroupId: Long = 0L,
+    /** 当前模式下上次选中的分组 ID（0 = 无记录）。 */
+    val lastPickedGroupId: Long = 0L,
     /** 全局已收藏的标签（名字 → 分组 id）。标签弹层预勾选 = 这本的 tags ∩ 这个键集。 */
     val favoriteTags: Map<String, Long?> = emptyMap(),
     /** 标签分组名单，弹层里给每颗标签选归属用。 */
@@ -122,6 +126,16 @@ class DetailViewModel(
         viewModelScope.launch {
             shelf.mode.collect { mode ->
                 _state.update { it.copy(shelfMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            shelf.observeDefaultGroupId().collect { gid ->
+                _state.update { it.copy(defaultGroupId = gid) }
+            }
+        }
+        viewModelScope.launch {
+            shelf.observeLastGroupId().collect { gid ->
+                _state.update { it.copy(lastPickedGroupId = gid) }
             }
         }
         viewModelScope.launch {

@@ -226,6 +226,8 @@ fun ShelfScreen(
     val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
     val tagGroups by viewModel.tagGroups.collectAsStateWithLifecycle()
     val shelfMode by viewModel.shelfMode.collectAsStateWithLifecycle()
+    val defaultGroupId by viewModel.defaultGroupId.collectAsStateWithLifecycle()
+    val lastPickedGroupId by viewModel.lastPickedGroupId.collectAsStateWithLifecycle()
     val account by viewModel.account.collectAsStateWithLifecycle()
     val officialSyncState by viewModel.officialSyncState.collectAsStateWithLifecycle()
     val isOfficial = shelfMode == ShelfMode.OFFICIAL
@@ -987,6 +989,8 @@ fun ShelfScreen(
                 GroupPickerIntent.BatchGroup(aids.size)
             },
             singleChoice = isOfficial,
+            defaultGroupId = defaultGroupId,
+            lastPickedGroupId = lastPickedGroupId,
             onDismiss = { pendingGroups = null },
             onConfirm = { ids, newNames ->
                 // ⚠️ **先关窗再落库**：`ModalBottomSheet` 是独立 window，它还在的时候
@@ -1047,6 +1051,8 @@ fun ShelfScreen(
             // 「收藏」tab 里的每一行都是收藏过的 —— 这里不能为了好看撒谎
             intent = GroupPickerIntent.Single(favorited = true),
             singleChoice = isOfficial,
+            defaultGroupId = defaultGroupId,
+            lastPickedGroupId = lastPickedGroupId,
             onDismiss = { groupTarget = null },
             onConfirm = { ids, newNames ->
                 // 先关窗再落库 —— 同上面批量那条路径（提示条压在 sheet 下面看不见）

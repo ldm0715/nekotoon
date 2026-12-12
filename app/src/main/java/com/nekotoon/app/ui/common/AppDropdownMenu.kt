@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -99,9 +102,11 @@ fun AppDropdownMenu(
                 }
 
                 val spaceBelow = windowSize.height - anchorBounds.bottom - marginPx
-                val below = spaceBelow >= popupContentSize.height + verticalOffsetPx
+                val spaceAbove = anchorBounds.top - marginPx
+                val below = spaceBelow >= popupContentSize.height + verticalOffsetPx || spaceBelow >= spaceAbove
+                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
                 val y = if (below) {
-                    anchorBounds.bottom + verticalOffsetPx
+                    (anchorBounds.bottom + verticalOffsetPx).coerceAtMost(maxY)
                 } else {
                     (anchorBounds.top - popupContentSize.height - verticalOffsetPx)
                         .coerceAtLeast(marginPx)
@@ -133,13 +138,16 @@ fun AppDropdownMenu(
             Surface(
                 modifier = modifier
                     .width(IntrinsicSize.Max)
-                    .widthIn(min = Sizes.SettingsValueMaxWidth, max = Sizes.ChipMaxWidth),
+                    .widthIn(min = Sizes.SettingsValueMaxWidth, max = Sizes.ChipMaxWidth)
+                    .heightIn(max = Sizes.DropdownMaxHeight),
                 shape = AppShapes.Card,
                 color = MaterialTheme.colorScheme.cardContainer,
                 border = BorderStroke(Spacing.divider, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(
-                    modifier = Modifier.padding(Spacing.xs),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(Spacing.xs),
                     content = content,
                 )
             }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 书架统一门面：按当前 [ShelfMode] 在本地书架（[LibraryRepo]）与官方书架（[OfficialShelfRepo]）
@@ -78,6 +79,22 @@ class ShelfCoordinator(
         when (m) {
             ShelfMode.LOCAL -> local.observeHistory()
             ShelfMode.OFFICIAL -> official.observeHistory()
+        }
+    }
+
+    /** 当前模式下的默认收藏分组 ID（仅官方单分组模式启用，本地模式恒为 0）。 */
+    fun observeDefaultGroupId(): Flow<Long> = settings.shelfMode.flatMapLatest { m ->
+        when (m) {
+            ShelfMode.LOCAL -> flowOf(0L)
+            ShelfMode.OFFICIAL -> settings.officialDefaultFavcid
+        }
+    }
+
+    /** 当前模式下上次在分组弹窗中选中的分组 ID（仅官方单分组模式启用，本地模式恒为 0）。 */
+    fun observeLastGroupId(): Flow<Long> = settings.shelfMode.flatMapLatest { m ->
+        when (m) {
+            ShelfMode.LOCAL -> flowOf(0L)
+            ShelfMode.OFFICIAL -> settings.officialLastFavcid
         }
     }
 
