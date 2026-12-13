@@ -60,6 +60,29 @@ abstract class OfficialShelfDao {
     @Query("SELECT * FROM official_favorites ORDER BY favTime DESC, aid DESC")
     abstract fun observeFavorites(): Flow<List<OfficialFavoriteEntity>>
 
+    /** 官方收藏列表（附带本地阅读进度与合集进度，供书架卡片显示进度条）。 */
+    @Query(
+        """
+        SELECT f.aid AS aid, f.title AS title, f.cover AS cover, f.category AS category,
+               f.pages AS pages, '' AS author, f.favTime AS updatedAt,
+               f.isSeries AS isSeries, f.seriesStatus AS seriesStatus,
+               f.hasMtr AS hasMtr, f.hasMcolor AS hasMcolor,
+               p.pageIndex AS pageIndex, p.pageCount AS pageCount,
+               COALESCE(sp.updatedAt, p.updatedAt) AS readAt,
+               h.viewedAt AS viewedAt,
+               CASE WHEN f.favTime > 0 THEN f.favTime ELSE NULL END AS addedAt,
+               sp.chapterAid AS seriesChapterAid, sp.chapterIdx AS seriesChapterIdx,
+               cp.pageIndex AS seriesPageIndex, cp.pageCount AS seriesPageCount
+        FROM official_favorites f
+        LEFT JOIN reading_progress p ON p.aid = f.aid
+        LEFT JOIN official_history h ON h.aid = f.aid
+        LEFT JOIN series_progress sp ON sp.sid = f.aid
+        LEFT JOIN reading_progress cp ON cp.aid = sp.chapterAid
+        ORDER BY f.favTime DESC, f.aid DESC
+        """,
+    )
+    abstract fun observeFavoriteRows(): Flow<List<ShelfRow>>
+
     @Query("SELECT aid FROM official_favorites")
     abstract fun observeFavoriteIds(): Flow<List<Long>>
 
@@ -144,6 +167,29 @@ abstract class OfficialShelfDao {
 
     @Query("SELECT * FROM official_history ORDER BY sortOrder ASC, viewedAt DESC, aid DESC")
     abstract fun observeHistory(): Flow<List<OfficialHistoryEntity>>
+
+    /** 官方浏览记录列表（附带本地阅读进度与合集进度，供书架卡片显示进度条与续读）。 */
+    @Query(
+        """
+        SELECT h.aid AS aid, h.title AS title, h.cover AS cover, h.category AS category,
+               h.pages AS pages, '' AS author, h.viewedAt AS updatedAt,
+               h.isSeries AS isSeries, h.seriesStatus AS seriesStatus,
+               h.hasMtr AS hasMtr, h.hasMcolor AS hasMcolor,
+               p.pageIndex AS pageIndex, p.pageCount AS pageCount,
+               COALESCE(sp.updatedAt, p.updatedAt) AS readAt,
+               CASE WHEN h.viewedAt > 0 THEN h.viewedAt ELSE NULL END AS viewedAt,
+               NULL AS addedAt,
+               sp.chapterAid AS seriesChapterAid,
+               COALESCE(sp.chapterIdx, CASE WHEN h.isSeries = 1 AND h.readChIdx > 0 THEN h.readChIdx ELSE NULL END) AS seriesChapterIdx,
+               cp.pageIndex AS seriesPageIndex, cp.pageCount AS seriesPageCount
+        FROM official_history h
+        LEFT JOIN reading_progress p ON p.aid = h.aid
+        LEFT JOIN series_progress sp ON sp.sid = h.aid
+        LEFT JOIN reading_progress cp ON cp.aid = sp.chapterAid
+        ORDER BY h.sortOrder ASC, h.viewedAt DESC, h.aid DESC
+        """,
+    )
+    abstract fun observeHistoryRows(): Flow<List<ShelfRow>>
 
     @Query("SELECT * FROM official_history WHERE aid = :aid")
     abstract suspend fun historyOf(aid: Long): OfficialHistoryEntity?

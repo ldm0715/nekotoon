@@ -60,8 +60,7 @@ class OfficialShelfRepo(
 
     // ---- 响应式观测（供 ShelfMode.OFFICIAL 订阅） ----
 
-    fun observeFavorites(): Flow<List<ShelfRow>> =
-        dao.observeFavorites().map { rows -> rows.map { it.toShelfRow() } }
+    fun observeFavorites(): Flow<List<ShelfRow>> = dao.observeFavoriteRows()
 
     fun observeFavoriteIds(): Flow<Set<Long>> =
         dao.observeFavoriteIds().map { it.toSet() }.distinctUntilChanged()
@@ -92,8 +91,7 @@ class OfficialShelfRepo(
             if (favcid != null && favcid > 0L) listOf(favcid) else emptyList()
         }.distinctUntilChanged()
 
-    fun observeHistory(): Flow<List<ShelfRow>> =
-        dao.observeHistory().map { rows -> rows.map { it.toShelfRow() } }
+    fun observeHistory(): Flow<List<ShelfRow>> = dao.observeHistoryRows()
 
     suspend fun albumOf(aid: Long): AlbumEntity? =
         dao.favoriteOf(aid)?.toShelfRow()?.album ?: dao.historyOf(aid)?.toShelfRow()?.album
