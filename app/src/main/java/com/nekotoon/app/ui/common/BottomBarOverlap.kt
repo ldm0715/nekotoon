@@ -25,20 +25,5 @@ import androidx.compose.ui.unit.dp
  */
 val LocalBottomBarOverlap = compositionLocalOf { 0.dp }
 
-/**
- * 宽屏下**左侧导航栏**占掉、页面内容要让开的那一段宽度。
- * 由 `AppNavHost` 下发 —— 宽屏是 [Sizes.NavRailWidth] + 两侧边距，窄屏是 0。
- *
- * ## 谁在用
- *
- * - `AppNavHost` 自己：`Scaffold` 与 `NavHost` 各加一条 `padding(start = …)`，
- *   于是 tab 层与二级页的内容区**对齐到同一块**；
- * - `SettingsRowShell`：算整页形变（设置行 → 二级页）的落点矩形。
- *
- * ⚠️ 与 [LocalBottomBarOverlap] 的区别：那个是**浮层压在内容上的高度**（要让出的是可滚动
- * 内容的底部留白），这个是**布局占位**（栏真的占掉了那段宽度，内容区整体右移）。
- * 两者数值上没有关系，别合并。
- *
- * ⚠️ 默认值是 **0**：漏提供时的表现是「内容按整屏居中」，宽屏下与导航栏对不齐。
- */
+/** 平板侧栏的占位宽度，手机横屏包含旧导航栏的两侧边距。 */
 val LocalContentStartInset = compositionLocalOf { 0.dp }

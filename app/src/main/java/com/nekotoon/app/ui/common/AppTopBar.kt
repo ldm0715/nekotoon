@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.common
 
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +40,8 @@ fun AppTopBar(
             .padding(
                 start = Spacing.lg,
                 end = Spacing.lg,
-                bottom = Spacing.md,
+                top = if (tabletLayout) Spacing.sm else 0.dp,
+                bottom = if (tabletLayout) Spacing.xs else Spacing.md,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {

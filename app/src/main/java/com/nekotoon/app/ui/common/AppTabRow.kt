@@ -1,5 +1,12 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +46,33 @@ fun AppTabRow(
     modifier: Modifier = Modifier,
     cleanHeight: Dp = Sizes.ChipHeight + Spacing.xs + Spacing.hairline,
 ) {
+    if (tabletLayout) {
+        Row(
+            modifier = modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            labels.forEachIndexed { index, label ->
+                val selected = selectedIndex == index
+                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    Modifier.widthIn(min = Sizes.TouchTarget).height(Sizes.TouchTarget)
+                        .selectable(selected, role = Role.Tab) { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label, style = MaterialTheme.typography.titleMedium, color = tint,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = Spacing.xs),
+                    )
+                    if (selected) {
+                        Box(Modifier.align(Alignment.BottomCenter).width(Sizes.TouchTarget).height(Spacing.hairline).background(tint))
+                    }
+                }
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

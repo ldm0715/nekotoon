@@ -1,5 +1,16 @@
 package com.nekotoon.app.ui.settings
 
+import com.nekotoon.app.ui.theme.tabletLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.nekotoon.app.ui.theme.supportsTwoPanes
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,13 +89,133 @@ import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
 import com.nekotoon.app.ui.update.UpdateViewModel
 
+private val settingsDestinations = listOf(
+    SettingsSection.ACCOUNT to Icons.Outlined.Person,
+    SettingsSection.THEME to Icons.Outlined.Palette,
+    SettingsSection.READER to Icons.AutoMirrored.Outlined.ChromeReaderMode,
+    SettingsSection.PRIVACY to Icons.Outlined.Lock,
+    SettingsSection.LINES to Icons.Outlined.Dns,
+    SettingsSection.STORAGE to Icons.Outlined.Storage,
+    SettingsSection.WEBDAV to Icons.Outlined.CloudSync,
+    SettingsSection.ABOUT to Icons.Outlined.Info,
+)
+
+@Composable
+internal fun SettingsPanes(
+    viewModel: SettingsViewModel,
+    updateViewModel: UpdateViewModel,
+    active: Boolean,
+    onOpenSection: (SettingsSection) -> Unit,
+    onOpenAiCenter: () -> Unit,
+    onOpenInbox: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onHome: () -> Unit,
+    unreadInboxCount: Int,
+    modifier: Modifier,
+) {
+    val account by viewModel.account.collectAsStateWithLifecycle()
+    LaunchedEffect(account) {
+        if (account is AccountState.LoggedIn) {
+            viewModel.loadAiQuotaIfNeeded()
+            viewModel.loadCnDirectIfNeeded()
+        }
+    }
+
+    val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
+    val notify = LocalNotifier.current
+    LaunchedEffect(updateMessage?.id) {
+        val text = updateMessage?.text ?: return@LaunchedEffect
+        notify(text)
+        updateViewModel.consumeMessage()
+    }
+
+    var path by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val split = supportsTwoPanes
+    if (!split && path.isEmpty()) {
+        SettingsScreen(
+            viewModel, onOpenSection, onOpenAiCenter, onOpenInbox,
+            unreadInboxCount, modifier,
+        )
+        return
+    }
+    val root = SettingsSection.fromId(path.firstOrNull()) ?: SettingsSection.THEME
+    val section = SettingsSection.fromId(path.lastOrNull()) ?: root
+    val back: () -> Unit = {
+        when {
+            path.size > 1 -> path = path.dropLast(1)
+            !split -> path = emptyList()
+            else -> onHome()
+        }
+    }
+    BackHandler(enabled = active && (path.size > 1 || !split)) { back() }
+    val open: (SettingsSection) -> Unit = { target ->
+        path = path.ifEmpty { listOf(root.id) } + target.id
+    }
+    BoxWithConstraints(modifier) {
+        val menuWidth = (maxWidth * 0.32f).coerceIn(Sizes.DirectoryMin, Sizes.DirectoryMax)
+        Row(Modifier.fillMaxSize()) {
+            if (split) {
+                LazyColumn(
+                    modifier = Modifier.width(menuWidth).fillMaxHeight(),
+                    contentPadding = PaddingValues(Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    item { Text("设置", style = MaterialTheme.typography.headlineSmall) }
+                    settingsDestinations.forEach { (target, icon) ->
+                        item(target.id) {
+                            val selected = root == target
+                            val colors = MaterialTheme.colorScheme
+                            Row(
+                                Modifier.fillMaxWidth().clip(AppShapes.Card)
+                                    .background(if (selected) colors.primaryContainer else colors.background)
+                                    .selectable(selected) { if (active) path = listOf(target.id) }
+                                    .padding(Spacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                            ) {
+                                Icon(icon, null, tint = if (selected) colors.primary else colors.onSurfaceVariant)
+                                Text(target.title, color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+                            }
+                        }
+                    }
+                    item {
+                        HorizontalDivider(Modifier.padding(vertical = Spacing.md))
+                        SettingsRow("AI 中心", icon = Icons.Outlined.AutoAwesome, onClick = onOpenAiCenter)
+                        SettingsRow(
+                            "系统收件箱", icon = Icons.Outlined.Inbox, onClick = onOpenInbox,
+                            valueText = unreadInboxCount.takeIf { it > 0 }?.toString(),
+                        )
+                    }
+                }
+                VerticalDivider()
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                if (active) {
+                    key(section) {
+                        SettingsDetailScreen(
+                            section = section,
+                            viewModel = viewModel,
+                            updateViewModel = updateViewModel,
+                            onOpenSection = open,
+                            onBack = back,
+                            onOpenDownloads = onOpenDownloads,
+                            onOpenRestore = { open(SettingsSection.WEBDAV_RESTORE) },
+                            onOpenFolderPicker = { open(SettingsSection.WEBDAV_FOLDER) },
+                            modifier = Modifier.widthIn(max = Sizes.ContentMaxWidth),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * 设置主页：顶部账号卡 + 收拢后的 4 组核心入口，其余细项归并进对应二级页。
  */
 @Composable
-fun SettingsScreen(
+private fun SettingsScreen(
     viewModel: SettingsViewModel,
-    updateViewModel: UpdateViewModel,
     onOpenSection: (SettingsSection) -> Unit,
     onOpenAiCenter: () -> Unit,
     onOpenInbox: () -> Unit,
@@ -105,21 +236,6 @@ fun SettingsScreen(
     val account by viewModel.account.collectAsStateWithLifecycle()
     val aiQuota by viewModel.aiQuota.collectAsStateWithLifecycle()
     val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
-
-    LaunchedEffect(account) {
-        if (account is AccountState.LoggedIn) {
-            viewModel.loadAiQuotaIfNeeded()
-            viewModel.loadCnDirectIfNeeded()
-        }
-    }
-
-    val updateMessage by updateViewModel.message.collectAsStateWithLifecycle()
-    val notify = LocalNotifier.current
-    LaunchedEffect(updateMessage?.id) {
-        val text = updateMessage?.text ?: return@LaunchedEffect
-        notify(text)
-        updateViewModel.consumeMessage()
-    }
 
     Column(modifier.fillMaxSize()) {
         LazyColumn(
@@ -508,9 +624,11 @@ private fun ThemeMode.summary(): String = when (this) {
  * 阅读方式在入口行上的档位文案。**与阅读页里那三段同一套词** ——
  * 同一件事在两处不能有两个名字。
  */
+@Composable
 private fun readerModeLabel(mode: ReaderMode): String = when (mode) {
     ReaderMode.VERTICAL -> "滑动"
-    ReaderMode.SINGLE -> "单页"
+    ReaderMode.SINGLE -> if (tabletLayout) "自动" else "单页"
+    ReaderMode.FIXED_SINGLE -> "单页"
     ReaderMode.DOUBLE -> "双页"
 }
 

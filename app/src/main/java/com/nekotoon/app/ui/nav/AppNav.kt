@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.nav
 
+import com.nekotoon.app.ui.settings.SettingsPanes
+import com.nekotoon.app.ui.theme.tabletLayout
 import android.Manifest
 import android.net.Uri
 import android.os.Build
@@ -136,7 +138,6 @@ import com.nekotoon.app.ui.reader.SeriesSession
 import com.nekotoon.app.ui.search.SearchScreen
 import com.nekotoon.app.ui.search.SearchViewModel
 import com.nekotoon.app.ui.settings.SettingsDetailScreen
-import com.nekotoon.app.ui.settings.SettingsScreen
 import com.nekotoon.app.ui.settings.SettingsSection
 import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.update.UpdateSheet
@@ -385,7 +386,9 @@ fun AppNavHost(
      * 详情页，而飞行中的那张封面画在根 `Box` 的浮层上。三者只有在这一层才汇合。
      */
     val morphFlight = remember { MorphFlight() }
-    val immersiveView = LocalImmersiveView.current
+    val tablet = tabletLayout
+    val immersiveView = LocalImmersiveView.current && !tablet
+    val shellPane: AlbumPaneState = viewModel()
     morphFlight.coverMorphEnabled = !immersiveView
 
     // 腿栈跟着导航栈对账（见 `MorphFlight.sync`）。**「在退场」由这里宣布**，
@@ -552,6 +555,7 @@ fun AppNavHost(
             container.consumeTabRequest()
             val index = TABS.indexOfFirst { it.key == key }
             if (index < 0) return@collect
+            shellPane.select(null)
             // 落点在别的 tab 上，飞回去没有意义（同 `onBackToHome`）
             morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
@@ -653,7 +657,7 @@ fun AppNavHost(
      */
     var lastBackAt by remember { mutableLongStateOf(0L) }
     val context = LocalContext.current
-    BackHandler(enabled = atTabLevel) {
+    BackHandler(enabled = atTabLevel && shellPane.aid == null) {
         when {
             pagerState.currentPage != HOME_PAGE ->
                 scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
@@ -700,19 +704,20 @@ fun AppNavHost(
         )
     }
 
-    // 非手机竖屏走左侧导航栏；COMPACT 仍是底部浮动胶囊。
-    //
-    // ⚠️ 平板**竖持**（约 711dp）落在 COMPACT，走底部胶囊那套 —— 竖着拿的平板就是一台
-    // 大手机，再给它一条侧栏只是多一种没更好的形态。代价是 6.7 寸手机横屏（约 914dp）
-    // 也会拿到 rail，那一档可接受。
-    //
-    // ⚠️ 取的是**窗口**宽度（`NekoToonTheme` 下发）。栏占位后内容区窄 80dp，但
-    // `Sizes.ContentMaxWidth`(720) 比「840 − 栏宽 80」还小，所以不必再按内容区重算档位
-    // —— 那样会让「栏出不出现」与「档」互为因果。
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
-
-    // 内容区给左侧导航栏让出的宽度：栏宽 + 左边距 + 与内容之间的间隙。
-    val railSpace = if (wide) Sizes.NavRailWidth + Spacing.md * 2 else 0.dp
+    val railSpace = when {
+        tablet -> Sizes.NavRailWidth
+        wide -> Sizes.NavRailWidth + Spacing.md * 2
+        else -> 0.dp
+    }
+    val albumNavigation = remember(navController, pagerState, shellPane) {
+        AlbumNavigation(container, navController) {
+            shellPane.select(null)
+            morphFlight.clear()
+            navController.popBackStack(Routes.SHELL, inclusive = false)
+            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+        }
+    }
 
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
@@ -732,26 +737,13 @@ fun AppNavHost(
         // 导航栏占的是**宽度**，走 `LocalContentStartInset`，**不经这个 CompositionLocal**
         // —— 这个只管「浮层压在内容上的高度」。
         LocalBottomBarOverlap provides when {
-            wide -> if (currentRoute == Routes.READER) Sizes.ReaderChromeOverlap else 0.dp
+            wide || (atTabLevel && shellPane.aid != null) -> if (currentRoute == Routes.READER) Sizes.ReaderChromeOverlap else 0.dp
             tabBarNavState.currentState || tabBarNavState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
             else -> 0.dp
         },
-        // 宽屏下左侧导航栏占掉的宽度。⚠️ 它是 `contentFrame` 的**下限**，不是居中基准 ——
-        // 内容居中于**整屏**，只在窗口窄到「居中会钻进导航栏底下」时才被它顶开。
-        // 理由见 `contentFrame` 的说明（按剩余区居中会让内容整体右偏半个栏宽）。
         LocalContentStartInset provides railSpace,
-        // 空态里那颗「去首页逛逛」。**两件事都要做，缺一不可**，同 `onBackToHome`：
-        //   ① 一次弹掉**所有**二级页（`popBackStack(SHELL, false)` 正好是这个语义）；
-        //   ② 把 tab 层切回首页。
-        // 在 tab 层时 ① 是 no-op，所以这两句放在**顶层**这一处就够，二级页不用各自再包一层。
-        // ⚠️ 弹之前先 `clear()`：落点可能在被弹掉的某个列表页上，也可能在别的 tab 上，
-        //    飞过去没有意义（同 `onBackToHome`）。
-        LocalGoHome provides {
-            morphFlight.clear()
-            navController.popBackStack(Routes.SHELL, inclusive = false)
-            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
-        },
+        LocalGoHome provides albumNavigation.onHome,
         LocalNotifier provides notifier,
         // 下载页右端那枚「已缓存」。**三件事缺一不可**（同上面 LocalGoHome 那句「两件事都要做」）：
         //   ① 告诉书架落到「已缓存」那一列 —— 它自己的内层 pager 不在这一层，够不着，
@@ -760,12 +752,13 @@ fun AppNavHost(
         //      少了它就会「切了 tab 但二级页还压在上面」= 点了没反应；tab 层它是 no-op；
         //   ③ 切到书架 tab。
         LocalGoCached provides {
+            shellPane.select(null)
             shelfViewModel.requestTab(SHELF_CACHED_TAB)
             morphFlight.clear()  // 同上：落点在书架上，飞过去没有意义
             navController.popBackStack(Routes.SHELL, inclusive = false)
             scope.launch { pagerState.switchTo(SHELF_PAGE) }
         },
-        LocalMorphFlight provides morphFlight,
+        LocalMorphFlight provides if (tablet) null else morphFlight,
     ) {
         // ⚠️ 三层的**声明顺序就是叠放顺序**，不能调：
         //   ① Scaffold（tab 层）在下
@@ -785,11 +778,6 @@ fun AppNavHost(
         ) {
 
             Scaffold(
-                // ⚠️ **不在这里给导航栏让位。** 导航栏是**浮层**（与底栏一样，二级页压上来时
-                // 由 `NavHost` 一并盖住），不是与内容平级的布局列 —— 让位改由下面 pager 上
-                // 那条 `contentFrame(startInset = …)` 完成：它只把内容推开，**不动居中基准**
-                // （基准永远是整屏，见 `contentFrame`）。原先在这加 `padding` 会把整块内容
-                // 连同居中基准一起右移半个栏宽。
                 modifier = Modifier.fillMaxSize(),
                 // ⚠️ `bottomBar` 槽**故意留空**：底栏改成了下面那个浮层。
                 // 槽里放东西的话 `Scaffold` 会把 pager 顶上来，内容就滚不到胶囊底下了。
@@ -807,128 +795,127 @@ fun AppNavHost(
                     // 宽屏没有底部胶囊，四页不需要底部让位。
                     LocalBottomBarOverlap provides if (wide) 0.dp else Sizes.NavBarOverlap,
                 ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        // ★ 永远关掉。横滑归**页面内的 tab**（`TabPager`），这一层只保留
-                        // 程序化切换的动画（点底栏 / 返回键滑回首页）。
-                        userScrollEnabled = false,
-                        // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
-                        // 理由见上面 pagerState 的注释（附实测数字）。
-                        beyondViewportPageCount = TABS.size - 1,
-                        key = { TABS[it].key },
-                        // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
-                        // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
-                        // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
-                        // 沉浸式视图下首页需要出血到状态栏顶部，顶部 inset 改为按页分别消费。
-                        modifier = Modifier
-                            .fillMaxSize()
+                    AlbumPanes(
+                        navigation = albumNavigation,
+                        imgDomains = imgDomains,
+                        state = shellPane,
+                        active = atTabLevel,
+                        modifier = Modifier.fillMaxSize()
                             .padding(
                                 start = inner.calculateStartPadding(layoutDirection),
                                 top = if (immersiveView) 0.dp else statusTopInset,
                                 end = inner.calculateEndPadding(layoutDirection),
                                 bottom = inner.calculateBottomPadding(),
                             )
-                            // 宽屏下内容限宽、居中于**整屏**并让开左侧导航栏；窄屏无操作。
-                            // 包在**这一层**，四个 tab 页一次覆盖 —— 各页自己不用管。
-                            .contentFrame(startInset = LocalContentStartInset.current)
-                            // 底栏「随滚动收起」的采样点。挂**这一层**是因为四个 tab 页的
-                            // 纵向滚动容器全是它的后代，挂一次收全，不必挨个页面接。
-                            // ⚠️ 条件性地**加修饰符**（`ui-design.md` §五第 2 条）：开关关着时
-                            // 整条连接都不挂，别留一个永远挂着、什么都不做的节点在树上。
-                            // ⚠️ 也判 `atTabLevel`：二级页压上来时底栏本来就不在场，
-                            // 不必跟着它们底下的滚动去切状态。
-                            .then(
-                                if (chromeAutoHide && atTabLevel) {
-                                    Modifier.nestedScroll(chromeConnection)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            // ⚠️ 宽屏下没有底部胶囊 → 这条玻璃带**一个采样方都没有** → 整条不挂。
-                            // （rail 是浮在左侧的独立件，不吃这个 backdrop。）
-                            .then(
-                                if (glassOn && !wide) {
-                                    Modifier.layerBackdrop(
-                                        backdrop = glassBackdrop,
-                                        recordBounds = glassBandBounds,
-                                        pauseRecording = { pagerState.isScrollInProgress || !atTabLevel },
+                            .contentFrame(startInset = LocalContentStartInset.current),
+                    ) { openAlbum ->
+                        HorizontalPager(
+                            state = pagerState,
+                            // ★ 永远关掉。横滑归**页面内的 tab**（`TabPager`），这一层只保留
+                            // 程序化切换的动画（点底栏 / 返回键滑回首页）。
+                            userScrollEnabled = false,
+                            // ★ 保持 1。往大改会让组合面积爆炸、UI 线程每帧多花好几毫秒，
+                            // 理由见上面 pagerState 的注释（附实测数字）。
+                            beyondViewportPageCount = TABS.size - 1,
+                            key = { TABS[it].key },
+                            // 液态玻璃的源层录在 **pager 自己**身上：pager 就是「底栏背后那层内容」。
+                            // band 从 pager 的底边往上算，所以**不含导航栏 inset** —— 那一截
+                            // 已经被 `inner` 让出去了（见上面 `bottomBar = {}` 的说明）。
+                            // 沉浸式视图下首页需要出血到状态栏顶部，顶部 inset 改为按页分别消费。
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (!wide && chromeAutoHide && atTabLevel) {
+                                        Modifier.nestedScroll(chromeConnection)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                // ⚠️ 宽屏下没有底部胶囊 → 这条玻璃带**一个采样方都没有** → 整条不挂。
+                                // （rail 是浮在左侧的独立件，不吃这个 backdrop。）
+                                .then(
+                                    if (glassOn && !wide) {
+                                        Modifier.layerBackdrop(
+                                            backdrop = glassBackdrop,
+                                            recordBounds = glassBandBounds,
+                                            pauseRecording = { pagerState.isScrollInProgress || !atTabLevel },
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) { page ->
+                            // 返回键归属，见 `LocalActiveTab`。四页常驻组合，页面级的 BackHandler
+                            // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
+                            // 继续吃返回键（退出的是一个看不见的界面）。
+                            val activeHere = page == pagerState.currentPage && atTabLevel
+                            val nonImmersiveTabMod = if (immersiveView) {
+                                Modifier.fillMaxSize().padding(top = statusTopInset)
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
+                            when (page) {
+                                0 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                    HomeScreen(
+                                        container = container,
+                                        imgDomains = imgDomains,
+                                        onAlbumClick = { openAlbum(it.id) },
+                                        onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
+                                        hasUnreadNotice = unreadInboxCount > 0,
+                                        topInset = if (immersiveView) statusTopInset else 0.dp,
                                     )
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) { page ->
-                        // 返回键归属，见 `LocalActiveTab`。四页常驻组合，页面级的 BackHandler
-                        // 必须知道现在是不是轮到自己 —— 否则书架的多选态切到下载页之后还会
-                        // 继续吃返回键（退出的是一个看不见的界面）。
-                        val activeHere = page == pagerState.currentPage && atTabLevel
-                        val nonImmersiveTabMod = if (immersiveView) {
-                            Modifier.fillMaxSize().padding(top = statusTopInset)
-                        } else {
-                            Modifier.fillMaxSize()
-                        }
-                        when (page) {
-                            0 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
-                                HomeScreen(
-                                    container = container,
-                                    imgDomains = imgDomains,
-                                    onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                                    // 必须走 Routes.search()（裸 "search"）而不是 Routes.SEARCH ——
-                                    // 后者是 pattern，直接 navigate 会让 kw 拿到字面量 "{kw}"，
-                                    // 既覆盖掉 navArgument 的空串默认值、又触发一次自动搜索。
-                                    onSearchClick = { navController.navigate(Routes.search()) },
+                                }
+
+                                1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                    ShelfScreen(
+                                        // 与这一层那一个共用实例，见上面的注释
+                                        viewModel = shelfViewModel,
+                                        // 收藏列同步键复用设置页的 WebDAV 备份链路；同一个 SettingsViewModel
+                                        settingsViewModel = settingsViewModel,
+                                        imgDomains = imgDomains,
+                                        onOpenDetail = { openAlbum(it) },
+                                        // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
+                                        onContinueReading = { navController.navigate(Routes.reader(it)) },
+                                        onReadChapter = { aid, sid, cachedOnly ->
+                                            navController.navigate(
+                                                Routes.reader(aid, sid = sid, cachedOnly = cachedOnly),
+                                            )
+                                        },
+                                        // 与详情页点标签同一条路径：普通关键词搜索
+                                        onTagSearch = { tag -> navController.navigate(Routes.search(tag)) },
+                                        // 未配置时的出口。设置二级页是同一个 destination，
+                                        // ⚠️ 禁止 `launchSingleTop`（见 `Routes` 那条规则）。
+                                        onOpenWebdavSettings = {
+                                            navController.navigate(
+                                                Routes.settingsSection(SettingsSection.WEBDAV),
+                                            )
+                                        },
+                                        modifier = nonImmersiveTabMod,
+                                    )
+                                }
+
+                                2 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
+                                    DownloadsScreen(
+                                        viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                                        imgDomains = imgDomains,
+                                        onOpenDetail = { openAlbum(it) },
+                                        modifier = nonImmersiveTabMod,
+                                    )
+                                }
+
+                                else -> SettingsPanes(
+                                    viewModel = settingsViewModel,
+                                    updateViewModel = updateViewModel,
+                                    active = activeHere,
+                                    onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
                                     onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
-                                    hasUnreadNotice = unreadInboxCount > 0,
-                                    topInset = if (immersiveView) statusTopInset else 0.dp,
-                                )
-                            }
-
-                            1 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
-                                ShelfScreen(
-                                    // 与这一层那一个共用实例，见上面的注释
-                                    viewModel = shelfViewModel,
-                                    // 收藏列同步键复用设置页的 WebDAV 备份链路；同一个 SettingsViewModel
-                                    settingsViewModel = settingsViewModel,
-                                    imgDomains = imgDomains,
-                                    onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                                    // 浏览记录点进去是「继续阅读」，直接进阅读器，少一跳
-                                    onContinueReading = { navController.navigate(Routes.reader(it)) },
-                                    onReadChapter = { aid, sid, cachedOnly ->
-                                        navController.navigate(
-                                            Routes.reader(aid, sid = sid, cachedOnly = cachedOnly),
-                                        )
-                                    },
-                                    // 与详情页点标签同一条路径：普通关键词搜索
-                                    onTagSearch = { tag -> navController.navigate(Routes.search(tag)) },
-                                    // 未配置时的出口。设置二级页是同一个 destination，
-                                    // ⚠️ 禁止 `launchSingleTop`（见 `Routes` 那条规则）。
-                                    onOpenWebdavSettings = {
-                                        navController.navigate(
-                                            Routes.settingsSection(SettingsSection.WEBDAV),
-                                        )
-                                    },
+                                    onOpenInbox = { navController.navigate(Routes.INBOX) },
+                                    onOpenDownloads = { navController.navigate(Routes.DOWNLOADS_PAGE) },
+                                    onHome = albumNavigation.onHome,
+                                    unreadInboxCount = unreadInboxCount,
                                     modifier = nonImmersiveTabMod,
                                 )
                             }
-
-                            2 -> CompositionLocalProvider(LocalActiveTab provides activeHere) {
-                                DownloadsScreen(
-                                    viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
-                                    imgDomains = imgDomains,
-                                    onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                                    modifier = nonImmersiveTabMod,
-                                )
-                            }
-
-                            else -> SettingsScreen(
-                                viewModel = settingsViewModel,
-                                updateViewModel = updateViewModel,
-                                onOpenSection = { navController.navigate(Routes.settingsSection(it)) },
-                                onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
-                                onOpenInbox = { navController.navigate(Routes.INBOX) },
-                                unreadInboxCount = unreadInboxCount,
-                                modifier = nonImmersiveTabMod,
-                            )
                         }
                     }
                 }
@@ -943,7 +930,7 @@ fun AppNavHost(
             // ⚠️ 宽屏下整块不组合 —— 导航改走左侧 `NavRail`。用 `if` 而不是把
             // `visibleState` 钉成 false：后者仍会组合 `TabBar`（玻璃壳、`BoxWithConstraints`、
             // 四个 tab 的图标与文字），白白多一棵树。
-            if (!wide) {
+            if (!wide && shellPane.aid == null) {
                 AnimatedVisibility(
                     visibleState = tabBarState,
                     // 位移走 `settleOffset`（弹簧，收尾有一下「落」）—— 它的 KDoc 点名的就是
@@ -1116,15 +1103,17 @@ fun AppNavHost(
                     ),
                 ) { entry ->
                     val uid = entry.arguments?.getLong(Routes.ARG_UID) ?: return@composable
-                    UploaderScreen(
-                        viewModel = viewModel(factory = UploaderViewModel.factory(container, uid)),
-                        name = entry.arguments?.getString(Routes.ARG_NAME).orEmpty(),
-                        imgDomains = imgDomains,
-                        modifier = Modifier.pageChrome(),
-                        onBack = { navController.popBackStack() },
-                        // 普通 push：返回键回到投稿者页，再退一步才是详情。
-                        onAlbumClick = { album -> navController.navigate(Routes.detail(album.id)) },
-                    )
+                    AlbumPanes(albumNavigation, imgDomains, Modifier.pageChrome()) { openAlbum ->
+                        UploaderScreen(
+                            viewModel = viewModel(factory = UploaderViewModel.factory(container, uid)),
+                            name = entry.arguments?.getString(Routes.ARG_NAME).orEmpty(),
+                            imgDomains = imgDomains,
+                            modifier = Modifier.fillMaxSize(),
+                            onBack = { navController.popBackStack() },
+                            // 普通 push：返回键回到投稿者页，再退一步才是详情。
+                            onAlbumClick = { openAlbum(it.id) },
+                        )
+                    }
                 }
 
                 composable(
@@ -1171,18 +1160,20 @@ fun AppNavHost(
                 ) { entry ->
                     // NavController 自己会解码，这里拿到的是原文
                     val kw = entry.arguments?.getString(Routes.ARG_KW).orEmpty()
-                    SearchScreen(
-                        viewModel = viewModel(factory = SearchViewModel.factory(container)),
-                        imgDomains = imgDomains,
-                        modifier = Modifier.pageChrome(),
-                        initialQuery = kw,
-                        fillOnly = entry.arguments?.getBoolean(Routes.ARG_FILL) ?: false,
-                        onAlbumClick = { navController.navigate(Routes.detail(it.id)) },
-                        // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
-                        // 返回键回到搜索页，输入框里那个编号还在。
-                        onOpenAlbumId = { aid -> navController.navigate(Routes.detail(aid)) },
-                        // 没有 onBack —— 这一页刻意不画返回箭头，出口是系统返回手势。
-                    )
+                    AlbumPanes(albumNavigation, imgDomains, Modifier.pageChrome()) { openAlbum ->
+                        SearchScreen(
+                            viewModel = viewModel(factory = SearchViewModel.factory(container)),
+                            imgDomains = imgDomains,
+                            modifier = Modifier.fillMaxSize(),
+                            initialQuery = kw,
+                            fillOnly = entry.arguments?.getBoolean(Routes.ARG_FILL) ?: false,
+                            onAlbumClick = { openAlbum(it.id) },
+                            // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
+                            // 返回键回到搜索页，输入框里那个编号还在。
+                            onOpenAlbumId = { aid -> openAlbum(aid) },
+                            // 没有 onBack —— 这一页刻意不画返回箭头，出口是系统返回手势。
+                        )
+                    }
                 }
 
                 composable(
@@ -1230,12 +1221,14 @@ fun AppNavHost(
                 }
 
                 composable(Routes.DOWNLOADS_PAGE) {
-                    DownloadsScreen(
-                        viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
-                        imgDomains = imgDomains,
-                        modifier = Modifier.pageChrome(),
-                        onOpenDetail = { navController.navigate(Routes.detail(it)) },
-                    )
+                    AlbumPanes(albumNavigation, imgDomains, Modifier.pageChrome()) { openAlbum ->
+                        DownloadsScreen(
+                            viewModel = viewModel(factory = DownloadsViewModel.factory(container)),
+                            imgDomains = imgDomains,
+                            modifier = Modifier.fillMaxSize(),
+                            onOpenDetail = { openAlbum(it) },
+                        )
+                    }
                 }
 
                 composable(
@@ -1248,30 +1241,34 @@ fun AppNavHost(
                     ),
                 ) { entry ->
                     val mod = entry.arguments?.getString(Routes.ARG_MOD).orEmpty()
-                    AiCenterScreen(
-                        viewModel = viewModel(
-                            key = "ai-center-$mod",
-                            factory = AiCenterViewModel.factory(container, AiMod.fromApi(mod)),
-                        ),
-                        settingsViewModel = settingsViewModel,
-                        imgDomains = imgDomains,
-                        unreadInboxCount = unreadInboxCount,
-                        onBack = { navController.popBackStack() },
-                        onOpenInbox = { navController.navigate(Routes.INBOX) },
-                        onOpenDetail = { aid -> navController.navigate(Routes.detail(aid)) },
-                        onOpenReader = { aid -> navController.navigate(Routes.reader(aid)) },
-                        modifier = Modifier.pageChrome(),
-                    )
+                    AlbumPanes(albumNavigation, imgDomains, Modifier.pageChrome()) { openAlbum ->
+                        AiCenterScreen(
+                            viewModel = viewModel(
+                                key = "ai-center-$mod",
+                                factory = AiCenterViewModel.factory(container, AiMod.fromApi(mod)),
+                            ),
+                            settingsViewModel = settingsViewModel,
+                            imgDomains = imgDomains,
+                            unreadInboxCount = unreadInboxCount,
+                            onBack = { navController.popBackStack() },
+                            onOpenInbox = { navController.navigate(Routes.INBOX) },
+                            onOpenDetail = { aid -> openAlbum(aid) },
+                            onOpenReader = { aid -> navController.navigate(Routes.reader(aid)) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
                 composable(Routes.INBOX) {
-                    InboxScreen(
-                        viewModel = viewModel(factory = InboxViewModel.factory(container)),
-                        settingsViewModel = settingsViewModel,
-                        onBack = { navController.popBackStack() },
-                        onOpenDetail = { aid -> navController.navigate(Routes.detail(aid)) },
-                        modifier = Modifier.pageChrome(),
-                    )
+                    AlbumPanes(albumNavigation, imgDomains, Modifier.pageChrome()) { openAlbum ->
+                        InboxScreen(
+                            viewModel = viewModel(factory = InboxViewModel.factory(container)),
+                            settingsViewModel = settingsViewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenDetail = { aid -> openAlbum(aid) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
                 composable(
@@ -1344,20 +1341,24 @@ fun AppNavHost(
             // ⚠️ 不传 `backdrop`：它底下是页面底色、没有可模糊的内容，走「玻璃壳」那一档。
             // ⚠️ 阅读器例外：它自铺纯黑、一整屏就是页图，导航栏压在上面会挡住内容。
             if (wide && currentRoute != Routes.READER) {
-                NavRail(
-                    selected = pagerState.currentPage,
-                    onSelect = { index ->
-                        // ⚠️ **两件事都要做**：切 tab，并且**弹掉所有二级页**。
-                        // 只切 pager 的话，二级页还压在 `NavHost` 里 —— 用户看到的还是那一页，
-                        // 读起来就是「点了侧栏没反应」。底部胶囊没有这个问题是因为它在二级页时
-                        // 是隐藏的、根本点不到；侧栏常驻，就得自己把这一步补上。
-                        // 同 `LocalGoCached` 那处的做法。tab 层时 `popBackStack` 是 no-op。
-                        morphFlight.clear()
-                        navController.popBackStack(Routes.SHELL, inclusive = false)
-                        scope.launch { pagerState.switchTo(index) }
-                    },
-                    modifier = Modifier.align(Alignment.CenterStart),
-                )
+                val selectTab: (Int) -> Unit = { index ->
+                    shellPane.select(null)
+                    morphFlight.clear()
+                    navController.popBackStack(Routes.SHELL, inclusive = false)
+                    scope.launch { pagerState.switchTo(index) }
+                }
+                if (tablet) {
+                    TabletNavRail(
+                        selected = pagerState.currentPage,
+                        onSelect = selectTab,
+                        onSearch = {
+                            if (currentRoute != Routes.SEARCH) navController.navigate(Routes.search())
+                        },
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                } else {
+                    NavRail(pagerState.currentPage, selectTab, modifier = Modifier.align(Alignment.CenterStart))
+                }
             }
 
             // 提示条。挂在根 `Box` 的**最后一个子节点**上：声明顺序即叠放顺序，它要压过
@@ -1373,9 +1374,7 @@ fun AppNavHost(
                 notify = notifier,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    // ⚠️ **不给导航栏留让位。** `align(BottomCenter)` 是相对**根 Box**
-                    //    （整屏）居中的，而内容现在也居中于整屏（见 `contentFrame`）——
-                    //    两者天然对齐。再补一条左内边距反而会把提示条推得比内容偏右半个栏宽。
+                    .then(if (tablet && currentRoute != Routes.READER) Modifier.padding(start = railSpace) else Modifier)
                     .navigationBarsPadding()
                     .padding(Spacing.lg)
                     .padding(bottom = LocalBottomBarOverlap.current),

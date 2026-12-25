@@ -1,5 +1,12 @@
 package com.nekotoon.app.ui.downloads
 
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.nekotoon.app.ui.theme.supportsTwoPanes
+import com.nekotoon.app.ui.common.LocalSelectedAlbum
+import androidx.compose.foundation.background
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -118,6 +125,8 @@ fun DownloadsScreen(
     val goCached = LocalGoCached.current
 
     var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
+    var focusedAid by rememberSaveable { mutableStateOf<Long?>(null) }
+    var collapsedSeries by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var expandedSeries by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     var notifyAsked by remember { mutableStateOf(false) }
@@ -181,123 +190,170 @@ fun DownloadsScreen(
                 )
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val columns = listColumns(maxWidth)
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = Spacing.lg,
-                            top = Spacing.sm,
-                            end = Spacing.lg,
-                            bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm +
-                                LocalBottomBarOverlap.current,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        items(
-                            count = (cards.size + columns - 1) / columns,
-                            key = { row -> cards[row * columns].row.download.aid },
-                        ) { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    val split = supportsTwoPanes && LocalSelectedAlbum.current == null && !state.selecting
+                    val focused = cards.firstOrNull { it.row.download.aid == focusedAid } ?: cards.first()
+                    val shown = if (split) listOf(focused) else cards
+                    val columns = if (split) 1 else listColumns(maxWidth)
+                    val directoryWidth = (maxWidth * 0.32f).coerceIn(Sizes.DirectoryMin, Sizes.DirectoryMax)
+                    Row(Modifier.fillMaxSize()) {
+                        if (split) {
+                            val workMode = LocalWorkMode.current
+                            LazyColumn(
+                                modifier = Modifier.width(directoryWidth).fillMaxHeight(),
+                                contentPadding = PaddingValues(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                             ) {
-                                for (column in 0 until columns) {
-                                    val index = row * columns + column
-                                    if (index >= cards.size) {
-                                        Spacer(Modifier.weight(1f))
-                                        continue
-                                    }
+                                items(cards.size, key = { cards[it].row.download.aid }) { index ->
                                     val card = cards[index]
-                                    key(card.row.download.aid) {
-                                        if (card.isSeries) {
-                                            val sid = card.row.download.aid
-                                            val memberAids = card.members.map { it.download.aid }
-                                            val allSelected = memberAids.isNotEmpty() &&
-                                                memberAids.all { it in state.selected }
-                                            val expanded = sid in expandedSeries && !state.selecting
+                                    val download = card.row.download
+                                    val selected = card == focused
+                                    val colors = MaterialTheme.colorScheme
+                                    Column(
+                                        Modifier.fillMaxWidth().clip(AppShapes.Card)
+                                            .background(if (selected) colors.primaryContainer else colors.surface)
+                                            .selectable(selected) { focusedAid = download.aid }
+                                            .padding(Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                                    ) {
+                                        Text(
+                                            maskedTitle(download.title, download.aid, workMode),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            if (card.isSeries) "共 " + card.members.size + " 话" else download.statusText(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            VerticalDivider()
+                        }
+                        LazyColumn(
+                            state = if (split) key(focused.row.download.aid) { rememberLazyListState() } else listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = Spacing.lg,
+                                top = Spacing.sm,
+                                end = Spacing.lg,
+                                bottom = Spacing.md + Sizes.TouchTarget + Spacing.sm +
+                                    LocalBottomBarOverlap.current,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            items(
+                                count = (shown.size + columns - 1) / columns,
+                                key = { row -> shown[row * columns].row.download.aid },
+                            ) { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                ) {
+                                    for (column in 0 until columns) {
+                                        val index = row * columns + column
+                                        if (index >= shown.size) {
+                                            Spacer(Modifier.weight(1f))
+                                            continue
+                                        }
+                                        val card = shown[index]
+                                        key(card.row.download.aid) {
+                                            if (card.isSeries) {
+                                                val sid = card.row.download.aid
+                                                val memberAids = card.members.map { it.download.aid }
+                                                val allSelected = memberAids.isNotEmpty() &&
+                                                    memberAids.all { it in state.selected }
+                                                val expanded = if (split) sid !in collapsedSeries else sid in expandedSeries && !state.selecting
 
-                                            SeriesDownloadCard(
-                                                item = card.row.download,
-                                                members = card.members,
-                                                totalPages = card.totalPages,
-                                                category = card.row.category,
-                                                imgDomains = imgDomains,
-                                                selecting = state.selecting,
-                                                selected = allSelected,
-                                                expanded = expanded,
-                                                favorite = sid in favorites,
-                                                onCardClick = {
-                                                    menuOpen = false
-                                                    if (state.selecting) {
-                                                        viewModel.toggleSelectionMany(memberAids)
-                                                    } else {
-                                                        expandedSeries = if (sid in expandedSeries) {
-                                                            expandedSeries - sid
+                                                SeriesDownloadCard(
+                                                    item = card.row.download,
+                                                    members = card.members,
+                                                    totalPages = card.totalPages,
+                                                    category = card.row.category,
+                                                    imgDomains = imgDomains,
+                                                    selecting = state.selecting,
+                                                    selected = allSelected,
+                                                    expanded = expanded,
+                                                    favorite = sid in favorites,
+                                                    onCardClick = {
+                                                        menuOpen = false
+                                                        if (state.selecting) {
+                                                            viewModel.toggleSelectionMany(memberAids)
+                                                        } else if (split) {
+                                                            collapsedSeries = if (sid in collapsedSeries) {
+                                                                collapsedSeries - sid
+                                                            } else {
+                                                                collapsedSeries + sid
+                                                            }
                                                         } else {
-                                                            expandedSeries + sid
+                                                            expandedSeries = if (sid in expandedSeries) {
+                                                                expandedSeries - sid
+                                                            } else {
+                                                                expandedSeries + sid
+                                                            }
                                                         }
-                                                    }
-                                                },
-                                                onStartSeries = {
-                                                    startDownload { viewModel.startMany(memberAids) }
-                                                },
-                                                onPauseSeries = { viewModel.pauseMany(memberAids) },
-                                                onDeleteSeries = {
-                                                    pendingDelete = PendingDelete(
-                                                        aids = memberAids,
-                                                        seriesAid = sid,
-                                                        seriesTitle = card.row.download.title,
-                                                    )
-                                                },
-                                                onStartChapter = { aid ->
-                                                    startDownload { viewModel.start(aid) }
-                                                },
-                                                onPauseChapter = viewModel::pause,
-                                                onDeleteChapter = { aid ->
-                                                    pendingDelete = PendingDelete(aids = listOf(aid))
-                                                },
-                                                onOpenDetail = { coverRect ->
-                                                    menuOpen = false
-                                                    flight.takeCoverOff(
-                                                        coverRect,
-                                                        coverUrl(card.row.download.cover, imgDomains),
-                                                        sid,
-                                                    )
-                                                    onOpenDetail(sid)
-                                                },
-                                                modifier = Modifier.weight(1f).animateItem(),
-                                            )
-                                        } else {
-                                            val download = card.row.download
-                                            DownloadRow(
-                                                item = download,
-                                                category = card.row.category,
-                                                imgDomains = imgDomains,
-                                                selecting = state.selecting,
-                                                selected = download.aid in state.selected,
-                                                favorite = download.aid in favorites,
-                                                modifier = Modifier.weight(1f).animateItem(),
-                                                onClick = { coverRect ->
-                                                    menuOpen = false
-                                                    if (state.selecting) {
-                                                        viewModel.toggleSelection(download.aid)
-                                                    } else {
+                                                    },
+                                                    onStartSeries = {
+                                                        startDownload { viewModel.startMany(memberAids) }
+                                                    },
+                                                    onPauseSeries = { viewModel.pauseMany(memberAids) },
+                                                    onDeleteSeries = {
+                                                        pendingDelete = PendingDelete(
+                                                            aids = memberAids,
+                                                            seriesAid = sid,
+                                                            seriesTitle = card.row.download.title,
+                                                        )
+                                                    },
+                                                    onStartChapter = { aid ->
+                                                        startDownload { viewModel.start(aid) }
+                                                    },
+                                                    onPauseChapter = viewModel::pause,
+                                                    onDeleteChapter = { aid ->
+                                                        pendingDelete = PendingDelete(aids = listOf(aid))
+                                                    },
+                                                    onOpenDetail = { coverRect ->
+                                                        menuOpen = false
                                                         flight.takeCoverOff(
                                                             coverRect,
-                                                            coverUrl(download.cover, imgDomains),
-                                                            download.aid,
+                                                            coverUrl(card.row.download.cover, imgDomains),
+                                                            sid,
                                                         )
-                                                        onOpenDetail(download.aid)
-                                                    }
-                                                },
-                                                onStart = { startDownload { viewModel.start(download.aid) } },
-                                                onPause = { viewModel.pause(download.aid) },
-                                                onDelete = {
-                                                    pendingDelete = PendingDelete(aids = listOf(download.aid))
-                                                },
-                                                onRead = {},
-                                            )
+                                                        onOpenDetail(sid)
+                                                    },
+                                                    modifier = Modifier.weight(1f).animateItem(),
+                                                )
+                                            } else {
+                                                val download = card.row.download
+                                                DownloadRow(
+                                                    item = download,
+                                                    category = card.row.category,
+                                                    imgDomains = imgDomains,
+                                                    selecting = state.selecting,
+                                                    selected = download.aid in state.selected,
+                                                    favorite = download.aid in favorites,
+                                                    modifier = Modifier.weight(1f).animateItem(),
+                                                    onClick = { coverRect ->
+                                                        menuOpen = false
+                                                        if (state.selecting) {
+                                                            viewModel.toggleSelection(download.aid)
+                                                        } else {
+                                                            flight.takeCoverOff(
+                                                                coverRect,
+                                                                coverUrl(download.cover, imgDomains),
+                                                                download.aid,
+                                                            )
+                                                            onOpenDetail(download.aid)
+                                                        }
+                                                    },
+                                                    onStart = { startDownload { viewModel.start(download.aid) } },
+                                                    onPause = { viewModel.pause(download.aid) },
+                                                    onDelete = {
+                                                        pendingDelete = PendingDelete(aids = listOf(download.aid))
+                                                    },
+                                                    onRead = {},
+                                                )
+                                            }
                                         }
                                     }
                                 }

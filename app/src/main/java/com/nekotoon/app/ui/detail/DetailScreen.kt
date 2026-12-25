@@ -1,5 +1,9 @@
 package com.nekotoon.app.ui.detail
 
+import com.nekotoon.app.ui.theme.tabletLayout
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.widthIn
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.animateContentSize
@@ -181,6 +185,8 @@ fun DetailScreen(
     /** 标题弹窗里的「搜索」：把标题填进搜索框（不自动搜）。 */
     onSearchTitle: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onExpand: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
@@ -192,7 +198,7 @@ fun DetailScreen(
     var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
     var heroAtTop by remember { mutableStateOf(true) }
     val workMode = LocalWorkMode.current
-    val immersive = LocalImmersiveView.current
+    val immersive = LocalImmersiveView.current && !tabletLayout
     val statusTop = if (immersive) {
         WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     } else {
@@ -204,7 +210,7 @@ fun DetailScreen(
     val context = LocalContext.current
 
     // 标签选择态是页面内的临时状态：返回键只退出选择，不离开详情页
-    BackHandler(enabled = tagSelecting) {
+    BackHandler(enabled = backEnabled && tagSelecting) {
         tagGroupSheetOpen = false
         tagSelecting = false
     }
@@ -228,11 +234,21 @@ fun DetailScreen(
         val showImmersiveMinimalTopBar = immersive && state.detail != null
         AppTopBar(
             onBack = onBack,
+            title = if (tabletLayout) "作品详情" else null,
             actions = if (showImmersiveMinimalTopBar) {
                 null
             } else {
                 {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        if (onExpand != null) {
+                            IconButtonSurface(
+                                icon = Icons.Outlined.OpenInFull,
+                                contentDescription = "展开详情",
+                                onClick = onExpand,
+                                size = Sizes.IconButtonSlot,
+                                iconSize = Sizes.IconBar,
+                            )
+                        }
                         IconButtonSurface(
                             icon = Icons.Outlined.Home,
                             contentDescription = "回到首页",
@@ -268,6 +284,7 @@ fun DetailScreen(
             }
             else -> DetailContent(
                 modifier = bodyModifier,
+                inPane = onExpand != null,
                 detail = state.detail!!,
                 imgDomains = imgDomains,
                 resumePage = state.resumePage,
@@ -533,6 +550,7 @@ private fun DetailCoverStub(modifier: Modifier, flight: MorphFlight) {
 
 @Composable
 private fun DetailContent(
+    inPane: Boolean,
     detail: AlbumDetail,
     imgDomains: List<String>,
     resumePage: Int?,
@@ -575,7 +593,9 @@ private fun DetailContent(
 
     // 宽屏下首屏改成两栏（封面卡 + 标签并排），沉浸式视图下保持居中 Hero 构图不拆栏。
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
-    val splitTagsToSide = !immersive && wide && detail.tags.isNotEmpty()
+    val pinned = tabletLayout && !immersive
+    val splitTagsToSide = !immersive && !inPane && LocalWindowWidth.current == WindowWidth.EXPANDED &&
+        detail.tags.isNotEmpty()
     val scrollState = rememberScrollState()
     val topOverlap = LocalTopBarOverlap.current
     val density = LocalDensity.current
@@ -621,311 +641,336 @@ private fun DetailContent(
         }
     }
 
-    Column(
-        // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
-        // 这里再 fillMaxSize 把它撑满。
-        //
-        // ⚠️ **左右边距不在这层**，由各块自己加（`padding(horizontal = Spacing.lg)`）。
-        // 唯一的原因是最底下那条「热门推荐」横向行必须**通栏**才能横滑到屏幕边缘 ——
-        // 容器带边距的话它的视口就是收窄的，两侧各留一块永远划不到的空白。
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .then(if (immersive) Modifier.navigationBarsPadding() else Modifier)
-            .padding(
-                top = if (immersive) 0.dp else Spacing.sm + LocalTopBarOverlap.current,
-                bottom = if (immersive) Spacing.lg else Spacing.sm,
-            ),
-        // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
-        //
-        // 设置页是「组间 28 / 组内 2」、列表是「行间 8」—— 详情页这条是同一套思路的第三档，
-        // 因为它的「块」既不是设置分组也不是列表行。原来全页只有一档 16dp，
-        // 读起来是一道平推的流水，数不出有几块。
-        verticalArrangement = Arrangement.spacedBy(Spacing.xl),
-    ) {
-        if (immersive) {
-            ImmersiveDetailHero(
-                detail = detail,
-                coverModel = heroCoverModel,
-                readLabel = readLabel,
-                readEnabled = readEnabled,
-                onReadClick = onReadClick,
-                favorite = favorite,
-                download = download,
-                onToggleFavorite = onToggleFavorite,
-                onOpenGroupPicker = onOpenGroupPicker,
-                onAddDownload = onAddDownload,
-                onRemoveDownload = onRemoveDownload,
-                onOpenDownloadChapters = onOpenDownloadChapters,
-                onShare = onShare,
-                onBackToHome = onBackToHome,
-                onUploaderClick = onUploaderClick,
-                onTitleLongPress = onTitleLongPress,
-                showSeriesDownload = !offlineFallback,
-            )
-            if (offlineFallback) {
-                WarningBanner(
-                    text = "当前离线，仅显示本机已下载内容",
-                    tone = NoticeTone.Caution,
-                    icon = Icons.Outlined.CloudOff,
-                    action = {
-                        PillButton(
-                            text = "重试",
-                            onClick = onRetryOffline,
-                            height = Sizes.ChipSmall,
-                        )
-                    },
-                )
-            }
-        } else {
-            if (offlineFallback) {
-                WarningBanner(
-                    text = "当前离线，仅显示本机已下载内容",
-                    tone = NoticeTone.Caution,
-                    icon = Icons.Outlined.CloudOff,
-                    action = {
-                        PillButton(
-                            text = "重试",
-                            onClick = onRetryOffline,
-                            height = Sizes.ChipSmall,
-                        )
-                    },
-                )
-            }
-            // 首屏：封面 + 标题 + 元信息，宽屏下右栏并排标签。
-            var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
-
-            Row(
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+    val actions: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PrimaryButton(
+                onClick = onReadClick,
+                enabled = readEnabled,
+                modifier = Modifier.weight(1f),
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-                ) {
-                    // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                        ) {
-                            AlbumCover(
-                                coverUrl = null,
-                                coverModel = heroCoverModel,
-                                albumId = detail.id,
-                                modifier = Modifier
-                                    .width(Sizes.CardRow)
-                                    .aspectRatio(Sizes.CoverAspect)
-                                    .clip(AppShapes.Card)
-                                    .onGloballyPositioned { coords ->
-                                        flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
-                                    },
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            ) {
-                                Text(
-                                    text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.titleLongPress(onTitleLongPress),
-                                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+                Text(
+                    text = readLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = Spacing.sm),
+                )
+            }
 
-                                if (detail.author.isNotBlank()) {
-                                    UploaderLinkRow(
-                                        name = detail.author,
-                                        onClick = if (detail.uid > 0L) {
-                                            { onUploaderClick(detail.uid, detail.author) }
-                                        } else {
-                                            null
-                                        },
-                                    )
-                                }
+            FavoriteToggle(
+                favorite = favorite,
+                onToggle = onToggleFavorite,
+                onLongClick = onOpenGroupPicker,
+                container = true,
+                containerSize = Sizes.ToolbarHeight,
+                containerIconSize = Sizes.IconBar,
+            )
 
-                                val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
-                                if (primaryBadges.isNotEmpty()) {
-                                    DetailMetaBadges(primaryBadges)
-                                }
-
-                                val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
-                                if (secondaryMeta.isNotEmpty()) {
-                                    Text(
-                                        text = secondaryMeta,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-
-                        if (detail.has_mtr || detail.has_mcolor) {
-                            AiInlineBadges(
-                                hasMtr = detail.has_mtr,
-                                hasMcolor = detail.has_mcolor,
-                                mcolorStyle = detail.mcolor_style,
-                                showStyle = true,
-                            )
-                        }
-                    }
-
-                    // 操作行：主按钮开始阅读 + 右侧等高圆形收藏与下载按钮
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PrimaryButton(
-                            onClick = onReadClick,
-                            enabled = readEnabled,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = null,
-                                modifier = Modifier.size(Sizes.IconRow),
-                            )
-                            Text(
-                                text = readLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = Spacing.sm),
-                            )
-                        }
-
-                        FavoriteToggle(
-                            favorite = favorite,
-                            onToggle = onToggleFavorite,
-                            onLongClick = onOpenGroupPicker,
-                            container = true,
-                            containerSize = Sizes.ToolbarHeight,
-                            containerIconSize = Sizes.IconBar,
-                        )
-
-                        if (detail.is_series) {
-                            if (!offlineFallback) {
-                                IconButtonSurface(
-                                    icon = Icons.Outlined.Download,
-                                    contentDescription = "下载章节",
-                                    onClick = onOpenDownloadChapters,
-                                    size = Sizes.ToolbarHeight,
-                                    iconSize = Sizes.IconBar,
-                                )
-                            }
-                        } else {
-                            DownloadToggle(
-                                download = download,
-                                pageCount = detail.pages,
-                                onAdd = onAddDownload,
-                                onRemove = onRemoveDownload,
-                                container = true,
-                                containerSize = Sizes.ToolbarHeight,
-                                containerIconSize = Sizes.IconBar,
-                            )
-                        }
-                    }
+            if (detail.is_series) {
+                if (!offlineFallback) {
+                    IconButtonSurface(
+                        icon = Icons.Outlined.Download,
+                        contentDescription = "下载章节",
+                        onClick = onOpenDownloadChapters,
+                        size = Sizes.ToolbarHeight,
+                        iconSize = Sizes.IconBar,
+                    )
                 }
+            } else {
+                DownloadToggle(
+                    download = download,
+                    pageCount = detail.pages,
+                    onAdd = onAddDownload,
+                    onRemove = onRemoveDownload,
+                    container = true,
+                    containerSize = Sizes.ToolbarHeight,
+                    containerIconSize = Sizes.IconBar,
+                )
+            }
+        }
+    }
 
-                // 宽屏：标签挪到这一行的右边，高度封顶在左列上（=「开始阅读」的下缘）
-                if (splitTagsToSide) {
-                    Box(
+    DetailBody(modifier, pinned, actions) { bodyModifier ->
+        Column(
+            // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
+            // 这里再 fillMaxSize 把它撑满。
+            //
+            // ⚠️ **左右边距不在这层**，由各块自己加（`padding(horizontal = Spacing.lg)`）。
+            // 唯一的原因是最底下那条「热门推荐」横向行必须**通栏**才能横滑到屏幕边缘 ——
+            // 容器带边距的话它的视口就是收窄的，两侧各留一块永远划不到的空白。
+            modifier = bodyModifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .then(if (immersive) Modifier.navigationBarsPadding() else Modifier)
+                .padding(
+                    top = if (immersive) 0.dp else Spacing.sm + LocalTopBarOverlap.current,
+                    bottom = if (immersive) Spacing.lg else Spacing.sm,
+                ),
+            // **两级间距**：块与块 24dp。块内是 8dp，分散在各块自己的 `spacedBy(Spacing.sm)` 里。
+            //
+            // 设置页是「组间 28 / 组内 2」、列表是「行间 8」—— 详情页这条是同一套思路的第三档，
+            // 因为它的「块」既不是设置分组也不是列表行。原来全页只有一档 16dp，
+            // 读起来是一道平推的流水，数不出有几块。
+            verticalArrangement = Arrangement.spacedBy(Spacing.xl),
+        ) {
+            if (immersive) {
+                ImmersiveDetailHero(
+                    detail = detail,
+                    coverModel = heroCoverModel,
+                    readLabel = readLabel,
+                    readEnabled = readEnabled,
+                    onReadClick = onReadClick,
+                    favorite = favorite,
+                    download = download,
+                    onToggleFavorite = onToggleFavorite,
+                    onOpenGroupPicker = onOpenGroupPicker,
+                    onAddDownload = onAddDownload,
+                    onRemoveDownload = onRemoveDownload,
+                    onOpenDownloadChapters = onOpenDownloadChapters,
+                    onShare = onShare,
+                    onBackToHome = onBackToHome,
+                    onUploaderClick = onUploaderClick,
+                    onTitleLongPress = onTitleLongPress,
+                    showSeriesDownload = !offlineFallback,
+                )
+                if (offlineFallback) {
+                    WarningBanner(
+                        text = "当前离线，仅显示本机已下载内容",
+                        tone = NoticeTone.Caution,
+                        icon = Icons.Outlined.CloudOff,
+                        action = {
+                            PillButton(
+                                text = "重试",
+                                onClick = onRetryOffline,
+                                height = Sizes.ChipSmall,
+                            )
+                        },
+                    )
+                }
+            } else {
+                if (offlineFallback) {
+                    WarningBanner(
+                        text = "当前离线，仅显示本机已下载内容",
+                        tone = NoticeTone.Caution,
+                        icon = Icons.Outlined.CloudOff,
+                        action = {
+                            PillButton(
+                                text = "重试",
+                                onClick = onRetryOffline,
+                                height = Sizes.ChipSmall,
+                            )
+                        },
+                    )
+                }
+                // 首屏：封面 + 标题 + 元信息，宽屏下右栏并排标签。
+                var leftHeight by remember { mutableStateOf(Sizes.CardRow / Sizes.CoverAspect) }
+
+                Row(
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                ) {
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(leftHeight)
-                            .verticalScroll(rememberScrollState()),
+                            .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
+                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                     ) {
-                        TagBlock(
-                            tags = detail.tags,
-                            onTagClick = onTagClick,
-                            onManageTags = onManageTags,
-                            collapsible = false,
-                            selecting = selectingTags,
-                            selectedTags = selectedTags,
-                            onTagToggle = onTagToggle,
-                            onCancelSelecting = onCancelTagSelection,
-                            onConfirmSelecting = onConfirmTagSelection,
-                        )
+                        // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                            ) {
+                                AlbumCover(
+                                    coverUrl = null,
+                                    coverModel = heroCoverModel,
+                                    albumId = detail.id,
+                                    modifier = Modifier
+                                        .width(Sizes.CardRow)
+                                        .aspectRatio(Sizes.CoverAspect)
+                                        .clip(AppShapes.Card)
+                                        .onGloballyPositioned { coords ->
+                                            flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
+                                        },
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                ) {
+                                    Text(
+                                        text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.titleLongPress(onTitleLongPress),
+                                    )
+
+                                    if (detail.author.isNotBlank()) {
+                                        UploaderLinkRow(
+                                            name = detail.author,
+                                            onClick = if (detail.uid > 0L) {
+                                                { onUploaderClick(detail.uid, detail.author) }
+                                            } else {
+                                                null
+                                            },
+                                        )
+                                    }
+
+                                    val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
+                                    if (primaryBadges.isNotEmpty()) {
+                                        DetailMetaBadges(primaryBadges)
+                                    }
+
+                                    val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
+                                    if (secondaryMeta.isNotEmpty()) {
+                                        Text(
+                                            text = secondaryMeta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (detail.has_mtr || detail.has_mcolor) {
+                                AiInlineBadges(
+                                    hasMtr = detail.has_mtr,
+                                    hasMcolor = detail.has_mcolor,
+                                    mcolorStyle = detail.mcolor_style,
+                                    showStyle = true,
+                                )
+                            }
+                        }
+
+                        if (!pinned) actions()
+                    }
+
+                    // 宽屏：标签挪到这一行的右边，高度封顶在左列上（=「开始阅读」的下缘）
+                    if (splitTagsToSide) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(leftHeight)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            TagBlock(
+                                tags = detail.tags,
+                                onTagClick = onTagClick,
+                                onManageTags = onManageTags,
+                                collapsible = false,
+                                selecting = selectingTags,
+                                selectedTags = selectedTags,
+                                onTagToggle = onTagToggle,
+                                onCancelSelecting = onCancelTagSelection,
+                                onConfirmSelecting = onConfirmTagSelection,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // 简介：沉浸式模式下已直接紧贴四枚图标下方，此处仅标准模式渲染；仅在 WorkMode.OFF 下显示。
-        if (!immersive && detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
-            DescriptionBlock(
-                desc = detail.desc,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
-        }
+            // 简介：沉浸式模式下已直接紧贴四枚图标下方，此处仅标准模式渲染；仅在 WorkMode.OFF 下显示。
+            if (!immersive && detail.desc.isNotBlank() && !freeTextSuppressed(LocalWorkMode.current)) {
+                DescriptionBlock(
+                    desc = detail.desc,
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            }
 
-        // 宽屏标准模式下标签已挪到首屏右栏，此处不重复绘制
-        if (!splitTagsToSide) {
-            TagBlock(
-                tags = detail.tags,
-                onTagClick = onTagClick,
-                onManageTags = onManageTags,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-                selecting = selectingTags,
-                selectedTags = selectedTags,
-                onTagToggle = onTagToggle,
-                onCancelSelecting = onCancelTagSelection,
-                onConfirmSelecting = onConfirmTagSelection,
-            )
-        }
+            // 宽屏标准模式下标签已挪到首屏右栏，此处不重复绘制
+            if (!splitTagsToSide) {
+                TagBlock(
+                    tags = detail.tags,
+                    onTagClick = onTagClick,
+                    onManageTags = onManageTags,
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                    selecting = selectingTags,
+                    selectedTags = selectedTags,
+                    onTagToggle = onTagToggle,
+                    onCancelSelecting = onCancelTagSelection,
+                    onConfirmSelecting = onConfirmTagSelection,
+                )
+            }
 
-        // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
-        // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。
-        // 合集的章节区块：一排可切换的话，预览跟着选中的那一话走
-        if (series != null) {
-            SeriesBlock(
-                series = series,
-                imgDomains = imgDomains,
-                seriesCover = detail.cover,
-                firstPage = previewPages.firstOrNull(),
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
-        }
-        val previewAid = series?.selected?.id ?: detail.id
-        val previewSid = series?.let { detail.id }
-        // 合集切话时预览**不撤整块**：页列表还在路上就先摆出占位格，等图回来再填
-        val previewPlaceholders = if (series != null && previewPages.isEmpty() && previewLoading) {
-            series.selected?.pages ?: 0
-        } else {
-            0
-        }
-        if (previewPages.isNotEmpty() || previewPlaceholders > 0) {
-            PreviewGrid(
-                pages = previewPages,
-                placeholders = previewPlaceholders,
-                totalPages = series?.selected?.pages ?: detail.pages,
-                onOpenPage = { index -> onRead(previewAid, index, previewSid) },
-                onOpenAll = { onRead(previewAid, null, previewSid) },
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
-        } else if (previewFailed) {
-            InlineRetryRow(
-                text = "内容预览没加载出来",
-                onRetry = onRetryPreview,
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-            )
-        }
+            // 内容预览。拿不到就整块不出现 —— 它是增值信息，不该在详情页上留个错误块。
+            // 但**加载失败要给出重试**，静默消失会让人以为这本没有页图。
+            // 合集的章节区块：一排可切换的话，预览跟着选中的那一话走
+            if (series != null) {
+                SeriesBlock(
+                    series = series,
+                    imgDomains = imgDomains,
+                    seriesCover = detail.cover,
+                    firstPage = previewPages.firstOrNull(),
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            }
+            val previewAid = series?.selected?.id ?: detail.id
+            val previewSid = series?.let { detail.id }
+            // 合集切话时预览**不撤整块**：页列表还在路上就先摆出占位格，等图回来再填
+            val previewPlaceholders = if (series != null && previewPages.isEmpty() && previewLoading) {
+                series.selected?.pages ?: 0
+            } else {
+                0
+            }
+            if (previewPages.isNotEmpty() || previewPlaceholders > 0) {
+                PreviewGrid(
+                    pages = previewPages,
+                    placeholders = previewPlaceholders,
+                    totalPages = series?.selected?.pages ?: detail.pages,
+                    onOpenPage = { index -> onRead(previewAid, index, previewSid) },
+                    onOpenAll = { onRead(previewAid, null, previewSid) },
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            } else if (previewFailed) {
+                InlineRetryRow(
+                    text = "内容预览没加载出来",
+                    onRetry = onRetryPreview,
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            }
 
-        // 三块推荐，顺序固定：两块新推荐（看过这本的人也看了 / 相似标签推荐）
-        // 在「热门推荐」之前 —— 官方客户端的调用顺序如此。
-        // 和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，不该留错误块），
-        // 但**加载失败要给出重试** —— 静默消失会被读成「这本没有推荐」。
-        recommends.forEach { section ->
-            RecommendSection(
-                section = section,
-                imgDomains = imgDomains,
-                onAlbumClick = onAlbumClick,
-            )
+            // 三块推荐，顺序固定：两块新推荐（看过这本的人也看了 / 相似标签推荐）
+            // 在「热门推荐」之前 —— 官方客户端的调用顺序如此。
+            // 和内容预览同一套待遇：拿不到就整块不出现（它是增值信息，不该留错误块），
+            // 但**加载失败要给出重试** —— 静默消失会被读成「这本没有推荐」。
+            recommends.forEach { section ->
+                RecommendSection(
+                    section = section,
+                    imgDomains = imgDomains,
+                    onAlbumClick = onAlbumClick,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailBody(
+    modifier: Modifier,
+    pinned: Boolean,
+    actions: @Composable () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    if (!pinned) {
+        content(modifier)
+        return
+    }
+    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        content(Modifier.weight(1f).widthIn(max = Sizes.DetailMaxWidth))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.widthIn(max = Sizes.ContentMaxWidth).padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+            actions()
         }
     }
 }

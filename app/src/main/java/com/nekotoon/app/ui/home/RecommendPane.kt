@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.home
 
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +70,10 @@ internal fun homeGridColumns(availableWidth: Dp): Int =
     ((availableWidth + Spacing.sm) / (Sizes.HomeGridCardMin + Spacing.sm))
         .toInt()
         .coerceIn(HOME_MIN_COLUMNS, HOME_MAX_COLUMNS)
+
+internal fun tabletHomeColumns(availableWidth: Dp): Int =
+    ((availableWidth + Spacing.md) / (Sizes.HomeGridCardMin + Spacing.md))
+        .toInt().coerceIn(2, 10)
 
 /** 按实际条数与列数计算首页分组网格的行数，避免数据不足时多出整行空白。 */
 internal fun homeGridRows(itemCount: Int, columns: Int): Int {
@@ -237,8 +242,11 @@ private fun SectionGrid(
                 .fillMaxWidth()
                 .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg),
         ) {
-            val columns = homeGridColumns(maxWidth)
-            val rows = homeGridRows(section.items.size, columns)
+            val tablet = tabletLayout
+            val columns = if (tablet) tabletHomeColumns(maxWidth) else homeGridColumns(maxWidth)
+            // 分栏后仍保留原来的全部作品，避免已选封面随列数减少而消失。
+            val rows = if (tablet) (section.items.size + columns - 1) / columns
+                else homeGridRows(section.items.size, columns)
             if (rows > 0) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),

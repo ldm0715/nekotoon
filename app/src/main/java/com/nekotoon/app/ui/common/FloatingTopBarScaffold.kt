@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.material3.HorizontalDivider
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +89,14 @@ fun FloatingTopBarScaffold(
     pauseRecording: () -> Boolean = { false },
     content: @Composable BoxScope.(topOverlap: Dp) -> Unit,
 ) {
+    if (tabletLayout) {
+        Column(modifier.fillMaxSize().padding(top = topInset)) {
+            topBar()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.fillMaxWidth().weight(1f)) { content(0.dp) }
+        }
+        return
+    }
     val glassOn = glassActive()
     val pageColor = MaterialTheme.colorScheme.background
     val onDrawBackdrop: ContentDrawScope.() -> Unit = remember(pageColor) {

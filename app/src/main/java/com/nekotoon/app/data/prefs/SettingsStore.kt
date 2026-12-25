@@ -41,8 +41,11 @@ enum class ReaderMode {
     /** 上下连续滚动。 */
     VERTICAL,
 
-    /** 左右翻页，一屏一页。 */
+    /** 兼容已有偏好，宽屏自动对开。 */
     SINGLE,
+
+    /** 平板上明确选择单页时不再自动对开。 */
+    FIXED_SINGLE,
 
     /**
      * 左右翻页，一屏两页（跨页）。
@@ -65,6 +68,7 @@ enum class ReaderMode {
 fun parseReaderMode(raw: String?): ReaderMode = when (raw) {
     ReaderMode.VERTICAL.name -> ReaderMode.VERTICAL
     ReaderMode.SINGLE.name -> ReaderMode.SINGLE
+    ReaderMode.FIXED_SINGLE.name -> ReaderMode.FIXED_SINGLE
     ReaderMode.DOUBLE.name -> ReaderMode.DOUBLE
     // 旧值。**不要删** —— 存量设备上就是这个字符串。
     "HORIZONTAL" -> ReaderMode.SINGLE

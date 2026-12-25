@@ -751,7 +751,7 @@ private fun ReaderContent(
                     onReload = onReload,
                 )
 
-                ReaderMode.SINGLE -> PagedReader(
+                ReaderMode.SINGLE, ReaderMode.FIXED_SINGLE -> PagedReader(
                     pages = pages,
                     aiState = aiState,
                     endPage = endPage,

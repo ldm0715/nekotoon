@@ -21,6 +21,14 @@ class HomeGridLayoutTest {
     }
 
     @Test
+    fun tabletColumnsFollowThePaneInsteadOfTheWindow() {
+        assertEquals(2, tabletHomeColumns(328.dp))
+        assertEquals(4, tabletHomeColumns(568.dp))
+        assertEquals(8, tabletHomeColumns(1168.dp))
+        assertEquals(10, tabletHomeColumns(2000.dp))
+    }
+
+    @Test
     fun homeGridRowsCapsAtTwoAndAvoidsEmptyRows() {
         assertEquals(0, homeGridRows(itemCount = 0, columns = 3))
         assertEquals(1, homeGridRows(itemCount = 1, columns = 3))

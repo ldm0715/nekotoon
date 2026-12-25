@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.reader
 
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,12 +39,25 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.roundToInt
 
-/** 三种阅读方式的分段控件文案。顺序即展示顺序。 */
+private val TABLET_MODE_LABELS = listOf(
+    SegmentOption("滑动", ReaderMode.VERTICAL),
+    SegmentOption("自动", ReaderMode.SINGLE),
+    SegmentOption("单页", ReaderMode.FIXED_SINGLE),
+    SegmentOption("双页", ReaderMode.DOUBLE),
+)
+
 private val MODE_LABELS = listOf(
     SegmentOption("滑动", ReaderMode.VERTICAL),
     SegmentOption("单页", ReaderMode.SINGLE),
     SegmentOption("双页", ReaderMode.DOUBLE),
 )
+
+@Composable
+internal fun readerModeOptions() = if (tabletLayout) TABLET_MODE_LABELS else MODE_LABELS
+
+@Composable
+internal fun readerModeSelection(mode: ReaderMode): ReaderMode =
+    if (!tabletLayout && mode == ReaderMode.FIXED_SINGLE) ReaderMode.SINGLE else mode
 
 /**
  * 画质的两段。**与设置页同一套措辞** —— 同一件事在两处不能有两个名字
@@ -312,8 +326,8 @@ private fun OtherSection(
     ) {
         SegmentedRow(
             label = "阅读方式",
-            options = MODE_LABELS,
-            selected = mode,
+            options = readerModeOptions(),
+            selected = readerModeSelection(mode),
             onSelect = onModeChange,
         )
         // 上下滚动没有左右之分 —— 这一档的方向没有意义，整行禁用。

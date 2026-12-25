@@ -17,6 +17,7 @@ class ReaderModeParseTest {
     fun `三种模式的现行名字都能解析`() {
         assertEquals(ReaderMode.VERTICAL, parseReaderMode("VERTICAL"))
         assertEquals(ReaderMode.SINGLE, parseReaderMode("SINGLE"))
+        assertEquals(ReaderMode.FIXED_SINGLE, parseReaderMode("FIXED_SINGLE"))
         assertEquals(ReaderMode.DOUBLE, parseReaderMode("DOUBLE"))
     }
 

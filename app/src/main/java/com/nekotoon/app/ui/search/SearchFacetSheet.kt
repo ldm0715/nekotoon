@@ -1,12 +1,10 @@
 package com.nekotoon.app.ui.search
 
+import com.nekotoon.app.ui.common.FilterPicker
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.nekotoon.app.data.api.dto.SearchSort
@@ -50,14 +48,8 @@ fun SearchFacetSheet(
     emptyHint: String = "已加载的结果里还没有可选的取值",
     hint: String? = loaded?.let { "条数只统计已加载的 $it 条结果。" },
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    ModalBottomSheet(
+    FilterPicker(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -104,14 +96,8 @@ fun SearchSortSheet(
     onSelect: (SearchSort) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    ModalBottomSheet(
+    FilterPicker(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.fillMaxWidth()) {

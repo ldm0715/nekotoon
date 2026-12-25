@@ -1,12 +1,10 @@
 package com.nekotoon.app.ui.shelf
 
+import com.nekotoon.app.ui.common.FilterPicker
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -45,11 +43,6 @@ internal fun HistoryTimeSheet(
     onSelect: (HistoryTimeFilter) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
     val counts = remember(rows) {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
@@ -58,9 +51,8 @@ internal fun HistoryTimeSheet(
         }
     }
 
-    ModalBottomSheet(
+    FilterPicker(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.fillMaxWidth()) {

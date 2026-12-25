@@ -1,5 +1,9 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.runtime.mutableIntStateOf
+import com.nekotoon.app.ui.theme.tabletLayout
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,7 +115,7 @@ fun AlbumRow(
                     },
                 ),
             shape = shape,
-            color = if (selected == true) {
+            color = if (selected == true || (selected == null && LocalSelectedAlbum.current == album.id)) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
@@ -146,6 +150,9 @@ fun AlbumRow(
                         meta = resolvedMeta,
                         modifier = Modifier.weight(1f),
                     )
+                    if (tabletLayout && selected == null && menuActions?.onOpenDetail != null) {
+                        TextButton(onClick = { menuActions.onOpenDetail.invoke(album) }) { Text("详情") }
+                    }
                 }
 
                 if (progress != null) {
@@ -221,6 +228,20 @@ fun AlbumList(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = listColumns(maxWidth)
+        if (tabletLayout) {
+            // 在网格重新测量前记下首个条目，避免分栏切换后同一行号指向另一批作品。
+            var previousColumns by remember(state) { mutableIntStateOf(columns) }
+            val anchor = remember(state, columns) {
+                val headerRows = if (header == null) 0 else 1
+                val row = state.firstVisibleItemIndex - headerRows
+                if (previousColumns == columns || row < 0) null
+                else (headerRows + row * previousColumns / columns) to state.firstVisibleItemScrollOffset
+            }
+            LaunchedEffect(state, columns) {
+                previousColumns = columns
+                anchor?.let { (index, offset) -> state.requestScrollToItem(index, offset) }
+            }
+        }
         LazyColumn(
             state = state,
             modifier = Modifier.fillMaxSize(),

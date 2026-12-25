@@ -130,4 +130,12 @@ class PageSpreadTest {
             }
         }
     }
+
+    @Test
+    fun tabletSinglePageOverrideSurvivesResizing() {
+        WindowWidth.entries.forEach { width ->
+            assertEquals(ReaderMode.SINGLE, effectiveReaderMode(ReaderMode.FIXED_SINGLE, width))
+        }
+        assertEquals(ReaderMode.SINGLE, effectiveReaderMode(ReaderMode.SINGLE, WindowWidth.MEDIUM))
+    }
 }

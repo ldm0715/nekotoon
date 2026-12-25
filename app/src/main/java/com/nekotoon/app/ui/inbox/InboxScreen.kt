@@ -1,5 +1,13 @@
 package com.nekotoon.app.ui.inbox
 
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import com.nekotoon.app.ui.theme.supportsTwoPanes
+import com.nekotoon.app.ui.common.LocalSelectedAlbum
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -102,7 +110,8 @@ fun InboxScreen(
 
             is AccountState.LoggedIn -> {
                 val refreshState = rememberPullToRefreshState()
-                if (state.threads.size > 1) {
+                val directory = supportsTwoPanes && LocalSelectedAlbum.current == null && state.threads.size > 1
+                if (!directory && state.threads.size > 1) {
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
@@ -123,86 +132,110 @@ fun InboxScreen(
                     }
                 }
 
-                PullToRefreshBox(
-                    isRefreshing = state.refreshing,
-                    onRefresh = viewModel::refresh,
-                    state = refreshState,
-                    indicator = {
-                        AppPullRefreshIndicator(
-                            state = refreshState,
-                            isRefreshing = state.refreshing,
-                            modifier = Modifier.align(Alignment.TopCenter),
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    when {
-                        state.error != null && state.messages.isEmpty() -> PullableState {
-                            ErrorBox(
-                                error = state.error!!,
-                                onRetry = viewModel::refresh,
-                                centerInWindow = state.threads.size <= 1,
-                            )
-                        }
-
-                        (state.loading || state.loadingMessages || !state.loadedOnce) && state.messages.isEmpty() ->
-                            PullableState { LoadingBox() }
-
-                        state.messages.isEmpty() -> PullableState {
-                            EmptyBox(
-                                icon = Icons.Outlined.NotificationsNone,
-                                title = "暂无系统通知",
-                                description = "AI 翻译、上色或众筹状态更新后会显示在这里",
-                                centerInWindow = state.threads.size <= 1,
-                            )
-                        }
-
-                        else -> {
-                            val ids = remember(state.messages) { state.messages.map { it.id } }
-                            val batch = rememberEntryBatchByIds(state.entryBatch, ids)
-                            val entering by remember(batch.timeline) {
-                                derivedStateOf { batch.timeline.value < 1f }
+                Row(Modifier.fillMaxWidth().weight(1f)) {
+                    if (directory) {
+                        LazyColumn(
+                            modifier = Modifier.width(Sizes.DirectoryMin).fillMaxHeight(),
+                            contentPadding = PaddingValues(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            items(state.threads, key = { it.repid }) { thread ->
+                                val selected = state.selectedThread?.repid == thread.repid
+                                val colors = MaterialTheme.colorScheme
+                                val unread = if (thread.unread > 0) " (" + thread.unread + ")" else ""
+                                Text(
+                                    thread.partner.ifBlank { "系统通知" } + unread,
+                                    modifier = Modifier.fillMaxWidth().clip(AppShapes.Card)
+                                        .background(if (selected) colors.primaryContainer else colors.surface)
+                                        .selectable(selected) { viewModel.selectThread(thread.repid) }
+                                        .padding(Spacing.lg),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
                             }
-                            val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
-                            val senderName = state.selectedThread?.partner?.ifBlank { "系统通知" } ?: "系统通知"
+                        }
+                        VerticalDivider()
+                    }
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = viewModel::refresh,
+                        state = refreshState,
+                        indicator = {
+                            AppPullRefreshIndicator(
+                                state = refreshState,
+                                isRefreshing = state.refreshing,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(1f),
+                    ) {
+                        when {
+                            state.error != null && state.messages.isEmpty() -> PullableState {
+                                ErrorBox(
+                                    error = state.error!!,
+                                    onRetry = viewModel::refresh,
+                                    centerInWindow = state.threads.size <= 1,
+                                )
+                            }
 
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = Spacing.lg,
-                                    top = Spacing.xs,
-                                    end = Spacing.lg,
-                                    bottom = Spacing.xl,
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                            ) {
-                                itemsIndexed(
-                                    items = state.messages,
-                                    key = { index, msg -> if (msg.id > 0L) "m-${msg.id}" else "idx-$index" },
-                                ) { index, msg ->
-                                    val fresh = remember(msg.id, index, batch) {
-                                        batch.isFresh(if (msg.id > 0L) msg.id else -(index + 1L))
+                            (state.loading || state.loadingMessages || !state.loadedOnce) && state.messages.isEmpty() ->
+                                PullableState { LoadingBox() }
+
+                            state.messages.isEmpty() -> PullableState {
+                                EmptyBox(
+                                    icon = Icons.Outlined.NotificationsNone,
+                                    title = "暂无系统通知",
+                                    description = "AI 翻译、上色或众筹状态更新后会显示在这里",
+                                    centerInWindow = state.threads.size <= 1,
+                                )
+                            }
+
+                            else -> {
+                                val ids = remember(state.messages) { state.messages.map { it.id } }
+                                val batch = rememberEntryBatchByIds(state.entryBatch, ids)
+                                val entering by remember(batch.timeline) {
+                                    derivedStateOf { batch.timeline.value < 1f }
+                                }
+                                val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
+                                val senderName = state.selectedThread?.partner?.ifBlank { "系统通知" } ?: "系统通知"
+
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = Spacing.lg,
+                                        top = Spacing.xs,
+                                        end = Spacing.lg,
+                                        bottom = Spacing.xl,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                                ) {
+                                    itemsIndexed(
+                                        items = state.messages,
+                                        key = { index, msg -> if (msg.id > 0L) "m-${msg.id}" else "idx-$index" },
+                                    ) { index, msg ->
+                                        val fresh = remember(msg.id, index, batch) {
+                                            batch.isFresh(if (msg.id > 0L) msg.id else -(index + 1L))
+                                        }
+                                        SystemNoticeCard(
+                                            sender = senderName,
+                                            message = msg,
+                                            onOpenDetail = onOpenDetail,
+                                            modifier = Modifier
+                                                .animateItem()
+                                                .then(
+                                                    if (fresh && entering) {
+                                                        Modifier.entryFloat(
+                                                            batch.timeline,
+                                                            if (batch.whole) index else 0,
+                                                            liftPx,
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                        )
                                     }
-                                    SystemNoticeCard(
-                                        sender = senderName,
-                                        message = msg,
-                                        onOpenDetail = onOpenDetail,
-                                        modifier = Modifier
-                                            .animateItem()
-                                            .then(
-                                                if (fresh && entering) {
-                                                    Modifier.entryFloat(
-                                                        batch.timeline,
-                                                        if (batch.whole) index else 0,
-                                                        liftPx,
-                                                    )
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                    )
                                 }
                             }
                         }

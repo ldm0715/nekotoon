@@ -74,4 +74,8 @@ fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
  * 抽成纯函数是为了在 JVM 上钉边界（`PageSpreadTest`）。
  */
 fun effectiveReaderMode(mode: ReaderMode, width: WindowWidth): ReaderMode =
-    if (mode == ReaderMode.SINGLE && width == WindowWidth.EXPANDED) ReaderMode.DOUBLE else mode
+    when {
+        mode == ReaderMode.FIXED_SINGLE -> ReaderMode.SINGLE
+        mode == ReaderMode.SINGLE && width == WindowWidth.EXPANDED -> ReaderMode.DOUBLE
+        else -> mode
+    }

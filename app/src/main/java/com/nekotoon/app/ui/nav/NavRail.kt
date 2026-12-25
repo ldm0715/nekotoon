@@ -1,5 +1,15 @@
 package com.nekotoon.app.ui.nav
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -190,5 +200,59 @@ private fun RailItem(tab: Tab, selected: Boolean, onClick: () -> Unit) {
             color = tint,
             maxLines = 1,
         )
+    }
+}
+
+/** 平板导航始终占据独立的一列，搜索按钮与主导航分开。 */
+@Composable
+internal fun TabletNavRail(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxHeight().background(colors.surface)
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            .width(Sizes.NavRailWidth),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = Spacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            IconButton(
+                onClick = onSearch,
+                modifier = Modifier.size(Sizes.TouchTarget).background(colors.primaryContainer, RoundedCornerShape(50)),
+            ) {
+                Icon(Icons.Outlined.Search, "全局搜索", tint = colors.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(Spacing.lg))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                TABS.dropLast(1).forEachIndexed { index, tab ->
+                    TabletDestination(tab, index == selected) { onSelect(index) }
+                }
+            }
+            TabletDestination(TABS.last(), selected == TABS.lastIndex) { onSelect(TABS.lastIndex) }
+        }
+        VerticalDivider(color = colors.outlineVariant)
+    }
+}
+
+@Composable
+private fun TabletDestination(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (selected) colors.primary else colors.onSurfaceVariant
+    Column(
+        Modifier.width(Sizes.NavRailItemWidth).heightIn(min = Sizes.NavRailItemWidth)
+            .clip(RoundedCornerShape(Spacing.lg))
+            .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .padding(vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(if (selected) tab.iconSelected else tab.icon, null, tint = tint)
+        Text(tab.label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

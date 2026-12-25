@@ -363,27 +363,16 @@ object Sizes {
 
     // ---------- 宽屏 ----------
 
-    /**
-     * 720dp：宽屏下**内容区**的宽度上限（`ui/common/ContentFrame.kt`）。超过就居中留白。
-     *
-     * 取 720 而不是贴着 840 那条档位线：10 寸横屏约 1280dp，扣掉左侧导航栏与页面边距后
-     * 仍有 1100dp+，不限宽的话网格 4 列每列会被拉到 260dp、列表行一行铺满 1200dp ——
-     * 缩略图和文字之间空出一大片。720dp 下 4 列每列约 166dp，与手机 2 列同档。
-     *
-     * ⚠️ 手机竖屏（约 363dp）下这个值大于屏宽，`widthIn` 无操作 —— 窄屏逐像素不变。
-     */
+    /** 手机横屏的旧限宽，平板仅用于操作行与表单。 */
     val ContentMaxWidth = 720.dp
+    val AlbumPaneMin = 360.dp
+    val DetailMaxWidth = 960.dp
+    val FilterDialogWidth = 480.dp
+    val DirectoryMin = 240.dp
+    val DirectoryMax = 360.dp
+    val TabletHeroHeight = 228.dp
 
-    /**
-     * 80dp：宽屏下**左侧导航栏**的宽度。
-     *
-     * 出处是 M3 Compose 版 `NavigationRailCollapsedTokens.NarrowContainerWidth`
-     * （落成 `widthIn(min = 80.dp)`；Expressive 档是 96dp，本项目不用）。
-     *
-     * ⚠️ 它同时是内容区的让位量 —— 栏在 `Row` 里占位、内容靠 `weight(1f)` 让开，
-     * **不需要**额外的 CompositionLocal。这与底栏胶囊相反：那个是浮层，让位量走
-     * [NavBarOverlap] 下发。
-     */
+    /** 平板常驻导航列宽。 */
     val NavRailWidth = 80.dp
 
     /**
@@ -416,19 +405,11 @@ object Sizes {
      * **踩过**：`5df9829` 取 165dp（比它自己的卡宽还高），360dp 手机整个变单列；
      * 取 160 在 361dp 的手机上也只余 0.3%（4px）。
      *
-     * 宽了多排、窄了减列，卡片始终落在这一档附近：平板两个档的可用宽被
-     * `contentFrame` 收在 679 / 688dp，都是 4 列、卡片约 164dp ——
-     * 而不是像按档写死列数那样在 711dp 上把卡片拉到 340dp。
-     *
-     * ⚠️ **列数与导航分档是两件事**，别用 `LocalWindowWidth` 去决定列数 ——
-     * 平板竖持走的是手机端导航（底部胶囊），但它的网格仍然该多排几列。
+     * 双栏与单栏都按当前容器实际宽度计算列数。
      */
     val GridCardMin = 155.dp
 
-    /**
-     * 128dp：首页分组两排网格的单卡目标宽度。
-     * 手机保底 3 列（2x3 = 6 本），平板限宽后落到 5 列（2x5 = 10 本，刚好排满接口返回条数）。
-     */
+    /** 首页推荐封面的目标宽度。 */
     val HomeGridCardMin = 128.dp
 
     /**

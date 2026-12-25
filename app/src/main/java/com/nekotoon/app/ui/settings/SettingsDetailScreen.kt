@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.settings
 
+import com.nekotoon.app.ui.reader.readerModeOptions
+import com.nekotoon.app.ui.reader.readerModeSelection
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -877,12 +879,8 @@ private fun ReaderSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsContentCard(SettingsCardPosition.MIDDLE) {
                     ChoiceBlock(
                         title = "阅读方式",
-                        options = listOf(
-                            SegmentOption("滑动", ReaderMode.VERTICAL),
-                            SegmentOption("单页", ReaderMode.SINGLE),
-                            SegmentOption("双页", ReaderMode.DOUBLE),
-                        ),
-                        selected = mode,
+                        options = readerModeOptions(),
+                        selected = readerModeSelection(mode),
                         onSelect = viewModel::setReaderMode,
                     )
                 }

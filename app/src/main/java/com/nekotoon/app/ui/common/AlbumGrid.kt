@@ -1,5 +1,8 @@
 package com.nekotoon.app.ui.common
 
+import com.nekotoon.app.ui.theme.tabletLayout
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +50,8 @@ import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+
+internal val LocalSelectedAlbum = compositionLocalOf<Long?> { null }
 
 /**
  * 相册卡片：**出血封面** + 卡片底面的文字区。
@@ -176,7 +181,7 @@ fun AlbumCard(
                     .aspectRatio(Sizes.CoverAspect)
                     .clip(shape)
                     .then(
-                        if (selected == true) {
+                        if (selected == true || (selected == null && LocalSelectedAlbum.current == album.id)) {
                             Modifier.border(Spacing.hairline, MaterialTheme.colorScheme.primary, shape)
                         } else {
                             Modifier
@@ -238,6 +243,9 @@ fun AlbumCard(
                     .fillMaxWidth()
                     .padding(top = Spacing.xs + Spacing.hairline),
             )
+            if (tabletLayout && selected == null && menuActions?.onOpenDetail != null) {
+                TextButton(onClick = { menuActions.onOpenDetail.invoke(album) }) { Text("详情") }
+            }
             if (!compact && !subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -272,7 +280,7 @@ fun AlbumCard(
  * 相册网格。[onLoadMore] 在接近底部时触发一次，由调用方保证幂等。
  *
  * 列数按**可用宽度**自适应（`GridCells.Adaptive(Sizes.GridCardMin)`），不按窗口分档 ——
- * 平板竖持走的是手机端导航，但它的网格仍该多排几列。页面边距用 [Spacing.lg]，列间距 [Spacing.sm] ——
+ * 页面边距用 [Spacing.lg]，列间距 [Spacing.md]。
  * 这两个值跟首页推荐流的横向卡片行**必须一致**，否则同一张封面在两个 tab 上
  * 会一边胖一边瘦。
  *

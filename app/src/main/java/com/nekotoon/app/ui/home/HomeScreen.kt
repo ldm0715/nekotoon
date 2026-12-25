@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.home
 
+import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,14 +42,13 @@ private enum class HomeTab(val label: String) {
 private val HOME_TAB_LABELS = HomeTab.entries.map { it.label }
 
 /**
- * 首页：悬浮玻璃顶栏（推荐 / 分类 / 排行 + 显示级别键）与三页 HorizontalPager。
+ * 首页的三个标签共享一个顶栏，平板固定显示。
  */
 @Composable
 fun HomeScreen(
     container: AppContainer,
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onSearchClick: () -> Unit,
     onOpenAiCenter: () -> Unit,
     hasUnreadNotice: Boolean = false,
     modifier: Modifier = Modifier,
@@ -85,7 +85,7 @@ fun HomeScreen(
                 },
                 onOpenAiCenter = onOpenAiCenter,
                 hasUnreadNotice = hasUnreadNotice,
-                floatingGlass = immersive,
+                floatingGlass = immersive && !tabletLayout,
             )
         },
         modifier = modifier,
