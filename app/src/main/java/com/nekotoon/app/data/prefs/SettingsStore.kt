@@ -295,6 +295,7 @@ class SettingsStore(
         val IMAGE_ADJUST = stringPreferencesKey("reader_image_adjust")
         val MTR_CONFIG = stringPreferencesKey("mtr_cfg")
         val MCOLOR_CONFIG = booleanPreferencesKey("mcolor_cfg_on")
+        val MCOLOR_STYLE = stringPreferencesKey("mcolor_preferred_style")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val THEME_SOURCE = stringPreferencesKey("theme_source")
@@ -458,11 +459,18 @@ class SettingsStore(
         }
     }
 
-    /** AI 上色开关（对齐官方 `mcolor_cfg`，仅落盘开关，默认关）。 */
+    /** AI 上色开关与用户偏好的风格。 */
     val mcolorConfig: Flow<McolorConfig> =
         context.dataStore.data.map { prefs ->
-            McolorConfig(on = prefs[Keys.MCOLOR_CONFIG] ?: false)
+            McolorConfig(
+                on = prefs[Keys.MCOLOR_CONFIG] ?: false,
+                preferredStyle = prefs[Keys.MCOLOR_STYLE].orEmpty(),
+            )
         }
+
+    suspend fun setMcolorStyle(style: String) = edit { prefs ->
+        prefs[Keys.MCOLOR_STYLE] = style
+    }
 
     suspend fun setMcolorOn(enabled: Boolean) = edit { prefs ->
         if (!enabled) prefs.remove(Keys.MCOLOR_CONFIG) else prefs[Keys.MCOLOR_CONFIG] = true

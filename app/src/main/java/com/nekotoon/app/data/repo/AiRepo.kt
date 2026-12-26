@@ -44,6 +44,7 @@ class AiRepo(
     private val downloadClient: OkHttpClient,
     private val json: Json,
 ) {
+    internal val offlineColors = McolorOfflineStore(File(appContext.noBackupFilesDir, "mcolor"), downloadClient)
     private val mtrCacheDir: File get() = File(appContext.filesDir, MTR_CACHE_DIR)
     private val mtrFontsDir: File get() = File(appContext.filesDir, MTR_FONTS_DIR)
 
@@ -75,9 +76,9 @@ class AiRepo(
 
     // ---------- AI 上色接口 ----------
 
-    suspend fun mcolorStatus(aid: Long): McolorStatusData = withAuthRetry {
+    suspend fun mcolorStatus(aid: Long, style: String = ""): McolorStatusData = withAuthRetry {
         lines.withLine { base ->
-            service.mcolorStatus(apiUrl(base, "mcolor_status", mapOf("aid" to aid.toString()))).unwrap()
+            service.mcolorStatus(apiUrl(base, "mcolor_status", mcolorQuery(aid, style))).unwrap()
         }
     }
 
@@ -97,10 +98,10 @@ class AiRepo(
     }
 
     /** 拉取已完成页的上色图 URL 映射表，同时补全相对地址。 */
-    suspend fun mcolorResult(aid: Long): McolorResultData = withAuthRetry {
+    suspend fun mcolorResult(aid: Long, style: String = ""): McolorResultData = withAuthRetry {
         lines.withLine { base ->
             val data = service.mcolorResult(
-                apiUrl(base, "mcolor_result", mapOf("aid" to aid.toString())),
+                apiUrl(base, "mcolor_result", mcolorQuery(aid, style)),
             ).unwrap()
             val resolved = data.pages.mapValues { (_, entry) ->
                 entry.copy(url = resolveAiColorUrl(base, entry.url))

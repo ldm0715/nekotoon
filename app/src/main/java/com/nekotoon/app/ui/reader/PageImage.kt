@@ -55,7 +55,7 @@ fun PageImage(
         onExhausted = { pageNumber, retry ->
             PageLoadFailed(
                 pageNumber = pageNumber,
-                offline = overrideData == null && page.isLocal,
+                offline = overrideData is java.io.File || (overrideData == null && page.isLocal),
                 onRetry = retry,
                 onReload = onReload,
             )

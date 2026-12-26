@@ -4,7 +4,7 @@ import android.graphics.Typeface
 import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.McolorQuotaData
-import com.nekotoon.app.data.api.dto.McolorStatusData
+import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.api.dto.MtrResultData
 import com.nekotoon.app.data.api.dto.MtrStatusData
 import com.nekotoon.app.data.prefs.MtrBg
@@ -38,8 +38,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val MTR_POLL_MS = 3_000L
-private const val MCOLOR_POLL_RUNNING_MS = 3_500L
-private const val MCOLOR_POLL_QUEUED_MS = 5_000L
 private const val AI_RETRY_POLL_MS = 6_000L
 private val MTR_RESULT_BACKOFF_MS = longArrayOf(2_000L, 5_000L, 10_000L)
 
@@ -47,13 +45,15 @@ private val MTR_RESULT_BACKOFF_MS = longArrayOf(2_000L, 5_000L, 10_000L)
 internal suspend fun observeReaderAiAccount(
     accounts: Flow<AccountState>,
     state: MutableStateFlow<ReaderAiState>,
+    onLogout: () -> Unit = {},
     onLogin: () -> Unit,
 ) {
     accounts.map { (it as? AccountState.LoggedIn)?.user?.uid }
         .distinctUntilChanged()
         .collect { uid ->
+            val wasLoggedIn = state.value.loggedIn
             state.update { it.copy(loggedIn = uid != null) }
-            if (uid != null) onLogin()
+            if (uid != null) onLogin() else if (wasLoggedIn) onLogout()
         }
 }
 
@@ -68,6 +68,7 @@ internal class ReaderAiController(
     private val aiRepo: AiRepo,
     private val settings: SettingsStore,
     private val accountRepo: AccountRepo,
+    readOriginalKeys: suspend () -> List<String>,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(ReaderAiState())
@@ -82,12 +83,22 @@ internal class ReaderAiController(
 
     private var mtrPollJob: Job? = null
     private var mtrResultJob: Job? = null
-    private var mcolorPollJob: Job? = null
-    private var mcolorResultJob: Job? = null
+    private val colors = McolorController(
+        aid = aid,
+        scope = scope,
+        state = _state,
+        status = aiRepo::mcolorStatus,
+        result = aiRepo::mcolorResult,
+        persistStyle = { settings.setMcolorStyle(it) },
+        readOriginalKeys = readOriginalKeys,
+        store = aiRepo.offlineColors,
+        notice = { _notice.tryEmit(it) },
+    )
+    private var colorSubmitJob: Job? = null
+    private var colorExchangeJob: Job? = null
     private var fontJob: Job? = null
 
     private var loadedFromCache = false
-    private var lastLoadedColorDone = -1
     private var lastLoadedFontKey = ""
     private var supportMtr = false
     private var supportMcolor = false
@@ -101,12 +112,22 @@ internal class ReaderAiController(
             }
         }
         scope.launch {
-            settings.mcolorConfig.collect { cfg ->
-                _state.update { it.copy(mcolor = it.mcolor.copy(config = cfg)) }
-            }
+            settings.mcolorConfig.distinctUntilChanged().collect(colors::config)
         }
         scope.launch {
-            observeReaderAiAccount(accountRepo.state, _state, ::refreshAfterLogin)
+            observeReaderAiAccount(
+                accounts = accountRepo.state,
+                state = _state,
+                onLogout = {
+                    colorSubmitJob?.cancel()
+                    colorExchangeJob?.cancel()
+                    if (supportMcolor) {
+                        _state.update { it.refreshingAfterLogin(supportMtr = false, supportMcolor = true) }
+                        colors.reset()
+                    }
+                },
+                onLogin = ::refreshAfterLogin,
+            )
         }
         scope.launch {
             val cached = aiRepo.readMtrCache(aid)
@@ -131,34 +152,25 @@ internal class ReaderAiController(
     /** 详情接口返回后调用：根据服务端 `mtr` / `mcolor` 标志开启对应的状态轮询。 */
     fun onDetailLoaded(detail: AlbumDetail) {
         supportMtr = detail.mtr || detail.has_mtr
-        supportMcolor = detail.mcolor || detail.has_mcolor
-        _state.update { s ->
-            s.copy(
-                hasMtr = supportMtr || s.mtr.isReady,
-                hasMcolor = supportMcolor,
-                mcolor = if (detail.mcolor_style.isNotBlank() && s.mcolor.style == "default") {
-                    s.mcolor.copy(style = detail.mcolor_style)
-                } else {
-                    s.mcolor
-                },
-            )
-        }
-        refreshStatus()
+        supportMcolor = detail.mcolor || detail.has_mcolor || detail.mcolor_styles.isNotEmpty()
+        _state.update { it.copy(hasMtr = supportMtr || it.mtr.isReady) }
+        colors.detail(supportMcolor, detail.mcolor_style, detail.mcolor_styles)
+        if (supportMtr) scheduleMtrPoll(delayMs = 0L, notifyOnDone = false)
     }
+
+    fun originalDownloadChanged(complete: Boolean) = colors.originalDownloadChanged(complete)
+
+    fun onPagesLoaded(pages: List<ReaderPage>, downloaded: Boolean) = colors.pagesLoaded(pages, downloaded)
 
     private fun refreshAfterLogin() {
         // 登录可能早于详情返回。仅有本地译文时也不主动发起网络请求。
         if (!supportMtr && !supportMcolor) return
         mtrResultJob?.cancel()
-        mcolorResultJob?.cancel()
-        lastLoadedColorDone = -1
+        colorSubmitJob?.cancel()
+        colorExchangeJob?.cancel()
         _state.update { it.refreshingAfterLogin(supportMtr, supportMcolor) }
-        refreshStatus()
-    }
-
-    private fun refreshStatus() {
         if (supportMtr) scheduleMtrPoll(delayMs = 0L, notifyOnDone = false)
-        if (supportMcolor) scheduleMcolorPoll(delayMs = 0L, notifyOnDone = false)
+        if (supportMcolor) colors.reset()
     }
 
     // ---------- MTR 轮询与结果加载 ----------
@@ -275,122 +287,6 @@ internal class ReaderAiController(
         }
     }
 
-    // ---------- MCOLOR 轮询与增量结果加载 ----------
-
-    private fun scheduleMcolorPoll(delayMs: Long, notifyOnDone: Boolean) {
-        mcolorPollJob?.cancel()
-        mcolorPollJob = scope.launch {
-            if (delayMs > 0L) delay(delayMs)
-            pollMcolorOnce(notifyOnDone)
-        }
-    }
-
-    private suspend fun pollMcolorOnce(notifyOnDone: Boolean) {
-        try {
-            val data = aiRepo.mcolorStatus(aid)
-            applyMcolorStatus(data, notifyOnDone)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (e is ApiException) {
-                val hint = e.serverMsg?.takeIf { it.isNotBlank() }
-                    ?: if (e.code == 401) "请先登录官方账号" else ""
-                _state.update { it.copy(mcolor = it.mcolor.copy(state = "unavailable", msg = hint)) }
-                return
-            }
-            if (isRetryableAiError(e.message)) {
-                scheduleMcolorPoll(AI_RETRY_POLL_MS, notifyOnDone)
-            } else {
-                _state.update {
-                    it.copy(mcolor = it.mcolor.copy(state = "unavailable", msg = ""))
-                }
-            }
-        }
-    }
-
-    private fun applyMcolorStatus(data: McolorStatusData, notify: Boolean) {
-        val prevState = _state.value.mcolor.state
-        val newState = data.state.ifBlank { "none" }
-        val coloredPages = data.colored_pages ?: data.done_pages
-        val message = data.msg.ifBlank { data.err_msg }
-
-        _state.update { s ->
-            val c = applyMcolorQuota(s.mcolor, data.toQuotaPatch())
-            s.copy(
-                mcolor = c.copy(
-                    state = newState,
-                    donePages = data.done_pages,
-                    coloredPages = coloredPages,
-                    skipPages = data.skip_pages,
-                    pages = data.pages ?: c.pages,
-                    needPages = data.need_pages ?: c.needPages,
-                    ahead = data.ahead,
-                    eta = data.eta,
-                    prio = data.prio,
-                    progress = data.progress,
-                    msg = message,
-                    maint = data.maint,
-                    maintMsg = data.maint_msg,
-                    need = data.need,
-                    got = data.got,
-                    days = data.days,
-                    mine = data.mine,
-                    hasPaid = data.has_paid,
-                    style = data.style.ifBlank { c.style },
-                    styles = data.styles ?: c.styles,
-                    resultVer = if (data.result_ver > 0) data.result_ver else c.resultVer,
-                    pagesMap = if (newState == "unavailable") emptyMap() else c.pagesMap,
-                ),
-            )
-        }
-
-        val shouldLoad = (newState == "done" && prevState != "done") ||
-            (data.done_pages > lastLoadedColorDone && data.done_pages > 0)
-        if (shouldLoad) {
-            lastLoadedColorDone = data.done_pages
-            val shouldNotify = notify && newState == "done" && (prevState == "queued" || prevState == "running")
-            loadMcolorResult(shouldNotify)
-        }
-
-        when (newState) {
-            "running" -> scheduleMcolorPoll(MCOLOR_POLL_RUNNING_MS, notifyOnDone = true)
-            "queued" -> scheduleMcolorPoll(MCOLOR_POLL_QUEUED_MS, notifyOnDone = true)
-        }
-    }
-
-    private fun loadMcolorResult(notifyOnDone: Boolean) {
-        mcolorResultJob?.cancel()
-        mcolorResultJob = scope.launch {
-            try {
-                val res = aiRepo.mcolorResult(aid)
-                val map = buildMap<String, String>(res.pages.size) {
-                    res.pages.forEach { (rawKey, entry) ->
-                        val normKey = aiPageKey(rawKey).ifEmpty { rawKey }
-                        if (entry.url.isNotBlank()) put(normKey, entry.url)
-                    }
-                }
-                _state.update { s ->
-                    val c = s.mcolor
-                    s.copy(
-                        mcolor = c.copy(
-                            pagesMap = map,
-                            donePages = res.done_pages ?: map.size.coerceAtLeast(c.donePages),
-                            coloredPages = res.colored_pages ?: map.size.coerceAtLeast(c.coloredPages),
-                            skipPages = if (res.skip_pages > 0) res.skip_pages else c.skipPages,
-                            style = res.style.ifBlank { c.style },
-                            resultVer = if (res.ver > 0) res.ver else c.resultVer,
-                        ),
-                    )
-                }
-                if (notifyOnDone) _notice.tryEmit("AI 上色完成")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // 静默，等待下次轮询或用户重进
-            }
-        }
-    }
-
     // ---------- 用户操作：MTR ----------
 
     fun setMtrOn(on: Boolean) = updateMtrConfig { it.copy(on = on) }
@@ -455,33 +351,39 @@ internal class ReaderAiController(
         scope.launch { settings.setMcolorOn(on) }
     }
 
-    /** 切换上色档位（仅单本会话内存态，不落盘，对齐官方 `mcolorSetStyle`）。 */
-    fun setMcolorStyle(style: String) {
-        if (_state.value.mcolor.busy) return
-        _state.update { it.copy(mcolor = it.mcolor.copy(style = style)) }
-    }
+    fun setMcolorStyle(style: String) = colors.select(style)
 
-    fun requestMcolor(contrib: Int = 0) {
+    fun retryMcolor() = colors.retry()
+
+    fun changeOfflineColor(key: String, remove: Boolean) = colors.changeOffline(key, remove)
+
+    fun cancelOfflineColor() = colors.cancelOffline()
+
+    fun requestMcolor(confirmed: McolorUiState) {
         val c = _state.value.mcolor
         if (c.busy) return
+        if (!c.matchesConfirmation(confirmed)) {
+            _notice.tryEmit(if (c.restricted) EXTRA_STYLE_HINT else "上色状态已变化，请重新确认")
+            return
+        }
         val pool = if (c.needPool) 1 else 0
+        colors.beginRequest()
         _state.update { it.copy(mcolor = it.mcolor.copy(busy = true, actionError = "")) }
-        scope.launch {
+        colorSubmitJob = scope.launch {
             try {
-                val env = aiRepo.mcolorRequest(aid, pool, contrib, c.style)
+                val env = aiRepo.mcolorRequest(aid, pool, 0, c.style)
                 if (env.code == 0) {
-                    val data = env.data ?: McolorStatusData()
-                    if (data.state.isNotBlank() && data.state != "pool") {
-                        setMcolorOn(true)
-                    }
-                    applyMcolorStatus(data, notify = true)
+                    val data = env.data
+                    if (data != null && data.state != "pool") setMcolorOn(true)
+                    colors.afterRequest(data, c.style)
                     val tip = when {
-                        data.state == "pool" -> "已投入众筹上色额度"
-                        data.finished -> "已凑满额度，加入 AI 上色队列"
+                        data?.state == "pool" -> "已投入众筹上色额度"
+                        data?.finished == true -> "已凑满额度，加入 AI 上色队列"
                         else -> "已加入 AI 上色队列"
                     }
                     _notice.tryEmit(tip)
                 } else {
+                    colors.resumePolling()
                     _state.update {
                         it.copy(mcolor = it.mcolor.copy(actionError = env.msg ?: "提交失败"))
                     }
@@ -489,6 +391,7 @@ internal class ReaderAiController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                colors.resumePolling()
                 _state.update { it.copy(mcolor = it.mcolor.copy(actionError = "网络错误，请稍后再试")) }
             } finally {
                 _state.update { it.copy(mcolor = it.mcolor.copy(busy = false)) }
@@ -499,7 +402,7 @@ internal class ReaderAiController(
     fun exchangeMcolor(days: Int) {
         if (_state.value.mcolor.exchanging) return
         _state.update { it.copy(mcolor = it.mcolor.copy(exchanging = true, actionError = "")) }
-        scope.launch {
+        colorExchangeJob = scope.launch {
             try {
                 val env = aiRepo.mcolorExchange(days)
                 if (env.code == 0) {
@@ -507,6 +410,7 @@ internal class ReaderAiController(
                     if (quota != null) {
                         _state.update { s -> s.copy(mcolor = applyMcolorQuota(s.mcolor, quota)) }
                     }
+                    colors.refresh()
                     val msg = env.data?.msg?.takeIf { it.isNotBlank() } ?: "兑换成功"
                     _notice.tryEmit(msg)
                 } else {
@@ -585,8 +489,10 @@ internal class ReaderAiController(
             if (key.isNotEmpty()) put(key, page)
         }
     }
+}
 
-    private fun applyMcolorQuota(cur: McolorUiState, q: McolorQuotaData): McolorUiState = cur.copy(
+internal fun applyMcolorQuota(cur: McolorUiState, q: McolorQuotaData): McolorUiState = cur.copy(
+        isPaidUser = q.is_paid_user,
         free = q.free ?: cur.free,
         paid = q.paid ?: cur.paid,
         total = q.total ?: cur.total,
@@ -603,4 +509,3 @@ internal class ReaderAiController(
         exchangeValidDays = q.exchange_valid_days?.takeIf { it > 0 } ?: cur.exchangeValidDays,
         poolDays = q.pool_days?.takeIf { it > 0 } ?: cur.poolDays,
     )
-}

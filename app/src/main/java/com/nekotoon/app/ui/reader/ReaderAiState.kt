@@ -2,13 +2,16 @@ package com.nekotoon.app.ui.reader
 
 import android.graphics.Typeface
 import com.nekotoon.app.data.api.dto.McolorStyleOption
+import com.nekotoon.app.data.api.dto.McolorStatusData
 import com.nekotoon.app.data.api.dto.MtrPageData
 import com.nekotoon.app.data.api.dto.MtrResultData
 import com.nekotoon.app.data.prefs.McolorConfig
 import com.nekotoon.app.data.prefs.MtrConfig
 import com.nekotoon.app.data.repo.FontLoadState
+import com.nekotoon.app.data.repo.McolorImage
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.aiPageKey
+import java.io.File
 
 /** AI 翻译阅读器状态。 */
 data class MtrUiState(
@@ -64,6 +67,19 @@ data class McolorUiState(
     val style: String = "default",
     val styles: List<McolorStyleOption> = emptyList(),
     val resultVer: Int = 0,
+    val styleStates: Map<String, McolorStatusData> = emptyMap(),
+    val completedStyles: Set<String> = emptySet(),
+    val isPaidUser: Boolean = false,
+    val hasOtherStyle: Boolean = false,
+    val canRequest: Boolean = true,
+    val resultLoading: Boolean = false,
+    val resultFailed: Boolean = false,
+    val offlineStyles: Set<String> = emptySet(),
+    val offlinePages: Map<Int, File> = emptyMap(),
+    val originalKeys: List<String> = emptyList(),
+    val originalsSaved: Boolean = false,
+    val offlineBusy: Boolean = false,
+    val offlineProgress: String = "",
     // 额度字段（默认值对齐官方 applyQuota）
     val free: Int = 0,
     val paid: Int = 0,
@@ -87,7 +103,17 @@ data class McolorUiState(
     /** 归一化 `pageKey` → 已补全绝对地址的上色图 URL。 */
     val pagesMap: Map<String, String> = emptyMap(),
 ) {
-    val hasColoredData: Boolean get() = coloredPages > 0 || pagesMap.isNotEmpty()
+    val hasColoredData: Boolean get() = coloredPages > 0 || pagesMap.isNotEmpty() || offlinePages.isNotEmpty()
+    private val requestableState: Boolean get() = state == "none" || state == "failed" || state == "pool"
+    val restricted: Boolean get() = hasOtherStyle && !canRequest && requestableState
+    val canSubmit: Boolean get() = !busy && !exchanging && !restricted && maint == 0 && requestableState
+
+    internal fun matchesConfirmation(confirmed: McolorUiState): Boolean =
+        canSubmit && confirmed.canSubmit && style == confirmed.style && state == confirmed.state &&
+            effectiveNeedPages == confirmed.effectiveNeedPages && total == confirmed.total &&
+            need == confirmed.need && got == confirmed.got
+
+    val hasActiveTask: Boolean get() = isWorking || styleStates.values.any { it.state == "running" || it.state == "queued" }
     val effectiveNeedPages: Int get() = if (needPages > 0) needPages else pages
     val needPool: Boolean get() = state == "pool" || total < effectiveNeedPages
     val isWorking: Boolean get() = state == "queued" || state == "running"
@@ -104,7 +130,7 @@ data class ReaderAiState(
     val visible: Boolean get() = hasMtr || hasMcolor
     val mtrActive: Boolean get() = hasMtr && mtr.isReady && mtr.config.on
     val colorActive: Boolean get() = hasMcolor && mcolor.hasColoredData && mcolor.config.on
-    val anyWorking: Boolean get() = (hasMtr && mtr.isWorking) || (hasMcolor && mcolor.isWorking)
+    val anyWorking: Boolean get() = (hasMtr && mtr.isWorking) || (hasMcolor && mcolor.hasActiveTask)
     val anyReadyInactive: Boolean
         get() = !anyWorking && (
             (hasMtr && mtr.state == "done" && !mtr.config.on) ||
@@ -114,7 +140,7 @@ data class ReaderAiState(
     /** 查某一页的译文数据（先按归一化路径，离线/路径不匹配时若总页数一致则按页序号兜底）。 */
     fun mtrPageFor(page: ReaderPage, totalPages: Int): MtrPageData? {
         if (!mtrActive) return null
-        val key = aiPageKey(page.url)
+        val key = page.pageKey.ifBlank { aiPageKey(page.url) }
         if (key.isNotEmpty()) {
             mtr.byPath[key]?.let { return it }
         }
@@ -122,12 +148,15 @@ data class ReaderAiState(
         return if (totalPages == list.size) list.getOrNull(page.index) else null
     }
 
-    /** 查某一页的上色图 URL；原彩/纯字页无映射或 URL 为空时返回 `null` 回落原图。 */
     fun colorUrlFor(page: ReaderPage): String? {
         if (!colorActive) return null
-        val key = aiPageKey(page.url)
-        if (key.isEmpty()) return null
+        val key = page.pageKey.ifBlank { aiPageKey(page.url) }.ifBlank { mcolor.originalKeys.getOrNull(page.index).orEmpty() }
         return mcolor.pagesMap[key]?.takeIf { it.isNotBlank() }
+    }
+
+    fun colorDataFor(page: ReaderPage): Any? {
+        if (!colorActive) return null
+        return mcolor.offlinePages[page.index] ?: colorUrlFor(page)?.let { McolorImage(it, mcolor.style, mcolor.resultVer) }
     }
 }
 
@@ -144,6 +173,13 @@ internal fun ReaderAiState.refreshingAfterLogin(supportMtr: Boolean, supportMcol
         )
     } else mtr,
     mcolor = if (supportMcolor) {
-        McolorUiState(config = mcolor.config, style = mcolor.style)
+        McolorUiState(
+            config = mcolor.config,
+            style = mcolor.style,
+            originalsSaved = mcolor.originalsSaved,
+            originalKeys = mcolor.originalKeys,
+            offlineBusy = mcolor.offlineBusy,
+            offlineProgress = mcolor.offlineProgress,
+        )
     } else mcolor,
 )

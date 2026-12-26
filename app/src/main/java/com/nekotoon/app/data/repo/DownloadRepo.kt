@@ -35,6 +35,7 @@ data class DownloadMeta(
     /** `[[w, h], ...]` */
     val dims: List<List<Int>> = emptyList(),
     val finishedAt: Long = 0,
+    val pageKeys: List<String> = emptyList(),
 )
 
 /** 单页下载的结果。区分「签名过期」和「网络抖动」是重试策略的关键。 */
@@ -96,6 +97,7 @@ class DownloadRepo(
      */
     private val copyFromImageCache: (key: String, dest: OutputStream) -> Long = { _, _ -> 0L },
     private val now: () -> Long = System::currentTimeMillis,
+    private val removeColors: suspend (Long) -> Unit = {},
 ) {
 
     // ---- 元数据 ----
@@ -173,6 +175,7 @@ class DownloadRepo(
                 height = dim?.getOrNull(1) ?: 0,
                 // model 是 `File`（私有目录）还是 `Uri`（SAF），由 store 决定，这里原样透传
                 localModel = scan.pages[index],
+                pageKey = meta.pageKeys.getOrNull(index).orEmpty(),
             )
         }
     }
@@ -185,6 +188,7 @@ class DownloadRepo(
     /** 删除整本。**不可逆** —— 调用方必须先做二次确认。 */
     suspend fun deleteLocal(aid: Long) {
         store().deleteAlbum(aid)
+        removeColors(aid)
         dao.delete(aid)
     }
 
@@ -314,6 +318,7 @@ class DownloadRepo(
                 cover = cover,
                 pageCount = pageCount,
                 dims = pages.map { listOf(it.width, it.height) },
+                pageKeys = pages.map { it.pageKey.ifBlank { aiPageKey(it.url) } },
                 finishedAt = now(),
             ),
         )

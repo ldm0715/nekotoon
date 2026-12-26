@@ -81,7 +81,9 @@ fun rememberPrefetcher(
     val imageLoader = context.imageLoader
 
     val colorActive = aiState?.colorActive == true
-    val colorPagesMap = if (colorActive) aiState.mcolor.pagesMap else null
+    val colorPagesMap = if (colorActive) {
+        with(aiState.mcolor) { listOf(style, resultVer, pagesMap, offlinePages, originalKeys) }
+    } else null
 
     return remember(pages, highSpeed, workMode, pageWidthPx, colorActive, colorPagesMap) {
         val prefetched = mutableSetOf<Int>()
@@ -95,8 +97,8 @@ fun rememberPrefetcher(
                 if (index in prefetched) continue
                 val page = pages[index]
                 prefetched += index
-                val colorUrl = if (colorActive) aiState.colorUrlFor(page) else null
-                if (colorUrl == null && page.isLocal) continue
+                val colorUrl = if (colorActive) aiState.colorDataFor(page) else null
+                if (colorUrl is java.io.File || (colorUrl == null && page.isLocal)) continue
                 val request = buildWorkSafeRequest(
                     context = context,
                     data = colorUrl ?: page.dataFor(highSpeed),

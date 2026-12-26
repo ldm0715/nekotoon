@@ -110,6 +110,8 @@ data class AlbumDetail(
     val has_mcolor: Boolean = false,
     /** AI 上色风格（lighting 光影 / default 或空 厚涂），仅详情接口返回。 */
     val mcolor_style: String = "",
+    @Serializable(with = McolorKeysSerializer::class)
+    val mcolor_styles: List<String> = emptyList(),
 ) {
     /** 合集的话数：优先 `chapters_total`，没给就用 [pages]（官方卡片也是读 `pages`） */
     val chapterCount: Int get() = if (chapters_total > 0) chapters_total else pages

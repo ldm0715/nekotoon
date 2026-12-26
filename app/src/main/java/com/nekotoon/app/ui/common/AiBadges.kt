@@ -47,6 +47,9 @@ fun aiColorStyleLabel(style: String): String = when (val trimmed = style.trim())
     else -> trimmed
 }
 
+internal fun colorStyleSummary(styles: List<String>, fallback: String): String =
+    styles.joinToString("、", transform = ::aiColorStyleLabel).ifBlank { aiColorStyleLabel(fallback) }
+
 /** AI 上色标签文案；详情页可附带风格说明。 */
 fun aiColorLabel(style: String = "", showStyle: Boolean = false): String =
     if (showStyle) "AI上色 · ${aiColorStyleLabel(style)}" else "AI上色"

@@ -12,6 +12,7 @@ import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
@@ -31,10 +32,12 @@ import com.nekotoon.app.data.repo.FavoriteGroupItem
 import com.nekotoon.app.data.repo.GalleryRepo
 import com.nekotoon.app.data.repo.GroupFilter
 import com.nekotoon.app.data.repo.LibraryRepo
+import com.nekotoon.app.data.repo.McolorImage
 import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.ReaderRepo
 import com.nekotoon.app.data.repo.ShelfCoordinator
+import com.nekotoon.app.data.repo.aiPageKey
 import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
@@ -274,6 +277,7 @@ class ReaderViewModel(
     private val aiController = ReaderAiController(
         aid = aid,
         aiRepo = aiRepo,
+        readOriginalKeys = { repo.pages(aid).map { aiPageKey(it.url) } },
         settings = settings,
         accountRepo = accountRepo,
         scope = viewModelScope,
@@ -400,7 +404,10 @@ class ReaderViewModel(
         }
         viewModelScope.launch {
             downloads.observe(aid).collect { item ->
+                val wasComplete = _state.value.download?.status == DownloadStatus.DONE
                 _state.update { it.copy(download = item) }
+                val complete = item?.status == DownloadStatus.DONE
+                if (wasComplete != complete) aiController.originalDownloadChanged(complete)
             }
         }
         viewModelScope.launch {
@@ -550,6 +557,7 @@ class ReaderViewModel(
                 return@launch
             }
 
+            aiController.onPagesLoaded(pages, local != null)
             val restored = when {
                 // 重载：用重载前的下标，夹到新列表范围内
                 keepCurrentIndex && carriedCount > 0 -> carriedIndex
@@ -747,7 +755,10 @@ class ReaderViewModel(
     fun requestMtr() = aiController.requestMtr()
     fun setMcolorOn(on: Boolean) = aiController.setMcolorOn(on)
     fun setMcolorStyle(style: String) = aiController.setMcolorStyle(style)
-    fun requestMcolor() = aiController.requestMcolor()
+    fun requestMcolor(confirmed: McolorUiState) = aiController.requestMcolor(confirmed)
+    fun retryMcolor() = aiController.retryMcolor()
+    fun changeOfflineColor(key: String, remove: Boolean) = aiController.changeOfflineColor(key, remove)
+    fun cancelOfflineColor() = aiController.cancelOfflineColor()
     fun exchangeMcolor(days: Int) = aiController.exchangeMcolor(days)
 
     /**
@@ -1032,12 +1043,16 @@ class ReaderViewModel(
      */
     fun savePageToGallery(index: Int) {
         val rawPage = _state.value.pages.getOrNull(index) ?: return
-        val colorUrl = aiState.value.colorUrlFor(rawPage)
-        val page = if (colorUrl != null) rawPage.copy(url = colorUrl, localModel = null) else rawPage
+        val color = aiState.value.colorDataFor(rawPage)
+        val page = when (color) {
+            is java.io.File -> rawPage.copy(localModel = color)
+            is McolorImage -> rawPage.copy(url = color.url, localModel = null)
+            else -> rawPage
+        }
         val title = _state.value.album?.title.orEmpty()
         appScope.launch {
             val mode = runCatching { settings.workMode.first() }.getOrDefault(WorkMode.OFF)
-            _export.emit(gallery.save(page, title, aid, mode))
+            _export.emit(gallery.save(page, title, aid, mode, (color as? McolorImage)?.cacheKey))
         }
     }
 

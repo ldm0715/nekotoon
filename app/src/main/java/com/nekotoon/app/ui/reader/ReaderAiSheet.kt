@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,7 @@ import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SegmentOption
-import com.nekotoon.app.ui.common.aiColorStyleLabel
+import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.settings.AiQuotaProgressBar
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
@@ -88,7 +90,10 @@ fun ReaderAiSheet(
     onRequestMtr: () -> Unit,
     onMcolorOnChange: (Boolean) -> Unit,
     onMcolorStyleChange: (String) -> Unit,
-    onRequestMcolor: () -> Unit,
+    onRequestMcolor: (McolorUiState) -> Unit,
+    onRetryMcolor: () -> Unit,
+    onOfflineColor: (String, Boolean) -> Unit,
+    onCancelOfflineColor: () -> Unit,
     onOpenAiCenter: ((mod: String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -155,7 +160,22 @@ fun ReaderAiSheet(
                 onToggleOn = onMcolorOnChange,
                 onStyleChange = onMcolorStyleChange,
                 onRequest = {
-                    pendingConfirm = buildMcolorConfirm(aiState.mcolor, onRequestMcolor)
+                    pendingConfirm = buildMcolorConfirm(aiState.mcolor) { onRequestMcolor(aiState.mcolor) }
+                },
+                onRetry = onRetryMcolor,
+                onCancelOffline = onCancelOfflineColor,
+                onOffline = { remove ->
+                    val c = aiState.mcolor
+                    pendingConfirm = AiActionConfirm(
+                        title = if (remove) "移除离线上色图" else "保存离线上色图",
+                        message = if (remove) {
+                            "仅移除本机「${c.styleLabel()}」的上色图片，保留原图、译文和其他风格。"
+                        } else {
+                            "将「${c.styleLabel()}」的 ${c.pagesMap.size} 张上色图保存到应用私有空间。保存期间请留在阅读器。"
+                        },
+                        confirmText = if (remove) "移除" else "保存",
+                        onConfirm = { onOfflineColor(c.style, remove) },
+                    )
                 },
             )
         }
@@ -246,11 +266,12 @@ private fun buildMtrConfirm(mtr: MtrUiState, onConfirm: () -> Unit): AiActionCon
 
 private fun buildMcolorConfirm(c: McolorUiState, onConfirm: () -> Unit): AiActionConfirm {
     val need = c.effectiveNeedPages
-    val styleName = aiColorStyleLabel(c.style)
+    val styleName = c.styleLabel()
     return when {
         c.state == "pool" -> {
             val can = min(c.total, max(0, c.need - c.got))
             val msg = buildString {
+                append("「$styleName」")
                 if (can > 0) append("将投入 $can 页上色额度参与本书众筹")
                 else append("将投入当前可用上色额度参与本书众筹")
                 if (c.need > 0) append("（当前 ${c.got} / ${c.need} 页，可用 ${c.total} 页）")
@@ -428,8 +449,18 @@ private fun McolorSection(
     onToggleOn: (Boolean) -> Unit,
     onStyleChange: (String) -> Unit,
     onRequest: () -> Unit,
+    onRetry: () -> Unit,
+    onOffline: (Boolean) -> Unit,
+    onCancelOffline: () -> Unit,
 ) {
-    val status = mcolorStatusDisplay(mcolor, loggedIn)
+    val status = when {
+        mcolor.restricted -> AiStatusDisplay("此作品已有其他上色风格", EXTRA_STYLE_HINT, StatusTone.NEUTRAL)
+        mcolor.resultFailed && mcolor.pagesMap.isEmpty() && mcolor.offlinePages.isEmpty() ->
+            AiStatusDisplay("暂时无法查看${mcolor.styleLabel()}", mcolor.msg, StatusTone.ERROR)
+        mcolor.resultLoading && mcolor.pagesMap.isEmpty() && mcolor.offlinePages.isEmpty() ->
+            AiStatusDisplay("正在加载${mcolor.styleLabel()}上色图", "", StatusTone.WORKING)
+        else -> mcolorStatusDisplay(mcolor, loggedIn)
+    }
 
     Column(
         modifier = Modifier
@@ -440,7 +471,7 @@ private fun McolorSection(
         StatusCard(
             display = status,
             errorText = mcolor.actionError,
-            busy = mcolor.busy,
+            busy = mcolor.busy || mcolor.exchanging,
             onAction = onRequest,
             trailing = if (mcolor.hasColoredData) {
                 {
@@ -454,23 +485,60 @@ private fun McolorSection(
             },
         )
 
-        if (mcolor.styles.size > 1) {
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = Spacing.sm),
-                color = MaterialTheme.colorScheme.outlineVariant,
+        if (mcolor.resultFailed) {
+            AppTextButton(onClick = onRetry, enabled = !mcolor.busy) { Text("重新读取上色结果") }
+        }
+        if (mcolor.styles.isNotEmpty()) {
+            HorizontalDivider(Modifier.padding(vertical = Spacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = if (mcolor.styles.size == 1) "上色风格 · ${mcolor.styleLabel()}" else "上色风格",
+                style = MaterialTheme.typography.titleSmall,
             )
-            val styleOptions = remember(mcolor.styles) {
-                mcolor.styles.map { opt ->
-                    SegmentOption(aiColorStyleLabel(opt.key).ifBlank { opt.name }, opt.key)
+            if (mcolor.styles.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                mcolor.styles.forEach { option ->
+                    val key = option.key
+                    val task = mcolor.styleStates[key]
+                    val suffix = when {
+                        key in mcolor.offlineStyles -> "已离线"
+                        key in mcolor.completedStyles -> "已完成"
+                        task?.state == "running" -> task.progress.ifBlank { "上色中" }
+                        task?.state == "queued" -> "排队中"
+                        task?.state == "pool" -> "众筹中"
+                        task?.state == "failed" -> "失败"
+                        else -> ""
+                    }
+                    FilterChip(
+                        selected = key == mcolor.style,
+                        enabled = !mcolor.busy,
+                        onClick = { onStyleChange(key) },
+                        label = { Text(listOf(mcolor.styleLabel(key), suffix).filter { it.isNotBlank() }.joinToString(" · ")) },
+                        shape = AppShapes.Button,
+                    )
                 }
             }
-            SegmentedRow(
-                label = "上色风格",
-                options = styleOptions,
-                selected = mcolor.style.ifBlank { "default" },
-                enabled = !mcolor.busy,
-                onSelect = onStyleChange,
-            )
+        }
+        when {
+            mcolor.offlineBusy -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(mcolor.offlineProgress, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                AppTextButton(onClick = onCancelOffline) { Text("取消") }
+            }
+            mcolor.style in mcolor.offlineStyles -> AppTextButton(onClick = { onOffline(true) }) {
+                Text("移除「${mcolor.styleLabel()}」离线上色图")
+            }
+            mcolor.state == "done" && mcolor.pagesMap.isNotEmpty() -> {
+                if (mcolor.originalsSaved) {
+                    AppTextButton(
+                        onClick = { onOffline(false) },
+                        enabled = mcolor.originalKeys.isNotEmpty() && mcolor.originalKeys.none { it.isBlank() },
+                    ) { Text("离线保存「${mcolor.styleLabel()}」") }
+                } else {
+                    Text("下载完整原图后可离线保存上色风格", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }

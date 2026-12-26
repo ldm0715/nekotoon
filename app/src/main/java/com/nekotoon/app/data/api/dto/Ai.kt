@@ -103,6 +103,8 @@ data class McolorStyleOption(
 /** 上色额度信息（在 `mcolor_status` 顶层扁平下发，在 `mcolor_exchange` 里嵌套为 `quota`）。 */
 @Serializable
 data class McolorQuotaData(
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val is_paid_user: Boolean = false,
     val free: Int? = null,
     val paid: Int? = null,
     val total: Int? = null,
@@ -154,7 +156,18 @@ data class McolorStatusData(
     @Serializable(with = FlexibleIntSerializer::class)
     val has_paid: Int = 0,
     val style: String = "",
+    @Serializable(with = McolorOptionsSerializer::class)
     val styles: List<McolorStyleOption>? = null,
+    @Serializable(with = McolorKeysSerializer::class)
+    val completed_styles: List<String> = emptyList(),
+    @Serializable(with = McolorStatesSerializer::class)
+    val style_states: Map<String, McolorStatusData> = emptyMap(),
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val is_paid_user: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_other_style: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val can_request: Boolean = true,
     @Serializable(with = FlexibleIntSerializer::class)
     val result_ver: Int = 0,
     @Serializable(with = FlexibleBooleanSerializer::class)
@@ -177,6 +190,7 @@ data class McolorStatusData(
     val pool_days: Int? = null,
 ) {
     fun toQuotaPatch(): McolorQuotaData = McolorQuotaData(
+        is_paid_user = is_paid_user,
         free = free,
         paid = paid,
         total = total,
@@ -204,6 +218,8 @@ data class McolorPageEntry(
 /** `act=mcolor_result` 的 `data`。 */
 @Serializable
 data class McolorResultData(
+    @Serializable(with = McolorKeysSerializer::class)
+    val completed_styles: List<String> = emptyList(),
     @Serializable(with = FlexibleMcolorPagesSerializer::class)
     val pages: Map<String, McolorPageEntry> = emptyMap(),
     val done_pages: Int? = null,

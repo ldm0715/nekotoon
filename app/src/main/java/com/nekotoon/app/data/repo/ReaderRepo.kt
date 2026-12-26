@@ -32,6 +32,8 @@ data class ReaderPage(
      * 还可能和远程那条撞上。SAF 下必须传 `android.net.Uri` 而不是它的字符串。
      */
     val localModel: Any? = null,
+    /** 本地页没有远程 URL，只保留用于匹配译文和上色结果的路径。 */
+    val pageKey: String = "",
 ) {
     /**
      * [index] **一律来自数组下标**，绝不从 URL 里正则抠。

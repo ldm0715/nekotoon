@@ -88,6 +88,7 @@ import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.AlbumMetaRow
+import com.nekotoon.app.ui.common.colorStyleSummary
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
@@ -1106,8 +1107,8 @@ private fun DetailMetaBadges(detail: AlbumDetail) {
     val badges = remember(detail) { detailPrimaryBadges(detail) }
     AlbumMetaRow(
         hasMtr = detail.has_mtr,
-        hasMcolor = detail.has_mcolor,
-        mcolorStyle = detail.mcolor_style,
+        hasMcolor = detail.has_mcolor || detail.mcolor_styles.isNotEmpty(),
+        mcolorStyle = colorStyleSummary(detail.mcolor_styles, detail.mcolor_style),
     ) {
         badges.forEach { text ->
             Surface(

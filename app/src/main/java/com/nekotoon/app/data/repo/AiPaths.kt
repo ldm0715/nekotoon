@@ -2,6 +2,7 @@ package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.MtrResultData
+import com.nekotoon.app.data.net.ImageHostMapper
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -47,6 +48,16 @@ fun resolveAiColorUrl(apiBase: String, raw: String): String {
         trimmed.startsWith("/") -> apiBase.trimEnd('/') + trimmed
         else -> trimmed
     }
+}
+
+/** 同一图片路径在不同风格或结果版本下可能返回不同字节。 */
+internal data class McolorImage(val url: String, val style: String, val version: Int) {
+    val cacheKey: String get() = "mcolor:${style.length}:$style:$version:${ImageHostMapper.cacheKey(url)}"
+}
+
+internal fun mcolorQuery(aid: Long, style: String): Map<String, String> = buildMap {
+    put("aid", aid.toString())
+    style.trim().takeIf { it.isNotEmpty() }?.let { put("style", it) }
 }
 
 /** 构造 `act=mcolor_request` 的表单参数；`style` 为空时不传（对齐官方 `rMcolorRequest`）。 */

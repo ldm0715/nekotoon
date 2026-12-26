@@ -37,6 +37,9 @@ data class ChapterBrief(
     val has_mtr: Boolean = false,
     @Serializable(with = FlexibleBooleanSerializer::class)
     val has_mcolor: Boolean = false,
+    val mcolor_style: String = "",
+    @Serializable(with = McolorKeysSerializer::class)
+    val mcolor_styles: List<String> = emptyList(),
 )
 
 /** 章节详情里的 `series`：所属合集与相邻两话。 */

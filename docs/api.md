@@ -1992,7 +1992,7 @@ OTA `f14ed850…` 把 AI 上色扩成**多风格**，同一作品可同时存在
 | 变化 | 说明 |
 |---|---|
 | `mcolor_status` | 新增可选 query `style`（不传用当前/默认风格）；响应新增 `style`、`styles`、`completed_styles`（已完成风格 key 数组）、`style_states`（`{styleKey: 单风格状态}`）、`is_paid_user` |
-| `mcolor_result` | 新增可选 query `style` |
+| `mcolor_result` | 新增可选 query `style`，结果可带 `style`、`ver` 和 `completed_styles` |
 | `mcolor_request` | 原有 `style` 参数保留；成功后响应可带 `finished` 标志 |
 
 `style_states[styleKey]` 的单风格对象字段（客户端 `parseStyleStates` 读取）：
@@ -2017,6 +2017,20 @@ OTA `f14ed850…` 把 AI 上色扩成**多风格**，同一作品可同时存在
 - `mcolor_status` 顶层仍保留单风格时期全部额度字段；有 `style_states` 时客户端按所选风格取状态，回退顶层。
 - 响应里未见 `style_states` 时客户端用顶层字段、`completed_styles` 统一视为 `[]`。
 - 作品详情/章节卡的 `mcolor_styles`（见 §2.12.5 / §2.12.2）与这里的风格 key 对应。
+
+**官方阅读器的风格切换与权限判断**
+
+以下行为来自 2026-12-23 OTA 的静态分析，尚未使用线上账号验证。
+
+- `MtrPanel` 和 `mcolorRequest` 都按所选风格判断。仅当 `has_other_style` 为真、`can_request` 为假且状态为 `none`、`failed` 或 `pool` 时，显示追加风格限制并阻止提交。官方提示追加风格、重试和参与众筹需要 AI 翻译月卡或兑换额度。能否提交还要看维护状态和可用额度。
+- `parseStyleStates` 在 `can_request` 缺失时默认允许请求，缺少 `has_other_style` 时默认没有其他风格。顶层 `is_paid_user` 不用于锁定已完成风格的浏览。
+- `pickInitialStyleFrom` 优先选择已有本地图片、已完成或任务进行中的偏好风格，其次选择可读成品，再考虑生成中、排队或众筹中的风格。
+- `mcolorSelectStyle` 保存偏好并切换当前页表。已完成或已有部分结果的风格可以读取图片。缓存缺失、进度增加或结果版本变化时才需更新。迟到的其他风格响应不能覆盖当前页图。
+- `rMcolorStatus` 和 `rMcolorResult` 在风格为空时只发送 `aid`，指定风格时额外传 `style`。切换查看不会调用 `mcolor_request`。
+
+**NekoToon 离线行为**
+
+阅读器内可按风格单独保存或移除已完成的上色图。保存需要完整原图，额外图片存放在应用私有空间。新下载的原图元数据仅记录归一化页路径，旧下载缺少路径时按需联网获取原始页序。没有上色结果的页沿用原图。
 
 ---
 

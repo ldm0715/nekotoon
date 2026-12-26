@@ -116,7 +116,7 @@ fun ReaderPageImage(
     overrideData: Any? = null,
 ) {
     val effectiveData: Any = overrideData ?: page.dataFor(highSpeed)
-    val isLocalModel = overrideData == null && page.isLocal
+    val isLocalModel = overrideData is java.io.File || (overrideData == null && page.isLocal)
 
     // 换了页、画质或原图/上色图时重置重试与加载状态。
     var attempt by remember(page.index, effectiveData) { mutableIntStateOf(0) }

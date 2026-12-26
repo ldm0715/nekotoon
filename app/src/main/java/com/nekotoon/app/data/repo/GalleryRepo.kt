@@ -76,7 +76,13 @@ class GalleryRepo(
     private val client: OkHttpClient,
 ) {
 
-    suspend fun save(page: ReaderPage, title: String, aid: Long, mode: WorkMode): PageExport =
+    suspend fun save(
+        page: ReaderPage,
+        title: String,
+        aid: Long,
+        mode: WorkMode,
+        cacheKey: String? = null,
+    ): PageExport =
         withContext(Dispatchers.IO) {
             if (!canExportToGallery(mode)) return@withContext PageExport.BlockedByWorkMode
 
@@ -87,7 +93,7 @@ class GalleryRepo(
             }
 
             val bytes = try {
-                readPageBytes(page)
+                readPageBytes(page, cacheKey)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -109,15 +115,16 @@ class GalleryRepo(
         }
 
     /** 三条源按代价从低到高试；全失败返回 `null`。 */
-    private suspend fun readPageBytes(page: ReaderPage): ByteArray? {
+    private suspend fun readPageBytes(page: ReaderPage, cacheKey: String?): ByteArray? {
         page.localModel?.let { model ->
             // 本地副本可能已经被清掉（文件没了但页列表里还贴着 model），写不出字节就往下走
+            if (model is java.io.File && model.isFile) return model.readBytes()
             val out = ByteArrayOutputStream()
             val written = runCatching { store().copyPageTo(model, out) }.getOrDefault(0L)
             if (written > 0L) return out.toByteArray()
         }
 
-        readFromImageCache(page.url)?.let { return it }
+        readFromImageCache(cacheKey ?: ImageHostMapper.cacheKey(page.url))?.let { return it }
 
         return fetchBytes(page.url)
     }
@@ -128,9 +135,9 @@ class GalleryRepo(
      * ⚠️ key 必须是 [ImageHostMapper.cacheKey] —— 它把域名与 `verify` 签名剔掉，
      * 直接用 URL 当 key 会每 6 小时作废一次（与下载器那条完全同源）。
      */
-    private fun readFromImageCache(url: String): ByteArray? {
+    private fun readFromImageCache(cacheKey: String): ByteArray? {
         val disk = imageLoader.diskCache ?: return null
-        val snapshot = disk.openSnapshot(ImageHostMapper.cacheKey(url)) ?: return null
+        val snapshot = disk.openSnapshot(cacheKey) ?: return null
         // 复制必须在 snapshot 还开着的时候做：关掉之后这条缓存就可能被 LRU 淘汰
         return snapshot.use {
             runCatching {

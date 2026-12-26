@@ -137,6 +137,17 @@ class DownloadRepoTest {
     }
 
     @Test
+    fun savedPageKeysMatchColorsWithoutStoringTemporaryUrls() = runBlocking {
+        val repo = repo()
+        val page = ReaderPage(0, "https://example.org/data/one.webp?verify=temporary", null, 100, 120)
+        repo.writeMetaFor(7L, "title", "", 1, listOf(page))
+        writePage(7L, 0)
+        val saved = requireNotNull(repo.localPagesOrNull(7L)).single()
+        assertEquals("", saved.url)
+        assertEquals("data/one.webp", saved.pageKey)
+    }
+
+    @Test
     fun `本地完整时直接给出可读的页列表 不需要任何网络`() {
         val repo = repo()
         seed(repo, 7L, 3)

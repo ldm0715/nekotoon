@@ -399,6 +399,9 @@ fun ReaderScreen(
                 onMcolorOnChange = viewModel::setMcolorOn,
                 onMcolorStyleChange = viewModel::setMcolorStyle,
                 onRequestMcolor = viewModel::requestMcolor,
+                onRetryMcolor = viewModel::retryMcolor,
+                onOfflineColor = viewModel::changeOfflineColor,
+                onCancelOfflineColor = viewModel::cancelOfflineColor,
                 onOpenAiCenter = onOpenAiCenter,
                 onDismiss = { aiSheetOpen = false },
             )

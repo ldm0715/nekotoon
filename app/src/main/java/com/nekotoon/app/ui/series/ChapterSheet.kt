@@ -51,6 +51,7 @@ import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.AiInlineBadges
+import com.nekotoon.app.ui.common.colorStyleSummary
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.GroupSheetActions
@@ -446,10 +447,12 @@ private fun ChapterRow(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    if (chapter.has_mtr || chapter.has_mcolor) {
+                    if (chapter.has_mtr || chapter.has_mcolor || chapter.mcolor_styles.isNotEmpty()) {
                         AiInlineBadges(
                             hasMtr = chapter.has_mtr,
-                            hasMcolor = chapter.has_mcolor,
+                            hasMcolor = chapter.has_mcolor || chapter.mcolor_styles.isNotEmpty(),
+                            mcolorStyle = colorStyleSummary(chapter.mcolor_styles, chapter.mcolor_style),
+                            showStyle = chapter.mcolor_styles.isNotEmpty() || chapter.mcolor_style.isNotBlank(),
                         )
                     }
                 }

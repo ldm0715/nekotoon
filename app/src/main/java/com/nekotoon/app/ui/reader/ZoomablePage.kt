@@ -366,7 +366,7 @@ private fun PageSlot(
             )
         }
     } else {
-        val colorUrl = aiState?.colorUrlFor(page)
+        val colorUrl = aiState?.colorDataFor(page)
         val mtrPage = aiState?.mtrPageFor(page, totalPages)
         Box(modifier = modifier.fillMaxSize()) {
             PageImage(

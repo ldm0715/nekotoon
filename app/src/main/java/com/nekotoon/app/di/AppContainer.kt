@@ -473,6 +473,7 @@ class AppContainer(
     }
 
     val downloadRepo = DownloadRepo(
+        removeColors = { aid -> aiRepo.offlineColors.removeAlbum(aid) },
         dao = database.downloadDao(),
         // 用下载专用 client：**不能复用 imageClient**，它的 permit 会被
         // 后台下载长期占满，阅读器每翻一页都要排在 60s 超时的下载后面。

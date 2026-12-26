@@ -16,6 +16,7 @@ import coil3.size.Scale
 import coil3.size.Size
 import com.nekotoon.app.data.net.ImageHostMapper
 import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.McolorImage
 
 /**
  * 当前工作场合模式。由 `AppNavHost` 从 DataStore 读取后提供。
@@ -91,7 +92,9 @@ fun buildWorkSafeRequest(
 ): ImageRequest? {
     if (data == null || mode == WorkMode.NO_IMAGES) return null
 
-    val builder = ImageRequest.Builder(context).data(data)
+    val color = data as? McolorImage
+    val builder = ImageRequest.Builder(context).data(color?.url ?: data)
+    if (color != null) builder.diskCacheKey(color.cacheKey)
 
     // 只有远程 URL 需要稳定 key：本地 `File` 没有域名/签名问题，
     // 且给它一个拼出来的 key 反而可能和远程那条撞上。
@@ -106,7 +109,10 @@ fun buildWorkSafeRequest(
     //
     // 注意这和「不要设 `memoryCacheKey`」**不冲突**：那条说的是别**取代**默认 key
     // （取代了两种模式就会共用一条），`Extras` 是**追加**在默认 key 后面的。
-    builder.memoryCacheKeyExtras(mapOf("workMode" to mode.name))
+    builder.memoryCacheKeyExtras(buildMap {
+        put("workMode", mode.name)
+        if (color != null) put("mcolor", color.cacheKey)
+    })
 
     if (mode == WorkMode.MOSAIC) {
         // 长边压到 24px；Scale.FIT 保持比例，不会被裁成方块

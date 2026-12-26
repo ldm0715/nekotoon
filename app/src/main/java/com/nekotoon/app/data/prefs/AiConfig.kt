@@ -66,11 +66,9 @@ data class MtrConfig(
     }
 }
 
-/**
- * AI 上色持久化配置（对齐官方 `mcolor_cfg`）。
- * 仅落盘开关（默认关闭看原图），档位 `style` 属于单本会话态，不落盘。
- */
+/** 默认阅读原图，跨作品保留用户主动选择的上色风格。 */
 @Serializable
 data class McolorConfig(
     val on: Boolean = false,
+    val preferredStyle: String = "",
 )
