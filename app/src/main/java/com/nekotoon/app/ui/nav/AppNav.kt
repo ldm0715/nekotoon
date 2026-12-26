@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -526,6 +527,28 @@ fun AppNavHost(
         pageCount = { TABS.size },
     )
 
+    // 平板主导航直接定位到目标页，避免横向滚过中间页。内层标签仍然支持滑动。
+    val tabletNow = rememberUpdatedState(tablet)
+    val showTab: (Int) -> Unit = remember(pagerState, shellPane, scope) {
+        { index ->
+            if (tabletNow.value) {
+                shellPane.clearImmediately()
+                pagerState.requestScrollToPage(index)
+            } else {
+                scope.launch { pagerState.switchTo(index) }
+            }
+        }
+    }
+    val showHome: () -> Unit = remember(showTab) {
+        {
+            if (tabletNow.value) {
+                showTab(HOME_PAGE)
+            } else {
+                scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+            }
+        }
+    }
+
     /**
      * 通知请求的收尾（冷启动那条路）。
      *
@@ -538,7 +561,7 @@ fun AppNavHost(
         val key = container.tabRequest.value.tabKey ?: return@LaunchedEffect
         container.consumeTabRequest()
         val index = TABS.indexOfFirst { it.key == key }
-        if (index >= 0 && index != pagerState.currentPage) pagerState.switchTo(index)
+        if (index >= 0 && index != pagerState.currentPage) showTab(index)
     }
 
     /**
@@ -557,11 +580,10 @@ fun AppNavHost(
             container.consumeTabRequest()
             val index = TABS.indexOfFirst { it.key == key }
             if (index < 0) return@collect
-            shellPane.select(null)
             // 落点在别的 tab 上，飞回去没有意义（同 `onBackToHome`）
             morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
-            pagerState.switchTo(index)
+            showTab(index)
         }
     }
 
@@ -661,8 +683,7 @@ fun AppNavHost(
     val context = LocalContext.current
     BackHandler(enabled = atTabLevel && shellPane.aid == null) {
         when {
-            pagerState.currentPage != HOME_PAGE ->
-                scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+            pagerState.currentPage != HOME_PAGE -> showHome()
 
             SystemClock.elapsedRealtime() - lastBackAt < EXIT_WINDOW_MS -> onExit()
 
@@ -712,12 +733,12 @@ fun AppNavHost(
         wide -> Sizes.NavRailWidth + Spacing.md * 2
         else -> 0.dp
     }
-    val albumNavigation = remember(navController, pagerState, shellPane) {
+    val albumNavigation = remember(navController, showHome, shellPane) {
         AlbumNavigation(container, navController) {
-            shellPane.select(null)
+            if (!tabletNow.value) shellPane.select(null)
             morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
-            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+            showHome()
         }
     }
 
@@ -754,11 +775,10 @@ fun AppNavHost(
         //      少了它就会「切了 tab 但二级页还压在上面」= 点了没反应；tab 层它是 no-op；
         //   ③ 切到书架 tab。
         LocalGoCached provides {
-            shellPane.select(null)
             shelfViewModel.requestTab(SHELF_CACHED_TAB)
             morphFlight.clear()  // 同上：落点在书架上，飞过去没有意义
             navController.popBackStack(Routes.SHELL, inclusive = false)
-            scope.launch { pagerState.switchTo(SHELF_PAGE) }
+            showTab(SHELF_PAGE)
         },
         LocalMorphFlight provides if (tablet) null else morphFlight,
     ) {
@@ -914,7 +934,6 @@ fun AppNavHost(
                                     onOpenAiCenter = { navController.navigate(Routes.aiCenter()) },
                                     onOpenInbox = { navController.navigate(Routes.INBOX) },
                                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS_PAGE) },
-                                    onHome = albumNavigation.onHome,
                                     unreadInboxCount = unreadInboxCount,
                                     inboxViewModel = inboxViewModel,
                                     onOpenDetail = { openAlbum(it) },
@@ -946,7 +965,7 @@ fun AppNavHost(
                 ) {
                     TabBar(
                         selected = pagerState.currentPage,
-                        onSelect = { index -> scope.launch { pagerState.switchTo(index) } },
+                        onSelect = showTab,
                         onSearchClick = { navController.navigate(Routes.search()) },
                         backdrop = glassBackdrop.takeIf { glassOn },
                     )
@@ -1048,14 +1067,12 @@ fun AppNavHost(
                         //     进去之前那个 tab（从书架点进来的就是书架）。
                         //  ② 一次弹掉**所有**二级页。`popBackStack(SHELL, inclusive = false)`
                         //     正好是这个语义：压在根空壳之上的全清（详情 → 详情 → …）。
-                        // 用 animateScrollToPage 而不是 scrollToPage：pager 在 NavHost 之下、
-                        // 始终在组合里，出场的 240ms 里会被看见，瞬移会像画面被切了一下。
                         //
                         // ⚠️ **不做回程动画**：落点（`from`）可能在被弹掉的某个列表页上，
                         // 飞过去没有意义。先 `clear()`，免得 `sync` 把最上面那条当成普通返回。
                         onBackToHome = {
                             morphFlight.clear()
-                            scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
+                            showHome()
                             navController.popBackStack(Routes.SHELL, inclusive = false)
                         },
                         onRead = { target, startPage, sid, cachedOnly ->
@@ -1347,10 +1364,9 @@ fun AppNavHost(
             // ⚠️ 阅读器例外：它自铺纯黑、一整屏就是页图，导航栏压在上面会挡住内容。
             if (wide && currentRoute != Routes.READER) {
                 val selectTab: (Int) -> Unit = { index ->
-                    shellPane.select(null)
                     morphFlight.clear()
                     navController.popBackStack(Routes.SHELL, inclusive = false)
-                    scope.launch { pagerState.switchTo(index) }
+                    showTab(index)
                 }
                 if (tablet) {
                     TabletNavRail(

@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.RemoteFolder
 import com.nekotoon.app.data.prefs.DEFAULT_WEBDAV_FOLDER
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.ErrorBox
@@ -89,7 +89,7 @@ fun WebdavFolderScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.WEBDAV_FOLDER.title)
+        SettingsTopBar(onBack = onBack, title = SettingsSection.WEBDAV_FOLDER.title)
 
         if (rootUrl.isEmpty()) {
             EmptyBox(

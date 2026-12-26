@@ -207,4 +207,16 @@ class AlbumPanesTest {
         assertNull(state.aid)
         assertEquals(10L, state.displayedAid)
     }
+
+    @Test
+    fun switchingTabsClearsThePaneImmediately() {
+        val state = AlbumPaneState(SavedStateHandle())
+        state.select(10L)
+        state.openRecommendation(20L)
+        state.clearImmediately()
+        assertNull(state.aid)
+        assertNull(state.displayedAid)
+        assertTrue(state.retainedKeys.isEmpty())
+        assertFalse(state.expanded)
+    }
 }

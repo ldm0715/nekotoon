@@ -128,6 +128,12 @@ internal class AlbumPaneState(private val saved: SavedStateHandle) : ViewModel()
         exiting = null
     }
 
+    /** 切换主 tab 时立即清空，避免旧详情退场动画覆盖新 tab。 */
+    fun clearImmediately() {
+        select(null)
+        finishExit()
+    }
+
     fun expand(value: Boolean) {
         expandedDepth = if (value) path.size else 0
         saved["expandedDepth"] = expandedDepth
@@ -213,7 +219,7 @@ internal fun AlbumPanes(
         Box(Modifier.fillMaxSize().then(if (tablet || displayed != null) Modifier.clipToBounds() else Modifier)) {
             Box(
                 Modifier.fillMaxHeight().fillMaxWidth(if (split) 0.5f else 1f)
-                    .then(if (canSplit) Modifier.listPaneTransition(split, revealed, paneSize) else Modifier)
+                    .then(if (canSplit) Modifier.listPaneTransition(split, displayed != null, revealed, paneSize) else Modifier)
                     .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier),
             ) {
                 CompositionLocalProvider(LocalSelectedAlbum provides state.anchorAid) {
@@ -316,13 +322,18 @@ private fun Modifier.ignorePaneInput() = clearAndSetSemantics {}.pointerInput(Un
  * 两层只在交接期间同时存在，窗口或显示级别改变时不复用旧画面。
  */
 @Composable
-private fun Modifier.listPaneTransition(split: Boolean, reveal: State<Float>, viewport: IntSize): Modifier {
+private fun Modifier.listPaneTransition(
+    split: Boolean,
+    hasDetail: Boolean,
+    reveal: State<Float>,
+    viewport: IntSize,
+): Modifier {
     val needsFull by remember(reveal) { derivedStateOf { reveal.value < 1f } }
     val needsHalf by remember(reveal) { derivedStateOf { reveal.value > 0f } }
     val background = MaterialTheme.colorScheme.background
     return key(viewport, LocalDensity.current, LocalWorkMode.current, background) {
         val full = if (!split || needsFull) rememberGraphicsLayer() else null
-        val half = if (split || needsHalf) rememberGraphicsLayer() else null
+        val half = if (hasDetail && (split || needsHalf)) rememberGraphicsLayer() else null
         val active = checkNotNull(if (split) half else full)
         drawWithContent {
             active.record {

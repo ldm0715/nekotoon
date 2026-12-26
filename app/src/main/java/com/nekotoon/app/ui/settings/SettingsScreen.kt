@@ -80,6 +80,7 @@ import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.LocalSelectedAlbum
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
@@ -99,7 +100,18 @@ import com.nekotoon.app.ui.theme.supportsTwoPanes
 import com.nekotoon.app.ui.theme.tabletLayout
 import com.nekotoon.app.ui.update.UpdateViewModel
 
-private data class SettingsPaneRoute(val id: String, val depth: Int)
+/** 空路径显示设置概览，收件箱关闭后恢复打开它之前的页面。 */
+internal data class SettingsPaneRoute(val path: List<String>, val inboxOpen: Boolean = false) {
+    val root = if (inboxOpen) null else SettingsSection.fromId(path.firstOrNull())
+    val id = if (inboxOpen) "inbox" else path.lastOrNull() ?: "overview"
+    val depth = path.size + if (inboxOpen) 1 else 0
+
+    fun parent(): SettingsPaneRoute? = when {
+        inboxOpen -> copy(inboxOpen = false)
+        path.isNotEmpty() -> copy(path = path.dropLast(1))
+        else -> null
+    }
+}
 
 private val settingsDestinations = listOf(
     SettingsSection.THEME to Icons.Outlined.Palette,
@@ -120,7 +132,6 @@ internal fun SettingsPanes(
     onOpenAiCenter: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onHome: () -> Unit,
     unreadInboxCount: Int,
     inboxViewModel: InboxViewModel,
     onOpenDetail: (Long) -> Unit,
@@ -145,31 +156,29 @@ internal fun SettingsPanes(
     }
 
     var path by rememberSaveable { mutableStateOf(listOf<String>()) }
-    val split = supportsTwoPanes
+    val showingAlbum = LocalSelectedAlbum.current != null
+    val split = supportsTwoPanes && !showingAlbum
     var inboxOpen by rememberSaveable { mutableStateOf(false) }
-    if (!split && path.isEmpty()) {
+    if (!split && path.isEmpty() && !inboxOpen) {
         SettingsScreen(
             viewModel, onOpenSection, onOpenAiCenter, onOpenInbox,
             unreadInboxCount, modifier,
         )
         return
     }
-    val root = SettingsSection.fromId(path.firstOrNull()) ?: SettingsSection.THEME
-    val section = SettingsSection.fromId(path.lastOrNull()) ?: root
-    val route = SettingsPaneRoute(if (inboxOpen) "inbox" else if (path.isEmpty()) "overview" else section.id, if (inboxOpen) 1 else path.size)
+    val route = SettingsPaneRoute(path, inboxOpen)
+    val parent = route.parent()
     val pageStates = rememberSaveableStateHolder()
     val back: () -> Unit = {
-        when {
-            inboxOpen -> inboxOpen = false
-            path.size > 1 -> path = path.dropLast(1)
-            !split -> path = emptyList()
-            else -> onHome()
+        if (parent != null) {
+            path = parent.path
+            inboxOpen = parent.inboxOpen
         }
     }
-    BackHandler(enabled = active && (inboxOpen || path.size > 1 || !split)) { back() }
+    BackHandler(enabled = active && !showingAlbum && parent != null, onBack = back)
     val open: (SettingsSection) -> Unit = { target ->
         inboxOpen = false
-        path = path.ifEmpty { listOf(root.id) } + target.id
+        path = path + target.id
     }
     BoxWithConstraints(modifier) {
         val menuWidth = (maxWidth * 0.32f).coerceIn(Sizes.DirectoryMin, Sizes.DirectoryMax)
@@ -177,7 +186,12 @@ internal fun SettingsPanes(
             if (split) {
                 LazyColumn(
                     modifier = Modifier.width(menuWidth).fillMaxHeight(),
-                    contentPadding = PaddingValues(Spacing.lg),
+                    contentPadding = PaddingValues(
+                        start = Spacing.lg,
+                        top = Spacing.section,
+                        end = Spacing.lg,
+                        bottom = Spacing.lg,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     item(key = "account-header") {
@@ -191,15 +205,19 @@ internal fun SettingsPanes(
                                 path = listOf(SettingsSection.ACCOUNT.id)
                             },
                         )
+                        Spacer(Modifier.height(Spacing.md))
                     }
                     settingsDestinations.forEach { (target, icon) ->
                         item(target.id) {
-                            val selected = !inboxOpen && path.isNotEmpty() && root == target
+                            val selected = route.root == target
                             val colors = MaterialTheme.colorScheme
                             Row(
                                 Modifier.fillMaxWidth().clip(AppShapes.Card)
                                     .background(if (selected) colors.primaryContainer else colors.background)
-                                    .selectable(selected) { if (active) { inboxOpen = false; path = listOf(target.id) } }
+                                    .selectable(selected, enabled = active) {
+                                        inboxOpen = false
+                                        path = listOf(target.id)
+                                    }
                                     .padding(Spacing.md),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -223,7 +241,10 @@ internal fun SettingsPanes(
                 }
                 VerticalDivider()
             }
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 if (active) {
                     AnimatedContent(
                         targetState = route,

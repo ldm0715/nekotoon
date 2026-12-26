@@ -216,7 +216,7 @@ fun SettingsSubPageScaffold(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.lg)
-                .padding(top = topOverlap, bottom = Spacing.xl),
+                .padding(top = if (tabletLayout) Spacing.lg else topOverlap, bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
             content = content,
         )

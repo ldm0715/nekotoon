@@ -24,7 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.ui.common.AppDialog
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
@@ -75,7 +75,7 @@ fun WebdavRestoreScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.WEBDAV_RESTORE.title)
+        SettingsTopBar(onBack = onBack, title = SettingsSection.WEBDAV_RESTORE.title)
 
         Box(Modifier.fillMaxSize()) {
             val error = failure

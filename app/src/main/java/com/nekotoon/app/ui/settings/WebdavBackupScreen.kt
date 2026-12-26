@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.common.AccountLoginDialog
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.NoticeTone
 import com.nekotoon.app.ui.common.RowChevron
@@ -188,7 +188,7 @@ fun WebdavBackupScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.WEBDAV.title)
+        SettingsTopBar(onBack = onBack, title = SettingsSection.WEBDAV.title)
 
         Column(
             modifier = Modifier

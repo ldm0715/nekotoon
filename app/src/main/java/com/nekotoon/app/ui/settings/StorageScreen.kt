@@ -50,7 +50,7 @@ import com.nekotoon.app.data.storage.measureStorage
 import com.nekotoon.app.data.storage.percentText
 import com.nekotoon.app.data.storage.shareOf
 import com.nekotoon.app.ui.common.AppDialog
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.RowChevron
@@ -168,7 +168,7 @@ fun StorageScreen(
     LaunchedEffect(Unit) { remeasure() }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.STORAGE.title)
+        SettingsTopBar(onBack = onBack, title = SettingsSection.STORAGE.title)
 
         val current = usage
         if (current == null) {

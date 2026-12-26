@@ -54,7 +54,7 @@ import com.nekotoon.app.data.repo.PROFILE_NICKNAME_MAX_LENGTH
 import com.nekotoon.app.data.repo.PROFILE_SIGNATURE_MAX_LENGTH
 import com.nekotoon.app.data.repo.ProfileValidation
 import com.nekotoon.app.data.repo.validateProfileInput
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.PageActionButton
@@ -88,7 +88,7 @@ internal fun EditProfileScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(
+        SettingsTopBar(
             onBack = onBack,
             title = SettingsSection.EDIT_PROFILE.title,
         )

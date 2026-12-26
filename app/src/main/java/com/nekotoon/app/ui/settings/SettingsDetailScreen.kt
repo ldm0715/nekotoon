@@ -74,7 +74,7 @@ import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.IconButtonSurface
@@ -176,7 +176,7 @@ private fun AccountSection(
     var showLogin by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        AppTopBar(
+        SettingsTopBar(
             onBack = onBack,
             title = SettingsSection.ACCOUNT.title,
         )
@@ -1282,7 +1282,7 @@ private fun AppLockSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
     if (lockState == AppLockState.Unknown) {
         Column(Modifier.fillMaxSize()) {
-            AppTopBar(onBack = onBack, title = SettingsSection.APP_LOCK.title)
+            SettingsTopBar(onBack = onBack, title = SettingsSection.APP_LOCK.title)
         }
     } else {
         LockSetupScreen(

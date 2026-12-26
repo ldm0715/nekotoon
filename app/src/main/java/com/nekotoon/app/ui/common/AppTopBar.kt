@@ -73,3 +73,18 @@ fun AppTopBar(
         actions?.invoke(this)
     }
 }
+
+/** 使用独立滚动容器的设置页与通用设置页保持相同的顶栏下间距。 */
+@Composable
+internal fun SettingsTopBar(
+    onBack: () -> Unit,
+    title: String,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    AppTopBar(
+        modifier = if (tabletLayout) Modifier.padding(bottom = Spacing.lg) else Modifier,
+        onBack = onBack,
+        title = title,
+        actions = actions,
+    )
+}

@@ -29,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import com.nekotoon.app.R
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.SettingsCard
 import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
@@ -79,7 +79,7 @@ private fun LicenseListView(
     onBack: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = SettingsSection.LICENSE.title)
+        SettingsTopBar(onBack = onBack, title = SettingsSection.LICENSE.title)
 
         LazyColumn(
             state = listState,
@@ -159,7 +159,7 @@ private fun LicenseDetailView(
     onBack: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        AppTopBar(onBack = onBack, title = entry.name)
+        SettingsTopBar(onBack = onBack, title = entry.name)
 
         Column(
             modifier = Modifier

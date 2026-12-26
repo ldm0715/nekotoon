@@ -41,7 +41,7 @@ import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppDropdownDivider
 import com.nekotoon.app.ui.common.AppDropdownMenu
 import com.nekotoon.app.ui.common.AppDropdownMenuItem
-import com.nekotoon.app.ui.common.AppTopBar
+import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.IconButtonSurface
 import com.nekotoon.app.ui.common.LoadingBox
@@ -116,7 +116,7 @@ fun ErrorLogScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        AppTopBar(
+        SettingsTopBar(
             onBack = onBack,
             title = SettingsSection.ERROR_LOG.title,
             actions = {
