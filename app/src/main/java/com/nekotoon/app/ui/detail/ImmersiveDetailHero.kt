@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.ui.common.AiInlineBadges
@@ -62,11 +63,10 @@ import com.nekotoon.app.ui.common.freeTextSuppressed
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalDarkTheme
-import com.nekotoon.app.ui.theme.LocalWindowWidth
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
-import com.nekotoon.app.ui.theme.WindowWidth
+import com.nekotoon.app.ui.theme.tabletLayout
 import kotlinx.coroutines.launch
 
 /** 详情页头图底部羽化遮罩：通过 DstIn 让封面下缘自然淡出至透明，与外层氛围底无缝衔接。 */
@@ -87,6 +87,7 @@ private val DetailHeroImageFadeMask = Brush.verticalGradient(
 @Composable
 internal fun ImmersiveDetailHero(
     detail: AlbumDetail,
+    heroHeight: Dp,
     coverModel: Any?,
     readLabel: String,
     readEnabled: Boolean,
@@ -105,8 +106,6 @@ internal fun ImmersiveDetailHero(
     modifier: Modifier = Modifier,
     showSeriesDownload: Boolean = true,
 ) {
-    val wide = LocalWindowWidth.current != WindowWidth.COMPACT
-    val heroHeight = if (wide) Sizes.ImmersiveDetailHeroHeightWide else Sizes.ImmersiveDetailHeroHeight
     val workMode = LocalWorkMode.current
     val darkTheme = LocalDarkTheme.current
     val pageBackground = MaterialTheme.colorScheme.background
@@ -246,88 +245,91 @@ internal fun ImmersiveDetailHero(
             }
         }
 
-        // 通栏宽胶囊主阅读按钮
-        PrimaryButton(
-            onClick = onReadClick,
-            enabled = readEnabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .heightIn(min = Sizes.TouchTarget),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                contentDescription = null,
-                modifier = Modifier.size(Sizes.IconRow),
-            )
-            Text(
-                text = readLabel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = Spacing.sm),
-            )
-        }
-
-        // 四枚居中紧凑动作图标（无外框，贴近氛围底）
         val showInlineDesc = detail.desc.isNotBlank() && !freeTextSuppressed(workMode)
-        val iconTint = MaterialTheme.colorScheme.onSurface
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.xl)
-                .padding(top = Spacing.sm, bottom = if (showInlineDesc) Spacing.sm else Spacing.md),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FavoriteToggle(
-                favorite = favorite,
-                onToggle = onToggleFavorite,
-                onLongClick = onOpenGroupPicker,
-                container = false,
-                idleTint = iconTint,
-            )
+        // 平板沿用固定顶栏和底部操作区，头图只展示作品信息。
+        if (!tabletLayout) {
+            // 通栏宽胶囊主阅读按钮
+            PrimaryButton(
+                onClick = onReadClick,
+                enabled = readEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg)
+                    .heightIn(min = Sizes.TouchTarget),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+                Text(
+                    text = readLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = Spacing.sm),
+                )
+            }
 
-            if (detail.is_series) {
-                if (showSeriesDownload) {
-                    IconButton(onClick = onOpenDownloadChapters) {
-                        Icon(
-                            imageVector = Icons.Outlined.Download,
-                            contentDescription = "下载章节",
-                            tint = iconTint,
-                        )
-                    }
-                }
-            } else {
-                DownloadToggle(
-                    download = download,
-                    pageCount = detail.pages,
-                    onAdd = onAddDownload,
-                    onRemove = onRemoveDownload,
+            // 四枚居中紧凑动作图标（无外框，贴近氛围底）
+            val iconTint = MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.xl)
+                    .padding(top = Spacing.sm, bottom = if (showInlineDesc) Spacing.sm else Spacing.md),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FavoriteToggle(
+                    favorite = favorite,
+                    onToggle = onToggleFavorite,
+                    onLongClick = onOpenGroupPicker,
                     container = false,
                     idleTint = iconTint,
                 )
-            }
 
-            IconButton(onClick = onShare) {
-                Icon(
-                    imageVector = Icons.Outlined.Share,
-                    contentDescription = "分享",
-                    tint = iconTint,
-                )
-            }
+                if (detail.is_series) {
+                    if (showSeriesDownload) {
+                        IconButton(onClick = onOpenDownloadChapters) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = "下载章节",
+                                tint = iconTint,
+                            )
+                        }
+                    }
+                } else {
+                    DownloadToggle(
+                        download = download,
+                        pageCount = detail.pages,
+                        onAdd = onAddDownload,
+                        onRemove = onRemoveDownload,
+                        container = false,
+                        idleTint = iconTint,
+                    )
+                }
 
-            Box(
-                modifier = Modifier
-                    .size(Sizes.TouchTarget)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBackToHome),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Home,
-                    contentDescription = "回到首页",
-                    tint = iconTint,
-                )
+                IconButton(onClick = onShare) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "分享",
+                        tint = iconTint,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(Sizes.TouchTarget)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBackToHome),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Home,
+                        contentDescription = "回到首页",
+                        tint = iconTint,
+                    )
+                }
             }
         }
 

@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.detail
 
+import androidx.compose.ui.unit.Dp
+import com.nekotoon.app.ui.common.LocalTabletHeroHeight
 import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.HorizontalDivider
@@ -187,6 +189,7 @@ fun DetailScreen(
     modifier: Modifier = Modifier,
     onExpand: (() -> Unit)? = null,
     backEnabled: Boolean = true,
+    paneTopInset: Dp? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var groupPickerOpen by remember { mutableStateOf(false) }
@@ -198,9 +201,9 @@ fun DetailScreen(
     var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
     var heroAtTop by remember { mutableStateOf(true) }
     val workMode = LocalWorkMode.current
-    val immersive = LocalImmersiveView.current && !tabletLayout
+    val immersive = LocalImmersiveView.current
     val statusTop = if (immersive) {
-        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        paneTopInset ?: WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     } else {
         0.dp
     }
@@ -231,10 +234,10 @@ fun DetailScreen(
 
     val topBarBlock: @Composable () -> Unit = {
         // 沉浸式有详情数据时，回首页与分享收进 Hero 动作图标行，顶栏只留返回键让位给头图
-        val showImmersiveMinimalTopBar = immersive && state.detail != null
+        val showImmersiveMinimalTopBar = immersive && !tabletLayout && state.detail != null
         AppTopBar(
             onBack = onBack,
-            title = if (tabletLayout) "作品详情" else null,
+            title = if (tabletLayout && !(immersive && heroAtTop)) "作品详情" else null,
             actions = if (showImmersiveMinimalTopBar) {
                 null
             } else {
@@ -397,9 +400,10 @@ fun DetailScreen(
     FloatingTopBarScaffold(
         topBarHeight = Sizes.TouchTarget + Spacing.md,
         topInset = statusTop,
+        immersive = immersive,
         scrimAlpha = scrimAlpha,
         topBar = topBarBlock,
-        modifier = modifier,
+        modifier = if (tabletLayout && immersive && paneTopInset == null) modifier.navigationBarsPadding() else modifier,
     ) {
         bodyBlock(Modifier.fillMaxSize())
     }
@@ -593,13 +597,14 @@ private fun DetailContent(
 
     // 宽屏下首屏改成两栏（封面卡 + 标签并排），沉浸式视图下保持居中 Hero 构图不拆栏。
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
-    val pinned = tabletLayout && !immersive
+    val pinned = tabletLayout
     val splitTagsToSide = !immersive && !inPane && LocalWindowWidth.current == WindowWidth.EXPANDED &&
         detail.tags.isNotEmpty()
     val scrollState = rememberScrollState()
     val topOverlap = LocalTopBarOverlap.current
     val density = LocalDensity.current
-    val heroHeight = if (wide) Sizes.ImmersiveDetailHeroHeightWide else Sizes.ImmersiveDetailHeroHeight
+    val heroHeight = LocalTabletHeroHeight.current
+        ?: if (wide) Sizes.ImmersiveDetailHeroHeightWide else Sizes.ImmersiveDetailHeroHeight
     val heroFadeThresholdPx = remember(density, heroHeight, topOverlap) {
         with(density) { (heroHeight - topOverlap - Spacing.xxl).coerceAtLeast(Spacing.xxl).toPx() }
     }
@@ -698,7 +703,7 @@ private fun DetailContent(
         }
     }
 
-    DetailBody(modifier, pinned, actions) { bodyModifier ->
+    DetailBody(modifier, pinned, immersive, actions) { bodyModifier ->
         Column(
             // modifier 由调用方给 `weight(1f)`（限到顶栏以下的剩余空间，见调用处注释），
             // 这里再 fillMaxSize 把它撑满。
@@ -709,7 +714,7 @@ private fun DetailContent(
             modifier = bodyModifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .then(if (immersive) Modifier.navigationBarsPadding() else Modifier)
+                .then(if (immersive && !pinned) Modifier.navigationBarsPadding() else Modifier)
                 .padding(
                     top = if (immersive) 0.dp else Spacing.sm + LocalTopBarOverlap.current,
                     bottom = if (immersive) Spacing.lg else Spacing.sm,
@@ -724,6 +729,7 @@ private fun DetailContent(
             if (immersive) {
                 ImmersiveDetailHero(
                     detail = detail,
+                    heroHeight = heroHeight,
                     coverModel = heroCoverModel,
                     readLabel = readLabel,
                     readEnabled = readEnabled,
@@ -959,6 +965,7 @@ private fun DetailContent(
 private fun DetailBody(
     modifier: Modifier,
     pinned: Boolean,
+    immersive: Boolean,
     actions: @Composable () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -967,7 +974,8 @@ private fun DetailBody(
         return
     }
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        content(Modifier.weight(1f).widthIn(max = Sizes.DetailMaxWidth))
+        val width = if (immersive) Modifier.fillMaxWidth() else Modifier.widthIn(max = Sizes.DetailMaxWidth)
+        content(Modifier.weight(1f).then(width))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.widthIn(max = Sizes.ContentMaxWidth).padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
             actions()

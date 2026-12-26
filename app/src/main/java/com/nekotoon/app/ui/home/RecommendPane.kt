@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.home
 
+import com.nekotoon.app.ui.common.LocalTabletHeroHeight
 import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -119,8 +120,9 @@ fun RecommendPane(
     // 仅在是否还停留在头图区发生翻转时上报一次，避免逐帧触发外层重组
     val topOverlap = LocalTopBarOverlap.current
     val density = LocalDensity.current
-    val heroFadeThresholdPx = remember(density, topOverlap) {
-        with(density) { (Sizes.ImmersiveHomeHeroHeight - topOverlap - Spacing.xxl).coerceAtLeast(Spacing.xxl).toPx() }
+    val heroHeight = LocalTabletHeroHeight.current ?: Sizes.ImmersiveHomeHeroHeight
+    val heroFadeThresholdPx = remember(density, topOverlap, heroHeight) {
+        with(density) { (heroHeight - topOverlap - Spacing.xxl).coerceAtLeast(Spacing.xxl).toPx() }
     }
     LaunchedEffect(listState, hasHero, heroFadeThresholdPx, onHeroAtTopChanged) {
         val cb = onHeroAtTopChanged ?: return@LaunchedEffect

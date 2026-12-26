@@ -1,21 +1,18 @@
 package com.nekotoon.app.ui.settings
 
-import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.runtime.key
-import androidx.compose.runtime.saveable.rememberSaveable
-import com.nekotoon.app.ui.theme.supportsTwoPanes
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,7 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -37,18 +37,23 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,7 +92,11 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.supportsTwoPanes
+import com.nekotoon.app.ui.theme.tabletLayout
 import com.nekotoon.app.ui.update.UpdateViewModel
+
+private data class SettingsPaneRoute(val id: String, val depth: Int)
 
 private val settingsDestinations = listOf(
     SettingsSection.ACCOUNT to Icons.Outlined.Person,
@@ -140,6 +149,8 @@ internal fun SettingsPanes(
     }
     val root = SettingsSection.fromId(path.firstOrNull()) ?: SettingsSection.THEME
     val section = SettingsSection.fromId(path.lastOrNull()) ?: root
+    val route = SettingsPaneRoute(section.id, path.size)
+    val pageStates = rememberSaveableStateHolder()
     val back: () -> Unit = {
         when {
             path.size > 1 -> path = path.dropLast(1)
@@ -191,18 +202,37 @@ internal fun SettingsPanes(
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                 if (active) {
-                    key(section) {
-                        SettingsDetailScreen(
-                            section = section,
-                            viewModel = viewModel,
-                            updateViewModel = updateViewModel,
-                            onOpenSection = open,
-                            onBack = back,
-                            onOpenDownloads = onOpenDownloads,
-                            onOpenRestore = { open(SettingsSection.WEBDAV_RESTORE) },
-                            onOpenFolderPicker = { open(SettingsSection.WEBDAV_FOLDER) },
-                            modifier = Modifier.widthIn(max = Sizes.ContentMaxWidth),
-                        )
+                    AnimatedContent(
+                        targetState = route,
+                        transitionSpec = {
+                            when {
+                                targetState.depth > initialState.depth ->
+                                    (slideInHorizontally(Motion.pageOffset) { it / 4 } + fadeIn(Motion.fade())) togetherWith
+                                        (slideOutHorizontally(Motion.pageOffset) { -it / 8 } + fadeOut(Motion.fade()))
+                                targetState.depth < initialState.depth ->
+                                    (slideInHorizontally(Motion.pageOffset) { -it / 4 } + fadeIn(Motion.fade())) togetherWith
+                                        (slideOutHorizontally(Motion.pageOffset) { it / 8 } + fadeOut(Motion.fade()))
+                                else ->
+                                    (fadeIn(Motion.fade()) + slideInHorizontally(Motion.pageOffset) { it / 12 }) togetherWith
+                                        fadeOut(Motion.fade())
+                            }
+                        },
+                        label = "settingsPaneContent",
+                    ) { target ->
+                        val targetSection = SettingsSection.fromId(target.id) ?: return@AnimatedContent
+                        pageStates.SaveableStateProvider(target.id) {
+                            SettingsDetailScreen(
+                                section = targetSection,
+                                viewModel = viewModel,
+                                updateViewModel = updateViewModel,
+                                onOpenSection = open,
+                                onBack = back,
+                                onOpenDownloads = onOpenDownloads,
+                                onOpenRestore = { open(SettingsSection.WEBDAV_RESTORE) },
+                                onOpenFolderPicker = { open(SettingsSection.WEBDAV_FOLDER) },
+                                modifier = Modifier.widthIn(max = Sizes.ContentMaxWidth),
+                            )
+                        }
                     }
                 }
             }

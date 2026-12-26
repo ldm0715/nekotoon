@@ -387,7 +387,7 @@ fun AppNavHost(
      */
     val morphFlight = remember { MorphFlight() }
     val tablet = tabletLayout
-    val immersiveView = LocalImmersiveView.current && !tablet
+    val immersiveView = LocalImmersiveView.current
     val shellPane: AlbumPaneState = viewModel()
     morphFlight.coverMorphEnabled = !immersiveView
 
@@ -799,6 +799,7 @@ fun AppNavHost(
                         navigation = albumNavigation,
                         imgDomains = imgDomains,
                         state = shellPane,
+                        detailTopInset = if (immersiveView) statusTopInset else 0.dp,
                         active = atTabLevel,
                         modifier = Modifier.fillMaxSize()
                             .padding(

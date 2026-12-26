@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.home
 
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.ui.common.tabletHeroHeight
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -18,6 +19,13 @@ class HomeGridLayoutTest {
         assertEquals(5, homeGridColumns(688.dp))
         // 超宽上限封顶 5 列，避免 10 本排成 6 列后第二行留空
         assertEquals(5, homeGridColumns(900.dp))
+    }
+
+    @Test
+    fun immersiveHeroFollowsThePaneHeightWithinTabletBounds() {
+        assertEquals(360.dp, tabletHeroHeight(480.dp))
+        assertEquals(512.dp, tabletHeroHeight(800.dp))
+        assertEquals(640.dp, tabletHeroHeight(1280.dp))
     }
 
     @Test

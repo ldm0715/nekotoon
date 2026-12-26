@@ -72,6 +72,7 @@ fun HomeScreen(
     FloatingTopBarScaffold(
         topBarHeight = Spacing.sm + Sizes.TouchTarget + Spacing.xs,
         topInset = topInset,
+        immersive = immersive,
         scrimAlpha = scrimAlpha,
         pauseRecording = { tabPager.pager.isScrollInProgress },
         topBar = {

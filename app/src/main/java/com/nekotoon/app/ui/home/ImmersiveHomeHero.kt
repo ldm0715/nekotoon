@@ -1,8 +1,5 @@
 package com.nekotoon.app.ui.home
 
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.widthIn
-import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -47,6 +44,7 @@ import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.CoverPalette
 import com.nekotoon.app.ui.common.HeroMetaPills
+import com.nekotoon.app.ui.common.LocalTabletHeroHeight
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.ambientColorOf
 import com.nekotoon.app.ui.common.isolateHorizontalScroll
@@ -120,12 +118,8 @@ internal fun ImmersiveHomeHero(
     if (albums.isEmpty()) return
 
     val wide = LocalWindowWidth.current != WindowWidth.COMPACT
-    val tablet = tabletLayout
-    val heroHeight = when {
-        tablet -> Sizes.TabletHeroHeight
-        wide -> Sizes.ImmersiveHomeHeroHeightWide
-        else -> Sizes.ImmersiveHomeHeroHeight
-    }
+    val heroHeight = LocalTabletHeroHeight.current
+        ?: if (wide) Sizes.ImmersiveHomeHeroHeightWide else Sizes.ImmersiveHomeHeroHeight
     val workMode = LocalWorkMode.current
     val darkTheme = LocalDarkTheme.current
     val pageBackground = MaterialTheme.colorScheme.background
@@ -189,44 +183,6 @@ internal fun ImmersiveHomeHero(
                 val album = albums[page]
                 val url = remember(album.cover, imgDomains) { coverUrl(album.cover, imgDomains) }
 
-                if (tablet) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().clickable { onAlbumClick(album) }.padding(Spacing.lg),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xl, Alignment.CenterHorizontally),
-                    ) {
-                        AlbumCover(
-                            coverUrl = url,
-                            albumId = album.id,
-                            modifier = Modifier.height(heroHeight - Spacing.lg * 2)
-                                .aspectRatio(Sizes.CoverAspect).clip(AppShapes.Card),
-                            onImageLoaded = { image ->
-                                if (album.id !in dominantColors) {
-                                    scope.launch {
-                                        CoverPalette.extract(url, image)?.let { dominantColors[album.id] = it }
-                                    }
-                                }
-                            },
-                        )
-                        Column(
-                            Modifier.widthIn(max = Sizes.DirectoryMax),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        ) {
-                            Text(
-                                maskedTitle(album.title, album.id, workMode),
-                                style = MaterialTheme.typography.headlineSmall,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            HeroMetaPills(
-                                category = album.category, pages = album.pages,
-                                isSeries = album.is_series, seriesStatus = album.series_status,
-                            )
-                        }
-                    }
-                    return@HorizontalPager
-                }
-
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -254,7 +210,7 @@ internal fun ImmersiveHomeHero(
                         },
                     )
 
-                    // 顶部极轻过渡，保障状态栏与左上角玻璃下拉胶囊在亮色海报上的清晰度
+                    // 保持状态栏与头图的过渡。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

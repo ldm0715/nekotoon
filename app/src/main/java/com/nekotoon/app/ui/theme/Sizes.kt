@@ -370,7 +370,8 @@ object Sizes {
     val FilterDialogWidth = 480.dp
     val DirectoryMin = 240.dp
     val DirectoryMax = 360.dp
-    val TabletHeroHeight = 228.dp
+    val TabletHeroMin = 360.dp
+    val TabletHeroMax = 640.dp
 
     /** 平板常驻导航列宽。 */
     val NavRailWidth = 80.dp

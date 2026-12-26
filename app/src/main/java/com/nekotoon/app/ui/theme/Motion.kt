@@ -121,6 +121,10 @@ object Motion {
     val Snappy: SpringSpec<Float> =
         spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
 
+    /** 分栏位移使用临界阻尼，反向操作时接续当前速度。 */
+    val paneSlide: SpringSpec<Float> =
+        spring(dampingRatio = 1f, stiffness = 640f, visibilityThreshold = 0.002f)
+
     /** [Snappy] 的 `Dp` 版 —— 给 `animateDpAsState` 的尺寸动画用。 */
     val SnappyDp: SpringSpec<Dp> =
         spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)

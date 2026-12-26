@@ -1,11 +1,10 @@
 package com.nekotoon.app.ui.common
 
-import androidx.compose.material3.HorizontalDivider
-import com.nekotoon.app.ui.theme.tabletLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import com.nekotoon.app.ui.theme.GlassBackdropBandMargin
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.tabletLayout
 
 /**
  * 顶部悬浮栏采样源层。由 [FloatingTopBarScaffold] 下发，供顶栏里的 [IconButtonSurface]
@@ -49,6 +51,12 @@ val LocalTopBarBackdrop = compositionLocalOf<Backdrop?> { null }
  * 顶部悬浮栏占用的高度让位量（供下层列表的 `contentPadding.top` 使用，避免首行被顶栏盖住）。
  */
 val LocalTopBarOverlap = compositionLocalOf { 0.dp }
+
+/** 头图及顶栏渐变阈值都按所在面板的可见高度计算。 */
+internal val LocalTabletHeroHeight = compositionLocalOf<Dp?> { null }
+
+internal fun tabletHeroHeight(availableHeight: Dp): Dp =
+    (availableHeight * 0.64f).coerceIn(Sizes.TabletHeroMin, Sizes.TabletHeroMax)
 
 /**
  * 顶部柔和渐变遮罩：内容滚到顶栏背后时平缓淡入页面底色，避免生硬截断。
@@ -87,8 +95,35 @@ fun FloatingTopBarScaffold(
     /** 顶部渐变遮罩透明度：沉浸式头图处于顶部时可降至 0，滚出头图后再平滑恢复。 */
     scrimAlpha: Float = 1f,
     pauseRecording: () -> Boolean = { false },
+    immersive: Boolean = false,
     content: @Composable BoxScope.(topOverlap: Dp) -> Unit,
 ) {
+    if (tabletLayout && immersive) {
+        val overlap = topBarHeight + topInset
+        val background = MaterialTheme.colorScheme.background
+        val opacity = scrimAlpha.coerceIn(0f, 1f)
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalTabletHeroHeight provides tabletHeroHeight(maxHeight),
+                LocalTopBarOverlap provides overlap,
+            ) {
+                content(overlap)
+            }
+            // 固定菜单的位置不变，头图在其后出血，滚出头图后恢复实色底。
+            Box(
+                Modifier.fillMaxWidth().height(overlap + Spacing.section).background(
+                    Brush.verticalGradient(
+                        0f to lerp(background.copy(alpha = 0.82f), background, opacity),
+                        0.68f to lerp(background.copy(alpha = 0.58f), background, opacity),
+                        0.86f to background.copy(alpha = opacity),
+                        1f to Color.Transparent,
+                    ),
+                ),
+            )
+            Box(Modifier.fillMaxWidth().padding(top = topInset)) { topBar() }
+        }
+        return
+    }
     if (tabletLayout) {
         Column(modifier.fillMaxSize().padding(top = topInset)) {
             topBar()
