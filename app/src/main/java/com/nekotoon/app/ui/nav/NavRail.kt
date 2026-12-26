@@ -1,5 +1,7 @@
 package com.nekotoon.app.ui.nav
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -12,8 +14,11 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.Row
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import com.kyant.backdrop.Backdrop
+import com.nekotoon.app.ui.common.TabIndicator
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -223,36 +231,62 @@ internal fun TabletNavRail(
         ) {
             IconButton(
                 onClick = onSearch,
-                modifier = Modifier.size(Sizes.TouchTarget).background(colors.primaryContainer, RoundedCornerShape(50)),
+                modifier = Modifier.size(Sizes.TouchTarget).background(colors.primaryContainer, CircleShape),
             ) {
                 Icon(Icons.Outlined.Search, "全局搜索", tint = colors.onPrimaryContainer)
             }
             Spacer(Modifier.height(Spacing.lg))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                TABS.dropLast(1).forEachIndexed { index, tab ->
-                    TabletDestination(tab, index == selected) { onSelect(index) }
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val indicator = remember { TabIndicator() }
+                Column(
+                    Modifier.verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .then(indicator.draw(selected, colors.primaryContainer)),
+                ) {
+                    TABS.forEachIndexed { index, tab ->
+                        if (index == TABS.lastIndex) Spacer(Modifier.weight(1f))
+                        TabletDestination(tab, index == selected, indicator.anchor(index)) { onSelect(index) }
+                    }
                 }
             }
-            TabletDestination(TABS.last(), selected == TABS.lastIndex) { onSelect(TABS.lastIndex) }
         }
         VerticalDivider(color = colors.outlineVariant)
     }
 }
 
 @Composable
-private fun TabletDestination(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+private fun TabletDestination(tab: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (selected) colors.primary else colors.onSurfaceVariant
+    val interaction = remember { MutableInteractionSource() }
+    val tint by animateColorAsState(
+        if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        animationSpec = Motion.fade(),
+        label = "tabletDestinationTint",
+    )
+    val labelTint by animateColorAsState(
+        if (selected) colors.primary else colors.onSurfaceVariant,
+        animationSpec = Motion.fade(),
+        label = "tabletDestinationLabel",
+    )
     Column(
-        Modifier.width(Sizes.NavRailItemWidth).heightIn(min = Sizes.NavRailItemWidth)
-            .clip(RoundedCornerShape(Spacing.lg))
-            .then(if (selected) Modifier.background(colors.primaryContainer) else Modifier)
-            .selectable(selected, role = Role.Tab, onClick = onClick)
-            .padding(vertical = Spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
+        modifier.width(Sizes.NavRailItemWidth)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .padding(bottom = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(if (selected) tab.iconSelected else tab.icon, null, tint = tint)
-        Text(tab.label, style = MaterialTheme.typography.labelMedium, color = tint)
+        Box(
+            Modifier.size(Sizes.TouchTarget).clip(CircleShape).indication(interaction, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (selected) tab.iconSelected else tab.icon, null, tint = tint)
+        }
+        Text(tab.label, style = MaterialTheme.typography.labelMedium, color = labelTint)
     }
 }

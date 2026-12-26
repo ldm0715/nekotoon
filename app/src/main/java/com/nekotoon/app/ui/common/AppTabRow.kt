@@ -1,6 +1,5 @@
 package com.nekotoon.app.ui.common
 
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,15 +47,21 @@ fun AppTabRow(
     cleanHeight: Dp = Sizes.ChipHeight + Spacing.xs + Spacing.hairline,
 ) {
     if (tabletLayout) {
+        val indicator = remember(labels) { TabIndicator() }
         Row(
-            modifier = modifier.horizontalScroll(rememberScrollState()),
+            modifier = modifier.horizontalScroll(rememberScrollState())
+                .then(indicator.draw(selectedIndex, MaterialTheme.colorScheme.primary, underline = true)),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             labels.forEachIndexed { index, label ->
                 val selected = selectedIndex == index
-                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val tint by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = Motion.fade(),
+                    label = "tabletTabTint",
+                )
                 Box(
-                    Modifier.widthIn(min = Sizes.TouchTarget).height(Sizes.TouchTarget)
+                    indicator.anchor(index).widthIn(min = Sizes.TouchTarget).height(Sizes.TouchTarget)
                         .selectable(selected, role = Role.Tab) { onSelect(index) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -65,9 +71,6 @@ fun AppTabRow(
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = Spacing.xs),
                     )
-                    if (selected) {
-                        Box(Modifier.align(Alignment.BottomCenter).width(Sizes.TouchTarget).height(Spacing.hairline).background(tint))
-                    }
                 }
             }
         }

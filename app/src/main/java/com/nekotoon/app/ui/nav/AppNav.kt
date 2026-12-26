@@ -527,13 +527,15 @@ fun AppNavHost(
         pageCount = { TABS.size },
     )
 
-    // 平板主导航直接定位到目标页，避免横向滚过中间页。内层标签仍然支持滑动。
-    val tabletNow = rememberUpdatedState(tablet)
+    val tabletTabs = if (tablet) rememberTabletTabMotion(pagerState) else null
+    val tabletTabsNow = rememberUpdatedState(tabletTabs)
+    val selectedTab = tabletTabs?.target ?: pagerState.currentPage
     val showTab: (Int) -> Unit = remember(pagerState, shellPane, scope) {
         { index ->
-            if (tabletNow.value) {
+            val motion = tabletTabsNow.value
+            if (motion != null) {
                 shellPane.clearImmediately()
-                pagerState.requestScrollToPage(index)
+                motion.select(index)
             } else {
                 scope.launch { pagerState.switchTo(index) }
             }
@@ -541,7 +543,7 @@ fun AppNavHost(
     }
     val showHome: () -> Unit = remember(showTab) {
         {
-            if (tabletNow.value) {
+            if (tabletTabsNow.value != null) {
                 showTab(HOME_PAGE)
             } else {
                 scope.launch { pagerState.animateScrollToPage(HOME_PAGE) }
@@ -683,7 +685,7 @@ fun AppNavHost(
     val context = LocalContext.current
     BackHandler(enabled = atTabLevel && shellPane.aid == null) {
         when {
-            pagerState.currentPage != HOME_PAGE -> showHome()
+            selectedTab != HOME_PAGE -> showHome()
 
             SystemClock.elapsedRealtime() - lastBackAt < EXIT_WINDOW_MS -> onExit()
 
@@ -735,7 +737,7 @@ fun AppNavHost(
     }
     val albumNavigation = remember(navController, showHome, shellPane) {
         AlbumNavigation(container, navController) {
-            if (!tabletNow.value) shellPane.select(null)
+            if (tabletTabsNow.value == null) shellPane.select(null)
             morphFlight.clear()
             navController.popBackStack(Routes.SHELL, inclusive = false)
             showHome()
@@ -847,6 +849,7 @@ fun AppNavHost(
                             // 沉浸式视图下首页需要出血到状态栏顶部，顶部 inset 改为按页分别消费。
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(tabletTabs?.pageModifier() ?: Modifier)
                                 .then(
                                     if (!wide && chromeAutoHide && atTabLevel) {
                                         Modifier.nestedScroll(chromeConnection)
@@ -940,6 +943,10 @@ fun AppNavHost(
                                     modifier = nonImmersiveTabMod,
                                 )
                             }
+                        }
+                        // 高亮已移向目标页，退场中的旧页面不再接受点击。
+                        if (tablet && selectedTab != pagerState.currentPage) {
+                            Box(Modifier.fillMaxSize().blockTouches())
                         }
                     }
                 }
@@ -1370,7 +1377,7 @@ fun AppNavHost(
                 }
                 if (tablet) {
                     TabletNavRail(
-                        selected = pagerState.currentPage,
+                        selected = selectedTab,
                         onSelect = selectTab,
                         onSearch = {
                             if (currentRoute != Routes.SEARCH) navController.navigate(Routes.search())

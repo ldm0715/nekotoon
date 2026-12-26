@@ -181,6 +181,15 @@ object Motion {
         easing = Easing.Standard,
     )
 
+    /** 平板主标签只在内容不可见时换页，跨多项也只播放一次。 */
+    val tabletTabExit = tween<Float>(100, easing = Easing.Accelerate)
+    val tabletTabEnter = tween<Float>(220, easing = Easing.Decelerate)
+    val tabletIndicator = spring<Rect>(
+        dampingRatio = 1f,
+        stiffness = 540f,
+        visibilityThreshold = Rect.VisibilityThreshold,
+    )
+
     /** 透明度 / 颜色：一律 tween，见类注释第 2 条。 */
     fun <T> fade(durationMillis: Int = Duration.Fast): FiniteAnimationSpec<T> =
         tween(durationMillis, easing = Easing.Standard)
