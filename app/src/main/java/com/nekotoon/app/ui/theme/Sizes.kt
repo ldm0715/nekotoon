@@ -352,6 +352,10 @@ object Sizes {
     /** 264dp：主题设置页顶部迷你手机模拟屏的高度（约 9:16 竖屏比例）。 */
     val ThemePreviewHeight = 264.dp
 
+    /** 平板预览跟随窗口比例，限制长边，给下方的外观选项留出空间。 */
+    val TabletPreviewMaxWidth = 440.dp
+    val TabletPreviewPortraitMaxHeight = 320.dp
+
     // ---------- 关于页 ----------
 
     /** 80dp：关于页顶部应用图标边长。 */

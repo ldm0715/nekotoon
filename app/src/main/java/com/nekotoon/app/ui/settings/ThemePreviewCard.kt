@@ -7,13 +7,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,16 +34,16 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
+import com.nekotoon.app.ui.theme.tabletLayout
 
-/**
- * 主题设置页顶部的推荐页手机模拟示意图：
- * 实时响应当前配色、深浅模式与「沉浸式视图」开关，让用户在设置页即可预览实际版式。
- */
+/** 推荐页预览随窗口、配色和沉浸式视图开关更新。 */
 @Composable
 internal fun ThemePreviewBlock(
     immersive: Boolean,
@@ -49,6 +51,20 @@ internal fun ThemePreviewBlock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val cardColor = scheme.cardContainer
+    val tablet = if (tabletLayout) {
+        val window = LocalWindowInfo.current.containerDpSize
+        if (window.width <= 0.dp || window.height <= 0.dp) return
+        tabletPreviewLayout(window)
+    } else null
+    val frame = if (tablet != null) {
+        val maxHeight = if (tablet.aspectRatio < 1f) Sizes.TabletPreviewPortraitMaxHeight else Sizes.ThemePreviewHeight
+        Modifier
+            .widthIn(max = Sizes.TabletPreviewMaxWidth)
+            .heightIn(max = maxHeight)
+            .aspectRatio(tablet.aspectRatio)
+    } else {
+        Modifier.width(Sizes.ThemePreviewWidth).height(Sizes.ThemePreviewHeight)
+    }
 
     Column(
         modifier = modifier
@@ -58,10 +74,8 @@ internal fun ThemePreviewBlock(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Surface(
-            modifier = Modifier
-                .width(Sizes.ThemePreviewWidth)
-                .height(Sizes.ThemePreviewHeight),
-            shape = AppShapes.GroupCard,
+            modifier = frame,
+            shape = if (tablet != null) AppShapes.Card else AppShapes.GroupCard,
             color = scheme.background,
             border = BorderStroke(Sizes.Stroke, scheme.outlineVariant),
         ) {
@@ -73,7 +87,9 @@ internal fun ThemePreviewBlock(
                 },
                 label = "themePreviewStyle",
             ) { isImmersive ->
-                Box(Modifier.fillMaxSize()) {
+                if (tablet != null) {
+                    TabletHomePreview(tablet, isImmersive)
+                } else {
                     Canvas(Modifier.fillMaxSize()) {
                         if (isImmersive) {
                             drawImmersiveHomeMock(scheme, cardColor)
@@ -88,7 +104,10 @@ internal fun ThemePreviewBlock(
         }
 
         Text(
-            text = if (immersive) "推荐页预览 · 沉浸式视图" else "推荐页预览 · 默认视图",
+            text = buildString {
+                if (tablet != null) append("平板")
+                append(if (immersive) "推荐页预览 · 沉浸式视图" else "推荐页预览 · 默认视图")
+            },
             style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
         )
@@ -170,30 +189,9 @@ private fun DrawScope.drawStandardHomeMock(
     )
     drawCircle(color = scheme.onSurfaceVariant.copy(alpha = 0.5f), radius = actionR * 0.32f, center = actionCenter)
 
-    // 分组标题行
     val headerY = topY + pillH + w * 0.080f
     val titleH = w * 0.044f
-    drawRoundRect(
-        color = scheme.onSurface.copy(alpha = 0.72f),
-        topLeft = Offset(padX, headerY),
-        size = Size(w * 0.28f, titleH),
-        cornerRadius = CornerRadius(titleH / 2f),
-    )
-    drawRoundRect(
-        color = scheme.onSurfaceVariant.copy(alpha = 0.32f),
-        topLeft = Offset(w - padX - w * 0.12f, headerY + titleH * 0.18f),
-        size = Size(w * 0.12f, titleH * 0.68f),
-        cornerRadius = CornerRadius(titleH / 2f),
-    )
-
-    // 3×2 紧凑封面网格 + 下方第二组标题露出
-    val gridTop = headerY + titleH + w * 0.055f
-    val nextY = drawMockCoverRows(
-        scheme = scheme,
-        startY = gridTop,
-        rows = 2,
-        padX = padX,
-    )
+    val nextY = drawPreviewSection(scheme, headerY, padX)
     drawRoundRect(
         color = scheme.onSurface.copy(alpha = 0.65f),
         topLeft = Offset(padX, nextY + w * 0.055f),
@@ -208,15 +206,9 @@ private fun DrawScope.drawStandardHomeMock(
     )
 }
 
-/** 沉浸式视图模拟：顶部半屏出血氛围海报 + 左上单选下拉胶囊 + 居中标题/元信息胶囊/圆点 + 下方推荐网格。 */
-private fun DrawScope.drawImmersiveHomeMock(
-    scheme: ColorScheme,
-    cardColor: Color,
-) {
+/** 手机和平板共用的沉浸式头图，按当前主题色绘制。 */
+internal fun DrawScope.drawPreviewHero(scheme: ColorScheme, heroH: Float, fade: Float) {
     val w = size.width
-    val h = size.height
-    val padX = w * 0.065f
-    val heroH = h * 0.50f
     val ambient = lerp(scheme.background, scheme.primary, 0.26f)
     val posterTint = lerp(scheme.background, scheme.primary, 0.44f)
 
@@ -229,10 +221,10 @@ private fun DrawScope.drawImmersiveHomeMock(
             0.88f to lerp(ambient, scheme.background, 0.85f),
             1.00f to scheme.background,
             startY = 0f,
-            endY = heroH + w * 0.08f,
+            endY = heroH + fade,
         ),
         topLeft = Offset.Zero,
-        size = Size(w, heroH + w * 0.08f),
+        size = Size(w, heroH + fade),
     )
 
     // 抽象海报构图剪影
@@ -256,6 +248,13 @@ private fun DrawScope.drawImmersiveHomeMock(
             endY = heroH * 0.68f,
         ),
     )
+}
+
+private fun DrawScope.drawImmersiveHomeMock(scheme: ColorScheme, cardColor: Color) {
+    val w = size.width
+    val padX = w * 0.065f
+    val heroH = size.height * 0.50f
+    drawPreviewHero(scheme, heroH, w * 0.08f)
 
     // 左上单选项玻璃下拉胶囊 + 右上圆形键
     val topY = w * 0.115f
@@ -307,10 +306,15 @@ private fun DrawScope.drawImmersiveHomeMock(
     )
     drawCircle(color = scheme.onSurfaceVariant.copy(alpha = 0.55f), radius = actionR * 0.32f, center = actionCenter)
 
+    drawPreviewHeroCaption(scheme, cardColor, heroH * 0.63f)
+    drawPreviewSection(scheme, heroH + w * 0.035f, padX)
+}
+
+internal fun DrawScope.drawPreviewHeroCaption(scheme: ColorScheme, cardColor: Color, titleY: Float) {
+    val w = size.width
     // 居中粗标题条
     val titleW = w * 0.52f
     val titleH = w * 0.048f
-    val titleY = heroH * 0.63f
     drawRoundRect(
         color = scheme.onSurface.copy(alpha = 0.86f),
         topLeft = Offset((w - titleW) / 2f, titleY),
@@ -375,50 +379,59 @@ private fun DrawScope.drawImmersiveHomeMock(
         )
         dx += dw + dotGap
     }
+}
 
-    // 下方推荐分组标题 + 2 排 3 列 3:4 封面（第 2 排自然隐入底栏背后）
-    val sectionY = heroH + w * 0.035f
-    val secH = w * 0.044f
+internal fun DrawScope.drawPreviewSection(
+    scheme: ColorScheme,
+    sectionY: Float,
+    padX: Float,
+    columns: Int = 3,
+    scaleWidth: Float = size.width,
+): Float {
+    val secH = scaleWidth * 0.044f
     drawRoundRect(
         color = scheme.onSurface.copy(alpha = 0.72f),
         topLeft = Offset(padX, sectionY),
-        size = Size(w * 0.28f, secH),
+        size = Size(scaleWidth * 0.28f, secH),
         cornerRadius = CornerRadius(secH / 2f),
     )
     drawRoundRect(
         color = scheme.onSurfaceVariant.copy(alpha = 0.32f),
-        topLeft = Offset(w - padX - w * 0.12f, sectionY + secH * 0.18f),
-        size = Size(w * 0.12f, secH * 0.68f),
+        topLeft = Offset(size.width - padX - scaleWidth * 0.12f, sectionY + secH * 0.18f),
+        size = Size(scaleWidth * 0.12f, secH * 0.68f),
         cornerRadius = CornerRadius(secH / 2f),
     )
-    drawMockCoverRows(
+    return drawMockCoverRows(
         scheme = scheme,
-        startY = sectionY + secH + w * 0.055f,
+        startY = sectionY + secH + scaleWidth * 0.055f,
         rows = 2,
         padX = padX,
+        columns = columns,
+        scaleWidth = scaleWidth,
     )
 }
 
-/** 模拟 3 列 3:4 裸海报封面网格，返回绘制结束后的底部 y 坐标。 */
+/** 按列数绘制封面，返回最后一行标题的底部位置。 */
 private fun DrawScope.drawMockCoverRows(
     scheme: ColorScheme,
     startY: Float,
     rows: Int,
     padX: Float,
+    columns: Int = 3,
+    scaleWidth: Float = size.width,
 ): Float {
-    val w = size.width
-    val gapX = w * 0.042f
-    val cardW = (w - padX * 2f - gapX * 2f) / 3f
+    val gapX = scaleWidth * 0.042f
+    val cardW = (size.width - padX * 2f - gapX * (columns - 1)) / columns
     val cardH = cardW / Sizes.CoverAspect
-    val cardRadius = CornerRadius(w * 0.045f)
-    val labelGap = w * 0.025f
-    val labelH = w * 0.026f
-    val rowGap = w * 0.060f
+    val cardRadius = CornerRadius(scaleWidth * 0.045f)
+    val labelGap = scaleWidth * 0.025f
+    val labelH = scaleWidth * 0.026f
+    val rowGap = scaleWidth * 0.060f
 
     var endY = startY
     for (r in 0 until rows) {
         val y = startY + r * (cardH + labelGap + labelH + rowGap)
-        for (c in 0..2) {
+        for (c in 0 until columns) {
             val x = padX + c * (cardW + gapX)
             drawRoundRect(
                 color = scheme.surfaceContainerHigh,
