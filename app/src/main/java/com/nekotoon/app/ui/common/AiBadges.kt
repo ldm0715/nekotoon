@@ -10,9 +10,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +51,40 @@ fun aiColorStyleLabel(style: String): String = when (val trimmed = style.trim())
 fun aiColorLabel(style: String = "", showStyle: Boolean = false): String =
     if (showStyle) "AI上色 · ${aiColorStyleLabel(style)}" else "AI上色"
 
-/** 界面底面用的 AI 图标 + 文字标签（详情页首屏卡、章节列表行共用）。 */
+/** 首页没有上色风格，详情页返回的空字符串则代表厚涂。 */
+@Composable
+internal fun AiMetaIcons(hasMtr: Boolean, hasMcolor: Boolean, mcolorStyle: String?) {
+    if (!hasMtr && !hasMcolor) return
+    val colors = LocalAiColors.current
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs + Spacing.hairline)) {
+        if (hasMtr) {
+            AiMetaIcon(AiTranslateIcon, "AI 翻译", colors.translate)
+        }
+        if (hasMcolor) {
+            val label = mcolorStyle?.let { "AI 上色 · ${aiColorStyleLabel(it)}" } ?: "AI 上色"
+            AiMetaIcon(AiColorIcon, label, colors.color)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiMetaIcon(icon: ImageVector, label: String, tint: Color) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.padding(vertical = Spacing.xs).size(Sizes.BadgeList),
+        )
+    }
+}
+
+/** 章节列表使用图标和文字组合的 AI 标签。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiInlineBadges(

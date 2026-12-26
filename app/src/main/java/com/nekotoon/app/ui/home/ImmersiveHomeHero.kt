@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
-import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.CoverPalette
 import com.nekotoon.app.ui.common.HeroMetaPills
@@ -246,13 +245,9 @@ internal fun ImmersiveHomeHero(
                             pages = album.pages,
                             isSeries = album.is_series,
                             seriesStatus = album.series_status,
+                            hasMtr = album.has_mtr,
+                            hasMcolor = album.has_mcolor,
                         )
-                        if (album.has_mtr || album.has_mcolor) {
-                            AiInlineBadges(
-                                hasMtr = album.has_mtr,
-                                hasMcolor = album.has_mcolor,
-                            )
-                        }
                     }
                 }
             }

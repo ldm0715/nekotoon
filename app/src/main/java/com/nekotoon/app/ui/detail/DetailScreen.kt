@@ -17,8 +17,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -88,8 +86,8 @@ import com.nekotoon.app.ui.series.ChapterSheet
 import com.nekotoon.app.ui.series.ChapterSheetMode
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.ReaderPage
-import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
+import com.nekotoon.app.ui.common.AlbumMetaRow
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
@@ -789,73 +787,59 @@ private fun DetailContent(
                             .onSizeChanged { leftHeight = with(density) { it.height.toDp() } },
                         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                     ) {
-                        // 首屏 Hero：无外框裸海报 + 右侧标题、可点上传者、紧凑单行元信息
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        // 封面右侧展示标题、上传者和作品信息。
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        ) {
+                            AlbumCover(
+                                coverUrl = null,
+                                coverModel = heroCoverModel,
+                                albumId = detail.id,
+                                modifier = Modifier
+                                    .width(Sizes.CardRow)
+                                    .aspectRatio(Sizes.CoverAspect)
+                                    .clip(AppShapes.Card)
+                                    .onGloballyPositioned { coords ->
+                                        flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
+                                    },
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                             ) {
-                                AlbumCover(
-                                    coverUrl = null,
-                                    coverModel = heroCoverModel,
-                                    albumId = detail.id,
-                                    modifier = Modifier
-                                        .width(Sizes.CardRow)
-                                        .aspectRatio(Sizes.CoverAspect)
-                                        .clip(AppShapes.Card)
-                                        .onGloballyPositioned { coords ->
-                                            flight?.arrive(coverMorphKey(detail.id), coords.boundsInWindow())
+                                Text(
+                                    text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.titleLongPress(onTitleLongPress),
+                                )
+
+                                if (detail.author.isNotBlank()) {
+                                    UploaderLinkRow(
+                                        name = detail.author,
+                                        onClick = if (detail.uid > 0L) {
+                                            { onUploaderClick(detail.uid, detail.author) }
+                                        } else {
+                                            null
                                         },
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                                ) {
-                                    Text(
-                                        text = maskedTitle(detail.title, detail.id, LocalWorkMode.current),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.titleLongPress(onTitleLongPress),
                                     )
-
-                                    if (detail.author.isNotBlank()) {
-                                        UploaderLinkRow(
-                                            name = detail.author,
-                                            onClick = if (detail.uid > 0L) {
-                                                { onUploaderClick(detail.uid, detail.author) }
-                                            } else {
-                                                null
-                                            },
-                                        )
-                                    }
-
-                                    val primaryBadges = remember(detail) { detailPrimaryBadges(detail) }
-                                    if (primaryBadges.isNotEmpty()) {
-                                        DetailMetaBadges(primaryBadges)
-                                    }
-
-                                    val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
-                                    if (secondaryMeta.isNotEmpty()) {
-                                        Text(
-                                            text = secondaryMeta,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
-                            }
 
-                            if (detail.has_mtr || detail.has_mcolor) {
-                                AiInlineBadges(
-                                    hasMtr = detail.has_mtr,
-                                    hasMcolor = detail.has_mcolor,
-                                    mcolorStyle = detail.mcolor_style,
-                                    showStyle = true,
-                                )
+                                DetailMetaBadges(detail)
+
+                                val secondaryMeta = remember(detail) { detailSecondaryMeta(detail) }
+                                if (secondaryMeta.isNotEmpty()) {
+                                    Text(
+                                        text = secondaryMeta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
 
@@ -1117,12 +1101,13 @@ private fun detailSecondaryMeta(detail: AlbumDetail): String = buildList {
     if (detail.id > 0L) add("#${detail.id}")
 }.joinToString(" · ")
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailMetaBadges(badges: List<String>) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+private fun DetailMetaBadges(detail: AlbumDetail) {
+    val badges = remember(detail) { detailPrimaryBadges(detail) }
+    AlbumMetaRow(
+        hasMtr = detail.has_mtr,
+        hasMcolor = detail.has_mcolor,
+        mcolorStyle = detail.mcolor_style,
     ) {
         badges.forEach { text ->
             Surface(

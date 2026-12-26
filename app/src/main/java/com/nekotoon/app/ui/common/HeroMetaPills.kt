@@ -26,32 +26,63 @@ import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.cardContainer
 
-/**
- * 沉浸式头图（首页轮播 / 详情页头图）共用的核心元信息胶囊组：
- * 突出展示类别、页码/话数及合集连载状态，压在动态氛围渐变底上仍保持一眼可读。
- */
+/** 先为 AI 图标留出空间，窄屏时只让作品信息换行。 */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AlbumMetaRow(
+    hasMtr: Boolean,
+    hasMcolor: Boolean,
+    mcolorStyle: String?,
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(Spacing.xs),
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowRow(
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalArrangement = horizontalArrangement,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            content()
+        }
+        AiMetaIcons(hasMtr, hasMcolor, mcolorStyle)
+    }
+}
+
+/** 首页轮播与沉浸式详情页共用的作品信息。 */
 @Composable
 fun HeroMetaPills(
     category: String,
     pages: Int,
     isSeries: Boolean,
     seriesStatus: Int,
+    hasMtr: Boolean,
+    hasMcolor: Boolean,
     modifier: Modifier = Modifier,
+    mcolorStyle: String? = null,
 ) {
     val pagesText = pagesLabel(pages, isSeries)
     val statusText = if (isSeries) seriesStatusLabel(seriesStatus) else null
     val hasCategory = category.isNotBlank()
-    if (!hasCategory && pagesText == null && statusText == null) return
+    if (!hasCategory && pagesText == null && statusText == null) {
+        AiMetaIcons(hasMtr, hasMcolor, mcolorStyle)
+        return
+    }
 
     val scheme = MaterialTheme.colorScheme
-    FlowRow(
+    AlbumMetaRow(
+        hasMtr = hasMtr,
+        hasMcolor = hasMcolor,
+        mcolorStyle = mcolorStyle,
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(
             space = Spacing.sm,
             alignment = Alignment.CenterHorizontally,
         ),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (hasCategory) {
             HeroMetaPill(

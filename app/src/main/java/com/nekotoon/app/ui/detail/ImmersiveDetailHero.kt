@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.db.DownloadEntity
-import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.AlbumCover
 import com.nekotoon.app.ui.common.CoverPalette
 import com.nekotoon.app.ui.common.DownloadToggle
@@ -220,6 +219,9 @@ internal fun ImmersiveDetailHero(
                     pages = if (detail.is_series) detail.chapterCount else detail.pages,
                     isSeries = detail.is_series,
                     seriesStatus = detail.series_status,
+                    hasMtr = detail.has_mtr,
+                    hasMcolor = detail.has_mcolor,
+                    mcolorStyle = detail.mcolor_style,
                     modifier = Modifier.padding(top = Spacing.hairline),
                 )
 
@@ -231,15 +233,6 @@ internal fun ImmersiveDetailHero(
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (detail.has_mtr || detail.has_mcolor) {
-                    AiInlineBadges(
-                        hasMtr = detail.has_mtr,
-                        hasMcolor = detail.has_mcolor,
-                        mcolorStyle = detail.mcolor_style,
-                        showStyle = true,
                     )
                 }
             }
