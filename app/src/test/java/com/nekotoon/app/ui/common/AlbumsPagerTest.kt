@@ -2,11 +2,14 @@ package com.nekotoon.app.ui.common
 
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumListData
+import com.nekotoon.app.data.repo.withCategoryPageCount
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -23,6 +26,221 @@ import org.junit.Test
 class AlbumsPagerTest {
 
     private fun album(id: Long) = AlbumBrief(id = id, title = "作品 $id", cover = "")
+
+    @Test
+    fun rankingUsesTheReturnedCursorAndKeepsFinalPageWithBlankTotal() = runBlocking {
+        val seen = mutableListOf<Pair<Int, Long?>>()
+        val pager = AlbumsPager(this, FeedAlbumsSource { page, cursor ->
+            seen += page to cursor
+            if (page == 1) {
+                AlbumListData(list = listOf(album(1)), nextCursor = 99L, pages = 1)
+            } else {
+                Json.decodeFromString<AlbumListData>(
+                    """{"list":[{"id":2,"title":"b","cover":""}],"total":"","nextCursor":0,"ended":1}""",
+                )
+            }
+        })
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(1 to null, 2 to 99L), seen)
+        assertEquals(listOf(1L, 2L), pager.state.value.albums.map { it.id })
+        assertFalse(pager.state.value.hasMore)
+        assertEquals(null, pager.state.value.error)
+    }
+
+    @Test
+    fun feedRetryKeepsCursorAndRefreshClearsIt() = runBlocking {
+        val cursors = mutableListOf<Long?>()
+        val pager = AlbumsPager(this, FeedAlbumsSource { page, cursor ->
+            cursors += cursor
+            if (cursors.size == 2) throw java.io.IOException("offline")
+            AlbumListData(list = listOf(album(page.toLong())), nextCursor = 42L)
+        })
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        pager.retry()
+        yield()
+        assertFalse(pager.state.value.hasMore)
+        pager.refresh()
+        yield()
+        assertEquals(listOf(null, 42L, 42L, null), cursors)
+        assertEquals(listOf(album(1)), pager.state.value.albums)
+    }
+
+    @Test
+    fun changingBlockRulesWhileAppendingRestartsCategoryAndDiscardsTheOldPage() = runBlocking {
+        var blocked = false
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<Pair<Boolean, Int>>()
+        val pager = AlbumsPager(this) { page ->
+            seen += blocked to page
+            if (!blocked && page == 2) gate.await()
+            val items = if (blocked && page == 1) emptyList() else listOf(album(page.toLong()))
+            AlbumListData(list = items, pages = 3)
+        }
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        blocked = true
+        pager.refresh()
+        yield()
+        gate.complete(Unit)
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(false to 1, false to 2, true to 1, true to 2, true to 3), seen)
+        assertEquals(listOf(album(2), album(3)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun categorySkipsFilteredAndOverlappingPagesWithoutLosingThePageNumber() = runBlocking {
+        val seen = mutableListOf<Int>()
+        val pager = AlbumsPager(this) { page ->
+            seen += page
+            val items = when (page) {
+                1, 3 -> listOf(album(1))
+                2 -> emptyList()
+                else -> listOf(album(4))
+            }
+            AlbumListData(list = items, total = 73).withCategoryPageCount(24)
+        }
+        pager.refresh()
+        yield()
+        assertTrue(pager.state.value.hasMore)
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(1, 2, 3, 4), seen)
+        assertEquals(listOf(album(1), album(4)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun categoryStopsAutomaticRequestsAfterConsecutiveEmptyPagesAndCanContinue() = runBlocking {
+        val pager = AlbumsPager(this) { page ->
+            if (page <= 3) AlbumListData(pages = 4)
+            else AlbumListData(list = listOf(album(4)), pages = 4)
+        }
+        pager.refresh()
+        yield()
+        assertTrue(pager.state.value.manualContinue)
+        assertEquals(3, pager.state.value.page)
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(album(4)), pager.state.value.albums)
+        assertFalse(pager.state.value.manualContinue)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun categoryRetryKeepsExistingItemsAndResumesAtTheFailedPage() = runBlocking {
+        val seen = mutableListOf<Int>()
+        val pager = AlbumsPager(this) { page ->
+            seen += page
+            if (seen.size == 2) throw java.io.IOException("offline")
+            AlbumListData(list = listOf(album(page.toLong())), pages = 2)
+        }
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        assertTrue(pager.state.value.error != null)
+        assertEquals(listOf(album(1)), pager.state.value.albums)
+        pager.retry()
+        yield()
+        assertEquals(listOf(1, 2, 2), seen)
+        assertEquals(listOf(album(1), album(2)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun pullRefreshCannotRaceWithNextPageAndRetryRestartsAtPageOne() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<Int>()
+        val pager = AlbumsPager(this) { page ->
+            seen += page
+            if (seen.size == 2) {
+                gate.await()
+                throw java.io.IOException("offline")
+            }
+            AlbumListData(list = listOf(album(seen.size.toLong())), pages = 5)
+        }
+        pager.refresh()
+        yield()
+        pager.pullRefresh()
+        pager.loadMore()
+        yield()
+        gate.complete(Unit)
+        yield()
+        assertEquals(listOf(1, 1), seen)
+        assertEquals(listOf(album(1)), pager.state.value.albums)
+        pager.retry()
+        yield()
+        assertEquals(listOf(1, 1, 1), seen)
+        assertEquals(listOf(album(3)), pager.state.value.albums)
+    }
+
+    @Test
+    fun filteredFirstPageContinuesToTheNextNumberedPage() = runBlocking {
+        val seen = mutableListOf<Int>()
+        val pager = AlbumsPager(this) { page ->
+            seen += page
+            if (page == 1) AlbumListData(pages = 2) else AlbumListData(list = listOf(album(2)), pages = 2)
+        }
+        pager.refresh()
+        yield()
+        assertEquals(listOf(1, 2), seen)
+        assertEquals(listOf(album(2)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun searchFollowsCursorThroughFilteredPagesAndRetriesTheFailedPage() = runBlocking {
+        val seen = mutableListOf<Pair<Int, String?>>()
+        val pager = AlbumsPager(this, SearchAlbumsSource { page, cursor ->
+            seen += page to cursor
+            when (page) {
+                1 -> AlbumListData(list = listOf(album(1)), next = "a")
+                2 -> AlbumListData(next = "b")
+                else -> {
+                    if (seen.size == 3) throw java.io.IOException("offline")
+                    AlbumListData(list = listOf(album(3)), ended = true)
+                }
+            }
+        })
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(1 to null, 2 to "a", 3 to "b"), seen)
+        assertTrue(pager.state.value.error != null)
+        assertEquals(listOf(album(1)), pager.state.value.albums)
+        pager.retry()
+        yield()
+        assertEquals(3 to "b", seen.last())
+        assertEquals(listOf(album(1), album(3)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
+
+    @Test
+    fun shortSearchPageWithoutTotalsCanStillBeFollowedByMoreResults() = runBlocking {
+        val pager = AlbumsPager(this, SearchAlbumsSource { page, _ ->
+            if (page == 1) AlbumListData(list = listOf(album(1)))
+            else AlbumListData(list = listOf(album(2)), ended = true)
+        })
+        pager.refresh()
+        yield()
+        pager.loadMore()
+        yield()
+        assertEquals(listOf(album(1), album(2)), pager.state.value.albums)
+        assertFalse(pager.state.value.hasMore)
+    }
 
     @Test
     fun `上一次请求还在飞时换条件 仍然会重新加载`() = runBlocking {

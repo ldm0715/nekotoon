@@ -27,6 +27,9 @@ private const val RECOMMEND_POOL = 200
 /** `user_albums` 每页条数。官方客户端不传时默认 24（反编译产物），这里显式传同一个值。 */
 internal const val USER_ALBUMS_LIMIT = 24
 
+private const val CATEGORY_PAGE_SIZE = 24
+private const val RANKING_PAGE_SIZE = 20
+
 /**
  * 详情页每块推荐**最多**画几张。三块（看过这本的人也看了 / 相似标签推荐 / 热门推荐）
  * 共用这一个值 —— 新接口的客户端默认值也是 12。
@@ -126,10 +129,15 @@ class BrowseRepo(
      * ⚠️ `albums` **不支持排序** —— 固定按最新优先（id 倒序）。
      * 不要做「按图片数排序」这类功能，API 没有对应能力。
      */
-    suspend fun albums(cateId: Int, page: Int, limit: Int? = null): AlbumListData = lines.withLine { base ->
+    suspend fun albums(cateId: Int, page: Int, limit: Int = CATEGORY_PAGE_SIZE): AlbumListData = lines.withLine { base ->
         service.albums(
             apiUrl(base, "albums", albumsQuery(cateId, page, limit)),
-        ).unwrap()
+        ).unwrap().withCategoryPageCount(limit)
+    }
+
+    /** 分类列表使用无限滚动，首页推荐补齐仍通过 [albums] 按页读取。 */
+    suspend fun categoryFeed(cateId: Int, page: Int, cursor: Long?): AlbumListData = lines.withLine { base ->
+        service.albums(apiUrl(base, "albums", categoryFeedQuery(cateId, page, cursor))).unwrap()
     }
 
     /**
@@ -160,10 +168,8 @@ class BrowseRepo(
      *
      * ⚠️ [type] 传错值服务端会**静默回退**到默认榜，不报错 —— 别指望通过报错发现问题。
      */
-    suspend fun ranking(type: RankingType, page: Int): AlbumListData = lines.withLine { base ->
-        service.ranking(
-            apiUrl(base, "ranking", mapOf("type" to type.value, "page" to page.toString())),
-        ).unwrap()
+    suspend fun ranking(type: RankingType, page: Int, cursor: Long?): AlbumListData = lines.withLine { base ->
+        service.ranking(apiUrl(base, "ranking", rankingQuery(type, page, cursor))).unwrap()
     }
 
     /**
@@ -311,12 +317,32 @@ private fun sortHomeSections(sections: List<HomeSection>): List<HomeSection> =
 internal fun albumsQuery(
     cateId: Int,
     page: Int,
-    limit: Int? = null,
+    limit: Int = CATEGORY_PAGE_SIZE,
 ): Map<String, String> = buildMap {
     put("cate_id", cateId.toString())
     put("page", page.toString())
-    if (limit != null && limit > 0) put("limit", limit.toString())
+    put("paged", "1")
+    put("limit", limit.toString())
 }
+
+/** 页码模式下缺少总页数时按请求的每页条数换算。 */
+internal fun AlbumListData.withCategoryPageCount(limit: Int): AlbumListData {
+    if ((pages ?: 0) > 0 || total == null || total <= 0 || limit <= 0 || has_more != null || ended) return this
+    return copy(pages = (total - 1) / limit + 1)
+}
+
+/** 官方无限滚动在收到正数游标后只发送 cursor，旧线路没有游标时继续发送 page。 */
+private fun feedQuery(filter: Pair<String, String>, page: Int, cursor: Long?, limit: Int) = buildMap {
+    put(filter.first, filter.second)
+    if (cursor != null && cursor > 0) put("cursor", cursor.toString()) else put("page", page.toString())
+    put("limit", limit.toString())
+}
+
+internal fun categoryFeedQuery(cateId: Int, page: Int, cursor: Long?) =
+    feedQuery("cate_id" to cateId.toString(), page, cursor, CATEGORY_PAGE_SIZE)
+
+internal fun rankingQuery(type: RankingType, page: Int, cursor: Long?) =
+    feedQuery("type" to type.value, page, cursor, RANKING_PAGE_SIZE)
 
 /**
  * [BrowseRepo.recommend] 的查询参数。**独立成函数是为了让 `ApiUrlsTest` 能钉住真实的那个 map** ——

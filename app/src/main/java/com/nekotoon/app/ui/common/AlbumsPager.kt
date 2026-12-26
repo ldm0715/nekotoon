@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** 连续多页没有新作品时暂停自动请求，保留手动续翻入口。 */
+private const val MAX_EMPTY_PAGES = 3
+
 data class AlbumsPageState(
     val albums: List<AlbumBrief> = emptyList(),
     /** 已加载到的页码，0 表示还没加载 */
@@ -37,11 +40,12 @@ data class AlbumsPageState(
      * 但后者重播一次铺开是明显的打扰。
      */
     val entryBatch: Int = 0,
+    /** 连续多页无新增时由用户决定是否继续。 */
+    val manualContinue: Boolean = false,
 )
 
 /**
- * 一页数据从哪来。页码分页（`albums` / `search` / `ranking`）与 cursor 分页
- * （`user_albums`）只在「下一页怎么取」和「还有没有」两处不同 ——
+ * 页码分页、搜索和投稿者游标分页各自决定如何取下一页，以及何时结束。
  * 状态机、去重、换条件作废旧请求这些仍然是同一份，由 [AlbumsPager] 管。
  */
 interface AlbumsSource {
@@ -55,23 +59,35 @@ interface AlbumsSource {
     fun reset() = Unit
 }
 
-/** 页码分页。 */
-private class PageAlbumsSource(
-    private val loader: suspend (page: Int) -> AlbumListData,
+/** 分类与排行榜。收到有效游标后按游标推进，保留对旧版页码响应的兼容。 */
+internal class FeedAlbumsSource(
+    private val loader: suspend (page: Int, cursor: Long?) -> AlbumListData,
 ) : AlbumsSource {
+    private var cursor: Long? = null
+    private var generation = 0
 
-    override suspend fun load(page: Int): AlbumListData = loader(page)
+    override suspend fun load(page: Int): AlbumListData {
+        val gen = generation
+        val requested = if (page == 1) null else cursor
+        val data = loader(page, requested)
+        if (gen != generation) return data
+        val next = data.nextCursor.takeIf { it > 0 }
+        cursor = next
+        // 游标归零或未前进时不能重复请求相同的一页。
+        return if (requested != null && (next == null || next == requested)) data.copy(ended = true) else data
+    }
 
-    /**
-     * 不同 action 给的「还有没有下一页」线索不一样：
-     * - `albums` 给 `pages`（总页数）
-     * - `search` 给 `count`（总条数），没有 `pages`
-     * - `ranking` 两者都不给，只能看这页是不是非空
-     */
     override fun hasMore(data: AlbumListData, page: Int): Boolean = when {
-        data.pages != null -> page < data.pages
-        data.count != null -> data.list.isNotEmpty() && data.list.size * page < data.count
+        data.ended -> false
+        data.nextCursor > 0 -> true
+        data.has_more != null -> data.has_more
+        data.pages != null && data.pages > 0 -> page < data.pages
         else -> data.list.isNotEmpty()
+    }
+
+    override fun reset() {
+        generation++
+        cursor = null
     }
 }
 
@@ -109,9 +125,6 @@ class CursorAlbumsSource(
     }
 }
 
-/** `act=search` 官方默认每页条数，服务端未给 `ended` / `count` / `next` 时据此兜底判断末页。 */
-private const val SEARCH_PAGE_SIZE = 24
-
 /**
  * 搜索分页（`act=search`）：同时传 `page` 与上一页返回的 `next` 游标（参数 `c`），
  * 对齐官方 1.2.5 OTA 的 `rSearchPaged`。
@@ -136,10 +149,13 @@ class SearchAlbumsSource(
     }
 
     override fun hasMore(data: AlbumListData, page: Int): Boolean {
-        if (data.ended || data.list.isEmpty()) return false
+        if (data.ended || data.has_more == false) return false
         if (!data.next.isNullOrBlank()) return true
+        if (data.has_more == true) return true
+        if (data.pages != null && data.pages > 0) return page < data.pages
+        if (data.list.isEmpty()) return false
         if (data.count != null) return loadedCount < data.count
-        return data.list.size >= SEARCH_PAGE_SIZE
+        return true
     }
 
     override fun reset() {
@@ -164,7 +180,7 @@ class SearchAlbumsSource(
  * 症状是「点了分类但列表永远不变」。请求被限速、首屏迟迟不返回时尤其明显 ——
  * `loading` 长时间为 true，于是怎么点都无效。
  *
- * 现在改成：[refresh] 让 [generation] 自增并**取消**首页面请求，
+ * [refresh] 让 [generation] 自增并取消当前请求，
  * 旧请求即使返回也会因为版本号对不上而被丢弃。
  */
 class AlbumsPager(
@@ -172,9 +188,9 @@ class AlbumsPager(
     private val source: AlbumsSource,
 ) {
 
-    /** 页码分页的写法。四个老调用点都用这个，不必知道 [AlbumsSource] 的存在。 */
+    /** 兼容只提供页码的列表。 */
     constructor(scope: CoroutineScope, loader: suspend (page: Int) -> AlbumListData) :
-        this(scope, PageAlbumsSource(loader))
+        this(scope, FeedAlbumsSource { page, _ -> loader(page) })
 
     private val _state = MutableStateFlow(AlbumsPageState())
     val state: StateFlow<AlbumsPageState> = _state.asStateFlow()
@@ -182,8 +198,8 @@ class AlbumsPager(
     /** 条件版本号。换条件就 +1，旧请求的结果一律作废。 */
     private var generation = 0
 
-    /** 首页面的请求任务，换条件时取消掉，省掉一次没意义的请求。 */
-    private var firstPageJob: Job? = null
+    private var loadJob: Job? = null
+    private var retryRefresh = false
 
     /**
      * 合并两段结果，**按 id 去重**。
@@ -202,41 +218,47 @@ class AlbumsPager(
         return byId.values.toList()
     }
 
-    /** 加载一页。[gen] 是发起时的条件版本，返回时对不上就整段丢弃。 */
-    private fun load(page: Int, gen: Int) {
-        val job = scope.launch {
+    /** 空页或重复页不会产生新的滚动事件，按服务端的分页信息继续找下一批作品。 */
+    private fun load(firstPage: Int, gen: Int, refreshing: Boolean = false) {
+        val start = _state.value
+        loadJob = scope.launch {
+            var result = if (refreshing) AlbumsPageState(entryBatch = start.entryBatch + 1) else start
             try {
-                val data = source.load(page)
-                if (gen != generation) return@launch
-                _state.update { prev ->
-                    prev.copy(
-                        // 第一页也过一遍：服务端在同一页里重发一次同样会崩
-                        albums = mergeDistinct(
-                            if (page == 1) emptyList() else prev.albums,
-                            data.list,
-                        ),
+                for (page in firstPage until firstPage + MAX_EMPTY_PAGES) {
+                    val data = source.load(page)
+                    if (gen != generation) return@launch
+                    val albums = if (data.list.isEmpty()) result.albums else mergeDistinct(result.albums, data.list)
+                    val more = source.hasMore(data, page)
+                    val noNewItems = albums.size == result.albums.size
+                    result = result.copy(
+                        albums = albums,
                         page = page,
-                        hasMore = source.hasMore(data, page),
+                        hasMore = more,
                         loading = false,
                         loadedOnce = true,
+                        manualContinue = noNewItems && more,
                     )
+                    if (!result.manualContinue) break
                 }
+                _state.value = result
             } catch (e: CancellationException) {
-                // 被换条件取消了 —— 不是失败，不要写状态（写进去会把新条件的结果顶掉）
                 throw e
             } catch (e: Exception) {
                 if (gen != generation) return@launch
-                _state.update {
-                    it.copy(loading = false, loadedOnce = true, error = e.toUiError())
-                }
+                retryRefresh = refreshing
+                val previous = if (refreshing) start else result
+                _state.value = previous.copy(
+                    loading = false, refreshing = false, loadedOnce = true,
+                    manualContinue = false, error = e.toUiError(),
+                )
             }
         }
-        if (page == 1) firstPageJob = job
     }
 
     /** 换条件 / 首屏加载。会清空现有列表重来，并作废上一次请求。 */
     fun refresh() {
-        firstPageJob?.cancel()
+        loadJob?.cancel()
+        retryRefresh = false
         generation++
         source.reset()
         _state.value = AlbumsPageState(loading = true, entryBatch = _state.value.entryBatch + 1)
@@ -253,42 +275,28 @@ class AlbumsPager(
     fun pullRefresh() {
         val s = _state.value
         if (s.loading || s.refreshing) return
-        firstPageJob?.cancel()
+        loadJob?.cancel()
+        retryRefresh = false
         generation++
         source.reset()
-        val gen = generation
         _state.update { it.copy(refreshing = true, error = null) }
-        firstPageJob = scope.launch {
-            try {
-                val data = source.load(1)
-                if (gen != generation) return@launch
-                // 整个换掉：refreshing 顺便归位，页码回到 1
-                _state.value = AlbumsPageState(
-                    albums = mergeDistinct(emptyList(), data.list),
-                    page = 1,
-                    hasMore = source.hasMore(data, 1),
-                    loadedOnce = true,
-                    entryBatch = s.entryBatch + 1,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (gen != generation) return@launch
-                _state.update { it.copy(refreshing = false, error = e.toUiError()) }
-            }
-        }
+        load(1, generation, refreshing = true)
     }
 
     fun loadMore() {
         val s = _state.value
-        if (s.loading || !s.hasMore || !s.loadedOnce) return
-        // 只在 [loading] 上挡：翻页请求不该互相作废，也不该取消首屏
-        _state.update { it.copy(loading = true, error = null) }
+        if (s.loading || s.refreshing || !s.hasMore || !s.loadedOnce || retryRefresh) return
+        _state.update { it.copy(loading = true, error = null, manualContinue = false) }
         load(s.page + 1, generation)
     }
 
     fun retry() {
         val s = _state.value
-        if (s.albums.isEmpty()) refresh() else loadMore()
+        when {
+            s.loading || s.refreshing -> return
+            retryRefresh -> pullRefresh()
+            s.page == 0 -> refresh()
+            else -> loadMore()
+        }
     }
 }

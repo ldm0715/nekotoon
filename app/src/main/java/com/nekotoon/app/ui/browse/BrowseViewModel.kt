@@ -12,6 +12,7 @@ import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
 import com.nekotoon.app.ui.common.ContentRefresh
+import com.nekotoon.app.ui.common.FeedAlbumsSource
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
@@ -52,7 +53,9 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     private val _selectedCateId = MutableStateFlow(0)
     val selectedCateId: StateFlow<Int> = _selectedCateId.asStateFlow()
 
-    val pager = AlbumsPager(viewModelScope) { page -> repo.albums(_selectedCateId.value, page) }
+    val pager = AlbumsPager(viewModelScope, FeedAlbumsSource { page, cursor ->
+        repo.categoryFeed(_selectedCateId.value, page, cursor)
+    })
 
     /**
      * `Eagerly` 是有意的取舍：即使这一页没进过，也持着一条 DataStore 订阅。

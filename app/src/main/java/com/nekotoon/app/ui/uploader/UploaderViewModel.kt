@@ -93,7 +93,7 @@ class UploaderViewModel(
                     if (state.page == 1) pageSize = state.albums.size
                     val enough = state.albums.count { matchesFilter(it, filter) } >= pageSize
                     if (filter.active && state.loadedOnce && !enough && state.hasMore &&
-                        !state.loading && !state.refreshing && state.error == null
+                        !state.loading && !state.refreshing && !state.manualContinue && state.error == null
                     ) {
                         pager.loadMore()
                     }

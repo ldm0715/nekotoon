@@ -1,9 +1,12 @@
 package com.nekotoon.app.ui.common
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -232,6 +235,20 @@ fun AlbumListPane(
     }
 
     val refreshState = rememberPullToRefreshState()
+    val autoLoad = onLoadMore.takeIf {
+        page.hasMore && !page.manualContinue && page.error == null && !page.refreshing
+    }
+    val footer: @Composable () -> Unit = {
+        when {
+            page.error != null -> AppTextButton(onClick = onRetry) {
+                Text("${page.error.message}，点击重试")
+            }
+            page.hasMore && !page.loading && !page.refreshing -> AppTextButton(onClick = onLoadMore) {
+                Text(if (page.manualContinue) "暂未找到新作品，继续加载" else "加载下一页")
+            }
+            else -> LoadMoreRow(page.loading, page.hasMore)
+        }
+    }
     PullToRefreshBox(
         isRefreshing = page.refreshing,
         onRefresh = onRefresh,
@@ -254,6 +271,12 @@ fun AlbumListPane(
                 LoadingBox(Modifier.fillMaxWidth())
             }
 
+            page.albums.isEmpty() && page.manualContinue -> PullableState(listModifier) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    footer()
+                }
+            }
+
             page.albums.isEmpty() -> PullableState(listModifier) { emptyContent() }
 
             viewMode == AlbumViewMode.LIST -> AlbumList(
@@ -262,10 +285,10 @@ fun AlbumListPane(
                 onAlbumClick = onAlbumClick,
                 state = listState,
                 modifier = listModifier,
-                onLoadMore = onLoadMore,
+                onLoadMore = autoLoad,
                 // 每加载完一页再评估一次「是不是还在底部」—— 见 AlbumGrid 的 loadMoreKey
                 loadMoreKey = page.page,
-                footer = { LoadMoreRow(page.loading, page.hasMore) },
+                footer = footer,
                 metaOf = metaOf,
                 menuActions = menuActions,
                 entryBatch = page.entryBatch,
@@ -277,10 +300,10 @@ fun AlbumListPane(
                 onAlbumClick = onAlbumClick,
                 state = gridState,
                 modifier = listModifier,
-                onLoadMore = onLoadMore,
+                onLoadMore = autoLoad,
                 // 每加载完一页再评估一次「是不是还在底部」—— 见 AlbumGrid 的 loadMoreKey
                 loadMoreKey = page.page,
-                footer = { LoadMoreRow(page.loading, page.hasMore) },
+                footer = footer,
                 menuActions = menuActions,
                 entryBatch = page.entryBatch,
             )

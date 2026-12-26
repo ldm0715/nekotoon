@@ -3,7 +3,9 @@ package com.nekotoon.app.data.api.dto
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -15,7 +17,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
@@ -55,18 +59,25 @@ data class AppConfigData(
  */
 @Serializable
 data class AlbumListData(
+    @Serializable(with = AlbumItemsSerializer::class)
     val list: List<AlbumBrief> = emptyList(),
+    @Serializable(with = OptionalPageNumberSerializer::class)
     val total: Int? = null,
+    @Serializable(with = OptionalPageNumberSerializer::class)
     val pages: Int? = null,
+    @Serializable(with = FlexibleIntSerializer::class)
     val page: Int = 1,
+    @Serializable(with = OptionalPageNumberSerializer::class)
     val count: Int? = null,
-    val has_more: Int? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
+    val has_more: Boolean? = null,
     /** ⚠️ 误导性字段：`search` 恒返回空串，**不代表查询词**。查询词在请求参数 `kw` 里。 */
     val q: String? = null,
     /**
-     * `user_albums` 的下一页游标；其余接口不返回。
+     * 分类、排行和投稿者列表的下一页游标。
      * ⚠️ 线上字段就是 camelCase `nextCursor`，不要按本文件其余字段的习惯改成 snake_case。
      */
+    @Serializable(with = FlexibleLongSerializer::class)
     val nextCursor: Long = 0,
     /**
      * 是否已到末页。
@@ -88,6 +99,37 @@ data class AlbumListData(
     @Serializable(with = FlexibleIntMapSerializer::class)
     val facets: Map<String, Int>? = null,
 )
+
+/** 排行翻页会返回空字符串形式的 total，代表未提供统计值。 */
+internal object OptionalPageNumberSerializer : KSerializer<Int?> {
+    private val delegate = Int.serializer().nullable
+    override val descriptor = delegate.descriptor
+
+    override fun deserialize(decoder: Decoder): Int? {
+        if (decoder !is JsonDecoder) return delegate.deserialize(decoder)
+        val value = decoder.decodeJsonElement() as? JsonPrimitive
+        return value?.contentOrNull?.trim()?.toIntOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: Int?) = delegate.serialize(encoder, value)
+}
+
+/** 兼容过滤后保留空位的数组，以及 PHP 将不连续下标编码成的数字键对象。 */
+internal object AlbumItemsSerializer : JsonTransformingSerializer<List<AlbumBrief>>(
+    ListSerializer(AlbumBrief.serializer()),
+) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        val items = when (element) {
+            is JsonObject -> {
+                if (element.keys.any { it.toIntOrNull() == null }) return element
+                element.values
+            }
+            is JsonArray -> if (JsonNull in element) element else return element
+            else -> return element
+        }
+        return JsonArray(items.filterNot { it == JsonNull })
+    }
+}
 
 /**
  * 接受 JSON 对象 `{"1":10}`、PHP 空数组 `[]` 以及 `null` 的整型映射反序列化器。

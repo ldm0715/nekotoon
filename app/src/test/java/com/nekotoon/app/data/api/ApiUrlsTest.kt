@@ -1,8 +1,11 @@
 package com.nekotoon.app.data.api
 
 import com.nekotoon.app.data.api.dto.SearchSort
+import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.data.repo.HOME_EXTRA_SECTION_LIMIT
 import com.nekotoon.app.data.repo.albumsQuery
+import com.nekotoon.app.data.repo.categoryFeedQuery
+import com.nekotoon.app.data.repo.rankingQuery
 import com.nekotoon.app.data.repo.recommendQuery
 import com.nekotoon.app.data.repo.relatedRecommendQuery
 import com.nekotoon.app.data.repo.searchQuery
@@ -183,11 +186,32 @@ class ApiUrlsTest {
     }
 
     @Test
-    fun albumsQueryOmitsLimitByDefaultAndIncludesPositiveLimit() {
-        val plain = apiUrl(base, "albums", albumsQuery(cateId = 7, page = 1))
+    fun categoryAndRankingFeedsReplacePageWithCursor() {
+        assertEquals(
+            mapOf("cate_id" to "7", "page" to "1", "limit" to "24"),
+            categoryFeedQuery(7, 1, null),
+        )
+        assertEquals(
+            mapOf("cate_id" to "7", "cursor" to "42", "limit" to "24"),
+            categoryFeedQuery(7, 2, 42L),
+        )
+        assertEquals(
+            mapOf("type" to "week", "page" to "1", "limit" to "20"),
+            rankingQuery(RankingType.WEEK, 1, null),
+        )
+        assertEquals(
+            mapOf("type" to "week", "cursor" to "4294967297", "limit" to "20"),
+            rankingQuery(RankingType.WEEK, 2, 4294967297L),
+        )
+    }
+
+    @Test
+    fun homeSupplementUsesNumberedPaginationWithAStablePageSize() {
+        val plain = apiUrl(base, "albums", albumsQuery(cateId = 7, page = 2))
         assertTrue(plain.contains("cate_id=7"))
-        assertTrue(plain.contains("page=1"))
-        assertFalse(plain.contains("limit="))
+        assertTrue(plain.contains("page=2"))
+        assertTrue(plain.contains("paged=1"))
+        assertTrue(plain.contains("limit=24"))
         assertFalse(plain.contains("cate=7"))
 
         val limited = apiUrl(base, "albums", albumsQuery(cateId = 22, page = 1, limit = HOME_EXTRA_SECTION_LIMIT))

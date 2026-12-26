@@ -1229,6 +1229,7 @@ GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
 ```
 
 - `nextCursor` 可能是数字也可能是字符串，客户端统一 `Number()` 后回传；`0` 视为没有下一页。
+- 2026-12-26 真机排查时，周榜第 2 页（`type=week&page=2`）返回 HTTP 200，包含 `"total":""`、`"nextCursor":0`、`"ended":1`。空串表示未提供总数，解析为 `null`，保留数值 `0`。游标翻页无需依赖 `total`。
 - `ended` 缺失时按 `list.length < limit` 推断。
 - 搜索的游标响应仍带 `next` / `prev` / `count` / `facets`（见 §2.12.4）。
 

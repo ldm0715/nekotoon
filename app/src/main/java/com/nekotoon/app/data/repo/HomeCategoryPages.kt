@@ -27,10 +27,11 @@ internal class HomeCategoryPages(
                 if (seen.add(album.id)) items += album
                 if (items.size >= target) break
             }
-            if (items.size >= target || data.list.isEmpty() || data.ended || data.has_more == 0) break
+            if (items.size >= target || data.ended || data.has_more == false) break
+            if (data.list.isEmpty() && data.pages == null && data.has_more != true) break
             if (data.pages != null && number >= data.pages) break
             if (data.total != null && seen.size >= data.total) break
-            if (number > 1 && items.size == previousSize) break
+            if (number > 1 && data.list.isNotEmpty() && items.size == previousSize) break
         }
         return section.copy(items = items)
     }

@@ -11,6 +11,8 @@ import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
+import com.nekotoon.app.ui.common.ContentRefresh
+import com.nekotoon.app.ui.common.FeedAlbumsSource
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
 import com.nekotoon.app.ui.common.removeAlbumFavorite
@@ -28,7 +30,13 @@ class RankingViewModel(private val container: AppContainer) : ViewModel() {
     private val _type = MutableStateFlow(RankingType.WEEK)
     val type: StateFlow<RankingType> = _type.asStateFlow()
 
-    val pager = AlbumsPager(viewModelScope) { page -> repo.ranking(_type.value, page) }
+    val pager = AlbumsPager(viewModelScope, FeedAlbumsSource { page, cursor ->
+        repo.ranking(_type.value, page, cursor)
+    })
+
+    internal val contentRefresh = ContentRefresh(viewModelScope, container.accountRepo.contentChanges) {
+        pager.refresh()
+    }
 
     /**
      * `Eagerly` 是有意的取舍 —— 代价与「为什么不改 `WhileSubscribed`」

@@ -134,11 +134,16 @@ fun HomeScreen(
                     )
                 }
 
-                HomeTab.RANKING -> RankingScreen(
-                    viewModel = viewModel(factory = RankingViewModel.factory(container)),
-                    imgDomains = imgDomains,
-                    onAlbumClick = onAlbumClick,
-                )
+                HomeTab.RANKING -> {
+                    val rankingViewModel: RankingViewModel =
+                        viewModel(factory = RankingViewModel.factory(container))
+                    ContentRefreshEffect(rankingViewModel.contentRefresh, homeActive && tabPager.index == page)
+                    RankingScreen(
+                        viewModel = rankingViewModel,
+                        imgDomains = imgDomains,
+                        onAlbumClick = onAlbumClick,
+                    )
+                }
             }
         }
     }
