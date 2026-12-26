@@ -11,6 +11,9 @@
 > `assets/index.android.bundle`）；
 > **AI 上色**取自官方 OTA bundle（`id=b0040eba-dfa1-48ab-95f4-cd068b7c85d9`，
 > `createdAt=2026-12-04T17:14:57Z`，runtimeVersion `1.2.5`，2026-12-06 通过 OTA manifest 获取）；
+> **2026-12-26 最新 OTA**：`id=f14ed850-7804-40cd-872d-d474d3e33c48`，
+> `createdAt=2026-12-23T03:33:41.834Z`，runtimeVersion `1.2.5`（新增 AI 有聲漫、单页上色修复、
+> 标签/标题纠错、拉黑用户、多风格上色），见 §2.18.6、§2.20 ~ §2.22；均为**静态还原，未发实盘请求**；
 > 逆向方式：静态分析 Hermes 字节码（见 [附录 A](#附录-a逆向方法与复现)）+ **2026-09-17 实盘请求验证**
 > 状态：**阅读器所需信息已全部确证**（线路系统 + 内容接口 + 图片签名机制）；
 > **1.2.4 起新增的请求签名已还原**，见 [§3.2](#32-handshake-与请求签名--已还原2026-10-25)；
@@ -1191,6 +1194,10 @@ GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
 }
 ```
 
+> 2026-12-23 OTA 起，章节项新增 AI 标记（客户端映射为 camelCase）：
+> `has_mtr` / `has_mcolor` → `hasMtr` / `hasMcolor`（0/1）、`mcolor_style` → `mcolorStyle`、
+> `mcolor_styles` → `mcolorStyles`（`string[]`，去空去重）。
+
 > ⚠️ 这**推翻**了旧结论「API 没有章节概念」（§5.2.1）—— 那是 1.2.2 时期。
 > 新客户端只在 `detail.is_series` 为真时拉这个接口。
 
@@ -1274,6 +1281,22 @@ GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
   }
 }
 ```
+
+**2026-12-23 OTA 新增字段**（详情原始响应 → 客户端 `toManga()` 映射）：
+
+| 原始字段 | 客户端字段 | 含义 |
+|---|---|---|
+| `can_tag_edit` | `canTagEdit` | 0/1，当前账号能否在详情页增改标签（1 时显示标签编辑入口） |
+| `is_tag_priv` | `isTagPriv` | 0/1，站务/投稿者权限（提交标签直接生效） |
+| `author_blocked` | `authorBlocked` | 0/1，当前账号是否已屏蔽该投稿者 |
+| `blocked_tags` | `blockedTags` | `string[]`，当前账号已屏蔽的标签名 |
+| `mcolor_style` | `mcolorStyle` | 已有，默认/当前上色风格 |
+| `mcolor_styles` | `mcolorStyles` | `string[]`，已完成的全部上色风格；缺省回退为 `[mcolor_style]` |
+| `drama` | `drama` | 0/1，是否已有有聲漫成品 / 可播放 |
+| `has_drama` | `hasDrama` | 0/1，是否已申请或制作过有聲漫（详情页入口判定） |
+
+列表类作品卡（`albums` / `search` / `ranking` / `also_read` / `tag_rec` 等走同一 `toManga()`）同样带
+`drama` / `hasDrama` / `mcolorStyles`。⚠️ `drama` 与 `has_drama` 的具体取值组合未实盘核对。
 
 #### 2.12.6 `act=read_mark` — 服务端阅读进度（需登录）
 
@@ -1952,6 +1975,8 @@ days=<天数>
   响应按 `mtr` / `mcolor` 两组返回，用于下载页批量检测「哪些书可补下 AI 翻译 / 上色」。
 - `rows` 是任务行，字段以服务端为准；客户端按任务卡片读取 `aid` / `title` / `cover` /
   `status` / `progress` / `need` / `got` / `mine` / `prio` 等。⚠️ 具体字段未逐一确证。
+- 2026-12-23 OTA 起，`ai_center_summary` 响应增加 **`drama_on`**（AI 有聲漫功能开关）；
+  客户端在其存在时用它决定 AI 中心是否显示有聲漫入口，`mod` 也可传 `drama`（⚠️ 其余 `ai_*` 对 `drama` 的支持未逐一确证）。
 
 > 所有 `mcolor_*` / `ai_*` 接口沿用统一签名：GET 走 query，POST 走
 > `application/x-www-form-urlencoded`，请求头仍是 `X-Token` / `X-Ts` / `X-Sign`
@@ -1960,27 +1985,511 @@ days=<天数>
 > `mcolor_status` / `mcolor_result` / `ai_*` 推测需要登录（客户端只在登录后进入 AI 功能页）⚠️；
 > `mcolor_request` / `mcolor_exchange` / `ai_crowd_contrib` / `ai_hall_watch` 必然需要登录。
 
+#### 2.18.6 多风格上色（2026-12-23 OTA 新增）⚠️
+
+OTA `f14ed850…` 把 AI 上色扩成**多风格**，同一作品可同时存在多套风格结果：
+
+| 变化 | 说明 |
+|---|---|
+| `mcolor_status` | 新增可选 query `style`（不传用当前/默认风格）；响应新增 `style`、`styles`、`completed_styles`（已完成风格 key 数组）、`style_states`（`{styleKey: 单风格状态}`）、`is_paid_user` |
+| `mcolor_result` | 新增可选 query `style` |
+| `mcolor_request` | 原有 `style` 参数保留；成功后响应可带 `finished` 标志 |
+
+`style_states[styleKey]` 的单风格对象字段（客户端 `parseStyleStates` 读取）：
+
+```jsonc
+{
+  "state": "none",            // 同 mcolor_status.state
+  "style": "default",
+  "result_ver": 0,
+  "done_pages": 0,
+  "colored_pages": 0,
+  "skip_pages": 0,
+  "need_pages": 0,
+  "ahead": 0, "eta": 0, "prio": 0, "progress": "", "msg": "",
+  "need": 0, "got": 0, "days": 0, "mine": 0,
+  "has_paid": 0,
+  "has_other_style": 0,       // 该作品是否已有其他风格的成品
+  "can_request": 1            // 当前账号/额度下能否为该风格发起任务
+}
+```
+
+- `mcolor_status` 顶层仍保留单风格时期全部额度字段；有 `style_states` 时客户端按所选风格取状态，回退顶层。
+- 响应里未见 `style_states` 时客户端用顶层字段、`completed_styles` 统一视为 `[]`。
+- 作品详情/章节卡的 `mcolor_styles`（见 §2.12.5 / §2.12.2）与这里的风格 key 对应。
+
 ---
 
-### 2.19 账号内容屏蔽
+### 2.19 账号内容屏蔽与拉黑（含 2026-12-23 OTA 更新）
 
-官方 1.2.5 和 OTA 版使用同一套屏蔽接口。登录后通过 `?ctl=api&act=...` 调用，写操作使用 `application/x-www-form-urlencoded` 表单。
+官方 1.2.5 及 OTA 版使用同一套账号级屏蔽/拉黑接口，设置与网页版同步。登录后通过 `?ctl=api&act=...` 调用，写操作使用 `application/x-www-form-urlencoded` 表单。
 
 | act | 方法 | 参数 | 行为 |
 |---|---|---|---|
-| `block_get` | GET | 无 | 读取账号名单 |
-| `block_add_user` | POST | `name` | 按完整昵称添加投稿者，最多 10 位 |
-| `block_del_user` | POST | `uid` | 按 UID 解除屏蔽 |
-| `block_add_tag` | POST | `tag` | 添加单个标签，最多 20 个 |
+| `block_get` | GET | 无 | 读取账号的屏蔽投稿者 / 屏蔽标签 / 拉黑用户名单 |
+| `block_add_user` | POST | `name`；有 UID 时传 `uid` + `name` | 屏蔽投稿者（按完整昵称或 UID），最多 10 位 |
+| `block_del_user` | POST | `uid` | 解除屏蔽投稿者 |
+| `block_add_tag` | POST | `tag` | 添加单个屏蔽标签，最多 20 个 |
 | `block_del_tag` | POST | `tag` | 按原标签名解除屏蔽 |
+| `mute_add` | POST | `uid` + `name`；UID ≤ 0 时仅 `name` | 拉黑用户（评论/私信互不可见） |
+| `mute_del` | POST | `uid` | 解除拉黑 |
 
-HTTP 200 仍需检查业务码。查询成功时，`data.uploaders` 为含 `uid` 和 `name` 的对象数组，`data.tags` 为字符串数组。写入返回 `code=0` 后，直接在当前名单中添加或移除目标。失败时保留旧名单并显示服务端的 `msg`。
+**`block_get` 响应 `data`**：
 
-同一账号在设置页和搜索筛选中共享内存名单。首次打开或手动刷新时查询。新增投稿者缺少匹配的 UID 时，先展示昵称，再用 `block_get` 补查一次。补查只按昵称填充缺失的 UID，保留期间的其他修改。切换账号时清空缓存。列表在后台收到多次变更时，回到对应页面后只刷新一次。
+```jsonc
+{
+  "uploaders": [ { "uid": 123, "name": "投稿者昵称" } ],
+  "tags": ["标签A", "标签B"],
+  "muted": [ { "uid": 456, "name": "用户昵称" } ]
+}
+```
 
-官方客户端将账号规则与网页同步。首页、分类和搜索沿用账号下的服务端结果。搜索过滤器将账号规则标记为锁定，本机搜索参数 `xu`、`xtag` 独立于账号规则。
+- 所有写接口成功（`code=0`）后同样在 `data` 返回**更新后的完整名单**（`uploaders` / `tags` / `muted` 同形）；客户端直接以其替换本地状态，缺失字段按空数组处理。
+- HTTP 200 仍需检查业务码；失败时保留旧名单并显示服务端 `msg`（缺省「操作失敗」）。
 
-依据为 1.2.5 OTA 的 `rBlockGet`、`blockPost`、`rBlockAddUser`、`rBlockDelUser`、`rBlockAddTag`、`rBlockDelTag` 和搜索筛选面板。请求格式已用本地模拟服务验证，尚未对线上账号进行读写验证。
+**两种名单的语义不同**：
+
+- **屏蔽投稿者 / 标签**（`block_*`）：首页、分类、搜索、排行榜不再出现对应投稿者或标签的作品；与关注联动（取消屏蔽后恢复；屏蔽投稿者会自动取消关注）。详情页 `detail.author_blocked` / `detail.blocked_tags` 反映当前账号的屏蔽状态（见 §2.12.5）。
+- **拉黑用户**（`mute_*`）：评论区双方互不可见、无法互发私信；不隐藏作品。设置页「已拉黑用戶」列表显示 `muted` 的 `name`（缺失时回退 `UID {uid}`）。
+
+同一账号在设置页与搜索筛选中共享内存名单。首次打开或手动刷新时查询；新增投稿者缺少匹配 UID 时先展示昵称，再用 `block_get` 补查一次（只按昵称填充缺失 UID，保留期间其他修改）。切换账号时清空缓存。后台多次变更时，回到对应页面后只刷新一次。
+
+依据为 OTA `f14ed850…` 的 `rBlockGet` / `blockPost` / `rBlockAddUser` / `rBlockDelUser` / `rBlockAddTag` / `rBlockDelTag` / `rMuteAdd` / `rMuteDel`；请求格式仅做过本地模拟，**尚未对线上账号读写验证**。
+
+---
+
+### 2.20 单页上色修复（`mcolor_repair_*`）— 2026-12-23 OTA 新增
+
+> **来源**：OTA `f14ed850-7804-40cd-872d-d474d3e33c48`（`createdAt=2026-12-23T03:33:41.834Z`）的
+> `rMcolorRepairList` / `rMcolorRepairCheck` / `rMcolorRepairCreate` / `rMcolorRepairDetail` /
+> `rMcolorRepairApply`、`AiRepairScreen`、阅读器 `startSingleRepair`。**未发实盘请求**。
+>
+> 功能：针对某一页的 AI 上色效果发起单页修复，一次生成 3 张候选图供试看对比（含「原上色 / 黑白原图」），
+> 选定后替换该页正式上色图。阅读器 AI 面板发起，历史与详情在 `/ai-repair/[id]`。
+
+| act | 方法 | 参数 | 说明 |
+|---|---|---|---|
+| `mcolor_repair_list` | GET | `page`（默认 1）、`size`（默认 30） | 当前账号的修复记录，响应 `data.list[]` |
+| `mcolor_repair_check` | GET | `aid`、`style`、`page` | 检查该页能否发起修复 / 是否已有修复任务 |
+| `mcolor_repair_create` | POST | `id?`、`aid?`、`style?`、`page?`、`hair?`、`skin?` | 创建修复任务或对已有任务再生成 3 张候选 |
+| `mcolor_repair_detail` | GET | `id` | 修复任务详情与候选版本 |
+| `mcolor_repair_apply` | POST | `id`、`ver` | 将某候选版本替换为该页正式上色图 |
+
+所有请求仍需统一签名（`X-Token` / `X-Ts` / `X-Sign`，只签 act）。
+
+#### 2.20.1 `act=mcolor_repair_check`
+
+```
+GET {base}/?ctl=api&act=mcolor_repair_check&aid=<aid>&style=<style>&page=<page>
+```
+
+响应 `data`（阅读器从同一对象读取以下字段）：
+
+```jsonc
+{
+  "can_repair": 1,          // 0 = 当前不可发起（额度/维护/条件不满足）
+  "repair_id": 0,           // >0 = 已存在修复任务，可直接进详情
+  "cost_pages": 3,          // 本次修复消耗的 AI 上色额度（页）
+  "batch_size": 3,          // 一次生成的候选张数
+  "status": 0,              // 任务状态，见 2.20.3
+  "ver_count": 0,           // 现有候选版本数
+  "keep_days": 7,           // 候选图保留天数
+  "remain_days": 0,         // 剩余保留天数
+  "batch_done": 0,          // 已生成候选数
+  "batch_total": 3          // 候选总数
+}
+```
+
+#### 2.20.2 `act=mcolor_repair_create`
+
+```
+POST {base}/?ctl=api&act=mcolor_repair_create
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&style=<style>&page=<page>[&hair=<hair>][&skin=<skin>]
+```
+
+- **从阅读器发起**：传 `aid` / `style` / `page`（`page` 会转字符串）。
+- **从修复详情「再生成 3 张」**：传已有任务 `id`（可再带 `hair` / `skin`）。客户端只在字段为真值时才写入表单。
+- `hair` 可选：`black` / `brown` / `blonde` / `pink` / `red` / `silver` / `blue`；`skin` 可选：`fair` / `tanned`；
+  都可不传（不指定）。文案说明消耗 `cost_pages` 页额度，以三种策略并发生成新候选。
+- 成功：`code = 0`，`data.id` 为修复任务 id（阅读器用它跳转/刷新详情）。
+- 失败：用 `msg`，缺省「提交失敗」。
+
+#### 2.20.3 `act=mcolor_repair_detail`
+
+```
+GET {base}/?ctl=api&act=mcolor_repair_detail&id=<id>
+```
+
+响应 `data`（读取字段）：
+
+```jsonc
+{
+  "id": 12,
+  "status": 0,              // 0/1 = 生成中；3 = 已替换；4 = 失败；5 = 已过期；其余且 expired=0 = 待試看選圖
+  "expired": 0,             // 1 = 候选已超过保留期被清除
+  "keep_days": 7,
+  "remain_days": 6,
+  "quota": 20,              // 剩余上色额度（页）
+  "cost_pages": 3,          // 再生成一次的消耗
+  "batch_done": 2,
+  "batch_total": 3,
+  "page_num": 14,           // 第几页
+  "style_label": "默认风格", // 风格显示名
+  "title": "作品标题",
+  "orig_url": "…",          // 黑白原图（或相对路径）
+  "current_url": "…",       // 当前正式上色图
+  "applied_ver": 0,         // 已替换的候选版本号（与 versions[].ver 对应）
+  "versions": [
+    {
+      "ver": 1,
+      "url": "…",           // 候选图 URL / 相对路径（客户端 absUrl 归一化）
+      "mode_label": "…",    // 生成策略显示名
+      "applied": 0          // 1 = 该版本已替换为正式图
+    }
+  ]
+}
+```
+
+- `status` 为 0/1 时客户端每 **3 秒** 重新拉一次 `detail`；其余状态停止轮询。
+- 读取 `url` 时客户端按 `absUrl` 补全；`versions` 缺失/非数组按空数组，`applied_ver` 缺失时在 `versions` 中选 `applied=1` 或最后一版。
+- `style_label`、`mode_label` 是服务端给的展示文案（直接显示）。
+
+#### 2.20.4 `act=mcolor_repair_apply`
+
+```
+POST {base}/?ctl=api&act=mcolor_repair_apply
+Content-Type: application/x-www-form-urlencoded
+
+id=<repair_id>&ver=<ver>
+```
+
+- 成功：`code = 0`；`data.msg` 可选（缺省客户端显示「已更新為候選版本 v{ver}」），随后重新拉取 `detail`。
+- 失败：用 `msg`，缺省「替換失敗」。
+
+#### 2.20.5 修复记录列表字段（`data.list[]`）
+
+客户端卡片读取：
+
+```jsonc
+{
+  "id": 12, "status": 0, "expired": 0, "applied_ver": 0,
+  "batch_done": 0, "batch_total": 3,
+  "thumb": "…", "cover": "…",   // 缩略图后补；缺省用 cover
+  "style_label": "…", "page_num": 14, "title": "…",
+  "ver_count": 0, "remain_days": 6
+}
+```
+
+状态标签由 `status` / `expired` / `applied_ver` 本地派生：
+`0/1` →「生成中 (done/total)」；`3` →「已替換 vN」；`4` →「失敗」；`5` 或 `expired=1` →「已過期」；
+其余未过期 →「待試看選圖」。⚠️ 字段与状态码均来自客户端读取代码，未实盘验证。
+
+---
+
+### 2.21 AI 有聲漫（`drama_*` + `dramaaudio`）— 2026-12-23 OTA 新增
+
+> **来源**：OTA `f14ed850…` 的 `dramaAccount` / `sendDramaReport` / `rDramaExchange`、`Drama` 状态机、
+> `DramaScreen` / `DramaPlayer` / `DramaCenterView`。**未发实盘请求**。
+>
+> 功能：把漫画做成「自动分格运镜 + 角色配音 + 三轨混音（对白 / 配乐 / 音效）」的**有聲漫**；
+> 入口在阅读器「AI → AI 有聲漫」（发起申请 / 追踪任务），成品在 `/drama/[id]` 与 AI 中心有聲漫作品库播放。
+> 申请与兑换需要登录；已上架成品可免费试读/播放（客户端文案）。
+> 功能开关来自 `ai_center_summary` 响应的 `drama_on`（见 §2.18.5）。
+
+#### 2.21.1 `act=drama_status` — 状态 / 任务 / 作品库 / 流水
+
+```
+GET {base}/?ctl=api&act=drama_status
+    [&aid=<aid>][&page=<n>][&ledger=<0|1>]
+    [&tab=<library|mine|hall|history>][&view=<queue|done>]
+    [&ids=<aid1,aid2,…>][&filter=<…>]
+```
+
+| 参数 | 说明 |
+|---|---|
+| `aid` | 作品 id；传入时响应带该作的 `job` 与 `media`（阅读器使用） |
+| `page` | 页码，默认 `1` |
+| `ledger` | 传 `1` 时返回额度流水（`data.items`）；阅读器与申请流程都传 `ledger=1`、`page=1` |
+| `tab` | AI 中心 tab：`library`（作品库）/ `mine`（我的任務）/ `hall`（任務大廳）/ `history` |
+| `view` | 仅 `tab=hall`：`queue`（排队/制作中）/ `done`（已完成） |
+| `ids` | 逗号分隔的作品 id，批量查任务 |
+| `filter` | 状态筛选；客户端计数键为 `all` / `active` / `done` / `failed`（⚠️ 传值未完全确证） |
+
+响应 `data`（客户端读取的字段）：
+
+```jsonc
+{
+  "uid": 0,                    // 当前登录用户 id；未登录为 0
+  "wallet": { "available": 0 },// 有聲漫可用额度（页）
+  "cfg": { },                  // 功能配置（页面可阅读/申请规则等，⚠️ 字段未逐一还原）
+  "summary": { },              // 汇总信息（⚠️）
+  "counts": { "all": 0, "active": 0, "done": 0, "failed": 0 },
+  "items": [ ],                // tab=hall/mine/library 时的列表；tab 为 ledger 时是流水行
+  "more": false,               // 是否还有下一页
+  "job": {                     // 有申请/成品时的任务对象（阅读器与详情使用）
+    "aid": 0,
+    "state": "new",            // new|ready|pending|queued|running|review|failed|blocked|declined
+    "pages": 0,                // 申请页数
+    "quote": 0,                // 预估消耗额度（页）
+    "limit": 1000,             // 单本页数上限（缺省 1000）
+    "mine": 0,                 // 1 = 当前账号自己的任务
+    "version": "20261223-033341-1a2b3c4d", // 成品版本，分钟级时间戳 + 8 位 hex
+    "mediaPass": "",           // 媒体访问 pass（拼进 dramaaudio URL）
+    "reportMode": "off",       // off|text|category：播放异常回報模式
+    "palette": {               // 上色风格 / 每页上色图（job 内）
+      "styles": [ { "key": "default", "pages": { "1": "…" } } ]
+    },
+    "mtrPages": { "1": { } }   // 已翻译页的覆盖数据（存在时优先于 media.masks）
+  },
+  "media": {
+    "books": {
+      "zh": {
+        "aid": 0,
+        "duration": 0,         // 总时长（秒），必须 > 0
+        "pages": [
+          {
+            "page": 1,
+            "img": "…",        // 页面图路径（dramaaudio file 参数）
+            "w": 0, "h": 0,    // 原图尺寸（必须 > 0）
+            "lines": [         // 台词/语音轨；非空
+              { "id": 1, "start": 0, "zh": "中文台词", "ja": "日文台词" }
+            ]
+          }
+        ]
+      },
+      "ja": { }                // 可选：日文版（有则提供日文配音）
+    },
+    "masks": { "1": "…" }      // 可选：按页号的译文/遮罩素材
+  }
+}
+```
+
+- `state` 客户端文案：`new` 尚未製作、`ready` 可播放、`pending` 待審核、`queued` 排隊中、
+  `running` 製作中、`review` 待校對、`failed` 製作失敗、`blocked` 暫不開放製作、`declined` 未通過。
+- 处于 `pending` / `queued` / `running` / `review` 时客户端每 **10 秒** 重拉状态。
+- 校验规则（客户端硬校验，不满足直接显示「有聲漫載入失敗」）：`media.books.zh` 存在；每本 `aid`
+  与请求一致、`pages` 非空、`duration > 0`；每页 `lines` 非空且 `w/h > 0`；`uid != 0` 时
+  `job.mediaPass` 非空且 `job.version` 匹配 `^\d{8}-\d{6}-[a-f0-9]{8}$`。
+- `uid=0`（未登录）可看作品库/试读，但申请、兑换、回報受登录约束。
+- 流水行（`ledger=1` 或 `ledger` tab 的 `items[]`）：`{created, kind, delta, aid, note}`；
+  `kind`：`grant` 贈送 / `reserve` 預扣 / `refund` 全額退回 / `settle` 上架結算退回；`delta` 为页数增减。
+- 申请/任务卡（`items[]`，⚠️ 字段未逐一确证）客户端读取 `aid` / `title` / `cover` / `state` /
+  `pages` / `quote` / `mine` / `version` 等。
+
+#### 2.21.2 `act=drama_request` — 提交制作申请
+
+```
+POST {base}/?ctl=api&act=drama_request
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&pages=<pages>&quote=<quote>
+```
+
+- 阅读器在 `job` 不存在或处于 `new` / `failed` 时允许发起；申请会按 `quote` 预扣额度（失败全额退回）。
+- 成功响应 `data` 为更新后的任务状态（同 `drama_status` 的 `job` / `wallet` 族字段，⚠️ 未完整确证）。
+- 失败用 `msg`，缺省客户端提示「送出失敗，請稍後重試」。
+
+#### 2.21.3 `act=drama_exchange` — 月卡天数兑换有聲漫额度
+
+```
+POST {base}/?ctl=api&act=drama_exchange
+Content-Type: application/x-www-form-urlencoded
+
+days=<天数>
+```
+
+- 需登录；把 AI 翻譯月卡剩余天数兑换成有聲漫页数额度。
+- 客户端兑换文案：`1 天 AI 翻譯月卡 = {n} 頁有聲漫（{d} 天有效）`，其中 `n` / `d` 来自服务端配置。
+  维护中（有聲漫维护提示）时禁用提交。
+- 成功：`code = 0`；`data.msg` 可选，缺省「兌換成功」；随后重新拉取状态刷新额度。
+- 失败：用 `msg`，缺省「兌換失敗」/「兌換失敗，請稍後再試」。
+
+#### 2.21.4 `act=drama_report` — 播放异常回報
+
+```
+POST {base}/?ctl=api&act=drama_report
+Content-Type: application/x-www-form-urlencoded
+
+version=<job.version>&payload=<JSON 字符串>
+```
+
+`payload` 为 `JSON.stringify` 后的对象（字段）：
+
+```jsonc
+{
+  "aid": 123,
+  "page": 3,                // 当前页码
+  "line": 2,                // 当前台词行 id
+  "ms": 12345,              // 播放位置（毫秒，客户端四舍五入）
+  "lang": "zh",             // 当前音轨语言
+  "speed": "1",             // 播放倍速（转字符串）
+  "sub": "off",             // 字幕：off|zh|ja|both
+  "follow": 0,              // 是否跟随
+  "music": 1, "fx": 1,      // 配乐 / 音效开关（来自音量 levels 是否 > 0）
+  "translated": 1,          // 是否启用译文
+  "levels": [100, 100, 100],// 三轨音量（对白 / 配乐 / 音效）
+  "errors": [ [kind, page, ms, lang] ], // 本次播放最近 5 条异常
+  "kind": "voice",          // voice|speech|order|frame|text|missing|sfx|volume|stall|other
+  "note": ""                // 补充说明（仅 reportMode=text 时截取前 120 字，⚠️ 长度来自 UI 代码）
+}
+```
+
+- `reportMode` 来自 `job.reportMode`：`off` 不上报；`category` 选类别；`text` 可附文字说明。
+- 客户端限制：全站每分钟最多 30 条、每日最多 1,000 条（本地文案）。
+- 成功：`code = 0`（`data` 同上送状态，客户端不消费）；失败抛错「回報未送達」带 `code`。
+- `version` 直接取 `job.version`，是回報与当前成品版本的强绑定字段。
+
+#### 2.21.5 `dramaaudio` 媒体接口（不是 `ctl=api`，无请求签名）
+
+```
+GET {origin}/index.php?ctl=dramaaudio&act=index&aid=<aid>&v=<version>&pass=<mediaPass>&file=<file>
+```
+
+| 参数 | 说明 |
+|---|---|
+| `origin` | 客户端 `setDramaOriginProvider(getApiBase)` 设为当前 API 线路；兜底 `https://api.wnacg.com` |
+| `aid` | 作品 id（`job.aid`） |
+| `v` | `job.version`（URL 编码） |
+| `pass` | `job.mediaPass`（URL 编码；可为空串） |
+| `file` | 资源相对路径 / 文件名，见下 |
+
+`file` 取值：
+
+- **页面图**：`page.img`
+- **封面**：作品的 `cover`（相对路径且带 `version`/`mediaPass` 时走同一接口；`//` 开头补 `https:`，`http(s)` 原样）
+- **音轨**：`<prefix><lang>.m4a`
+  - 三轨独立模式：对白 `''`、配乐 `music-`、音效 `fx-`（即 `<lang>.m4a` / `music-<lang>.m4a` / `fx-<lang>.m4a`）
+  - 兼容播放 / 单轨混音：`all-` / `bgm-` / `mix-`
+  - `<lang>` 取当前书的 `zh` / `ja`（来自 `media.books` 的 key 或本地语言偏好）
+
+错误处理：页图/封面加载失败记入 `pictureError`；音轨失败置 `broken` 并提示「音訊載入失敗」。
+该接口是本项目唯一未带 `X-Token` / `X-Sign` 的媒体路径，仍应带常规 UA/Origin。
+
+#### 2.21.6 本地状态（不落盘接口）
+
+- `wn_drama_watch_<uid>`：该账号的有聲漫本地播放进度 map（按 `aid` 键）：
+  `{time, lang, version, at, done, page}`；未登录（`uid=0`）不持久化。
+- `wn_drama_picture_<aid>`：该作选中的上色风格 key（本地偏好，不写服务端）。
+- `wn_drama_mixer_v1`：三轨音量/混音设置（与 `useSingleMix` / `levels` / `speed` / `sub` 等偏好一起本地保存，见 `savePrefs`；`prefLang` / `prefStyle` 也在其中）。
+- 播放偏好（跟随、字幕、语速、译文、静音、音量）只属于本机，不随账号同步。
+
+---
+
+### 2.22 标签 / 标题纠错（`tag_*` / `title_suggest`）— 2026-12-23 OTA 新增
+
+> **来源**：OTA `f14ed850…` 的 `rTagSuggest` / `rTagStatus` / `rTagSubmit` / `rTagReport` /
+> `rTitleSuggest`、`TagEditModal`、`detail` 新增的 `can_tag_edit` / `is_tag_priv` 等字段。
+> **未发实盘请求**。
+>
+> 详情页的标签按钮（`detail.can_tag_edit = 1` 或已登录且有标签时的检举入口）打开 `TagEditModal`，
+> 三个页签：添加标签（`add`）、检举错误标签（`report`）、屏蔽标签（`block`，对应 §2.19 的
+> `block_add_tag` / `block_del_tag`）。重命名入口提交完整新标题供管理员人工审核。
+
+| act | 方法 | 参数 | 说明 |
+|---|---|---|---|
+| `tag_suggest` | GET | `kw`（默认空串）、`limit`（默认 14） | 标签联想，响应 `data.list[]`（元素带 `name`） |
+| `tag_status` | GET | `aid`（可选） | 账号标签/检举/重命名权限与 24h 剩余额度 |
+| `tag_submit` | POST | `aid`、`tags`（逗号连接字符串）、`source=app` | 提交新增标签 |
+| `tag_report` | POST | `aid`、`tag`、`reason_type`、`note` | 检举错误标签 |
+| `title_suggest` | POST | `aid`、`title`、`reason`、`source=app` | 提交重命名申请（管理员人工审核） |
+
+#### 2.22.1 `act=tag_suggest`
+
+```
+GET {base}/?ctl=api&act=tag_suggest&kw=<关键词>&limit=<n>
+```
+
+响应 `data.list` 为对象数组（客户端读取每项 `.name`；`kw` 为空时也可取热门标签）。客户端输入
+防抖 260ms，或在打开面板时拉取默认列表。请求失败静默为空列表。
+
+#### 2.22.2 `act=tag_status`
+
+```
+GET {base}/?ctl=api&act=tag_status[&aid=<aid>]
+```
+
+响应 `data`（全部字段均被 `TagEditModal` 读取）：
+
+```jsonc
+{
+  "can_submit": 1,             // 0 时禁用提交并展示 block_reason
+  "block_reason": "",          // 不能提交时的原因文案（如封禁/维护）
+  "is_priv": 0,                // 1 = 站务/投稿者权限：标签/标题提交直接生效
+  "max_per_submit": 5,         // 单次最多标签数；0 或缺省 = 不限（客户端缺省展示 10）
+  "tag_left": 10, "tag_limit": 20,           // 近 24h 标签提交剩余/上限
+  "new_tag_left": 5, "new_tag_limit": 10,    // 其中新标签剩余/上限
+  "report_left": 5, "report_limit": 10,      // 近 24h 检举剩余/上限
+  "title_left": 3, "title_limit": 5,         // 近 24h 重命名申请剩余/上限
+  "title_pending": 0, "title_pending_limit": 3 // 待审中的申请数/上限
+}
+```
+
+客户端文案：
+- 非特权：`近 24h 剩餘額度：{tag_left}/{tag_limit}（含新標籤剩餘 {new_tag_left}/{new_tag_limit}）`
+- 特权 `is_priv=1`：「站務／投稿者權限：提交標籤將直接生效」
+- 检举页：`近 24h 剩餘檢舉次數：{report_left}/{report_limit}`
+- 重命名页：`近 24h 剩餘申請：{title_left}/{title_limit}（待審中 {title_pending}/{title_pending_limit}）`
+
+#### 2.22.3 `act=tag_submit`
+
+```
+POST {base}/?ctl=api&act=tag_submit
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&tags=<tag1,tag2,…>&source=app
+```
+
+- 客户端把输入按半角/全角逗号或空格切分，去掉开头 `#` / `＃`，忽略空串，按小写去重；受 `max_per_submit` 限制（0/缺省不限）；多个标签用半角逗号连接成 `tags` 字符串。
+- 成功：`code = 0`；`data` 可能含：
+  - `immediate`：1 = 特权/直接生效；
+  - `tags`：直接生效后的该作完整标签数组（仅 `immediate` 为真时客户端采用并回调 `onTagsUpdated`）；
+  - `msg`：服务端提示，缺省：
+    - 直接生效「已提交」/「標籤將直接生效」；
+    - 进入审核「已提交系統審核，通過後將自動顯示」。
+- 失败：用 `msg`，缺省「提交失敗」/「操作失敗，請稍後重試」。
+- 成功或失败后都重新拉 `tag_status` 刷新额度。
+
+#### 2.22.4 `act=tag_report`
+
+```
+POST {base}/?ctl=api&act=tag_report
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&tag=<标签>&reason_type=<mismatch|ad|malicious>&note=<补充说明，可选>
+```
+
+| `reason_type` | 客户端文案 |
+|---|---|
+| `mismatch` | 與內容不符 |
+| `ad` | 廣告或垃圾標籤 |
+| `malicious` | 惡意亂貼 |
+
+- `note` 来自输入框「補充說明（選填）」，客户端限长 **150**。
+- 成功：`code = 0`；`data.msg` 可选，缺省「已收到檢舉，系統將盡快核查處理」；随后刷新 `tag_status`。
+- 失败：用 `msg`，缺省「提交失敗」/「操作失敗，請稍後重試」。
+
+#### 2.22.5 `act=title_suggest`
+
+```
+POST {base}/?ctl=api&act=title_suggest
+Content-Type: application/x-www-form-urlencoded
+
+aid=<aid>&title=<建议的新完整标题>&reason=<申请理由，可选>&source=app
+```
+
+- 客户端校验：标题去空白后非空、不能与当前标题相同；标题输入框限长 **200**，理由限长 **180**。
+- 成功：`code = 0`；`data.msg` 可选，缺省「已提交重命名申請，將由管理員人工審核」；随后刷新 `tag_status`。
+- 失败：用 `msg`，缺省「提交失敗」/「操作失敗，請稍後重試」。
+
+#### 2.22.6 与 `detail` 的关系
+
+`detail` 返回的 `can_tag_edit` / `is_tag_priv` / `author_blocked` / `blocked_tags`（见 §2.12.5）
+决定入口是否显示与屏蔽状态；`tag_status` 只负责额度与权限（两者可能分别来自服务端缓存，以各自响应为准）。
+
+> ⚠️ 上述 `tag_*` / `title_suggest` 的字段名、默认值与提示文案均来自 OTA 静态反编译；
+> 请求方法（GET/POST）按客户端调用方式（`req` / `postRaw`）判定，尚未实盘请求。
 
 ---
 
