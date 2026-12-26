@@ -108,6 +108,7 @@ import com.nekotoon.app.ui.theme.PresetSeeds
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.paletteStyleOf
+import com.nekotoon.app.ui.theme.tabletLayout
 import com.nekotoon.app.ui.theme.themeRevealOrigin
 
 /**
@@ -811,9 +812,12 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     )
                 }
                 SettingsCard(SettingsCardPosition.LAST) {
+                    val tablet = tabletLayout
                     SettingsSwitchRow(
                         title = "随滚动收起底栏",
-                        checked = chromeAutoHide,
+                        subtitle = if (tablet) "平板模式使用侧边导航栏" else null,
+                        checked = !tablet && chromeAutoHide,
+                        enabled = !tablet,
                         onCheckedChange = viewModel::setChromeAutoHide,
                     )
                 }
