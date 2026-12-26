@@ -109,9 +109,7 @@ internal fun readerChromeTint(muted: Boolean = false): Color =
 private const val SEEK_THROTTLE_MS = 100L
 private const val SEEK_SETTLE_MS = 120L
 
-/**
- * 平板的左侧胶囊容纳作品信息，自动阅读移到底栏。
- */
+/** 顶栏右侧保留自动阅读、收藏和下载，平板在返回键旁显示作品信息。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderTopBar(
@@ -202,7 +200,7 @@ fun ReaderTopBar(
                 if (aiState.visible) {
                     AiTopBarButton(aiState = aiState, onClick = onOpenAi)
                 }
-                if (!tablet) AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
+                AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
                 FavoriteToggle(
                     favorite = favorite,
                     onToggle = onToggleFavorite,
@@ -351,8 +349,6 @@ internal fun TabletReaderBottomBar(
     mode: ReaderMode,
     pageIndex: Int,
     total: Int,
-    autoScroll: Boolean,
-    onToggleAutoScroll: () -> Unit,
     onSeek: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     backdrop: Backdrop?,
@@ -379,10 +375,9 @@ internal fun TabletReaderBottomBar(
             modifier = Modifier
                 .weight(1f, fill = total > 1)
                 .tabletControlGroup(backdrop)
-                .padding(horizontal = Spacing.xs),
+                .padding(start = if (total > 1) Spacing.lg else Spacing.xs, end = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
             ReaderSeekControls(
                 pageIndex = pageIndex,
                 total = total,

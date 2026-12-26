@@ -925,8 +925,6 @@ private fun ReaderContent(
                     mode = mode,
                     pageIndex = pageIndex,
                     total = pages.size,
-                    autoScroll = state.autoScroll,
-                    onToggleAutoScroll = onToggleAutoScroll,
                     onSeek = onSeek,
                     onOpenSettings = { showSettings = true },
                     backdrop = readerBackdrop.takeIf { glassOn },
