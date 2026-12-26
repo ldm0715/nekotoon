@@ -1,7 +1,5 @@
 package com.nekotoon.app.ui.nav
 
-import com.nekotoon.app.ui.settings.SettingsPanes
-import com.nekotoon.app.ui.theme.tabletLayout
 import android.Manifest
 import android.net.Uri
 import android.os.Build
@@ -28,12 +26,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,13 +47,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -74,23 +74,16 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -98,16 +91,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.nekotoon.app.data.prefs.WorkMode
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nekotoon.app.data.download.needsNotificationAsk
+import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.di.AppContainer
-import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.ai.AiCenterScreen
 import com.nekotoon.app.ui.ai.AiCenterViewModel
 import com.nekotoon.app.ui.ai.AiMod
-import com.nekotoon.app.ui.inbox.InboxScreen
-import com.nekotoon.app.ui.inbox.InboxViewModel
 import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab
@@ -121,30 +115,28 @@ import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.MorphFlight
 import com.nekotoon.app.ui.common.MorphFlightOverlay
+import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.contentFrame
 import com.nekotoon.app.ui.common.coverMorphKey
 import com.nekotoon.app.ui.common.rememberChromeScrollConnection
-import com.nekotoon.app.ui.common.tagMorphKey
-import com.nekotoon.app.ui.common.WorkModeDialog
 import com.nekotoon.app.ui.common.switchTo
+import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.detail.DetailScreen
 import com.nekotoon.app.ui.detail.DetailViewModel
 import com.nekotoon.app.ui.downloads.DownloadsScreen
 import com.nekotoon.app.ui.downloads.DownloadsViewModel
 import com.nekotoon.app.ui.home.HomeScreen
+import com.nekotoon.app.ui.inbox.InboxScreen
+import com.nekotoon.app.ui.inbox.InboxViewModel
 import com.nekotoon.app.ui.reader.ReaderScreen
 import com.nekotoon.app.ui.reader.ReaderViewModel
 import com.nekotoon.app.ui.reader.SeriesSession
 import com.nekotoon.app.ui.search.SearchScreen
 import com.nekotoon.app.ui.search.SearchViewModel
 import com.nekotoon.app.ui.settings.SettingsDetailScreen
+import com.nekotoon.app.ui.settings.SettingsPanes
 import com.nekotoon.app.ui.settings.SettingsSection
 import com.nekotoon.app.ui.settings.SettingsViewModel
-import com.nekotoon.app.ui.update.UpdateSheet
-import com.nekotoon.app.ui.update.UpdateUiState
-import com.nekotoon.app.ui.update.UpdateViewModel
-import com.nekotoon.app.ui.uploader.UploaderScreen
-import com.nekotoon.app.ui.uploader.UploaderViewModel
 import com.nekotoon.app.ui.shelf.SHELF_CACHED_TAB
 import com.nekotoon.app.ui.shelf.ShelfScreen
 import com.nekotoon.app.ui.shelf.ShelfViewModel
@@ -163,6 +155,14 @@ import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassPressExpand
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+import com.nekotoon.app.ui.theme.tabletLayout
+import com.nekotoon.app.ui.update.UpdateSheet
+import com.nekotoon.app.ui.update.UpdateUiState
+import com.nekotoon.app.ui.update.UpdateViewModel
+import com.nekotoon.app.ui.uploader.UploaderScreen
+import com.nekotoon.app.ui.uploader.UploaderViewModel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -444,6 +444,8 @@ fun AppNavHost(
      */
     val settingsViewModel: SettingsViewModel =
         viewModel(factory = SettingsViewModel.factory(container))
+    val inboxViewModel: InboxViewModel =
+        viewModel(factory = InboxViewModel.factory(container))
 
     /**
      * ⚠️ **必须与 pager 里那一页拿到的是同一个实例**（`viewModel()` 的作用域是 Activity、
@@ -914,6 +916,8 @@ fun AppNavHost(
                                     onOpenDownloads = { navController.navigate(Routes.DOWNLOADS_PAGE) },
                                     onHome = albumNavigation.onHome,
                                     unreadInboxCount = unreadInboxCount,
+                                    inboxViewModel = inboxViewModel,
+                                    onOpenDetail = { openAlbum(it) },
                                     modifier = nonImmersiveTabMod,
                                 )
                             }

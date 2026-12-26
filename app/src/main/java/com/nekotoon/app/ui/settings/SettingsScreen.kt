@@ -37,7 +37,7 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +77,7 @@ import com.nekotoon.app.ui.common.AccountLoginDialog
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
+import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PillButton
@@ -87,6 +88,8 @@ import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.UserAvatar
 import com.nekotoon.app.ui.common.formatBytes
 import com.nekotoon.app.ui.common.label
+import com.nekotoon.app.ui.inbox.InboxScreen
+import com.nekotoon.app.ui.inbox.InboxViewModel
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
@@ -99,7 +102,6 @@ import com.nekotoon.app.ui.update.UpdateViewModel
 private data class SettingsPaneRoute(val id: String, val depth: Int)
 
 private val settingsDestinations = listOf(
-    SettingsSection.ACCOUNT to Icons.Outlined.Person,
     SettingsSection.THEME to Icons.Outlined.Palette,
     SettingsSection.READER to Icons.AutoMirrored.Outlined.ChromeReaderMode,
     SettingsSection.PRIVACY to Icons.Outlined.Lock,
@@ -120,9 +122,13 @@ internal fun SettingsPanes(
     onOpenDownloads: () -> Unit,
     onHome: () -> Unit,
     unreadInboxCount: Int,
+    inboxViewModel: InboxViewModel,
+    onOpenDetail: (Long) -> Unit,
     modifier: Modifier,
 ) {
     val account by viewModel.account.collectAsStateWithLifecycle()
+    val aiQuota by viewModel.aiQuota.collectAsStateWithLifecycle()
+    val cnDirect by viewModel.cnDirect.collectAsStateWithLifecycle()
     LaunchedEffect(account) {
         if (account is AccountState.LoggedIn) {
             viewModel.loadAiQuotaIfNeeded()
@@ -140,6 +146,7 @@ internal fun SettingsPanes(
 
     var path by rememberSaveable { mutableStateOf(listOf<String>()) }
     val split = supportsTwoPanes
+    var inboxOpen by rememberSaveable { mutableStateOf(false) }
     if (!split && path.isEmpty()) {
         SettingsScreen(
             viewModel, onOpenSection, onOpenAiCenter, onOpenInbox,
@@ -149,17 +156,19 @@ internal fun SettingsPanes(
     }
     val root = SettingsSection.fromId(path.firstOrNull()) ?: SettingsSection.THEME
     val section = SettingsSection.fromId(path.lastOrNull()) ?: root
-    val route = SettingsPaneRoute(section.id, path.size)
+    val route = SettingsPaneRoute(if (inboxOpen) "inbox" else if (path.isEmpty()) "overview" else section.id, if (inboxOpen) 1 else path.size)
     val pageStates = rememberSaveableStateHolder()
     val back: () -> Unit = {
         when {
+            inboxOpen -> inboxOpen = false
             path.size > 1 -> path = path.dropLast(1)
             !split -> path = emptyList()
             else -> onHome()
         }
     }
-    BackHandler(enabled = active && (path.size > 1 || !split)) { back() }
+    BackHandler(enabled = active && (inboxOpen || path.size > 1 || !split)) { back() }
     val open: (SettingsSection) -> Unit = { target ->
+        inboxOpen = false
         path = path.ifEmpty { listOf(root.id) } + target.id
     }
     BoxWithConstraints(modifier) {
@@ -171,15 +180,26 @@ internal fun SettingsPanes(
                     contentPadding = PaddingValues(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
-                    item { Text("设置", style = MaterialTheme.typography.headlineSmall) }
+                    item(key = "account-header") {
+                        AccountHeaderCard(
+                            account = account,
+                            aiQuota = aiQuota,
+                            cnDirect = cnDirect,
+                            viewModel = viewModel,
+                            onOpenAccount = {
+                                inboxOpen = false
+                                path = listOf(SettingsSection.ACCOUNT.id)
+                            },
+                        )
+                    }
                     settingsDestinations.forEach { (target, icon) ->
                         item(target.id) {
-                            val selected = root == target
+                            val selected = !inboxOpen && path.isNotEmpty() && root == target
                             val colors = MaterialTheme.colorScheme
                             Row(
                                 Modifier.fillMaxWidth().clip(AppShapes.Card)
                                     .background(if (selected) colors.primaryContainer else colors.background)
-                                    .selectable(selected) { if (active) path = listOf(target.id) }
+                                    .selectable(selected) { if (active) { inboxOpen = false; path = listOf(target.id) } }
                                     .padding(Spacing.md),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -193,8 +213,11 @@ internal fun SettingsPanes(
                         HorizontalDivider(Modifier.padding(vertical = Spacing.md))
                         SettingsRow("AI 中心", icon = Icons.Outlined.AutoAwesome, onClick = onOpenAiCenter)
                         SettingsRow(
-                            "系统收件箱", icon = Icons.Outlined.Inbox, onClick = onOpenInbox,
+                            "系统收件箱",
+                            icon = Icons.Outlined.Inbox,
                             valueText = unreadInboxCount.takeIf { it > 0 }?.toString(),
+                            valueEmphasis = unreadInboxCount > 0,
+                            onClick = { if (active) inboxOpen = true },
                         )
                     }
                 }
@@ -219,6 +242,20 @@ internal fun SettingsPanes(
                         },
                         label = "settingsPaneContent",
                     ) { target ->
+                        if (target.id == "overview") {
+                            SettingsOverview()
+                            return@AnimatedContent
+                        }
+                        if (target.id == "inbox") {
+                            InboxScreen(
+                                viewModel = inboxViewModel,
+                                settingsViewModel = viewModel,
+                                onBack = back,
+                                onOpenDetail = onOpenDetail,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            return@AnimatedContent
+                        }
                         val targetSection = SettingsSection.fromId(target.id) ?: return@AnimatedContent
                         pageStates.SaveableStateProvider(target.id) {
                             SettingsDetailScreen(
@@ -238,6 +275,19 @@ internal fun SettingsPanes(
             }
         }
     }
+}
+
+/**
+ * 平板设置页的初始状态。左侧没有选中项时保持中性，避免把某个分类伪装成默认入口。
+ */
+@Composable
+private fun SettingsOverview() {
+    EmptyBox(
+        icon = Icons.Outlined.Settings,
+        title = "选择设置项",
+        description = "从左侧选择一个分类开始设置。",
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 /**
