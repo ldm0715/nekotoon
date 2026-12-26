@@ -86,6 +86,7 @@ import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.settings.webdavSyncHint
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.tabletLayout
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -496,7 +497,7 @@ fun ShelfScreen(
                 .fillMaxWidth()
                 .heightIn(min = Sizes.TouchTarget)
                 .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (tabletLayout) Alignment.CenterStart else Alignment.Center,
         ) {
             AppTabRow(
                 labels = SHELF_TABS,
