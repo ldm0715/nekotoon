@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,14 +17,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AiCrowdRow
 import com.nekotoon.app.data.api.dto.AiMod
@@ -80,6 +79,7 @@ import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.PullableState
 import com.nekotoon.app.ui.common.entryFloat
+import com.nekotoon.app.ui.common.listColumns
 import com.nekotoon.app.ui.common.rememberEntryBatchByIds
 import com.nekotoon.app.ui.common.rememberTabPager
 import com.nekotoon.app.ui.settings.SettingsViewModel
@@ -91,6 +91,7 @@ import com.nekotoon.app.ui.theme.appGlass
 import com.nekotoon.app.ui.theme.glassNeutralBody
 import com.nekotoon.app.ui.theme.glassSolidBorder
 import com.nekotoon.app.ui.theme.glassSolidColor
+import com.nekotoon.app.ui.theme.tabletLayout
 
 private const val LOAD_MORE_THRESHOLD = 4
 
@@ -463,6 +464,80 @@ private fun <T> AiFilterToolbar(
     }
 }
 
+/** 任务卡片按当前窗格宽度分列，统计、筛选和分页提示独占一行。 */
+@Composable
+private fun <T> AiTaskGrid(
+    page: AiPagedList<T>,
+    aid: (T) -> Long,
+    key: (T) -> String,
+    onLoadMore: (() -> Unit)? = null,
+    topPadding: Dp = Spacing.sm,
+    header: @Composable () -> Unit,
+    card: @Composable (T, Modifier) -> Unit,
+) {
+    val gridState = rememberLazyGridState()
+    val ids = remember(page.items) { page.items.map(aid) }
+    val batch = rememberEntryBatchByIds(page.entryBatch, ids)
+    val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
+    val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = if (tabletLayout) listColumns(maxWidth) else 1
+        if (onLoadMore != null && page.hasMore && page.loadMoreError == null) {
+            val itemCount = page.items.size
+            val nearEnd by remember(gridState, columns, itemCount) {
+                derivedStateOf {
+                    val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                    // 首项为标题，最后一张卡片的索引等于卡片总数。
+                    last != null && last >= itemCount - 2 * columns
+                }
+            }
+            LaunchedEffect(nearEnd, page.page) {
+                if (nearEnd) onLoadMore()
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = Spacing.lg,
+                top = topPadding,
+                end = Spacing.lg,
+                bottom = Spacing.xl,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
+            itemsIndexed(page.items, key = { _, row -> key(row) }) { index, row ->
+                val id = ids[index]
+                val fresh = remember(id, batch) { batch.isFresh(id) }
+                val modifier = Modifier.animateItem()
+                card(
+                    row,
+                    if (fresh && entering) {
+                        modifier.entryFloat(batch.timeline, if (batch.whole) index / columns else 0, liftPx)
+                    } else {
+                        modifier
+                    },
+                )
+            }
+            if (onLoadMore != null) {
+                item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
+                    AiListFooter(
+                        loadingMore = page.loadingMore,
+                        error = page.loadMoreError,
+                        hasMore = page.hasMore,
+                        onRetry = onLoadMore,
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ---------- Tab 1：我的任务 ----------
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -477,19 +552,7 @@ private fun MyTasksPane(
     onOpenReader: (Long) -> Unit,
 ) {
     val page = state.myTasks
-    val listState = rememberLazyListState()
     val refreshState = rememberPullToRefreshState()
-
-    val shouldLoadMore by remember(page.hasMore, page.items.size) {
-        derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            page.hasMore && total > 0 && last >= total - LOAD_MORE_THRESHOLD
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
 
     val filterOptions = remember(state.myCounts) {
         MyTaskFilter.entries.map { f ->
@@ -548,23 +611,12 @@ private fun MyTasksPane(
                 }
             }
         } else {
-            val ids = remember(page.items) { page.items.map { it.aid } }
-            val batch = rememberEntryBatchByIds(page.entryBatch, ids)
-            val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
-            val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = Spacing.lg,
-                    top = Spacing.sm,
-                    end = Spacing.lg,
-                    bottom = Spacing.xl,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                item("header") {
+            AiTaskGrid(
+                page = page,
+                aid = { it.aid },
+                key = { "${it.aid}-${it.time_str}" },
+                onLoadMore = onLoadMore,
+                header = {
                     MyTasksHeaderBlock(
                         counts = state.myCounts,
                         activeFilter = state.myFilter,
@@ -572,36 +624,15 @@ private fun MyTasksPane(
                         filterOptions = filterOptions,
                         onSelectFilter = onSelectFilter,
                     )
-                }
-                itemsIndexed(
-                    items = page.items,
-                    key = { _, it -> "${it.aid}-${it.time_str}" },
-                ) { index, row ->
-                    val fresh = remember(row.aid, batch) { batch.isFresh(row.aid) }
-                    AiMyTaskCard(
-                        row = row,
-                        imgDomains = imgDomains,
-                        onOpenDetail = { onOpenDetail(row.aid) },
-                        onOpenReader = { onOpenReader(row.aid) },
-                        modifier = Modifier
-                            .animateItem()
-                            .then(
-                                if (fresh && entering) {
-                                    Modifier.entryFloat(batch.timeline, if (batch.whole) index else 0, liftPx)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    )
-                }
-                item("footer") {
-                    AiListFooter(
-                        loadingMore = page.loadingMore,
-                        error = page.loadMoreError,
-                        hasMore = page.hasMore,
-                        onRetry = onLoadMore,
-                    )
-                }
+                },
+            ) { row, modifier ->
+                AiMyTaskCard(
+                    row = row,
+                    imgDomains = imgDomains,
+                    onOpenDetail = { onOpenDetail(row.aid) },
+                    onOpenReader = { onOpenReader(row.aid) },
+                    modifier = modifier,
+                )
             }
         }
     }
@@ -705,53 +736,27 @@ private fun HallPane(
                 }
             }
 
-            state.hallView == HallView.QUEUE -> {
-                val ids = remember(page.items) { page.items.map { it.aid } }
-                val batch = rememberEntryBatchByIds(page.entryBatch, ids)
-                val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
-                val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = Spacing.lg,
-                        top = Spacing.sm,
-                        end = Spacing.lg,
-                        bottom = Spacing.xl,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    item("header") {
-                        HallHeaderBlock(
-                            summary = state.effectiveHallSummary,
-                            hallView = state.hallView,
-                            totalDoneHint = totalDoneHint,
-                            onSelectView = onSelectView,
-                        )
-                    }
-                    itemsIndexed(
-                        items = page.items,
-                        key = { _, it -> "q-${it.aid}-${it.rank}" },
-                    ) { index, row ->
-                        val fresh = remember(row.aid, batch) { batch.isFresh(row.aid) }
-                        AiHallQueueCard(
-                            row = row,
-                            imgDomains = imgDomains,
-                            watchBusy = row.aid in state.watchingIds,
-                            onOpenDetail = { onOpenDetail(row.aid) },
-                            onWatch = { onWatch(row.aid) },
-                            modifier = Modifier
-                                .animateItem()
-                                .then(
-                                    if (fresh && entering) {
-                                        Modifier.entryFloat(batch.timeline, if (batch.whole) index else 0, liftPx)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                        )
-                    }
-                }
+            state.hallView == HallView.QUEUE -> AiTaskGrid(
+                page = page,
+                aid = { it.aid },
+                key = { "q-${it.aid}-${it.rank}" },
+                header = {
+                    HallHeaderBlock(
+                        summary = state.effectiveHallSummary,
+                        hallView = state.hallView,
+                        totalDoneHint = totalDoneHint,
+                        onSelectView = onSelectView,
+                    )
+                },
+            ) { row, modifier ->
+                AiHallQueueCard(
+                    row = row,
+                    imgDomains = imgDomains,
+                    watchBusy = row.aid in state.watchingIds,
+                    onOpenDetail = { onOpenDetail(row.aid) },
+                    onWatch = { onWatch(row.aid) },
+                    modifier = modifier,
+                )
             }
 
             else -> HallDoneGrid(
@@ -838,7 +843,7 @@ private fun HallDoneGrid(
                 onSelectView = onSelectView,
             )
         }
-        gridItemsIndexed(
+        itemsIndexed(
             items = page.items,
             key = { _, it -> "d-${it.aid}" },
         ) { index, row ->
@@ -886,19 +891,7 @@ private fun CrowdPane(
     onAskContrib: (AiCrowdRow) -> Unit,
 ) {
     val page = state.crowd
-    val listState = rememberLazyListState()
     val refreshState = rememberPullToRefreshState()
-
-    val shouldLoadMore by remember(page.hasMore, page.items.size) {
-        derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            page.hasMore && total > 0 && last >= total - LOAD_MORE_THRESHOLD
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) onLoadMore()
-    }
 
     PullToRefreshBox(
         isRefreshing = page.refreshing,
@@ -946,23 +939,13 @@ private fun CrowdPane(
                 }
             }
         } else {
-            val ids = remember(page.items) { page.items.map { it.aid } }
-            val batch = rememberEntryBatchByIds(page.entryBatch, ids)
-            val entering by remember(batch.timeline) { derivedStateOf { batch.timeline.value < 1f } }
-            val liftPx = with(LocalDensity.current) { Motion.EntryStagger.Lift.toPx() }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = Spacing.lg,
-                    top = Spacing.xs,
-                    end = Spacing.lg,
-                    bottom = Spacing.xl,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                item("sort") {
+            AiTaskGrid(
+                page = page,
+                aid = { it.aid },
+                key = { "c-${it.aid}" },
+                onLoadMore = onLoadMore,
+                topPadding = Spacing.xs,
+                header = {
                     AiFilterToolbar(
                         label = state.crowdSort.label,
                         active = state.crowdSort != CrowdSort.NEAR,
@@ -971,37 +954,16 @@ private fun CrowdPane(
                         onSelect = onSelectSort,
                         trailingCount = state.quotaPillText,
                     )
-                }
-                itemsIndexed(
-                    items = page.items,
-                    key = { _, it -> "c-${it.aid}" },
-                ) { index, row ->
-                    val fresh = remember(row.aid, batch) { batch.isFresh(row.aid) }
-                    AiCrowdCard(
-                        row = row,
-                        imgDomains = imgDomains,
-                        maintActive = state.maintActive,
-                        onOpenDetail = { onOpenDetail(row.aid) },
-                        onContribute = { onAskContrib(row) },
-                        modifier = Modifier
-                            .animateItem()
-                            .then(
-                                if (fresh && entering) {
-                                    Modifier.entryFloat(batch.timeline, if (batch.whole) index else 0, liftPx)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    )
-                }
-                item("footer") {
-                    AiListFooter(
-                        loadingMore = page.loadingMore,
-                        error = page.loadMoreError,
-                        hasMore = page.hasMore,
-                        onRetry = onLoadMore,
-                    )
-                }
+                },
+            ) { row, modifier ->
+                AiCrowdCard(
+                    row = row,
+                    imgDomains = imgDomains,
+                    maintActive = state.maintActive,
+                    onOpenDetail = { onOpenDetail(row.aid) },
+                    onContribute = { onAskContrib(row) },
+                    modifier = modifier,
+                )
             }
         }
     }
