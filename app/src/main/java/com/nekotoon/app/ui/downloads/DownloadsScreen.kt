@@ -2,11 +2,9 @@ package com.nekotoon.app.ui.downloads
 
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.nekotoon.app.ui.theme.supportsTwoPanes
 import com.nekotoon.app.ui.common.LocalSelectedAlbum
-import androidx.compose.foundation.background
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -197,7 +195,6 @@ fun DownloadsScreen(
                     val directoryWidth = (maxWidth * 0.32f).coerceIn(Sizes.DirectoryMin, Sizes.DirectoryMax)
                     Row(Modifier.fillMaxSize()) {
                         if (split) {
-                            val workMode = LocalWorkMode.current
                             LazyColumn(
                                 modifier = Modifier.width(directoryWidth).fillMaxHeight(),
                                 contentPadding = PaddingValues(Spacing.md),
@@ -205,28 +202,13 @@ fun DownloadsScreen(
                             ) {
                                 items(cards.size, key = { cards[it].row.download.aid }) { index ->
                                     val card = cards[index]
-                                    val download = card.row.download
-                                    val selected = card == focused
-                                    val colors = MaterialTheme.colorScheme
-                                    Column(
-                                        Modifier.fillMaxWidth().clip(AppShapes.Card)
-                                            .background(if (selected) colors.primaryContainer else colors.surface)
-                                            .selectable(selected) { focusedAid = download.aid }
-                                            .padding(Spacing.md),
-                                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                                    ) {
-                                        Text(
-                                            maskedTitle(download.title, download.aid, workMode),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            if (card.isSeries) "共 " + card.members.size + " 话" else download.statusText(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                    }
+                                    DownloadDirectoryItem(
+                                        item = card.row.download,
+                                        members = card.members,
+                                        imgDomains = imgDomains,
+                                        selected = card == focused,
+                                        onSelect = { focusedAid = card.row.download.aid },
+                                    )
                                 }
                             }
                             VerticalDivider()
