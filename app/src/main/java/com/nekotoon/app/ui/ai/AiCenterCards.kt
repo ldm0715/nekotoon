@@ -42,6 +42,7 @@ import com.nekotoon.app.data.api.dto.AiCenterSummaryData
 import com.nekotoon.app.data.api.dto.AiCrowdRow
 import com.nekotoon.app.data.api.dto.AiHallRow
 import com.nekotoon.app.data.api.dto.AiHallSummaryData
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AiMyTaskRow
 import com.nekotoon.app.data.api.dto.AiMyTasksCounts
 import com.nekotoon.app.data.repo.crowdDefaultPages

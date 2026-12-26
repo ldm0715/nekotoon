@@ -1,7 +1,8 @@
 package com.nekotoon.app.data.api
 
-import com.nekotoon.app.data.api.dto.SearchSort
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.RankingType
+import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.repo.HOME_EXTRA_SECTION_LIMIT
 import com.nekotoon.app.data.repo.albumsQuery
 import com.nekotoon.app.data.repo.categoryFeedQuery
@@ -161,7 +162,18 @@ class ApiUrlsTest {
         assertTrue(url.contains("page=1"))
         assertTrue(url.contains("sort=new"))
         assertFalse(url.contains("cate="))
+        assertFalse(url.contains("ai="))
         assertFalse(url.contains("&c="))
+    }
+
+    @Test
+    fun searchAiFiltersCanBeUsedIndividually() {
+        val color = searchQuery("test", 1, ai = setOf(AiMod.MCOLOR))
+        val translation = searchQuery("test", 1, ai = setOf(AiMod.MTR))
+
+        assertEquals("mcolor", color["ai"])
+        assertEquals("mtr", translation["ai"])
+        assertFalse(color.containsKey("cate"))
     }
 
     @Test
@@ -175,6 +187,7 @@ class ApiUrlsTest {
                 sort = SearchSort.HEAT_WEEK,
                 cateIds = listOf(1, 9, 10),
                 cursor = "abc123",
+                ai = setOf(AiMod.MCOLOR, AiMod.MTR),
             ),
         )
 
@@ -182,6 +195,7 @@ class ApiUrlsTest {
         assertTrue(url.contains("page=2"))
         assertTrue(url.contains("sort=heat_week"))
         assertTrue(url.contains("cate=1%2C9%2C10") || url.contains("cate=1,9,10"))
+        assertTrue(url.contains("ai=mtr%2Cmcolor") || url.contains("ai=mtr,mcolor"))
         assertTrue(url.contains("c=abc123"))
     }
 

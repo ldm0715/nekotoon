@@ -317,6 +317,7 @@ GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
 | `cate` / `xcate` | 否 | 分类 id，包含 / 排除；数组用**逗号**连接 |
 | `u` / `xu` | 否 | 投稿者 uid，包含 / 排除 |
 | `tag` / `xtag` | 否 | 标签，包含 / 排除 |
+| `ai` | 否 | 2026-12-23 OTA 支持 AI 翻译 `mtr`、AI 上色 `mcolor`。双选传 `mtr,mcolor`，不筛选时省略 |
 
 > ⚠️⚠️ **参数名是 `kw`，不是 `q`。**
 > 用 `q=` 会返回 openresty 的 HTTP 404。

@@ -95,6 +95,7 @@ import androidx.navigation.navArgument
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.download.needsNotificationAsk
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountState
@@ -102,7 +103,6 @@ import com.nekotoon.app.data.update.UpdateDownload
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.ai.AiCenterScreen
 import com.nekotoon.app.ui.ai.AiCenterViewModel
-import com.nekotoon.app.ui.ai.AiMod
 import com.nekotoon.app.ui.common.AppSnackbarHost
 import com.nekotoon.app.ui.common.LibraryIds
 import com.nekotoon.app.ui.common.LocalActiveTab

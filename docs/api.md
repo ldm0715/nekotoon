@@ -1237,7 +1237,7 @@ GET {base}/?ctl=api&act=chapters&sid=<aid>&page=<n>&limit=<n>&order=asc|desc
 
 ```
 GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
-    &cate=&xcate=&u=&xu=&tag=&xtag=
+    &cate=&xcate=&u=&xu=&tag=&xtag=&ai=
 ```
 
 | 参数 | 说明 |
@@ -1246,6 +1246,9 @@ GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
 | `cate` / `xcate` | 分类 id，包含 / 排除；数组用**逗号**连接 |
 | `u` / `xu` | 投稿者 uid，包含 / 排除 |
 | `tag` / `xtag` | 标签，包含 / 排除 |
+| `ai` | AI 翻译用 `mtr`，AI 上色用 `mcolor`。双选传 `mtr,mcolor`，未选时省略 |
+
+2026-12-23 OTA 的 `ActiveFilters` 和 `rSearchPaged` 确认了 `ai` 的取值和多选格式。翻页时保留该参数。双选的匹配规则由服务端决定，尚未在线验证。
 
 响应新增字段：
 

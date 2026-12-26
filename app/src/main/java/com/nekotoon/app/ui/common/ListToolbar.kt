@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Checklist
@@ -112,9 +114,7 @@ data class ToolbarAction(
  * 把权重给 `Box` 之后，`IconButton` 作为非权重子项**先**按整行宽测完，永远挤不掉；
  * 筛选按钮则在剩下的宽度里自己省略号。
  *
- * ⚠️ **多枚 chip 时（搜索页的类型 + 语言）由这层 `Box` 里那个 `Row` 平分宽度**：
- * 每枚外面再包一层 `weight(1f, fill = false)` —— `fill = false` 才能让短的自己收着、
- * 长的截自己，而不是两枚都撑成半个通栏。`fill` 一开就成了两根通栏柱子。
+ * 三个以内的筛选按钮平分可用宽度，短标签按内容收缩。四个及以上允许横向滚动。
  *
  * ## 筛选按钮的触达热区
  *
@@ -160,7 +160,7 @@ fun ListToolbar(
     /**
      * 左边的取值 chip。**空 = 这一页没有可筛的维度**，只显示右边的视图切换。
      *
-     * 搜索页传两枚（类型 / 语言），条件相乘；分类页 / 排行页各传一枚。
+     * 搜索页传时间、类型、语言和 AI，分类页和排行页各传一枚。
      */
     filters: List<ToolbarFilter> = emptyList(),
     /**
@@ -192,7 +192,17 @@ fun ListToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (filters.isNotEmpty()) {
+            if (filters.size >= 4) {
+                // 四个筛选等分时窄屏会截断文字，保留完整标签并允许横向滚动。
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    filters.forEach { filter ->
+                        FilterChipButton(filter.label, filter.active, filter.onClick)
+                    }
+                }
+            } else if (filters.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),

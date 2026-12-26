@@ -8,6 +8,7 @@ import com.nekotoon.app.data.api.dto.AiCrowdQuotaData
 import com.nekotoon.app.data.api.dto.AiCrowdRow
 import com.nekotoon.app.data.api.dto.AiHallRow
 import com.nekotoon.app.data.api.dto.AiHallSummaryData
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AiMyTaskRow
 import com.nekotoon.app.data.api.dto.AiMyTasksCounts
 import com.nekotoon.app.data.repo.AiRepo
@@ -24,19 +25,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-enum class AiMod(val api: String, val label: String) {
-    MTR("mtr", "AI 翻译"),
-    MCOLOR("mcolor", "AI 上色");
-
-    val crowdTabLabel: String
-        get() = if (this == MTR) "众筹翻译" else "众筹上色"
-
-    companion object {
-        fun fromApi(raw: String?): AiMod =
-            if (raw.equals("mcolor", ignoreCase = true)) MCOLOR else MTR
-    }
-}
 
 enum class AiCenterTab {
     MY_TASKS,

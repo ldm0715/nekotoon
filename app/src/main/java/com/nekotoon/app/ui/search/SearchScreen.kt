@@ -118,6 +118,7 @@ fun SearchScreen(
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
     val page by viewModel.page.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val ai by viewModel.ai.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val facets by viewModel.facets.collectAsStateWithLifecycle()
     val treeReady by viewModel.treeReady.collectAsStateWithLifecycle()
@@ -169,7 +170,7 @@ fun SearchScreen(
     var historySelecting by remember { mutableStateOf(false) }
     var selectedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    // 当前开着哪一枚工具条筛选弹层（时间 / 类型 / 语言）。
+    // 当前打开的筛选弹层。
     var openPicker by remember { mutableStateOf<SearchPicker?>(null) }
 
     // 高级查询弹层。**不是常用功能**，所以整块收在弹层里 —— 不放常驻的键排，
@@ -277,7 +278,7 @@ fun SearchScreen(
      */
     fun openPickerSheet(picker: SearchPicker) {
         focusManager.clearFocus()
-        if (picker != SearchPicker.SORT) viewModel.ensureCategoryTree()
+        if (picker == SearchPicker.TYPE || picker == SearchPicker.VARIANT) viewModel.ensureCategoryTree()
         openPicker = picker
     }
 
@@ -410,12 +411,10 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // 服务端筛选：`sort`（时间范围）与 `cate`（类型 / 语言）直接由 `act=search` 处理，
-            // 首屏同时下发全量 `facets` 计数，切换条件后重新请求第 1 页即可得到完整结果。
+            // 所有筛选由服务端处理，切换条件后从第一页重新加载。
             ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
-                // 默认态显示维度名（「时间 / 类型 / 语言」），偏离默认态时显示具体取值并高亮。
                 filters = listOf(
                     ToolbarFilter(
                         label = if (sort == SearchSort.NEW) "时间" else sort.label,
@@ -432,6 +431,15 @@ fun SearchScreen(
                         active = filter.variant != null,
                         onClick = { openPickerSheet(SearchPicker.VARIANT) },
                     ),
+                    ToolbarFilter(
+                        label = when (ai.size) {
+                            0 -> "AI"
+                            1 -> ai.first().label
+                            else -> "AI (${ai.size})"
+                        },
+                        active = ai.isNotEmpty(),
+                        onClick = { openPickerSheet(SearchPicker.AI) },
+                    ),
                 ),
             )
             AlbumListPane(
@@ -443,11 +451,11 @@ fun SearchScreen(
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
                 emptyContent = {
-                    if (filter.active || sort != SearchSort.NEW) {
+                    if (filter.active || ai.isNotEmpty() || sort != SearchSort.NEW) {
                         EmptyBox(
                             icon = Icons.Outlined.FilterAltOff,
                             title = "没有符合筛选条件的结果",
-                            description = "换个时间范围或分类试试。",
+                            description = "试试放宽筛选条件。",
                         )
                     } else {
                         EmptyBox(
@@ -460,7 +468,7 @@ fun SearchScreen(
                 onAddDownload = viewModel::addToQueue,
                 onAddFavorite = viewModel::addFavorite,
                 onRemoveFavorite = viewModel::removeFavorite,
-                resetKey = filter to sort,
+                resetKey = Triple(filter, sort, ai),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -489,8 +497,16 @@ fun SearchScreen(
         }
     }
 
-    // 时间 / 类型 / 语言三个筛选弹层分派。
     when (openPicker) {
+        SearchPicker.AI -> SearchAiSheet(
+            selected = ai,
+            onApply = { value ->
+                viewModel.selectAi(value)
+                openPicker = null
+            },
+            onDismiss = { openPicker = null },
+        )
+
         SearchPicker.SORT -> SearchSortSheet(
             selected = sort,
             onSelect = { value ->
@@ -626,4 +642,5 @@ private enum class SearchPicker {
     SORT,
     TYPE,
     VARIANT,
+    AI,
 }

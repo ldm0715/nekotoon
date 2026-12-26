@@ -14,6 +14,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+/** AI 中心和搜索筛选共用的服务类型。 */
+enum class AiMod(val api: String, val label: String) {
+    MTR("mtr", "AI 翻译"),
+    MCOLOR("mcolor", "AI 上色");
+
+    val crowdTabLabel: String
+        get() = if (this == MTR) "众筹翻译" else "众筹上色"
+
+    companion object {
+        fun fromApi(raw: String?): AiMod =
+            if (raw.equals("mcolor", ignoreCase = true)) MCOLOR else MTR
+    }
+}
+
 // ---------- AI 翻译（MTR） ----------
 
 /** `act=mtr_status` 与 `act=mtr_request` 的 `data`。 */

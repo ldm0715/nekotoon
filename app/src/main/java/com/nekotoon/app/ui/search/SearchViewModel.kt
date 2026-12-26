@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.api.dto.AlbumListData
@@ -50,6 +51,9 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _sort = MutableStateFlow(SearchSort.NEW)
     val sort: StateFlow<SearchSort> = _sort.asStateFlow()
 
+    private val _ai = MutableStateFlow<Set<AiMod>>(emptySet())
+    val ai: StateFlow<Set<AiMod>> = _ai.asStateFlow()
+
     /** 分类筛选（类型 / 语言两维相乘，经 `category_tree` 转成服务端 `cate=` ID 列表）。 */
     private val _filter = MutableStateFlow(SearchFilter())
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
@@ -59,7 +63,10 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         .combine(MutableStateFlow(Unit)) { list, _ -> list.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private data class FacetsScope(val keyword: String, val sort: SearchSort)
+    private data class FacetsScope(val keyword: String, val sort: SearchSort, val ai: Set<AiMod>)
+
+    private fun currentScope() = FacetsScope(_submitted.value, _sort.value, _ai.value)
+
     private data class FacetsSnapshot(
         val scope: FacetsScope? = null,
         val map: Map<String, Int>? = null,
@@ -72,19 +79,19 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val pager = AlbumsPager(
         viewModelScope,
         SearchAlbumsSource { page, cursor ->
-            val kw = _submitted.value
-            val sort = _sort.value
+            val scope = currentScope()
             val filter = _filter.value
             val tree = _tree.value
             val cateIds = resolveCateIds(tree, filter)
             repo.search(
-                keyword = kw,
+                keyword = scope.keyword,
                 page = page,
-                sort = sort,
+                sort = scope.sort,
                 cateIds = cateIds,
                 cursor = cursor,
+                ai = scope.ai,
             ).also { data ->
-                if (page == 1) onFirstPageLoaded(kw, sort, filter, tree, cateIds, data)
+                if (page == 1) onFirstPageLoaded(scope, filter, tree, cateIds, data)
             }
         },
     )
@@ -125,15 +132,13 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun onFirstPageLoaded(
-        kw: String,
-        sort: SearchSort,
+        scope: FacetsScope,
         filter: SearchFilter,
         tree: List<CategoryNode>,
         cateIds: List<Int>,
         data: AlbumListData,
     ) {
-        if (kw != _submitted.value || sort != _sort.value) return
-        val scope = FacetsScope(kw, sort)
+        if (scope != currentScope()) return
         if (cateIds.isEmpty()) {
             _facetsSnapshot.value = FacetsSnapshot(scope, data.facets, data.count)
             return
@@ -154,6 +159,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     fun selectSort(value: SearchSort) {
         if (_sort.value == value) return
         _sort.value = value
+        _facetsSnapshot.value = FacetsSnapshot()
+        if (_submitted.value.isNotBlank()) pager.refresh()
+    }
+
+    fun selectAi(value: Set<AiMod>) {
+        if (_ai.value == value) return
+        _ai.value = value
+        _facetsSnapshot.value = FacetsSnapshot()
         if (_submitted.value.isNotBlank()) pager.refresh()
     }
 
@@ -260,6 +273,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         // 换词就清掉筛选与时间范围：新结果集里旧取值可能压根不存在，留着会筛出一片空白。
         // （下拉刷新不走这里 —— 同一个词，筛选与时间当然要留着。）
         _filter.value = SearchFilter()
+        _ai.value = emptySet()
         _sort.value = SearchSort.NEW
         _facetsSnapshot.value = FacetsSnapshot()
         // fire-and-forget：搜完立刻返回会让 viewModelScope 取消、这次记录丢掉，

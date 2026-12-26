@@ -1,16 +1,23 @@
 package com.nekotoon.app.ui.search
 
-import com.nekotoon.app.ui.common.FilterPicker
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.SearchSort
+import com.nekotoon.app.ui.common.FilterPicker
 import com.nekotoon.app.ui.common.GroupCard
+import com.nekotoon.app.ui.common.GroupPickRow
 import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.GroupSelectRow
+import com.nekotoon.app.ui.common.GroupSheetActions
 import com.nekotoon.app.ui.common.GroupSheetBody
 import com.nekotoon.app.ui.common.GroupSheetDivider
 import com.nekotoon.app.ui.common.GroupSheetEmpty
@@ -87,6 +94,40 @@ fun SearchFacetSheet(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SearchAiSheet(
+    selected: Set<AiMod>,
+    onApply: (Set<AiMod>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember(selected) { mutableStateOf(selected) }
+    FilterPicker(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        GroupSheetTitle("AI 筛选")
+        GroupSheetDivider()
+        GroupSheetBody {
+            GroupCard {
+                AiMod.entries.forEach { mod ->
+                    GroupPickRow(
+                        label = mod.label,
+                        checked = mod in draft,
+                        onClick = { draft = if (mod in draft) draft - mod else draft + mod },
+                    )
+                }
+            }
+            GroupSheetHint("可多选，全部取消后不限 AI 版本。")
+        }
+        GroupSheetActions(
+            onCancel = onDismiss,
+            onConfirm = { onApply(draft) },
+            confirmText = "应用",
+        )
     }
 }
 

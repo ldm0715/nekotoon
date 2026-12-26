@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AiCrowdRow
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AiMyTasksCounts
 import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.ui.common.AccountLoginDialog

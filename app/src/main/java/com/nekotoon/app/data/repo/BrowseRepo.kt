@@ -2,6 +2,7 @@ package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.api.apiUrl
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.AlbumListData
@@ -141,7 +142,7 @@ class BrowseRepo(
     }
 
     /**
-     * 搜索。支持服务端排序/时间范围（`sort`）、分类筛选（`cate`）与游标翻页（`c`）。
+     * 搜索。支持服务端排序、分类、AI 多选筛选和游标翻页。
      *
      * ⚠️ 参数名是 **`kw`**，不是 `q` —— 用 `q=` 会返回 openresty 的 HTTP 404。
      * 响应体里那个 `"q":""` 是**误导字段**，不是查询词。
@@ -152,9 +153,10 @@ class BrowseRepo(
         sort: SearchSort = SearchSort.NEW,
         cateIds: List<Int> = emptyList(),
         cursor: String? = null,
+        ai: Set<AiMod> = emptySet(),
     ): AlbumListData = lines.withLine { base ->
         service.search(
-            apiUrl(base, "search", searchQuery(keyword, page, sort, cateIds, cursor)),
+            apiUrl(base, "search", searchQuery(keyword, page, sort, cateIds, cursor, ai)),
         ).unwrap()
     }
 
@@ -378,11 +380,13 @@ internal fun searchQuery(
     sort: SearchSort = SearchSort.NEW,
     cateIds: List<Int> = emptyList(),
     cursor: String? = null,
+    ai: Set<AiMod> = emptySet(),
 ): Map<String, String> = buildMap {
     put("kw", keyword)
     put("page", page.toString())
     put("sort", sort.value)
     if (cateIds.isNotEmpty()) put("cate", cateIds.joinToString(","))
+    if (ai.isNotEmpty()) put("ai", ai.sorted().joinToString(",") { it.api })
     if (!cursor.isNullOrBlank()) put("c", cursor)
 }
 
