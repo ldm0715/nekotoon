@@ -164,7 +164,7 @@ private fun AboutHero(version: String, checking: Boolean, onCheckUpdate: () -> U
         }
 
         Text(
-            text = "无广告第三方阅读器",
+            text = "无广告的wnacg第三方阅读器",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

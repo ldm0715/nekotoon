@@ -14,7 +14,7 @@ h3 没有下划线，整块才是完整的一个页眉。
 -->
 <h3 align="center">NekoToon</h3>
 
-<p align="center"><b>Kotlin + Jetpack Compose</b> 编写的wnacg第三方 Android 客户端</p>
+<p align="center">无广告的wnacg第三方阅读器</p>
 
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3.21-7F52FF?logo=kotlin&amp;logoColor=white">
@@ -28,7 +28,7 @@ h3 没有下划线，整块才是完整的一个页眉。
 
 ---
 
-NekoToon 是一个第三方漫画客户端，全部功能直连站点自有 API，不解析 HTML、不使用 WebView。基础浏览与离线阅读无需登录；登录官方账号后可切换官方书架同步，并使用 AI 翻译 / 上色与国内直连加速等服务。
+NekoToon 面向 Android 用户，使用 **Kotlin + Jetpack Compose** 开发。无需登录即可浏览漫画和离线阅读。登录 wnacg 账号后，可同步官方书架，并使用 AI 翻译、AI 上色和国内直连加速等服务。
 
 ## 核心特性
 
