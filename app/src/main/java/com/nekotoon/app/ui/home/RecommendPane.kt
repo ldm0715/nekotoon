@@ -1,7 +1,6 @@
 package com.nekotoon.app.ui.home
 
-import com.nekotoon.app.ui.common.LocalTabletHeroHeight
-import com.nekotoon.app.ui.theme.tabletLayout
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -49,6 +49,8 @@ import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalListTopConnection
+import com.nekotoon.app.ui.common.LocalSelectedAlbum
+import com.nekotoon.app.ui.common.LocalTabletHeroHeight
 import com.nekotoon.app.ui.common.LocalTopBarOverlap
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.PullableState
@@ -56,6 +58,7 @@ import com.nekotoon.app.ui.common.SectionHeader
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.tabletLayout
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** 首页每个分组最多展示的行数。 */
@@ -75,6 +78,15 @@ internal fun homeGridColumns(availableWidth: Dp): Int =
 internal fun tabletHomeColumns(availableWidth: Dp): Int =
     ((availableWidth + Spacing.md) / (Sizes.HomeGridCardMin + Spacing.md))
         .toInt().coerceIn(2, 10)
+
+/** 详情展开后网格变窄，保留选中的封面，关闭详情后恢复原顺序。 */
+internal fun tabletSectionItems(items: List<AlbumBrief>, columns: Int, selected: Long?): List<AlbumBrief> {
+    val capacity = columns * HOME_SECTION_MAX_ROWS
+    val visible = items.take(capacity)
+    if (selected == null || items.size <= capacity || visible.any { it.id == selected }) return visible
+    val anchor = items.firstOrNull { it.id == selected } ?: return visible
+    return visible.dropLast(1) + anchor
+}
 
 /** 按实际条数与列数计算首页分组网格的行数，避免数据不足时多出整行空白。 */
 internal fun homeGridRows(itemCount: Int, columns: Int): Int {
@@ -151,54 +163,65 @@ fun RecommendPane(
         },
         modifier = modifier.fillMaxSize(),
     ) {
-        when {
-            state.error != null && state.sections.isEmpty() -> PullableState(listModifier) {
-                ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.fillMaxWidth())
-            }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val tablet = tabletLayout
+            val gridWidth = maxWidth - Spacing.lg * 2
+            val columns = if (tablet) tabletHomeColumns(gridWidth) else homeGridColumns(gridWidth)
+            val capacity = if (tablet) columns * HOME_SECTION_MAX_ROWS else 0
+            LaunchedEffect(viewModel, capacity) { viewModel.setTabletCapacity(capacity) }
+            val sections = if (tablet) state.tabletSections else state.sections
+            when {
+                state.error != null && state.sections.isEmpty() -> PullableState(listModifier) {
+                    ErrorBox(state.error!!, onRetry = viewModel::load, modifier = Modifier.fillMaxWidth())
+                }
 
-            state.sections.isEmpty() && (state.loading || !state.loadedOnce) -> PullableState(listModifier) {
-                LoadingBox(Modifier.fillMaxWidth())
-            }
+                state.sections.isEmpty() && (state.loading || !state.loadedOnce) -> PullableState(listModifier) {
+                    LoadingBox(Modifier.fillMaxWidth())
+                }
 
-            state.sections.isEmpty() -> PullableState(listModifier) {
-                EmptyBox(
-                    icon = Icons.Outlined.CloudOff,
-                    title = "首页没有内容",
-                    description = "下拉可以刷新。",
-                    modifier = Modifier.fillMaxWidth(),
-                    action = { PrimaryButton(onClick = viewModel::refresh) { Text("刷新") } },
-                )
-            }
+                state.sections.isEmpty() -> PullableState(listModifier) {
+                    EmptyBox(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "首页没有内容",
+                        description = "下拉可以刷新。",
+                        modifier = Modifier.fillMaxWidth(),
+                        action = { PrimaryButton(onClick = viewModel::refresh) { Text("刷新") } },
+                    )
+                }
 
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().then(listModifier),
-                contentPadding = PaddingValues(
-                    top = if (hasHero) 0.dp else Spacing.md + LocalTopBarOverlap.current,
-                    bottom = Spacing.lg + LocalBottomBarOverlap.current,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xl),
-            ) {
-                if (hasHero) {
-                    item(key = "immersive_home_hero") {
-                        ImmersiveHomeHero(
-                            albums = heroAlbums,
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().then(listModifier),
+                    contentPadding = PaddingValues(
+                        top = if (hasHero) 0.dp else Spacing.md + LocalTopBarOverlap.current,
+                        bottom = Spacing.lg + LocalBottomBarOverlap.current,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xl),
+                ) {
+                    if (hasHero) {
+                        item(key = "immersive_home_hero") {
+                            ImmersiveHomeHero(
+                                albums = heroAlbums,
+                                imgDomains = imgDomains,
+                                onAlbumClick = onAlbumClick,
+                                autoScrollEnabled = active,
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        items = sections,
+                        key = { index, section -> "$index-${section.cate_id}-${section.title}" },
+                    ) { _, section ->
+                        SectionGrid(
+                            section = section,
+                            columns = columns,
+                            tablet = tablet,
+                            filling = capacity > state.filledCapacity && section.items.size < capacity,
                             imgDomains = imgDomains,
                             onAlbumClick = onAlbumClick,
-                            autoScrollEnabled = active,
+                            onMore = { onMore(section) },
                         )
                     }
-                }
-                itemsIndexed(
-                    items = state.sections,
-                    key = { index, section -> "$index-${section.cate_id}-${section.title}" },
-                ) { _, section ->
-                    SectionGrid(
-                        section = section,
-                        imgDomains = imgDomains,
-                        onAlbumClick = onAlbumClick,
-                        onMore = { onMore(section) },
-                    )
                 }
             }
         }
@@ -208,6 +231,9 @@ fun RecommendPane(
 @Composable
 private fun SectionGrid(
     section: HomeSection,
+    columns: Int,
+    tablet: Boolean,
+    filling: Boolean,
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
     onMore: () -> Unit,
@@ -239,43 +265,49 @@ private fun SectionGrid(
             },
         )
 
-        BoxWithConstraints(
+        val selected = if (tablet) LocalSelectedAlbum.current else null
+        val items = remember(section.items, columns, selected, tablet) {
+            if (tablet) tabletSectionItems(section.items, columns, selected) else section.items
+        }
+        val rows = if (filling) HOME_SECTION_MAX_ROWS else homeGridRows(items.size, columns)
+        if (rows == 0) return@Column
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = Spacing.sm, start = Spacing.lg, end = Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
-            val tablet = tabletLayout
-            val columns = if (tablet) tabletHomeColumns(maxWidth) else homeGridColumns(maxWidth)
-            // 分栏后仍保留原来的全部作品，避免已选封面随列数减少而消失。
-            val rows = if (tablet) (section.items.size + columns - 1) / columns
-                else homeGridRows(section.items.size, columns)
-            if (rows > 0) {
-                Column(
+            repeat(rows) { row ->
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
-                    repeat(rows) { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                        ) {
-                            repeat(columns) { column ->
-                                val album = section.items.getOrNull(row * columns + column)
-                                if (album != null) {
-                                    key(album.id) {
-                                        AlbumCard(
-                                            album = album,
-                                            imgDomains = imgDomains,
-                                            onClick = { onAlbumClick(album) },
-                                            pagesAtTopEnd = true,
-                                            compact = true,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                    repeat(columns) { column ->
+                        val album = items.getOrNull(row * columns + column)
+                        if (album != null) {
+                            key(album.id) {
+                                AlbumCard(
+                                    album = album,
+                                    imgDomains = imgDomains,
+                                    onClick = { onAlbumClick(album) },
+                                    pagesAtTopEnd = true,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
+                        } else if (filling) {
+                            // 补齐前预留封面和单行标题的高度，避免下方分类跳动。
+                            val titleHeight = with(LocalDensity.current) {
+                                MaterialTheme.typography.bodyMedium.lineHeight.toDp()
+                            }
+                            Spacer(
+                                Modifier.weight(1f)
+                                    .padding(bottom = titleHeight + Spacing.xs + Spacing.hairline)
+                                    .aspectRatio(Sizes.CoverAspect)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, AppShapes.Card),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }

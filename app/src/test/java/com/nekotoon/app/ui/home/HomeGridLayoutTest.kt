@@ -1,6 +1,7 @@
 package com.nekotoon.app.ui.home
 
 import androidx.compose.ui.unit.dp
+import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.ui.common.tabletHeroHeight
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -34,6 +35,19 @@ class HomeGridLayoutTest {
         assertEquals(4, tabletHomeColumns(568.dp))
         assertEquals(8, tabletHomeColumns(1168.dp))
         assertEquals(10, tabletHomeColumns(2000.dp))
+    }
+
+    @Test
+    fun tabletUsesTwoRowsAndKeepsTheSelectedCoverWhenSplit() {
+        val items = (1L..20L).map { AlbumBrief(id = it, title = "Book $it", cover = "") }
+        val wide = tabletHomeColumns(1040.dp)
+        val narrow = tabletHomeColumns(504.dp)
+        assertEquals(items.take(14), tabletSectionItems(items, wide, selected = null))
+        assertEquals(items.take(5) + items[13], tabletSectionItems(items, narrow, selected = 14L))
+        assertEquals(items.take(6), tabletSectionItems(items, narrow, selected = 3L))
+        assertEquals(items.take(6), tabletSectionItems(items, narrow, selected = 99L))
+        assertEquals(items.take(14), tabletSectionItems(items, wide, selected = null))
+        assertEquals(items, tabletSectionItems(items, 10, selected = null))
     }
 
     @Test

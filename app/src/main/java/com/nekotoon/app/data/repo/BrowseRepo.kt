@@ -16,7 +16,6 @@ import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.api.dto.SuggestData
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.LineManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -53,23 +52,16 @@ class BrowseRepo(
         service.home(apiUrl(base, "home")).unwrap()
     }
 
-    /**
-     * 首页推荐完整分组：并发拉取 `act=home` 与官方新版新增的分类分组（雜誌&短篇 / 3D&漫畫 / AI圖集），
-     * 补拉分组单条失败不影响主列表展示。
-     */
-    suspend fun homeSections(): HomeData = coroutineScope {
+    internal fun homeCategoryPages(pageSize: Int) = HomeCategoryPages(pageSize) { cateId, page, limit ->
+        albums(cateId, page, limit)
+    }
+
+    /** 并发获取首页和额外分类，保留原始分组供手机和轮播使用。 */
+    internal suspend fun homeSections(categories: HomeCategoryPages): HomeData = coroutineScope {
         val baseDeferred = async { home() }
         val extraDeferreds = HOME_EXTRA_SECTIONS.map { spec ->
             async {
-                val items = try {
-                    albums(spec.cateId, page = 1, limit = HOME_EXTRA_SECTION_LIMIT)
-                        .list
-                        .take(HOME_EXTRA_SECTION_LIMIT)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    emptyList()
-                }
+                val items = categories.firstPage(spec.cateId).take(HOME_EXTRA_SECTION_LIMIT)
                 if (items.isEmpty()) {
                     null
                 } else {
