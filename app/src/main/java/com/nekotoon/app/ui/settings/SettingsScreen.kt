@@ -211,20 +211,16 @@ internal fun SettingsPanes(
                         item(target.id) {
                             val selected = route.root == target
                             val colors = MaterialTheme.colorScheme
-                            Row(
-                                Modifier.fillMaxWidth().clip(AppShapes.Card)
+                            SettingsRow(
+                                title = target.title,
+                                icon = icon,
+                                modifier = Modifier.clip(AppShapes.Card)
                                     .background(if (selected) colors.primaryContainer else colors.background)
                                     .selectable(selected, enabled = active) {
                                         inboxOpen = false
                                         path = listOf(target.id)
-                                    }
-                                    .padding(Spacing.md),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                            ) {
-                                Icon(icon, null, tint = if (selected) colors.primary else colors.onSurfaceVariant)
-                                Text(target.title, color = if (selected) colors.onPrimaryContainer else colors.onSurface)
-                            }
+                                    },
+                            )
                         }
                     }
                     item {
