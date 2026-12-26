@@ -50,6 +50,9 @@ import com.nekotoon.app.data.api.coverUrl
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
+import com.nekotoon.app.ui.common.DownloadVersionSheet
+import com.nekotoon.app.ui.common.downloadSource
 import com.nekotoon.app.ui.common.AiInlineBadges
 import com.nekotoon.app.ui.common.colorStyleSummary
 import com.nekotoon.app.ui.common.AlbumCover
@@ -131,7 +134,7 @@ fun ChapterSheet(
     seriesCover: String,
     imgDomains: List<String>,
     onPick: (ChapterBrief) -> Unit,
-    onDownload: (List<ChapterBrief>) -> Unit,
+    onDownload: (List<ChapterBrief>, DownloadVersion) -> Unit,
     onDismiss: () -> Unit,
     /** 当前传入的 [chapters] 仅包含本机已缓存章节 */
     localOnly: Boolean = false,
@@ -164,7 +167,8 @@ fun ChapterSheet(
             )
         }
     }
-    var picked by remember { mutableStateOf(emptySet<Long>()) }
+    var picked by remember(sid) { mutableStateOf(emptySet<Long>()) }
+    var chooseVersion by remember(sid) { mutableStateOf(false) }
     val statusOf = remember(downloads) { downloads.associateBy({ it.aid }, { it.status }) }
     val workMode = LocalWorkMode.current
 
@@ -186,6 +190,19 @@ fun ChapterSheet(
     // 只留每一话自己的那部分标题；去不掉就保留原样（见 `chapterSubtitles`）
     val subtitles = remember(chapters, seriesTitle) {
         chapterSubtitles(chapters.orEmpty().associate { it.id to it.title }, seriesTitle)
+    }
+
+    val chosen = rawChapters.filter { it.id in picked && statusOf[it.id] == null }
+    if (chooseVersion && chosen.isNotEmpty()) {
+        DownloadVersionSheet(
+            sources = chosen.map { it.downloadSource() },
+            onConfirm = { version ->
+                onDownload(chosen, version)
+                onDismiss()
+            },
+            onDismiss = { chooseVersion = false },
+        )
+        return
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -345,12 +362,9 @@ fun ChapterSheet(
             if (mode == ChapterSheetMode.DOWNLOAD) {
                 GroupSheetActions(
                     onCancel = onDismiss,
-                    onConfirm = {
-                        val chosen = chapters.orEmpty().filter { it.id in picked }
-                        if (chosen.isNotEmpty()) onDownload(chosen)
-                        onDismiss()
-                    },
-                    confirmText = if (picked.isEmpty()) "加入下载" else "下载 (${picked.size})",
+                    onConfirm = { chooseVersion = true },
+                    confirmEnabled = chosen.isNotEmpty(),
+                    confirmText = if (chosen.isEmpty()) "选择版本" else "选择版本 (${chosen.size})",
                 )
             }
         }

@@ -4,6 +4,7 @@ import com.nekotoon.app.data.db.DownloadDao
 import com.nekotoon.app.data.db.ActiveRow
 import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.db.QueueRow
 import com.nekotoon.app.data.download.PrivateStore
 import java.io.File
@@ -40,7 +41,9 @@ class DownloadRepoTest {
      * 记得同步补 override，别让测试源集先红。
      */
     private class FakeDao : DownloadDao() {
-        override suspend fun upsert(download: DownloadEntity) = error("不该被调用")
+        override suspend fun updateActive(
+            aid: Long, status: DownloadStatus, error: String?, bytes: Long, at: Long, pages: Int?, done: Int?,
+        ): Int = error("不该被调用")
         override fun observe(aid: Long): Flow<DownloadEntity?> = error("不该被调用")
         override fun observeQueue(): Flow<List<QueueRow>> = error("不该被调用")
         override fun observeDone(): Flow<List<DoneRow>> = error("不该被调用")
@@ -58,7 +61,8 @@ class DownloadRepoTest {
         override suspend fun queued(): List<DownloadEntity> = error("不该被调用")
         override suspend fun activeAids(): List<Long> = error("不该被调用")
         override suspend fun insertIfAbsent(download: DownloadEntity): Long = error("不该被调用")
-        override suspend fun markPendingIfIdle(aid: Long, at: Long): Int = error("不该被调用")
+        override suspend fun markPendingIfIdle(aid: Long, at: Long, translated: Boolean?, colorStyle: String?): Int =
+            error("不该被调用")
         override suspend fun markQueuedById(aid: Long, at: Long): Int = error("不该被调用")
         override suspend fun markQueuedOrdered(aid: Long, at: Long): Int = error("不该被调用")
         override suspend fun pauseAll(at: Long) = error("不该被调用")

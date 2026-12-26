@@ -349,6 +349,7 @@ internal fun GroupSheetActions(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
     confirmText: String = "保存",
+    confirmEnabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -366,6 +367,7 @@ internal fun GroupSheetActions(
         }
         PrimaryButton(
             onClick = onConfirm,
+            enabled = confirmEnabled,
             modifier = Modifier.weight(1f),
             contentPadding = buttonPadding,
         ) {

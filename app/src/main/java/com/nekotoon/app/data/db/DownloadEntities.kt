@@ -57,6 +57,14 @@ enum class DownloadStatus {
     val canPause: Boolean get() = this == QUEUED || this == RUNNING
 }
 
+/** 画面和文字可独立选择。未选上色时使用原画。 */
+data class DownloadVersion(
+    val translated: Boolean = false,
+    val colorStyle: String? = null,
+) {
+    val includesAi: Boolean get() = translated || colorStyle != null
+}
+
 /**
  * 一本下载。
  *
@@ -82,6 +90,9 @@ data class DownloadEntity(
     /** 话序，从 1 开始；普通作品为 0 */
     @ColumnInfo(defaultValue = "0")
     val chapterIdx: Int = 0,
+    /** 旧记录没有指定版本，沿用原来的阅读偏好。 */
+    @Embedded(prefix = "version_")
+    val version: DownloadVersion? = null,
 ) {
     val progress: Float
         get() = if (pageCount <= 0) 0f else (doneCount.toFloat() / pageCount).coerceIn(0f, 1f)
@@ -122,6 +133,7 @@ data class ActiveRow(
     val doneCount: Int,
     val pageCount: Int,
     val status: DownloadStatus,
+    val savingAi: Boolean = false,
 )
 
 /**

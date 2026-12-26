@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.data.repo.PageResult
+import com.nekotoon.app.data.repo.aiPageKey
 import com.nekotoon.app.di.AppContainer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -91,7 +92,7 @@ class DownloadWorker(
 
         // 上次被中断可能留下半截 .part
         downloads.cleanPartials(aid)
-        downloads.markRunning(aid, total)
+        if (!downloads.markRunning(aid, total)) return Result.success()
         downloads.writeMetaFor(
             aid = aid,
             title = existing.title,
@@ -179,7 +180,21 @@ class DownloadWorker(
             }
         }
 
-        downloads.markDone(aid, total)
+        val version = existing.version
+        val extraBytes = if (version != null && version.includesAi) {
+            if (downloads.get(aid)?.status != DownloadStatus.RUNNING) return Result.success()
+            try {
+                val keys = pages.map { it.pageKey.ifBlank { aiPageKey(it.url) } }
+                container.aiRepo.downloads.save(aid, version, keys)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is java.io.IOException && runAttemptCount < MAX_ATTEMPTS) return retryLater(aid)
+                downloads.markFailed(aid, "原画已保存，所选 AI 版本下载失败，请重试")
+                return Result.failure()
+            }
+        } else 0L
+        downloads.markDone(aid, total, extraBytes)
         Log.i(TAG, "下载完成 aid=$aid，共 $total 页")
         return Result.success()
     }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.api.dto.UserBrief
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
@@ -116,7 +117,7 @@ class UploaderViewModel(
         viewModelScope.launch { container.settings.setUploaderViewMode(mode) }
     }
 
-    fun addToQueue(album: AlbumBrief) = addAlbumToQueue(container, viewModelScope, album)
+    fun addToQueue(album: AlbumBrief, version: DownloadVersion) = addAlbumToQueue(container, album, version)
 
     fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)
 

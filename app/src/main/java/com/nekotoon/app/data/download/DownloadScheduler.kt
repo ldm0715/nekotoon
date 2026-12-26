@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.repo.DownloadRepo
 import com.nekotoon.app.di.AppContainer
 import java.util.concurrent.TimeUnit
@@ -129,11 +130,12 @@ object DownloadScheduler {
         title: String,
         cover: String,
         pageCount: Int,
+        version: DownloadVersion,
         seriesId: Long? = null,
         chapterIdx: Int = 0,
     ) {
         scope.launch {
-            runCatching { repo.addToQueue(aid, title, cover, pageCount, seriesId, chapterIdx) }
+            runCatching { repo.addToQueue(aid, title, cover, pageCount, version, seriesId, chapterIdx) }
         }
     }
 

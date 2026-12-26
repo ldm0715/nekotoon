@@ -20,16 +20,19 @@ import com.nekotoon.app.data.db.DownloadStatus
  * `PAUSED` 有两种来源：刚加入队列还没开始、和跑到一半被停下来。**对用户是同一句话**
  * （「等待下载」）—— 「已加入队列」和「已暂停」的区别只对实现有意义。
  */
+internal val DownloadEntity.savingAi: Boolean
+    get() = status == DownloadStatus.RUNNING && pageCount > 0 && doneCount >= pageCount && version?.includesAi == true
+
 internal fun DownloadEntity.statusText(): String = when (status) {
     DownloadStatus.QUEUED -> "排队中"
-    DownloadStatus.RUNNING -> "下载中 $doneCount / $pageCount"
+    DownloadStatus.RUNNING -> if (savingAi) "正在保存 AI 版本" else "下载中 $doneCount / $pageCount"
     DownloadStatus.PAUSED ->
         if (doneCount > 0) "等待下载 · 已下 $doneCount / $pageCount" else "等待下载"
     DownloadStatus.DONE -> "已完成 · $pageCount 页"
     DownloadStatus.FAILED -> "失败：${error ?: "未知原因"}"
     // 历史遗留状态，新代码不再产生，但老数据里还有
     DownloadStatus.CANCELLED -> "已取消"
-}
+} + (version?.let { " · ${it.label()}" } ?: "")
 
 /**
  * 状态前面那个图标。**必须和 [statusText] 一一对应** —— 两处都改才算改完。

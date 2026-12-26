@@ -55,6 +55,7 @@ import com.nekotoon.app.ui.common.AppDropdownMenuItem
 import com.nekotoon.app.ui.common.LONG_CLICK_LABEL
 import com.nekotoon.app.ui.common.LocalBottomBarOverlap
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PressPoint
@@ -238,7 +239,7 @@ fun CachedTab(
                 CachedCard(
                     row = entry.card,
                     caption = entry.card.seriesCaption(),
-                    subtitle = entry.chapterText?.let { "读到$it" },
+                    subtitle = entry.chapterText?.let { "读到$it" } ?: entry.card.download.version?.label(),
                     progress = entry.progress,
                     imgDomains = imgDomains,
                     selected = selectedOf(entry.card.download.aid),
@@ -516,6 +517,7 @@ internal fun cachedRowMeta(
     val tags = listOfNotNull(
         row.category?.takeIf { it.isNotBlank() }?.let { RowTag(it) },
         RowTag(formatBytes(item.bytes)),
+        item.version?.let { RowTag(it.label()) },
     )
     val metrics = if (item.seriesId == SERIES_CARD) {
         val cachedChapters = row.seriesTotal?.takeIf { it > 0 }?.let { "${item.pageCount}/$it 话" }
@@ -563,6 +565,7 @@ private fun SeriesGroup.Series<DoneRow>.asCard(): DoneRow {
             pageCount = rows.size,
             bytes = rows.sumOf { it.download.bytes },
             seriesId = SERIES_CARD,
+            version = rows.map { it.download.version }.distinct().singleOrNull(),
         ),
         category = first.category,
         seriesTotal = first.seriesTotal,

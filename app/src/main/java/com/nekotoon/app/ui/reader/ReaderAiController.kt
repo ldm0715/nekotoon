@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.reader
 import android.graphics.Typeface
 import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.RepairTarget
@@ -103,17 +104,29 @@ internal class ReaderAiController(
     private var lastLoadedFontKey = ""
     private var supportMtr = false
     private var supportMcolor = false
+    private var savedVersion: DownloadVersion? = null
+    private var preferredTranslation = true
+    private var translationOverride: Boolean? = null
+    private var colorOverride: Boolean? = null
+    private var styleOverride: String? = null
 
     /** 进阅读器立即调用：订阅持久化配置与登录态，并先加载本地译文缓存。 */
     fun start() {
         scope.launch {
             settings.mtrConfig.collect { cfg ->
-                _state.update { it.copy(mtr = it.mtr.copy(config = cfg)) }
+                preferredTranslation = cfg.on
+                val effective = cfg.copy(on = translationOverride ?: cfg.on)
+                _state.update { it.copy(mtr = it.mtr.copy(config = effective)) }
                 ensureFontIfNeeded(cfg)
             }
         }
         scope.launch {
-            settings.mcolorConfig.distinctUntilChanged().collect(colors::config)
+            settings.mcolorConfig.distinctUntilChanged().collect { cfg ->
+                colors.config(cfg.copy(
+                    on = colorOverride ?: cfg.on,
+                    preferredStyle = styleOverride ?: cfg.preferredStyle,
+                ))
+            }
         }
         scope.launch {
             observeReaderAiAccount(
@@ -131,7 +144,7 @@ internal class ReaderAiController(
             )
         }
         scope.launch {
-            val cached = aiRepo.readMtrCache(aid)
+            val cached = aiRepo.downloads.readTranslation(aid) ?: aiRepo.readMtrCache(aid)
             if (cached != null && _state.value.mtr.byPath.isEmpty()) {
                 loadedFromCache = true
                 val index = indexPages(cached)
@@ -161,7 +174,19 @@ internal class ReaderAiController(
 
     fun originalDownloadChanged(complete: Boolean) = colors.originalDownloadChanged(complete)
 
-    fun onPagesLoaded(pages: List<ReaderPage>, downloaded: Boolean) = colors.pagesLoaded(pages, downloaded)
+    fun onPagesLoaded(pages: List<ReaderPage>, downloaded: Boolean, version: DownloadVersion?) {
+        if (version != null && savedVersion == null) {
+            savedVersion = version
+            translationOverride = version.translated
+            colorOverride = version.colorStyle != null
+            styleOverride = version.colorStyle
+            _state.update { s ->
+                s.copy(mtr = s.mtr.copy(config = s.mtr.config.copy(on = version.translated)))
+            }
+            colors.openDownload(version.colorStyle)
+        }
+        colors.pagesLoaded(pages, downloaded)
+    }
 
     private fun refreshAfterLogin() {
         // 登录可能早于详情返回。仅有本地译文时也不主动发起网络请求。
@@ -290,7 +315,11 @@ internal class ReaderAiController(
 
     // ---------- 用户操作：MTR ----------
 
-    fun setMtrOn(on: Boolean) = updateMtrConfig { it.copy(on = on) }
+    fun setMtrOn(on: Boolean) {
+        translationOverride = null
+        preferredTranslation = on
+        updateMtrConfig { it.copy(on = on) }
+    }
 
     fun setMtrLang(lang: MtrLang) = updateMtrConfig { it.copy(lang = lang) }
 
@@ -316,7 +345,8 @@ internal class ReaderAiController(
     private fun updateMtrConfig(transform: (MtrConfig) -> MtrConfig) {
         val next = transform(_state.value.mtr.config).clamped()
         _state.update { it.copy(mtr = it.mtr.copy(config = next)) }
-        scope.launch { settings.setMtrConfig(next) }
+        val persistent = next.copy(on = preferredTranslation)
+        scope.launch { settings.setMtrConfig(persistent) }
         ensureFontIfNeeded(next)
     }
 
@@ -348,11 +378,15 @@ internal class ReaderAiController(
     // ---------- 用户操作：MCOLOR ----------
 
     fun setMcolorOn(on: Boolean) {
+        colorOverride = null
         _state.update { it.copy(mcolor = it.mcolor.copy(config = it.mcolor.config.copy(on = on))) }
         scope.launch { settings.setMcolorOn(on) }
     }
 
-    fun setMcolorStyle(style: String) = colors.select(style)
+    fun setMcolorStyle(style: String) {
+        styleOverride = null
+        colors.select(style)
+    }
 
     fun retryMcolor() = colors.retry()
 

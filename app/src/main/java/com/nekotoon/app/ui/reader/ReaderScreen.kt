@@ -78,6 +78,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
+import com.nekotoon.app.ui.common.DownloadSource
+import com.nekotoon.app.ui.common.DownloadVersionSheet
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
@@ -181,6 +184,7 @@ fun ReaderScreen(
     var groupPickerOpen by remember { mutableStateOf(false) }
     var tocOpen by remember { mutableStateOf(false) }
     var aiSheetOpen by remember { mutableStateOf(false) }
+    var chooseVersion by remember(viewModel) { mutableStateOf(false) }
     val aiSheetVisible = aiSheetOpen && aiState.visible
     var aiSheetTab by rememberSaveable { mutableStateOf(AiSheetTab.TRANSLATE) }
 
@@ -394,7 +398,7 @@ fun ReaderScreen(
                     onSavePage = savePage,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onLongClickFavorite = { groupPickerOpen = true },
-                    onAddDownload = viewModel::addToQueue,
+                    onAddDownload = { chooseVersion = true },
                     onRemoveDownload = viewModel::removeFromQueue,
                     // 重载是为了换一份新鲜签名，位置要保住
                     onReload = { viewModel.load(keepCurrentIndex = true) },
@@ -424,6 +428,25 @@ fun ReaderScreen(
             repair?.let { RepairPanel(it, viewModel.repairs) }
         } else if (repair != null) {
             LaunchedEffect(repair?.writing) { viewModel.repairs.close() }
+        }
+
+        if (chooseVersion) {
+            val color = aiState.mcolor
+            val source = state.downloadSource ?: DownloadSource(viewModel.albumId, state.pages.size, false, emptyList())
+            val available = source.withCompleted(
+                translated = aiState.mtr.isReady || aiState.mtr.state == "done",
+                styles = color.completedStyles,
+            )
+            DownloadVersionSheet(
+                sources = listOf(available),
+                initial = DownloadVersion(aiState.mtrActive, color.style.takeIf { aiState.colorActive }),
+                refresh = state.downloadSource == null,
+                onConfirm = {
+                    chooseVersion = false
+                    viewModel.addToQueue(it)
+                },
+                onDismiss = { chooseVersion = false },
+            )
         }
 
         if (aiSheetVisible) {
@@ -471,7 +494,7 @@ fun ReaderScreen(
                     val nextCachedOnly = state.cachedOnly && chapter.id in doneIds
                     onOpenChapter(chapter.id, null, nextCachedOnly)
                 },
-                onDownload = {},
+                onDownload = { _, _ -> },
                 onDismiss = { tocOpen = false },
                 localOnly = state.chaptersSource == ChapterSource.LOCAL,
                 totalChapters = state.seriesTotal,
@@ -937,7 +960,6 @@ private fun ReaderContent(
                 onOpenAi = onOpenAi,
                 favorite = state.favorite,
                 download = state.download,
-                pageCount = pages.size,
                 autoScroll = state.autoScroll,
                 onBack = onBack,
                 onToggleAutoScroll = onToggleAutoScroll,

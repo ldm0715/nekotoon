@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.ui.theme.Sizes
 
 
@@ -47,8 +48,7 @@ import com.nekotoon.app.ui.theme.Sizes
  * 点了以后行为不一样、删缓存的措辞不一样），用户就该怀疑它们是不是同一件事了。
  * 这和 `DownloadFormat.statusText` 抽出下载状态文案是同一条原则。
  *
- * 两个开关都是**纯开关**：只负责「加了没有 / 点了就加」，进度和控制全在下载页。
- * 阅读器和详情页都只留一行只读状态，不在顶栏做控制。
+ * 下载入口负责版本选择与移除，进度和控制留在下载页。
  */
 
 /**
@@ -131,9 +131,6 @@ fun FavoriteToggle(
     }
 }
 
-/** 超过这个页数就先弹体积确认。495 页的样本实测约 280MB。 */
-internal const val BIG_ALBUM_PAGES = 200
-
 /**
  * 作品列表行 / 网格卡片的长按菜单动作。
  * 非空项才会渲染，全部为空时卡片不挂长按。
@@ -143,7 +140,7 @@ data class AlbumMenuActions(
     val onManageGroups: ((AlbumBrief) -> Unit)? = null,
     val onAddFavorite: ((AlbumBrief) -> Unit)? = null,
     val onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
-    val onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    val onAddDownload: ((AlbumBrief, DownloadVersion) -> Unit)? = null,
 ) {
     /** 当前作品在这套动作下是否至少有一项可展示的菜单项。 */
     fun hasAnyFor(album: AlbumBrief, favorite: Boolean): Boolean =
@@ -184,7 +181,7 @@ internal fun AnchoredMenuBox(
 }
 
 /**
- * 作品列表行与网格卡片共用的长按操作菜单（含取消收藏与大体积下载确认框）。
+ * 作品列表行与网格卡片共用的长按操作菜单。
  *
  * @param onBeforeOpenDetail 打开详情前触发，供调用方提交封面形变起飞矩形。
  */
@@ -203,7 +200,7 @@ internal fun AlbumContextMenu(
     val queued = album.id in ids.queued
 
     var confirmRemoveFavorite by remember { mutableStateOf(false) }
-    var confirmBigDownload by remember { mutableStateOf(false) }
+    var chooseVersion by remember(album.id) { mutableStateOf(false) }
 
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         var hasItem = false
@@ -252,7 +249,7 @@ internal fun AlbumContextMenu(
         }
 
         if (!album.is_series) {
-            actions.onAddDownload?.let { addDownload ->
+            actions.onAddDownload?.let {
                 if (hasItem) AppDropdownDivider()
                 hasItem = true
                 when {
@@ -271,16 +268,11 @@ internal fun AlbumContextMenu(
                     )
 
                     else -> AppDropdownMenuItem(
-                        label = "加入下载",
+                        label = "加入下载队列",
                         leadingIcon = Icons.Outlined.Download,
                         onClick = {
                             onDismiss()
-                            if (album.pages > BIG_ALBUM_PAGES) {
-                                confirmBigDownload = true
-                            } else {
-                                addDownload(album)
-                                notify("已加入下载队列")
-                            }
+                            chooseVersion = true
                         },
                     )
                 }
@@ -315,24 +307,24 @@ internal fun AlbumContextMenu(
         )
     }
 
-    if (confirmBigDownload) {
-        ConfirmAddDownload(
-            pageCount = album.pages,
-            onConfirm = {
-                confirmBigDownload = false
-                actions.onAddDownload?.invoke(album)
-                notify("已加入下载队列")
+    if (chooseVersion && actions.onAddDownload != null) {
+        DownloadVersionSheet(
+            sources = listOf(album.downloadSource()),
+            refresh = true,
+            onConfirm = { version ->
+                chooseVersion = false
+                actions.onAddDownload.invoke(album, version)
             },
-            onDismiss = { confirmBigDownload = false },
+            onDismiss = { chooseVersion = false },
         )
     }
 }
 
 /**
- * 下载开关，**连同它需要的两个确认框**。
+ * 下载开关。加入时由调用方打开版本选择面板。
  *
  * 按下时的分支：
- * - 还没有条目 → 页数超阈值先确认体积，否则直接入队
+ * - 还没有条目时选择下载版本
  * - 刚入队、一个字节都没下 → **直接移除**，不弹框。没有东西可删，
  *   拿「会删掉全部页图」的破坏性弹窗吓人是不诚实的
  * - 其余 → 弹「移除 / 删除缓存」确认
@@ -340,14 +332,12 @@ internal fun AlbumContextMenu(
  * ⚠️ 入队**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。所以「加入队列」
  * 之后必须给反馈（详情页是那一行只读状态），否则用户会以为点了没反应。
  *
- * @param pageCount 作品总页数。详情没读出来时传 0，此时按钮也不该被渲染。
  * @param container 同 [FavoriteToggle]：套一层 [IconButtonSurface] 的圆形底。
  *   详情页顶栏传 `true`，阅读器不传（它顶栏自己已经是浮起胶囊）。
  */
 @Composable
 fun DownloadToggle(
     download: DownloadEntity?,
-    pageCount: Int,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
     container: Boolean = false,
@@ -356,15 +346,13 @@ fun DownloadToggle(
     /** 未加入下载时的图标色。理由同 [FavoriteToggle] 的 `idleTint`。 */
     idleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    var confirmBig by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
     val active = MaterialTheme.colorScheme.primary
     val idle = idleTint
 
     val onPress = {
         when {
-            download == null ->
-                if (pageCount > BIG_ALBUM_PAGES) confirmBig = true else onAdd()
+            download == null -> onAdd()
 
             // 一个字节都还没下 —— 没什么可删的，直接移除更顺手
             download.status == DownloadStatus.PAUSED && download.doneCount == 0 -> onRemove()
@@ -398,17 +386,6 @@ fun DownloadToggle(
         }
     }
 
-    if (confirmBig) {
-        ConfirmAddDownload(
-            pageCount = pageCount,
-            onConfirm = {
-                confirmBig = false
-                onAdd()
-            },
-            onDismiss = { confirmBig = false },
-        )
-    }
-
     pendingRemove?.let { item ->
         ConfirmRemoveDownload(
             item = item,
@@ -417,34 +394,6 @@ fun DownloadToggle(
                 pendingRemove = null
             },
             onDismiss = { pendingRemove = null },
-        )
-    }
-}
-
-/**
- * 加入下载队列前的体积确认。
- *
- * 495 页的样本实测约 280MB，写进应用私有目录之前该让用户知道自己在干什么。
- */
-@Composable
-internal fun ConfirmAddDownload(
-    pageCount: Int,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = "加入下载队列？",
-        confirmText = "加入队列",
-        onConfirm = onConfirm,
-        dismissText = "取消",
-        onDismiss = onDismiss,
-    ) {
-        ImmersiveDialogWindow()
-        Text(
-            text = "共 $pageCount 页，估算约 ${formatBytes(estimatedBytes(pageCount))}。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -468,7 +417,7 @@ private fun ConfirmRemoveDownload(
         ImmersiveDialogWindow()
         Text(
             text = if (downloaded) {
-                "将删除本机 ${item.pageCount} 页图片，删后需重新下载。"
+                "将删除本机 ${item.pageCount} 页图片及关联的离线内容，删后需重新下载。"
             } else {
                 "已下载的 ${item.doneCount} 页图片会一并删除。"
             },

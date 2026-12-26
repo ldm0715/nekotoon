@@ -39,6 +39,7 @@ import com.nekotoon.app.ui.common.SHEET_PADDING
 import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.chapterSubtitles
 import com.nekotoon.app.ui.common.formatBytes
+import com.nekotoon.app.ui.common.label
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.reader.chapterGapLabel
 import com.nekotoon.app.ui.theme.Sizes
@@ -230,5 +231,5 @@ internal fun cachedChapterDetailText(row: DoneRow): String {
 
         else -> null
     }
-    return listOfNotNull(pagePart, formatBytes(item.bytes)).joinToString(" · ")
+    return listOfNotNull(pagePart, formatBytes(item.bytes), item.version?.label()).joinToString(" · ")
 }

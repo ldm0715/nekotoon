@@ -75,6 +75,17 @@ internal class McolorController(
         if (supported && configured) schedule()
     }
 
+    fun openDownload(style: String?) {
+        if (style != null) {
+            cancelResult()
+            styles.select(style)
+        }
+        update {
+            val config = it.config.copy(on = style != null, preferredStyle = style ?: it.config.preferredStyle)
+            styles.project(it.copy(config = config))
+        }
+    }
+
     fun pagesLoaded(pages: List<ReaderPage>, downloaded: Boolean) {
         loadOffline?.cancel()
         keyJob?.cancel()

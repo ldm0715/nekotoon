@@ -111,6 +111,7 @@ import com.nekotoon.app.ui.common.LocalContentStartInset
 import com.nekotoon.app.ui.common.LocalGoCached
 import com.nekotoon.app.ui.common.LocalGoHome
 import com.nekotoon.app.ui.common.LocalLibraryIds
+import com.nekotoon.app.ui.common.LocalDownloadDetail
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.LocalWorkMode
@@ -748,6 +749,7 @@ fun AppNavHost(
     CompositionLocalProvider(
         LocalWorkMode provides workMode,
         LocalLibraryIds provides libraryIds,
+        LocalDownloadDetail provides { aid -> container.detailRepo.detail(aid) },
         // 底栏可见时页面要让出的高度。二级页没有底栏，那边是 0（见 CompositionLocal 的说明）。
         //
         // ⚠️ 阅读器是第三种：它在阅读器里**没有**底栏胶囊，但底部压着「信息行 + 底栏」两条

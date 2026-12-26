@@ -106,6 +106,7 @@ class DownloadNotifier(
         val done: Int,
         val total: Int,
         val running: Boolean,
+        val savingAi: Boolean,
         /** 队列里**除这一本之外**还有几本。 */
         val waiting: Int,
     )
@@ -154,6 +155,7 @@ class DownloadNotifier(
         done = doneCount,
         total = pageCount,
         running = status == DownloadStatus.RUNNING,
+        savingAi = savingAi,
         waiting = (count - 1).coerceAtLeast(0),
     )
 
@@ -166,6 +168,7 @@ class DownloadNotifier(
         val hasTotal = notice.total > 0
         val text = when {
             !hasTotal -> "排队中"
+            notice.savingAi -> "正在保存 AI 版本"
             notice.running -> "正在下载 ${notice.done}/${notice.total} 页"
             else -> "排队中 ${notice.done}/${notice.total} 页"
         }
@@ -186,7 +189,7 @@ class DownloadNotifier(
         // 只有真在跑才画进度条。`setProgress(0, 0, false)` 是「撤掉进度条」的写法 ——
         // 排队中挂一条停住的条会让人以为卡住了。
         if (notice.running && hasTotal) {
-            builder.setProgress(notice.total, notice.done.coerceIn(0, notice.total), false)
+            builder.setProgress(notice.total, notice.done.coerceIn(0, notice.total), notice.savingAi)
         } else {
             builder.setProgress(0, 0, false)
         }

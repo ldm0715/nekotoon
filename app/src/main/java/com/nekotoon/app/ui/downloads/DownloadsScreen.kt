@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -551,15 +550,13 @@ private fun SeriesDownloadCard(
                 // 收起态把正在下载那一话的进度铺在卡片底边；展开后由各话子行各自展示
                 if (!expanded) {
                     summary.running?.let { running ->
-                        LinearProgressIndicator(
-                            progress = { running.progress },
+                        DownloadProgress(
+                            item = running,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .padding(start = Sizes.ThumbRowTall)
                                 .height(Sizes.ProgressSlot),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            trackColor = MaterialTheme.colorScheme.outlineVariant,
                         )
                     }
                 }
@@ -692,14 +689,12 @@ private fun SeriesChapterQueueRow(
         if (item.status == DownloadStatus.RUNNING ||
             (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
         ) {
-            LinearProgressIndicator(
-                progress = { item.progress },
+            DownloadProgress(
+                item = item,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(Sizes.ProgressSlot),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
             )
         }
     }

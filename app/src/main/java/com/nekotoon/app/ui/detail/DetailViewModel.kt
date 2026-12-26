@@ -11,6 +11,7 @@ import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.db.SeriesProgressEntity
@@ -30,6 +31,7 @@ import com.nekotoon.app.data.repo.ShelfCoordinator
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.downloadSource
 import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.reader.offlineChaptersOf
 import kotlinx.coroutines.Job
@@ -484,7 +486,7 @@ class DetailViewModel(
      * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底），
      * 所以顶栏那个开关反复点也不会把下好的书打回队列。
      */
-    fun addToQueue() {
+    fun addToQueue(version: DownloadVersion) {
         val detail = _state.value.detail ?: return
         DownloadScheduler.addToQueue(
             repo = downloads,
@@ -493,6 +495,7 @@ class DetailViewModel(
             title = detail.title,
             cover = detail.cover,
             pageCount = detail.pages,
+            version = version,
         )
     }
 
@@ -509,7 +512,7 @@ class DetailViewModel(
      * 合集：把挑中的几话加入队列。每一话按普通作品入队，带上所属合集与话序，
      * 标题写成「合集名 · 第 N 话」（通知栏直接可读）。
      */
-    fun addChaptersToQueue(chosen: List<ChapterBrief>) {
+    fun addChaptersToQueue(chosen: List<ChapterBrief>, version: DownloadVersion) {
         val detail = _state.value.detail ?: return
         chosen.forEach { chapter ->
             DownloadScheduler.addToQueue(
@@ -519,6 +522,7 @@ class DetailViewModel(
                 title = chapterDownloadTitle(detail.title, chapter),
                 cover = chapter.cover.ifBlank { detail.cover },
                 pageCount = chapter.pages,
+                version = chapter.downloadSource().resolve(version),
                 seriesId = aid,
                 chapterIdx = chapter.idx,
             )

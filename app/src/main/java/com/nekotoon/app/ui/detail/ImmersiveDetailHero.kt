@@ -295,7 +295,6 @@ internal fun ImmersiveDetailHero(
                 } else {
                     DownloadToggle(
                         download = download,
-                        pageCount = detail.pages,
                         onAdd = onAddDownload,
                         onRemove = onRemoveDownload,
                         container = false,

@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.common
 
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.AlbumEntity
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
@@ -27,14 +28,15 @@ import kotlinx.coroutines.launch
  * ⚠️ 传的是 `album.cover`（**原始** `*.wnacg.download` URL）——
  * `DownloadEntity.cover` 的契约就是存原始值，渲染时才过 `coverUrl()`。
  */
-fun addAlbumToQueue(container: AppContainer, scope: CoroutineScope, album: AlbumBrief) {
+fun addAlbumToQueue(container: AppContainer, album: AlbumBrief, version: DownloadVersion) {
     DownloadScheduler.addToQueue(
         repo = container.downloadRepo,
-        scope = scope,
+        scope = container.appScope,
         aid = album.id,
         title = album.title,
         cover = album.cover,
         pageCount = album.pages,
+        version = version,
     )
 }
 

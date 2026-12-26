@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.CategoryNode
 import com.nekotoon.app.data.api.dto.SearchSort
@@ -335,7 +336,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     // 实现抽在 `ui/common/AlbumUserActions.kt` —— 四个 ViewModel 共用同一份。
 
     /** 加入下载队列。对已下载 / 正在跑的条目是 no-op（DAO 的条件 UPDATE 保证）。 */
-    fun addToQueue(album: AlbumBrief) = addAlbumToQueue(container, viewModelScope, album)
+    fun addToQueue(album: AlbumBrief, version: DownloadVersion) = addAlbumToQueue(container, album, version)
 
     /** 加入收藏。 */
     fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)

@@ -118,7 +118,6 @@ fun ReaderTopBar(
     onOpenAi: () -> Unit,
     favorite: Boolean,
     download: DownloadEntity?,
-    pageCount: Int,
     autoScroll: Boolean,
     onBack: () -> Unit,
     onToggleAutoScroll: () -> Unit,
@@ -209,7 +208,6 @@ fun ReaderTopBar(
                 )
                 DownloadToggle(
                     download = download,
-                    pageCount = pageCount,
                     onAdd = onAddDownload,
                     onRemove = onRemoveDownload,
                     idleTint = readerChromeTint(muted = true),

@@ -41,6 +41,7 @@ import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.common.sizeText
 import com.nekotoon.app.ui.common.statusIcon
 import com.nekotoon.app.ui.common.statusText
+import com.nekotoon.app.ui.common.savingAi
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -206,18 +207,26 @@ internal fun DownloadRow(
             if (item.status == DownloadStatus.RUNNING ||
                 (item.status == DownloadStatus.PAUSED && item.doneCount > 0)
             ) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
+                DownloadProgress(
+                    item = item,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .padding(start = Sizes.ThumbRowTall)
                         .height(Sizes.ProgressSlot),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // 默认轨道色是 `surfaceVariant`，本主题把它映射成了卡片色（等于隐形）
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun DownloadProgress(item: DownloadEntity, modifier: Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val track = MaterialTheme.colorScheme.outlineVariant
+    if (item.savingAi) {
+        LinearProgressIndicator(modifier = modifier, color = color, trackColor = track)
+    } else {
+        LinearProgressIndicator(progress = { item.progress }, modifier = modifier, color = color, trackColor = track)
     }
 }

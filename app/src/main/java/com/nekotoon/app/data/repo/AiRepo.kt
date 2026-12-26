@@ -45,6 +45,9 @@ class AiRepo(
     private val json: Json,
 ) {
     internal val offlineColors = McolorOfflineStore(File(appContext.noBackupFilesDir, "mcolor"), downloadClient)
+    internal val downloads = DownloadAssets(
+        File(appContext.noBackupFilesDir, "mtr"), offlineColors, ::mtrResult, ::mcolorResult,
+    )
     private val mtrCacheDir: File get() = File(appContext.filesDir, MTR_CACHE_DIR)
     private val mtrFontsDir: File get() = File(appContext.filesDir, MTR_FONTS_DIR)
 

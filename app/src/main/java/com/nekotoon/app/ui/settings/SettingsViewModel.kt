@@ -746,7 +746,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 存储页统计「已下载作品」使用。迁移中**源与目标均计入**。 */
     suspend fun downloadsBytes(): Long =
-        container.downloadLocation.measuredBytes() + container.aiRepo.offlineColors.measuredBytes()
+        container.downloadLocation.measuredBytes() + container.aiRepo.downloads.measuredBytes()
 
     // ---- 错误日志 ----
     //

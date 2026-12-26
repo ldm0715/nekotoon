@@ -92,6 +92,8 @@ import com.nekotoon.app.ui.common.colorStyleSummary
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.AppTopBar
 import com.nekotoon.app.ui.common.DownloadToggle
+import com.nekotoon.app.ui.common.DownloadVersionSheet
+import com.nekotoon.app.ui.common.downloadSource
 import com.nekotoon.app.ui.common.ErrorBox
 import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
@@ -198,6 +200,7 @@ fun DetailScreen(
     var shareOpen by remember { mutableStateOf(false) }
     var titleDialogOpen by remember { mutableStateOf(false) }
     var chapterSheet by remember { mutableStateOf<ChapterSheetMode?>(null) }
+    var chooseVersion by remember(viewModel) { mutableStateOf(false) }
     var heroAtTop by remember { mutableStateOf(true) }
     val workMode = LocalWorkMode.current
     val immersive = LocalImmersiveView.current
@@ -296,7 +299,7 @@ fun DetailScreen(
                 download = state.download,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onOpenGroupPicker = { groupPickerOpen = true },
-                onAddDownload = viewModel::addToQueue,
+                onAddDownload = { chooseVersion = true },
                 onRemoveDownload = viewModel::removeFromQueue,
                 onOpenDownloadChapters = { chapterSheet = ChapterSheetMode.DOWNLOAD },
                 onShare = { shareOpen = true },
@@ -439,6 +442,19 @@ fun DetailScreen(
     }
 
     CorrectionSheet(viewModel.corrections, allowRename)
+
+    if (chooseVersion) {
+        state.detail?.let { detail ->
+            DownloadVersionSheet(
+                sources = listOf(detail.downloadSource()),
+                onConfirm = {
+                    chooseVersion = false
+                    viewModel.addToQueue(it)
+                },
+                onDismiss = { chooseVersion = false },
+            )
+        }
+    }
 
     chapterSheet?.let { mode ->
         ChapterSheet(
@@ -708,7 +724,6 @@ private fun DetailContent(
             } else {
                 DownloadToggle(
                     download = download,
-                    pageCount = detail.pages,
                     onAdd = onAddDownload,
                     onRemove = onRemoveDownload,
                     container = true,

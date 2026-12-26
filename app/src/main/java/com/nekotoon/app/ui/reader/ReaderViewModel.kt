@@ -13,6 +13,7 @@ import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
@@ -44,6 +45,8 @@ import com.nekotoon.app.data.repo.toAlbumEntity
 import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
+import com.nekotoon.app.ui.common.DownloadSource
+import com.nekotoon.app.ui.common.downloadSource
 import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -219,6 +222,7 @@ data class ReaderUiState(
     /** 本地收藏状态。**不能用服务端字段** —— 匿名访问恒为 0。 */
     val favorite: Boolean = false,
     val download: DownloadEntity? = null,
+    val downloadSource: DownloadSource? = null,
     /** 长按 ♥ 那个弹层要的分组名单。不带数量 —— 那边只画胶囊，不显示计数。 */
     val groups: List<FavoriteGroupItem> = emptyList(),
     /** 这本已经在的分组。弹层打开时的预选。 */
@@ -576,7 +580,8 @@ class ReaderViewModel(
                 return@launch
             }
 
-            aiController.onPagesLoaded(pages, local != null)
+            val savedVersion = if (local != null) downloads.get(aid)?.takeIf { it.status.isDownloaded }?.version else null
+            aiController.onPagesLoaded(pages, local != null, savedVersion)
             val restored = when {
                 // 重载：用重载前的下标，夹到新列表范围内
                 keepCurrentIndex && carriedCount > 0 -> carriedIndex
@@ -720,7 +725,10 @@ class ReaderViewModel(
      */
     private suspend fun loadRemoteDetail() {
         val remote: AlbumDetail? = runCatching { detailRepo.detail(aid, sid) }.getOrNull()
-        if (remote != null) aiController.onDetailLoaded(remote)
+        if (remote != null) {
+            _state.update { it.copy(downloadSource = remote.downloadSource()) }
+            aiController.onDetailLoaded(remote)
+        }
         val seriesId = sid ?: return
         val ref = remote?.series
         if (ref != null && ref.total > 0) {
@@ -900,7 +908,8 @@ class ReaderViewModel(
      * 加入下载队列。**不会立刻开始下** —— 用户要到下载页点「开始」才真跑。
      *
      * 对已下载或已在跑的条目是 no-op（DAO 那边有条件 UPDATE 兜底）。
-     */    fun addToQueue() {
+     */
+    fun addToQueue(version: DownloadVersion) {
         val pages = _state.value.pages
         if (pages.isEmpty()) return
         viewModelScope.launch {
@@ -920,6 +929,7 @@ class ReaderViewModel(
                 title = title,
                 cover = meta.cover,
                 pageCount = pages.size,
+                version = version,
                 seriesId = sid,
                 chapterIdx = _state.value.series?.idx ?: 0,
             )

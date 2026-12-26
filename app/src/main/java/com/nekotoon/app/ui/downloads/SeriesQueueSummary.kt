@@ -3,6 +3,7 @@ package com.nekotoon.app.ui.downloads
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.DownloadStatus
 import com.nekotoon.app.ui.common.chapterLabel
+import com.nekotoon.app.ui.common.savingAi
 
 /**
  * 下载页合集卡的汇总：正在下哪一话、其余各状态几话。
@@ -21,6 +22,7 @@ internal data class SeriesQueueSummary(
     /** 卡片状态行，优先报正在下载的那一话。 */
     val text: String
         get() = when {
+            running?.savingAi == true -> "${chapterLabel(running.chapterIdx)}正在保存 AI 版本"
             running != null ->
                 "${chapterLabel(running.chapterIdx)}下载中 · ${running.doneCount}/${running.pageCount}"
 

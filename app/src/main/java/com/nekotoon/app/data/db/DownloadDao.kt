@@ -5,14 +5,22 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class DownloadDao {
 
-    @Upsert
-    abstract suspend fun upsert(download: DownloadEntity)
+    /** Worker 只更新仍在执行的任务，不能重新插入已移除的记录。 */
+    @Query(
+        """
+        UPDATE downloads SET status = :status, error = :error, bytes = :bytes, updatedAt = :at,
+               pageCount = COALESCE(:pages, pageCount), doneCount = COALESCE(:done, doneCount)
+        WHERE aid = :aid AND status IN ('QUEUED', 'RUNNING')
+        """,
+    )
+    abstract suspend fun updateActive(
+        aid: Long, status: DownloadStatus, error: String?, bytes: Long, at: Long, pages: Int?, done: Int?,
+    ): Int
 
     @Query("SELECT * FROM downloads WHERE aid = :aid")
     abstract fun observe(aid: Long): Flow<DownloadEntity?>
@@ -148,7 +156,10 @@ abstract class DownloadDao {
      */
     @Query(
         """
-        SELECT aid, title, doneCount, pageCount, status FROM downloads
+        SELECT aid, title, doneCount, pageCount, status,
+               (status = 'RUNNING' AND pageCount > 0 AND doneCount >= pageCount AND
+                (COALESCE(version_translated, 0) OR version_colorStyle IS NOT NULL)) AS savingAi
+        FROM downloads
         WHERE status IN ('RUNNING', 'QUEUED')
         ORDER BY CASE status WHEN 'RUNNING' THEN 0 ELSE 1 END, updatedAt DESC, aid DESC
         LIMIT 1
@@ -223,11 +234,12 @@ abstract class DownloadDao {
      */
     @Query(
         """
-        UPDATE downloads SET status = 'PAUSED', updatedAt = :at
+        UPDATE downloads SET status = 'PAUSED', updatedAt = :at, error = NULL,
+               version_translated = :translated, version_colorStyle = :colorStyle
         WHERE aid = :aid AND status NOT IN ('DONE', 'QUEUED', 'RUNNING')
         """,
     )
-    abstract suspend fun markPendingIfIdle(aid: Long, at: Long): Int
+    abstract suspend fun markPendingIfIdle(aid: Long, at: Long, translated: Boolean?, colorStyle: String?): Int
 
     /**
      * 加入下载队列 = 插新行 + 把已有行转 `PAUSED`。
@@ -238,7 +250,7 @@ abstract class DownloadDao {
     @Transaction
     open suspend fun addToQueue(download: DownloadEntity, at: Long) {
         insertIfAbsent(download)
-        markPendingIfIdle(download.aid, at)
+        markPendingIfIdle(download.aid, at, download.version?.translated, download.version?.colorStyle)
     }
 
     /** 单本开始。`DONE` / 已在跑的都不动 —— 后者被重新标成 `QUEUED` 会让调度器误判多占一个坑。 */

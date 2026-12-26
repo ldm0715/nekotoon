@@ -98,7 +98,7 @@ class AlbumListMetaTest {
 
     @Test
     fun menuActionsHasAnyForRespectsSeriesAndFavoriteState() {
-        val downloadOnly = AlbumMenuActions(onAddDownload = {})
+        val downloadOnly = AlbumMenuActions(onAddDownload = { _, _ -> })
         assertTrue(downloadOnly.hasAnyFor(brief(isSeries = false), favorite = false))
         assertFalse(downloadOnly.hasAnyFor(brief(isSeries = true), favorite = false))
 

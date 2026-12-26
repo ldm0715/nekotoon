@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.nekotoon.app.data.api.dto.AlbumBrief
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -125,7 +126,7 @@ fun AlbumListPane(
     /** 列表行结构化元信息的取法，透传给 [AlbumList]。网格视图下不用。 */
     metaOf: (AlbumBrief) -> AlbumRowMeta? = { null },
     /** 长按菜单的动作，列表视图与网格视图共用。全为 null 时不挂长按。 */
-    onAddDownload: ((AlbumBrief) -> Unit)? = null,
+    onAddDownload: ((AlbumBrief, DownloadVersion) -> Unit)? = null,
     onAddFavorite: ((AlbumBrief) -> Unit)? = null,
     onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
 ) {

@@ -36,6 +36,8 @@ import com.nekotoon.app.ui.common.chapterLabel
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.common.pagesLabel
 import com.nekotoon.app.ui.common.statusIcon
+import com.nekotoon.app.ui.common.label
+import com.nekotoon.app.ui.common.savingAi
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -53,14 +55,15 @@ internal fun directoryTask(members: List<QueueRow>): DownloadEntity =
 
 internal fun DownloadEntity.directoryStatus(): String {
     val label = when (status) {
-        DownloadStatus.RUNNING -> "下载中"
+        DownloadStatus.RUNNING -> if (savingAi) "正在保存 AI 版本" else "下载中"
         DownloadStatus.QUEUED -> "排队中"
         DownloadStatus.PAUSED -> "等待下载"
         DownloadStatus.FAILED -> error?.takeIf { it.isNotBlank() }?.let { "失败：$it" } ?: "下载失败"
         DownloadStatus.CANCELLED -> "已取消"
         DownloadStatus.DONE -> "已完成"
     }
-    return if (seriesId == null) label else "${chapterLabel(chapterIdx)}$label"
+    val prefix = if (seriesId == null) "" else chapterLabel(chapterIdx)
+    return prefix + label + (version?.let { " · ${it.label()}" } ?: "")
 }
 
 internal fun DownloadEntity.directoryPages(): String = when {
@@ -162,13 +165,13 @@ private fun DirectoryProgress(task: DownloadEntity, color: Color) {
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
             )
-            task.directoryPercent()?.let { percent ->
+            task.directoryPercent()?.takeUnless { task.savingAi }?.let { percent ->
                 Text(text = percent, style = MaterialTheme.typography.labelMedium, color = color)
             }
         }
         val track = Modifier.fillMaxWidth().height(Sizes.ProgressSlot)
         val trackColor = colors.onSurface.copy(alpha = 0.14f)
-        if (task.pageCount <= 0 && task.status == DownloadStatus.RUNNING) {
+        if (task.savingAi || task.pageCount <= 0 && task.status == DownloadStatus.RUNNING) {
             LinearProgressIndicator(modifier = track, color = color, trackColor = trackColor)
         } else {
             LinearProgressIndicator(

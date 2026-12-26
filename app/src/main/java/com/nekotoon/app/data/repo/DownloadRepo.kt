@@ -7,6 +7,7 @@ import com.nekotoon.app.data.db.DoneRow
 import com.nekotoon.app.data.db.DownloadEntity
 import com.nekotoon.app.data.db.QueueRow
 import com.nekotoon.app.data.db.DownloadStatus
+import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.download.AlbumScan
 import com.nekotoon.app.data.download.DownloadStore
 import com.nekotoon.app.data.net.ImageHostMapper
@@ -97,7 +98,7 @@ class DownloadRepo(
      */
     private val copyFromImageCache: (key: String, dest: OutputStream) -> Long = { _, _ -> 0L },
     private val now: () -> Long = System::currentTimeMillis,
-    private val removeColors: suspend (Long) -> Unit = {},
+    private val removeAssets: suspend (Long) -> Unit = {},
 ) {
 
     // ---- 元数据 ----
@@ -188,7 +189,7 @@ class DownloadRepo(
     /** 删除整本。**不可逆** —— 调用方必须先做二次确认。 */
     suspend fun deleteLocal(aid: Long) {
         store().deleteAlbum(aid)
-        removeColors(aid)
+        removeAssets(aid)
         dao.delete(aid)
     }
 
@@ -407,6 +408,7 @@ class DownloadRepo(
         title: String,
         cover: String,
         pageCount: Int,
+        version: DownloadVersion,
         seriesId: Long? = null,
         chapterIdx: Int = 0,
     ) =
@@ -423,6 +425,7 @@ class DownloadRepo(
                     updatedAt = at,
                     seriesId = seriesId,
                     chapterIdx = chapterIdx,
+                    version = version,
                 ),
                 at = at,
             )
@@ -455,40 +458,19 @@ class DownloadRepo(
         aids
     }
 
-    suspend fun markRunning(aid: Long, pageCount: Int) {
-        val existing = dao.get(aid)
-        dao.upsert(
-            (existing ?: DownloadEntity(aid, "", "", pageCount, 0, DownloadStatus.RUNNING)).copy(
-                pageCount = pageCount,
-                doneCount = localPageCount(aid),
-                status = DownloadStatus.RUNNING,
-                error = null,
-                updatedAt = now(),
-            ),
-        )
+    suspend fun markRunning(aid: Long, pageCount: Int): Boolean {
+        val scan = scan(aid)
+        return dao.updateActive(aid, DownloadStatus.RUNNING, null, scan.bytes, now(), pageCount, scan.pageCount) > 0
     }
 
     suspend fun updateProgress(aid: Long, doneCount: Int, pageCount: Int) =
         dao.updateProgress(aid, doneCount, pageCount, localBytes(aid), now())
 
-    suspend fun markDone(aid: Long, pageCount: Int) = dao.upsert(
-        (dao.get(aid) ?: DownloadEntity(aid, "", "", pageCount, pageCount, DownloadStatus.DONE)).copy(
-            doneCount = pageCount,
-            status = DownloadStatus.DONE,
-            error = null,
-            bytes = localBytes(aid),
-            updatedAt = now(),
-        ),
-    )
+    suspend fun markDone(aid: Long, pageCount: Int, extraBytes: Long) =
+        dao.updateActive(aid, DownloadStatus.DONE, null, localBytes(aid) + extraBytes, now(), pageCount, pageCount)
 
-    suspend fun markFailed(aid: Long, message: String) = dao.upsert(
-        (dao.get(aid) ?: DownloadEntity(aid, "", "", 0, 0, DownloadStatus.FAILED)).copy(
-            status = DownloadStatus.FAILED,
-            error = message,
-            bytes = localBytes(aid),
-            updatedAt = now(),
-        ),
-    )
+    suspend fun markFailed(aid: Long, message: String) =
+        dao.updateActive(aid, DownloadStatus.FAILED, message, localBytes(aid), now(), null, null)
 
     /** 用户点「暂停」。`QUEUED`（已交给 WorkManager 但还没轮到跑）也一起停。 */
     suspend fun markPaused(aid: Long) = dao.markPausedIfActive(aid, now())
