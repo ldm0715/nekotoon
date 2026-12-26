@@ -1,7 +1,5 @@
 package com.nekotoon.app.ui.common
 
-import com.nekotoon.app.ui.theme.tabletLayout
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -243,9 +241,6 @@ fun AlbumCard(
                     .fillMaxWidth()
                     .padding(top = Spacing.xs + Spacing.hairline),
             )
-            if (tabletLayout && selected == null && menuActions?.onOpenDetail != null) {
-                TextButton(onClick = { menuActions.onOpenDetail.invoke(album) }) { Text("详情") }
-            }
             if (!compact && !subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,

@@ -2,8 +2,6 @@ package com.nekotoon.app.ui.common
 
 import androidx.compose.runtime.mutableIntStateOf
 import com.nekotoon.app.ui.theme.tabletLayout
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,9 +148,6 @@ fun AlbumRow(
                         meta = resolvedMeta,
                         modifier = Modifier.weight(1f),
                     )
-                    if (tabletLayout && selected == null && menuActions?.onOpenDetail != null) {
-                        TextButton(onClick = { menuActions.onOpenDetail.invoke(album) }) { Text("详情") }
-                    }
                 }
 
                 if (progress != null) {
