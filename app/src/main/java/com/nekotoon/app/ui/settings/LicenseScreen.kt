@@ -40,7 +40,7 @@ import com.nekotoon.app.ui.common.settingsCardPosition
 import com.nekotoon.app.ui.theme.Spacing
 
 /**
- * 「开源许可」二级页：顶部居中应用信息 + 组件许可清单，点击任意条目查看完整协议原文。
+ * 展示应用、内置字体和开源组件的许可信息。
  *
  * 依赖清单对照 `./gradlew app:dependencies --configuration releaseRuntimeClasspath` 核对；
  * 协议全文从 `res/raw/` 原样读取，不改写或翻译。
@@ -210,7 +210,7 @@ private enum class LicenseKind(
 ) {
     APACHE_2("Apache License 2.0", R.raw.apache2),
     MIT("MIT License", R.raw.mit),
-    OFL_1_1("SIL Open Font License 1.1", R.raw.ofl),
+    MISANS("MiSans 字体知识产权许可协议", R.raw.misans_license),
 }
 
 private data class LicenseItem(
@@ -427,11 +427,12 @@ private val LICENSE_ENTRIES: List<PackageLicenseEntry> = listOf(
         ),
     ),
     PackageLicenseEntry(
-        name = "NekoToon Serif (Noto Serif SC)",
+        name = "MiSans VF",
         licenses = listOf(
             LicenseItem(
-                kind = LicenseKind.OFL_1_1,
-                notice = "由 Noto Serif SC 派生（OFL 修改版：子集化、改名并对齐垂直度量与拉丁字宽）",
+                kind = LicenseKind.MISANS,
+                notice = "本应用使用了 MiSans 字体。\n" +
+                    "Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.",
             ),
         ),
     ),

@@ -56,50 +56,24 @@ import com.nekotoon.app.R
  * （AVBox 那边 `titleMedium` 是 Medium；这里刻意保留更重的字重，
  * 理由见 `docs/changes/settings-ia-and-screen-polish.md` 里关于设置行的记录。）
  *
- * ## ⚠️ `fontFamily` 统一取内置字体
- *
- * 曾经这里**刻意不指定** `fontFamily`，理由是「`FontFamily.SansSerif` 钉不住 ——
- * OEM 的字体配置优先级更高，实测某台 ColorOS 机器上系统字体被设成衬线后，
- * 请求 `sans-serif` 拿到的仍然是衬线」。那条只对**请求系统字体族**成立。
- *
- * 现实是手机上换一款自定义字体（拼音体那类），App 的字体就全跟着变、版面被搞乱。
- * 而**把字体文件打包进来是唯一的硬隔离手段**：字体族一旦解析到自带资源，
- * 系统的字体替换就完全够不着它（只有子集缺字回落那一种例外）。
- *
- * 代价是 17.77MB 的字体文件，由 `artwork/build_font.py` 从上游 Noto Serif SC 可变字体
- * 子集化产出 —— 子集范围为什么是这个宽度、为什么要改名、为什么要把垂直度量对齐到
- * 参照字体，都在那个脚本的头部。
- *
- * ⚠️ **用的是宋体，不是黑体。** 参照是 ColorOS 的 OPPO Serif SC（没有公开发布，
- * 不能内嵌）—— 宋体的横细竖粗是这套界面的观感基准，换黑体等于换一套设计语言。
- * 试过 Noto Sans SC，观感差太远。
- *
- * ⚠️ **但不去没收用户的选择权**：设置里的「应用内置字体」默认开，关掉即跟随系统。
- * 两套并列在这里，由 `Theme.kt` 按开关选。
- *
- * ⚠️ 页面里不得再指定任何其它 `fontFamily`。同字号一样，这里是唯一来源。
- * 另外：内置的只是**字形**，系统的字体缩放（sp）照常生效，无障碍不受影响。
+ * 默认使用内置 MiSans，关闭后跟随系统字体。未覆盖的字符由 Android 回退显示。
  */
 private fun TextStyle.cjk(family: FontFamily?) = copy(letterSpacing = 0.sp, fontFamily = family)
 
 private val Base = Typography()
 
-/**
- * 内置字体。四档字重取自**同一条 `wght` 轴**，不是四个文件。
- *
- * ⚠️ 轴值必须**显式**写出来，不能靠 `Font(weight = …)` 的默认映射 ——
- * 那条默认映射是 weight→wght 原值（400/500/600/700），而这条轴的下限是 **550**：
- * 上游的 400 渲染出来明显偏细（墨迹密度 0.229，参照字体 OPPO Serif 是 0.282）。
- * 四档 550/650/750/850 的间距与改造前一致，都是 100。
- * 轴区间、密度实测与理由见 `artwork/build_font.py` 头部。
- */
-private fun wght(value: Int) = FontVariation.Settings(FontVariation.weight(value))
+/** MiSans VF 4.009 的命名字重与 Android 标准字重刻度不同。 */
+private fun miSans(weight: FontWeight, axis: Int) = Font(
+    R.font.misans_vf,
+    weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(axis)),
+)
 
-private val NekoToonSerif = FontFamily(
-    Font(R.font.nekotoon_serif, FontWeight.Normal, variationSettings = wght(460)),
-    Font(R.font.nekotoon_serif, FontWeight.Medium, variationSettings = wght(560)),
-    Font(R.font.nekotoon_serif, FontWeight.SemiBold, variationSettings = wght(660)),
-    Font(R.font.nekotoon_serif, FontWeight.Bold, variationSettings = wght(760)),
+private val MiSans = FontFamily(
+    miSans(FontWeight.Normal, 330),
+    miSans(FontWeight.Medium, 380),
+    miSans(FontWeight.SemiBold, 520),
+    miSans(FontWeight.Bold, 630),
 )
 
 /**
@@ -216,7 +190,7 @@ private fun appTypography(family: FontFamily?) = Typography(
 )
 
 /** 内置字体那一套。默认用它，见文件头。 */
-val AppTypography = appTypography(NekoToonSerif)
+val AppTypography = appTypography(MiSans)
 
 /** 跟随系统字体那一套。设置里关掉「应用内置字体」时用。 */
 val SystemTypography = appTypography(null)

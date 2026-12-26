@@ -123,7 +123,7 @@ fun SettingsDetailScreen(
     viewModel: SettingsViewModel,
     /** 更新页 / 关于页要用（检查更新、自动检查开关），与 pager 第 4 页共用同一个实例。 */
     updateViewModel: UpdateViewModel,
-    /** 二级页之间互跳（「关于」里的错误日志 / 开源许可）。 */
+    /** 二级页之间互跳（「关于」里的错误日志 / 开源与字体许可）。 */
     onOpenSection: (SettingsSection) -> Unit,
     onBack: () -> Unit,
     /** 存储页的「去下载页管理」，跳转意图由宿主传入，同 `AppNavHost` 惯例。 */
@@ -807,6 +807,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(
                         title = "应用内置字体",
+                        subtitle = "使用 MiSans，关闭后跟随系统字体",
                         checked = bundledFont,
                         onCheckedChange = viewModel::setBundledFont,
                     )

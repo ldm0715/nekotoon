@@ -183,21 +183,15 @@ wnacgReader/
 │   ├── build_icons.py            两张大图 → 应用内 logo + 启动器图标
 │   │                             + `drawable-xxxhdpi/ic_stat_download.png`（通知小图标，
 │   │                             24 画布/主体 22，见 changes/download-progress-notification.md）
-│   └── build_font.py             ★ 上游 Noto Serif SC → `res/font` 的内置字体
-│                                 子集 + 改名 + 对齐垂直度量 + 校准字重 + 缩西文，
-│                                 见 changes/embedded-font.md
-│                                 ⚠️ 上游字体不入库，按固定 SHA-256 取到 `artwork/build/`（被 .gitignore 挡着）
+│   └── build_font.py             仅用于复现旧版 NekoToon Serif，不参与 MiSans 构建
 └── app/
-    ├── build.gradle.kts
+    ├── build.gradle.kts                   prepareMiSans 校验并打包原版 MiSans VF，TTF 不压缩
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml        刻意没写 android:icon（用系统默认）
         │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
-        │   ├── res/font/                  内置字体（`nekotoon_serif.ttf`，约 17.7MB）
-        │   │                              ⚠️ build.gradle.kts 里 `noCompress += "ttf"` ——
-        │   │                                 不排除压缩就要在首帧把它解压进内存
-        │   ├── res/raw/                   `ofl.txt` / `apache2.txt` / `mit.txt`
-        │   │                              （开源许可页的三份协议全文，协议要求随分发附带）
+        │   ├── res/font/                  旧字体与 res/raw/ofl.txt 保留在仓库，构建时排除
+        │   ├── res/raw/                   misans_license.txt / apache2.txt / mit.txt 随 APK 分发
         │   └── java/com/nekotoon/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——
