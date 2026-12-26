@@ -70,11 +70,26 @@ class AccountRepo(
         .combine(blockRevision) { uid, revision -> uid to revision }
         .drop(1)
 
-    internal suspend fun contentBlocks(uid: Long, edit: BlockEdit?): ContentBlocks = withAuthRetry {
-        if ((_state.value as? AccountState.LoggedIn)?.user?.uid != uid) {
-            throw ApiException(UNAUTHORIZED, "账号已变更，请重新加载")
+    private suspend fun <T> withAccountLine(uid: Long, request: suspend (String) -> T): T = withAuthRetry(uid) {
+        lines.withLine { base ->
+            if ((_state.value as? AccountState.LoggedIn)?.user?.uid != uid) {
+                throw ApiException(UNAUTHORIZED, "账号已变更，请重新加载")
+            }
+            request(base)
         }
-        lines.withLine { base -> service.contentBlocks(base, edit) }
+    }
+
+    internal suspend fun contentBlocks(uid: Long, edit: BlockEdit?): ContentBlocks =
+        withAccountLine(uid) { service.contentBlocks(it, edit) }
+
+    internal val corrections = object : CorrectionApi {
+        override suspend fun suggest(keyword: String) = lines.withLine { service.suggestTags(it, keyword) }
+
+        override suspend fun status(uid: Long, aid: Long) =
+            withAccountLine(uid) { service.correctionStatus(it, aid) }
+
+        override suspend fun submit(uid: Long, aid: Long, correction: Correction) =
+            withAccountLine(uid) { service.submitCorrection(it, aid, correction) }
     }
 
     internal fun invalidateBlockedContent() {
@@ -239,10 +254,11 @@ class AccountRepo(
         _state.value = AccountState.LoggedOut
     }
 
-    private suspend fun <T> withAuthRetry(block: suspend () -> T): T = try {
+    private suspend fun <T> withAuthRetry(uid: Long? = null, block: suspend () -> T): T = try {
         block()
     } catch (e: ApiException) {
-        if (e.code == UNAUTHORIZED && reloginOnce()) {
+        val sameAccount = uid == null || (_state.value as? AccountState.LoggedIn)?.user?.uid == uid
+        if (e.code == UNAUTHORIZED && sameAccount && reloginOnce()) {
             block()
         } else {
             throw e

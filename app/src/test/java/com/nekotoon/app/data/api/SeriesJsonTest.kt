@@ -63,6 +63,29 @@ class SeriesJsonTest {
     }
 
     @Test
+    fun otaChapterAndDetailFlags() {
+        val chapters = json.decodeFromString<ChaptersData>(
+            """{"list":[{"id":10,"has_mtr":"1","has_mcolor":1,"mcolor_style":"lighting",
+                "mcolor_styles":[" lighting ","","default","lighting"]}]}""",
+        )
+        val chapter = chapters.list.single()
+        assertTrue(chapter.has_mtr && chapter.has_mcolor)
+        assertEquals("lighting", chapter.mcolor_style)
+        assertEquals(listOf("lighting", "default"), chapter.mcolor_styles)
+        val raw = """{"id":10,"title":"t","cover":"","can_tag_edit":1,"is_tag_priv":"1",
+            "author_blocked":true,"blocked_tags":["abc"],"drama":0,"has_drama":"1","mcolor_style":"lighting"}"""
+        val detail = json.decodeFromString<AlbumDetail>(raw)
+        assertTrue(detail.can_tag_edit && detail.is_tag_priv && detail.author_blocked)
+        assertEquals(listOf("abc"), detail.blocked_tags)
+        assertFalse(detail.drama)
+        assertTrue(detail.has_drama)
+        assertEquals(listOf("lighting"), detail.mcolor_styles)
+        val brief = json.decodeFromString<AlbumListData>("""{"list":[$raw]}""").list.single()
+        assertTrue(brief.has_drama)
+        assertEquals(detail.mcolor_styles, brief.mcolor_styles)
+    }
+
+    @Test
     fun `chapters 与 detail 的参数名`() {
         assertEquals(
             mapOf("sid" to "5", "page" to "2", "limit" to "100", "order" to "desc"),

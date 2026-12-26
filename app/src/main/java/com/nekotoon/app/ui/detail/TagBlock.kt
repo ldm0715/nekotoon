@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +24,6 @@ import androidx.compose.ui.geometry.Rect
 import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.MorphContent
 import com.nekotoon.app.ui.common.SectionActionLink
-import com.nekotoon.app.ui.common.SectionTitle
 import com.nekotoon.app.ui.common.TagChip
 import com.nekotoon.app.ui.common.rememberTagFlowLayout
 import com.nekotoon.app.ui.common.tagMorphKey
@@ -33,15 +34,8 @@ import com.nekotoon.app.ui.theme.Spacing
 private const val TAG_LINES = 2
 
 /**
- * 详情页的标签区块：标题 + 最多 [TAG_LINES] 行胶囊 + 「展开」。
- *
- * ```
- * 标签                          [🔖]  展开
- * [榎本ひでひら] [全彩] [FullColor]
- * [空気系☆漢化] [中文] [巨乳] [短篇]
- * ```
- *
- * 点任一胶囊 = 用这个词去搜；右侧图标键进入收藏 / 选择态。
+ * 详情页的标签区块。标题行按权限展示添加、纠错与收藏入口。
+ * 收藏选择期间只显示取消与确认。
  *
  * ## 尺寸与行距：为什么是 32dp 胶囊 + 4dp 行距
  *
@@ -74,7 +68,7 @@ private const val TAG_LINES = 2
  * 每行末尾的剩余空间填不平 —— 标签宽度不一，这是贪心换行的性质，不是 bug。
  *
  * @param onTagClick 点标签。调用方负责导航 —— 这个组件不碰 `NavController`。
- * @param onManageTags 进入收藏 / 选择态（右侧图标键）。
+ * @param onManageTags 进入收藏选择态。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +77,8 @@ fun TagBlock(
     onTagClick: (String) -> Unit,
     onManageTags: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddTags: (() -> Unit)? = null,
+    onCorrect: (() -> Unit)? = null,
     /**
      * 折叠到 [TAG_LINES] 行 + 给「展开」。
      *
@@ -97,8 +93,7 @@ fun TagBlock(
     onCancelSelecting: () -> Unit = {},
     onConfirmSelecting: () -> Unit = {},
 ) {
-    // 空数组整块不出现，和 detailMeta 的「缺项直接不出现」同一条原则
-    if (tags.isEmpty()) return
+    if (tags.isEmpty() && onAddTags == null && onCorrect == null) return
 
     // 换一本作品要收起 —— 同一个 composable 实例会被复用，不 key 的话
     // 从标签多的那本划到标签少的这本会带着「已展开」的状态过来。
@@ -127,13 +122,11 @@ fun TagBlock(
             val hidden = tags.size - visible.size
 
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                SectionTitle(
-                    text = "标签",
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("标签", style = MaterialTheme.typography.titleMedium)
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End),
                     ) {
                         if (selecting) {
                             SectionActionLink(
@@ -146,10 +139,15 @@ fun TagBlock(
                                 emphasized = true,
                             )
                         } else {
-                            SectionActionLink(
-                                text = "收藏标签",
-                                onClick = onManageTags,
-                            )
+                            if (onAddTags != null) {
+                                SectionActionLink("添加标签", onClick = onAddTags, emphasized = true)
+                            }
+                            if (onCorrect != null) {
+                                SectionActionLink(if (tags.isEmpty()) "申请重命名" else "纠错", onClick = onCorrect)
+                            }
+                            if (tags.isNotEmpty()) {
+                                SectionActionLink("收藏标签", onClick = onManageTags)
+                            }
                             if (collapsible && hasOverflow) {
                                 SectionActionLink(
                                     text = if (expanded) "收起" else "展开",

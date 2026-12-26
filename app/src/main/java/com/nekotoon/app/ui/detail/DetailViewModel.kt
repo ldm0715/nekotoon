@@ -16,6 +16,7 @@ import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.download.DownloadScheduler
 import com.nekotoon.app.data.prefs.ShelfMode
+import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
@@ -32,9 +33,13 @@ import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.reader.offlineChaptersOf
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -46,6 +51,7 @@ private const val RELATED_MIN = 3
 
 data class DetailUiState(
     val detail: AlbumDetail? = null,
+    val accountId: Long? = null,
     val loading: Boolean = false,
     val error: UiError? = null,
     /** 本地收藏状态。**不能用 `detail.faved`** —— 那是服务端字段，匿名访问恒为 0。 */
@@ -121,6 +127,10 @@ class DetailViewModel(
 
     private val _state = MutableStateFlow(DetailUiState(loading = true))
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
+    private var detailJob: Job? = null
+    internal val corrections = CorrectionController(viewModelScope, container.accountRepo.corrections) { tags ->
+        _state.update { it.copy(detail = it.detail?.copy(tags = tags)) }
+    }
 
     init {
         viewModelScope.launch {
@@ -182,15 +192,40 @@ class DetailViewModel(
                 _state.update { it.copy(seriesDownloads = rows) }
             }
         }
-        load()
+        viewModelScope.launch {
+            container.accountRepo.state.map { (it as? AccountState.LoggedIn)?.user?.uid }
+                .distinctUntilChanged()
+                .collectLatest { uid ->
+                    corrections.reset()
+                    _state.update { state ->
+                        state.copy(
+                            accountId = uid,
+                            detail = state.detail?.copy(
+                                can_tag_edit = false, is_tag_priv = false,
+                                author_blocked = false, blocked_tags = emptyList(),
+                            ),
+                        )
+                    }
+                    if (_state.value.detail == null) {
+                        load()
+                    } else if (uid != null && !_state.value.offlineFallback) {
+                        // 切换账号只刷新详情，避免重复写入浏览记录或重置已选章节。
+                        val fresh = runCatching { repo.detail(aid) }.getOrNull() ?: return@collectLatest
+                        ensureActive()
+                        _state.update { it.copy(detail = fresh) }
+                    }
+                }
+        }
     }
 
     fun load() {
         if (_state.value.loading && _state.value.detail != null) return
+        detailJob?.cancel()
         _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        detailJob = viewModelScope.launch {
             runCatching { repo.detail(aid) }
                 .onSuccess { detail ->
+                    ensureActive()
                     _state.update {
                         it.copy(
                             detail = detail,
@@ -214,9 +249,11 @@ class DetailViewModel(
                     if (detail.is_series) loadChapters() else loadPreview(aid)
                 }
                 .onFailure { e ->
+                    ensureActive()
                     val album = runCatching { library.albumOf(aid) }.getOrNull()
                     val single = runCatching { downloads.get(aid) }.getOrNull()
                     val seriesRows = runCatching { downloads.seriesOnce(aid) }.getOrDefault(emptyList())
+                    ensureActive()
                     val fallback = buildOfflineDetail(aid, album, single, seriesRows)
                     if (fallback != null) {
                         _state.update {

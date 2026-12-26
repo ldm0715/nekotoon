@@ -210,6 +210,8 @@ fun DetailScreen(
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
     val context = LocalContext.current
+    val correctionUid = state.accountId?.takeUnless { state.offlineFallback || state.loading }
+    val allowRename = workMode == WorkMode.OFF
 
     // 标签选择态是页面内的临时状态：返回键只退出选择，不离开详情页
     BackHandler(enabled = backEnabled && tagSelecting) {
@@ -354,6 +356,17 @@ fun DetailScreen(
                     onRead(target, startPage, sid, state.offlineFallback || state.chaptersLocalOnly)
                 },
                 onTagClick = onTagClick,
+                onAddTags = correctionUid?.let { uid ->
+                    state.detail?.takeIf { it.can_tag_edit }?.let { detail ->
+                        { viewModel.corrections.open(uid, detail, CorrectionMode.ADD) }
+                    }
+                },
+                onCorrect = correctionUid?.let { uid ->
+                    state.detail?.takeIf { it.tags.isNotEmpty() || allowRename }?.let { detail ->
+                        val mode = if (detail.tags.isEmpty()) CorrectionMode.RENAME else CorrectionMode.REPORT
+                        { viewModel.corrections.open(uid, detail, mode) }
+                    }
+                },
                 onManageTags = {
                     state.detail?.let { detail ->
                         selectedTags = detail.tags.filter { it in state.favoriteTags.keys }.toSet()
@@ -424,6 +437,8 @@ fun DetailScreen(
             )
         }
     }
+
+    CorrectionSheet(viewModel.corrections, allowRename)
 
     chapterSheet?.let { mode ->
         ChapterSheet(
@@ -580,6 +595,8 @@ private fun DetailContent(
     onRead: (aid: Long, startPage: Int?, sid: Long?) -> Unit,
     onTagClick: (String) -> Unit,
     onManageTags: () -> Unit,
+    onAddTags: (() -> Unit)?,
+    onCorrect: (() -> Unit)?,
     selectingTags: Boolean,
     selectedTags: Set<String>,
     onTagToggle: (String) -> Unit,
@@ -859,6 +876,8 @@ private fun DetailContent(
                                 tags = detail.tags,
                                 onTagClick = onTagClick,
                                 onManageTags = onManageTags,
+                                onAddTags = onAddTags,
+                                onCorrect = onCorrect,
                                 collapsible = false,
                                 selecting = selectingTags,
                                 selectedTags = selectedTags,
@@ -885,6 +904,8 @@ private fun DetailContent(
                     tags = detail.tags,
                     onTagClick = onTagClick,
                     onManageTags = onManageTags,
+                    onAddTags = onAddTags,
+                    onCorrect = onCorrect,
                     modifier = Modifier.padding(horizontal = Spacing.lg),
                     selecting = selectingTags,
                     selectedTags = selectedTags,

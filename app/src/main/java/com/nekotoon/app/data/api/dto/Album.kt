@@ -50,7 +50,16 @@ data class AlbumBrief(
     /** 已有 AI 上色成品。 */
     @Serializable(with = FlexibleBooleanSerializer::class)
     val has_mcolor: Boolean = false,
+    val mcolor_style: String = "",
+    @Serializable(with = McolorKeysSerializer::class)
+    val mcolor_styles: List<String> = defaultColorStyles(mcolor_style),
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val drama: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_drama: Boolean = false,
 )
+
+private fun defaultColorStyles(style: String) = listOfNotNull(style.trim().takeIf { it.isNotEmpty() })
 
 /** `user_albums` 响应里的投稿者信息。 */
 @Serializable
@@ -108,10 +117,21 @@ data class AlbumDetail(
     /** 已有 AI 上色成品。 */
     @Serializable(with = FlexibleBooleanSerializer::class)
     val has_mcolor: Boolean = false,
-    /** AI 上色风格（lighting 光影 / default 或空 厚涂），仅详情接口返回。 */
+    /** 默认上色风格。旧响应可能只包含这一项。 */
     val mcolor_style: String = "",
     @Serializable(with = McolorKeysSerializer::class)
-    val mcolor_styles: List<String> = emptyList(),
+    val mcolor_styles: List<String> = defaultColorStyles(mcolor_style),
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val drama: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val has_drama: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val can_tag_edit: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val is_tag_priv: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val author_blocked: Boolean = false,
+    val blocked_tags: List<String> = emptyList(),
 ) {
     /** 合集的话数：优先 `chapters_total`，没给就用 [pages]（官方卡片也是读 `pages`） */
     val chapterCount: Int get() = if (chapters_total > 0) chapters_total else pages

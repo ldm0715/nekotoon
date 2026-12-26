@@ -2404,9 +2404,9 @@ GET {origin}/index.php?ctl=dramaaudio&act=index&aid=<aid>&v=<version>&pass=<medi
 > `rTitleSuggest`、`TagEditModal`、`detail` 新增的 `can_tag_edit` / `is_tag_priv` 等字段。
 > **未发实盘请求**。
 >
-> 详情页的标签按钮（`detail.can_tag_edit = 1` 或已登录且有标签时的检举入口）打开 `TagEditModal`，
-> 三个页签：添加标签（`add`）、检举错误标签（`report`）、屏蔽标签（`block`，对应 §2.19 的
-> `block_add_tag` / `block_del_tag`）。重命名入口提交完整新标题供管理员人工审核。
+> OTA 界面中，「添加标签」单独打开，入口由 `detail.can_tag_edit` 控制。「纠错与反馈」包含
+> 「检举错误标签」和「申请重命名」两个页签。检举从当前作品的标签中单选，重命名预填当前标题并提交完整新标题。
+> 屏蔽标签使用 §2.19 的 `block_add_tag` / `block_del_tag`。
 
 | act | 方法 | 参数 | 说明 |
 |---|---|---|---|

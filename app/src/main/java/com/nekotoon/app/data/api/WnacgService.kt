@@ -16,6 +16,7 @@ import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.CnDirectStatusData
 import com.nekotoon.app.data.api.dto.CommentsData
 import com.nekotoon.app.data.api.dto.ContentBlocks
+import com.nekotoon.app.data.api.dto.CorrectionResult
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.McolorExchangeData
 import com.nekotoon.app.data.api.dto.McolorResultData
@@ -34,6 +35,8 @@ import kotlinx.serialization.json.JsonElement
 import com.nekotoon.app.data.api.dto.SixinDialogData
 import com.nekotoon.app.data.api.dto.SixinListData
 import com.nekotoon.app.data.api.dto.SuggestData
+import com.nekotoon.app.data.api.dto.TagStatusData
+import com.nekotoon.app.data.api.dto.TagSuggestData
 import com.nekotoon.app.data.api.dto.UploadAvatarData
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -99,6 +102,41 @@ interface WnacgService {
     /** `act=detail&aid=[&sid=]` —— 带 `sid` 时返回 `series`（所属合集与相邻两话）。 */
     @GET
     suspend fun detail(@Url url: String): ApiEnvelope<AlbumDetail>
+
+    @GET
+    suspend fun tagSuggest(@Url url: String): ApiEnvelope<TagSuggestData>
+
+    @GET
+    suspend fun tagStatus(@Url url: String): ApiEnvelope<TagStatusData>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun tagSubmit(
+        @Url url: String,
+        @Field("aid") aid: Long,
+        @Field("tags") tags: String,
+        @Field("source") source: String = "app",
+    ): ApiEnvelope<CorrectionResult>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun tagReport(
+        @Url url: String,
+        @Field("aid") aid: Long,
+        @Field("tag") tag: String,
+        @Field("reason_type") reasonType: String,
+        @Field("note") note: String,
+    ): ApiEnvelope<CorrectionResult>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun titleSuggest(
+        @Url url: String,
+        @Field("aid") aid: Long,
+        @Field("title") title: String,
+        @Field("reason") reason: String,
+        @Field("source") source: String = "app",
+    ): ApiEnvelope<CorrectionResult>
 
     /** `act=chapters&sid=&page=&limit=&order=` —— 合集的章节列表。取自官方 OTA bundle，未真机验证。 */
     @GET
