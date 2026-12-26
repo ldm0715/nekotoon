@@ -63,7 +63,8 @@ fun HomeScreen(
     val homeActive = LocalActiveTab.current
     val scope = rememberCoroutineScope()
 
-    val hideTopScrim = immersive && tabPager.index == HomeTab.RECOMMEND.ordinal && heroAtTop
+    val isRecommend = tabPager.index == HomeTab.RECOMMEND.ordinal
+    val hideTopScrim = immersive && isRecommend && heroAtTop
     val scrimAlpha by animateFloatAsState(
         targetValue = if (hideTopScrim) 0f else 1f,
         animationSpec = Motion.fade(Motion.Duration.Medium),
@@ -75,6 +76,8 @@ fun HomeScreen(
         topInset = topInset,
         immersive = immersive,
         scrimAlpha = scrimAlpha,
+        // 分类和排行的筛选按钮紧邻顶栏，渐变只在推荐页延伸到头图。
+        tabletScrimExtension = if (isRecommend) Spacing.section else 0.dp,
         pauseRecording = { tabPager.pager.isScrollInProgress },
         topBar = {
             HomeHeader(
@@ -113,7 +116,7 @@ fun HomeScreen(
                         tabPager.select(HomeTab.CATEGORY.ordinal)
                     },
                     immersive = immersive,
-                    active = homeActive && tabPager.index == HomeTab.RECOMMEND.ordinal,
+                    active = homeActive && isRecommend,
                     onHeroAtTopChanged = { heroAtTop = it },
                 )
 

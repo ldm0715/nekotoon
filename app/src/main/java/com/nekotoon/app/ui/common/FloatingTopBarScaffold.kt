@@ -96,6 +96,8 @@ fun FloatingTopBarScaffold(
     scrimAlpha: Float = 1f,
     pauseRecording: () -> Boolean = { false },
     immersive: Boolean = false,
+    /** 平板沉浸模式下，顶栏渐变向头图延伸的距离。 */
+    tabletScrimExtension: Dp = Spacing.section,
     content: @Composable BoxScope.(topOverlap: Dp) -> Unit,
 ) {
     if (tabletLayout && immersive) {
@@ -111,7 +113,7 @@ fun FloatingTopBarScaffold(
             }
             // 固定菜单的位置不变，头图在其后出血，滚出头图后恢复实色底。
             Box(
-                Modifier.fillMaxWidth().height(overlap + Spacing.section).background(
+                Modifier.fillMaxWidth().height(overlap + tabletScrimExtension).background(
                     Brush.verticalGradient(
                         0f to lerp(background.copy(alpha = 0.82f), background, opacity),
                         0.68f to lerp(background.copy(alpha = 0.58f), background, opacity),
