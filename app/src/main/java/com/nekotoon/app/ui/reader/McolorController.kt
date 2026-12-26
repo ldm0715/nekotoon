@@ -6,6 +6,7 @@ import com.nekotoon.app.data.api.dto.McolorStatusData
 import com.nekotoon.app.data.prefs.McolorConfig
 import com.nekotoon.app.data.repo.McolorOfflineStore
 import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.data.repo.RepairTarget
 import com.nekotoon.app.data.repo.aiPageKey
 import com.nekotoon.app.data.repo.isRetryableAiError
 import kotlinx.coroutines.CancellationException
@@ -170,6 +171,19 @@ internal class McolorController(
         }
     }
 
+    fun repairApplied(target: RepairTarget, id: Long, version: Int, url: String) {
+        if (target.aid != aid) return
+        val index = target.page - 1
+        val key = target.style
+        val repaired = current.repairedPages[key].orEmpty() + (index to RepairedPage(url, id, version))
+        update { it.copy(repairedPages = it.repairedPages + (key to repaired)) }
+        if (key == styles.selected) {
+            cancelResult()
+            styles.invalidate(key)
+            schedule(target = key)
+        }
+    }
+
     fun refresh() {
         if (supported) schedule()
     }
@@ -246,7 +260,15 @@ internal class McolorController(
                 ensureActive()
                 if (token != generation || key != styles.selected) return@launch
                 if (!styles.result(key, snapshot, data)) error("上色结果与所选风格不符")
-                update { styles.project(it.copy(resultLoading = false)) }
+                update {
+                    val projected = styles.project(it.copy(resultLoading = false))
+                    val repaired = projected.repairedPages[key] ?: return@update projected
+                    val latest = repaired.mapValues { (index, page) ->
+                        val path = projected.originalKeys.getOrNull(index)
+                        projected.pagesMap[path]?.let { url -> page.copy(url = url) } ?: page
+                    }
+                    projected.copy(repairedPages = projected.repairedPages + (key to latest))
+                }
                 resolveKeysIfNeeded()
                 if (styles.needsResult() && snapshot != styles.selectedStatus) {
                     fetch = null

@@ -44,6 +44,8 @@ data class MtrUiState(
     val needPool: Boolean get() = state == "pool" || (quota != null && pages > 0 && quota < pages)
 }
 
+data class RepairedPage(val url: String, val taskId: Long, val version: Int)
+
 /** AI 上色阅读器状态。 */
 data class McolorUiState(
     val state: String = "loading",
@@ -76,6 +78,7 @@ data class McolorUiState(
     val resultFailed: Boolean = false,
     val offlineStyles: Set<String> = emptySet(),
     val offlinePages: Map<Int, File> = emptyMap(),
+    val repairedPages: Map<String, Map<Int, RepairedPage>> = emptyMap(),
     val originalKeys: List<String> = emptyList(),
     val originalsSaved: Boolean = false,
     val offlineBusy: Boolean = false,
@@ -103,7 +106,8 @@ data class McolorUiState(
     /** 归一化 `pageKey` → 已补全绝对地址的上色图 URL。 */
     val pagesMap: Map<String, String> = emptyMap(),
 ) {
-    val hasColoredData: Boolean get() = coloredPages > 0 || pagesMap.isNotEmpty() || offlinePages.isNotEmpty()
+    val hasColoredData: Boolean get() = coloredPages > 0 || pagesMap.isNotEmpty() ||
+        offlinePages.isNotEmpty() || !repairedPages[style].isNullOrEmpty()
     private val requestableState: Boolean get() = state == "none" || state == "failed" || state == "pool"
     val restricted: Boolean get() = hasOtherStyle && !canRequest && requestableState
     val canSubmit: Boolean get() = !busy && !exchanging && !restricted && maint == 0 && requestableState
@@ -156,6 +160,9 @@ data class ReaderAiState(
 
     fun colorDataFor(page: ReaderPage): Any? {
         if (!colorActive) return null
+        mcolor.repairedPages[mcolor.style]?.get(page.index)?.let {
+            return McolorImage(it.url, "repair:${it.taskId}:${mcolor.style}", it.version)
+        }
         return mcolor.offlinePages[page.index] ?: colorUrlFor(page)?.let { McolorImage(it, mcolor.style, mcolor.resultVer) }
     }
 }

@@ -25,6 +25,8 @@ import com.nekotoon.app.data.prefs.SettingsStore
 import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.prefs.WorkMode
 import com.nekotoon.app.data.repo.AccountRepo
+import com.nekotoon.app.data.repo.AccountState
+import com.nekotoon.app.data.repo.RepairTarget
 import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.DetailRepo
 import com.nekotoon.app.data.repo.DownloadRepo
@@ -284,6 +286,22 @@ class ReaderViewModel(
     )
     val aiState: StateFlow<ReaderAiState> = aiController.state
     val aiNotice: SharedFlow<String> = aiController.notice
+    internal val repairs = RepairController(
+        scope = viewModelScope,
+        api = aiRepo.repairs,
+        accountId = { (accountRepo.state.value as? AccountState.LoggedIn)?.user?.uid },
+        onApplied = aiController::repairApplied,
+        onCreated = aiController::refreshColor,
+    )
+
+    internal fun openRepair(target: RepairTarget): Boolean {
+        if (!PAGE_REPAIR_AVAILABLE) return false
+        val ai = aiState.value
+        if (!ai.colorActive || ai.mcolor.state != "done" || ai.mcolor.offlineBusy) return false
+        if (target.aid != aid || target.style != ai.mcolor.style || target.page !in 1..state.value.pages.size) return false
+        repairs.open(target, ai.mcolor.styleLabel())
+        return true
+    }
 
     /** 收藏开关作用的对象：合集的一话收藏的是整个合集。 */
     private val favoriteAid: Long = sid ?: aid
@@ -369,7 +387,7 @@ class ReaderViewModel(
         // ⚠️ 开关**关着时必须返回 `false`**（放行）：返回 `true` 的话音量键被吃掉却什么都不做，
         // 用户会觉得「关了这个开关反而调不了音量」。
         VolumeKeys.handler = { delta ->
-            if (!_state.value.volumeKeyPaging) {
+            if (!_state.value.volumeKeyPaging || repairs.state.value != null) {
                 false
             } else {
                 val now = SystemClock.elapsedRealtime()
@@ -416,6 +434,7 @@ class ReaderViewModel(
             }
         }
         aiController.start()
+        viewModelScope.launch { accountRepo.state.collect { repairs.accountChanged() } }
         if (sid != null) {
             // 先读本地合集元数据与已缓存章节，0ms 建立本地导航，不阻塞在网络请求上
             viewModelScope.launch {

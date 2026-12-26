@@ -5,6 +5,7 @@ import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.repo.ReaderPage
+import com.nekotoon.app.data.repo.RepairTarget
 import com.nekotoon.app.data.api.dto.MtrResultData
 import com.nekotoon.app.data.api.dto.MtrStatusData
 import com.nekotoon.app.data.prefs.MtrBg
@@ -354,6 +355,11 @@ internal class ReaderAiController(
     fun setMcolorStyle(style: String) = colors.select(style)
 
     fun retryMcolor() = colors.retry()
+
+    fun refreshColor() = colors.refresh()
+
+    fun repairApplied(target: RepairTarget, id: Long, version: Int, url: String) =
+        colors.repairApplied(target, id, version, url)
 
     fun changeOfflineColor(key: String, remove: Boolean) = colors.changeOffline(key, remove)
 

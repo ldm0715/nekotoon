@@ -26,6 +26,11 @@ import com.nekotoon.app.data.api.dto.OfficialFavSyncData
 import com.nekotoon.app.data.api.dto.OfficialFavoritesPageData
 import com.nekotoon.app.data.api.dto.OfficialHistoryData
 import com.nekotoon.app.data.api.dto.PagesData
+import com.nekotoon.app.data.api.dto.RepairCheck
+import com.nekotoon.app.data.api.dto.RepairCreated
+import com.nekotoon.app.data.api.dto.RepairList
+import com.nekotoon.app.data.api.dto.RepairTask
+import kotlinx.serialization.json.JsonElement
 import com.nekotoon.app.data.api.dto.SixinDialogData
 import com.nekotoon.app.data.api.dto.SixinListData
 import com.nekotoon.app.data.api.dto.SuggestData
@@ -189,6 +194,27 @@ interface WnacgService {
     /** `act=mcolor_result&aid=` — 拉取已完成页的上色图 URL 映射表。 */
     @GET
     suspend fun mcolorResult(@Url url: String): ApiEnvelope<McolorResultData>
+
+    @GET
+    suspend fun mcolorRepairCheck(@Url url: String): ApiEnvelope<RepairCheck>
+
+    @GET
+    suspend fun mcolorRepairList(@Url url: String): ApiEnvelope<RepairList>
+
+    @GET
+    suspend fun mcolorRepairDetail(@Url url: String): ApiEnvelope<RepairTask>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun mcolorRepairCreate(@Url url: String, @FieldMap fields: Map<String, String>): ApiEnvelope<RepairCreated>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun mcolorRepairApply(
+        @Url url: String,
+        @Field("id") id: Long,
+        @Field("ver") version: Int,
+    ): ApiEnvelope<JsonElement>
 
     /** `POST act=mcolor_exchange` — 用翻译月卡天数兑换上色额度。 */
     @FormUrlEncoded

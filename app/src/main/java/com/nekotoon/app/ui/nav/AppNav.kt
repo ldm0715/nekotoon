@@ -1345,6 +1345,7 @@ fun AppNavHost(
                         ?.takeIf { it != Routes.NO_START_PAGE }
                     // ⚠️ 不挂 pageChrome() —— 它自己铺纯黑、自己处理系统栏
                     ReaderScreen(
+                        settingsViewModel = settingsViewModel,
                         // ⚠️ 显式 key：同一路由换章节或切换缓存模式时必须是新的 VM
                         viewModel = viewModel(
                             key = "reader-$aid-$cachedOnly",

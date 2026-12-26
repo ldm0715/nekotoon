@@ -114,6 +114,8 @@ fun ReaderPageImage(
     colorFilter: ColorFilter? = null,
     /** 可选覆盖数据源（如 AI 上色图 URL）。非空时取代原图，仍走 `workSafeImageModel`。 */
     overrideData: Any? = null,
+    onLoaded: (() -> Unit)? = null,
+    contentDescription: String? = null,
 ) {
     val effectiveData: Any = overrideData ?: page.dataFor(highSpeed)
     val isLocalModel = overrideData is java.io.File || (overrideData == null && page.isLocal)
@@ -159,12 +161,13 @@ fun ReaderPageImage(
         key(LocalWorkMode.current, effectiveData, attempt) {
             AsyncImage(
                 model = workSafeImageModel(effectiveData),
-                contentDescription = null,
+                contentDescription = contentDescription,
                 contentScale = contentScale,
                 colorFilter = colorFilter,
                 onLoading = { started = true },
                 onSuccess = {
                     loaded = true
+                    onLoaded?.invoke()
                     // 动图（GIF / 动态 WebP）能转成 `Animatable`，静态图转不出来。
                     // 同一个 drawable 实例就是 Coil 那个 painter 正在画的那一个，所以从这
                     // 里 start/stop 是有效的。

@@ -82,7 +82,7 @@ fun rememberPrefetcher(
 
     val colorActive = aiState?.colorActive == true
     val colorPagesMap = if (colorActive) {
-        with(aiState.mcolor) { listOf(style, resultVer, pagesMap, offlinePages, originalKeys) }
+        with(aiState.mcolor) { listOf(style, resultVer, pagesMap, offlinePages, originalKeys, repairedPages) }
     } else null
 
     return remember(pages, highSpeed, workMode, pageWidthPx, colorActive, colorPagesMap) {

@@ -57,7 +57,7 @@ fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
     return right.takeIf { it < pageCount }
 }
 
-/** 长按居中单页的左右留白时不打开保存菜单。 */
+/** 长按居中单页的左右留白时不打开页图操作菜单。 */
 internal fun spreadPageAt(
     fraction: Float,
     first: Int,

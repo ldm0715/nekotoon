@@ -110,6 +110,41 @@ class AiRepo(
         }
     }
 
+    internal val repairs = object : RepairApi {
+        override suspend fun check(target: RepairTarget) = withAuthRetry {
+            lines.withLine { base ->
+                val response = service.mcolorRepairCheck(apiUrl(base, "mcolor_repair_check", target.fields()))
+                val data = response.unwrap()
+                data.copy(msg = data.msg.ifBlank { response.msg.orEmpty() })
+            }
+        }
+
+        override suspend fun history(page: Int) = withAuthRetry {
+            lines.withLine { base ->
+                val query = mapOf("page" to page.toString(), "size" to REPAIR_PAGE_SIZE.toString())
+                service.mcolorRepairList(apiUrl(base, "mcolor_repair_list", query)).unwrap().list
+            }
+        }
+
+        override suspend fun detail(id: Long) = withAuthRetry {
+            lines.withLine { service.repairDetail(it, id) }
+        }
+
+        // 涉及额度和全站替换的操作只在用户确认后提交，不自动重发。
+        override suspend fun create(target: RepairTarget?, id: Long?, options: RepairOptions): Long =
+            lines.withLine { base ->
+                val response = service.mcolorRepairCreate(apiUrl(base, "mcolor_repair_create"), options.fields(target, id))
+                response.unwrap().id.takeIf { it > 0 } ?: id ?: throw ApiException(0, "未返回任务编号，请查看修复记录")
+            }
+
+        override suspend fun apply(id: Long, version: Int) {
+            lines.withLine { base ->
+                val response = service.mcolorRepairApply(apiUrl(base, "mcolor_repair_apply"), id, version)
+                if (response.code != 0) throw ApiException(response.code, response.msg)
+            }
+        }
+    }
+
     /** 用翻译月卡天数兑换上色额度。 */
     suspend fun mcolorExchange(days: Int): ApiEnvelope<McolorExchangeData> = withAuthRetryEnvelope {
         lines.withLine { base ->

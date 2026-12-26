@@ -112,6 +112,10 @@ internal class McolorStyles {
         initial = false
     }
 
+    fun invalidate(style: String) {
+        results.remove(style)
+    }
+
     fun needsResult(): Boolean {
         val status = selectedStatus ?: return false
         if (!status.hasResult()) return false

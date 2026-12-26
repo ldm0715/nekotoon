@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.db.DownloadStatus
@@ -81,6 +82,9 @@ import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
 import com.nekotoon.app.data.prefs.ReaderDirection
 import com.nekotoon.app.data.prefs.ReaderMode
+import com.nekotoon.app.data.prefs.WorkMode
+import com.nekotoon.app.data.repo.AccountState
+import com.nekotoon.app.data.repo.RepairTarget
 import com.nekotoon.app.data.repo.PageExport
 import com.nekotoon.app.data.repo.ReaderPage
 import com.nekotoon.app.data.repo.needsLegacyWritePermission
@@ -89,9 +93,14 @@ import com.nekotoon.app.ui.common.FavoriteGroupPickerSheet
 import com.nekotoon.app.ui.common.GroupPickerIntent
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.LocalNotifier
+import com.nekotoon.app.ui.common.LocalWorkMode
+import com.nekotoon.app.ui.common.AccountLoginDialog
+import com.nekotoon.app.ui.settings.SettingsViewModel
 import com.nekotoon.app.ui.common.LocalPlayingPages
 import com.nekotoon.app.ui.common.LocalReaderImmersive
+import com.nekotoon.app.ui.common.PressPoint
 import com.nekotoon.app.ui.common.ReaderImmersive
+import com.nekotoon.app.ui.common.trackPressPoint
 import com.nekotoon.app.ui.common.SeriesIcon
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.UiError
@@ -152,6 +161,7 @@ private const val BEYOND_VIEWPORT_PAGES = 1
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
+    settingsViewModel: SettingsViewModel,
     /** 章节目录的缩略图要换域名 */
     imgDomains: List<String>,
     onBack: () -> Unit,
@@ -174,9 +184,24 @@ fun ReaderScreen(
     val aiSheetVisible = aiSheetOpen && aiState.visible
     var aiSheetTab by rememberSaveable { mutableStateOf(AiSheetTab.TRANSLATE) }
 
-    // ---- 长按页图 → 保存这一张原图到相册 ----
-
+    val repair by viewModel.repairs.state.collectAsStateWithLifecycle()
+    val workMode = LocalWorkMode.current
+    var loginForPage by remember(viewModel) { mutableStateOf<RepairTarget?>(null) }
     val notify = LocalNotifier.current
+    LaunchedEffect(loginForPage, aiState.loggedIn, workMode, aiState.mcolor.state) {
+        val target = loginForPage ?: return@LaunchedEffect
+        if (workMode != WorkMode.OFF) {
+            loginForPage = null
+            return@LaunchedEffect
+        }
+        if (!aiState.loggedIn || aiState.mcolor.state == "loading") return@LaunchedEffect
+        loginForPage = null
+        if (!viewModel.openRepair(target)) notify("上色状态已变化，请重新长按所需页图")
+    }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.repairs.setActive(true)
+        onPauseOrDispose { viewModel.repairs.setActive(false) }
+    }
 
     // AI 完成 / 提交反馈提示
     LaunchedEffect(viewModel) {
@@ -342,6 +367,14 @@ fun ReaderScreen(
                 else -> ReaderContent(
                     state = state,
                     aiSheetVisible = aiSheetVisible,
+                    repairVisible = repair != null || loginForPage != null,
+                    onRepairPage = { index ->
+                        state.pages.getOrNull(index)?.let { page ->
+                            val target = RepairTarget(viewModel.albumId, aiState.mcolor.style, page.displayNumber)
+                            if (!aiState.loggedIn) loginForPage = target
+                            else if (!viewModel.openRepair(target)) notify("上色状态已变化，请重新长按所需页图")
+                        }
+                    },
                     aiState = aiState,
                     pageIndex = pageIndex,
                     seek = seek,
@@ -380,6 +413,17 @@ fun ReaderScreen(
                     albumIdFallback = viewModel.albumId,
                 )
             }
+        }
+
+        if (workMode == WorkMode.OFF) {
+            if (loginForPage != null && !aiState.loggedIn) {
+                AccountLoginDialog(settingsViewModel, onDismiss = {
+                    if (settingsViewModel.account.value !is AccountState.LoggedIn) loginForPage = null
+                })
+            }
+            repair?.let { RepairPanel(it, viewModel.repairs) }
+        } else if (repair != null) {
+            LaunchedEffect(repair?.writing) { viewModel.repairs.close() }
         }
 
         if (aiSheetVisible) {
@@ -522,6 +566,8 @@ private const val TURN_OVERLAP = 0.9f
 private fun ReaderContent(
     state: ReaderUiState,
     aiSheetVisible: Boolean,
+    repairVisible: Boolean,
+    onRepairPage: (Int) -> Unit,
     aiState: ReaderAiState,
     pageIndex: Int,
     seek: SeekRequest?,
@@ -569,16 +615,20 @@ private fun ReaderContent(
     }
     var showSettings by remember { mutableStateOf(false) }
     val tablet = tabletLayout
-    val controlsVisible = chromeVisible && !(tablet && (showSettings || aiSheetVisible))
+    val controlsVisible = chromeVisible && !(tablet && (showSettings || aiSheetVisible || repairVisible))
     val toggleChrome: () -> Unit = { chromeVisible = !chromeVisible }
 
     // 弹层上次停在哪一段。状态必须留在这里：弹层每次 `showSettings = true` 才进组合树，
     // 放在它内部的话每次打开都会弹回默认段。
     var settingsSection by rememberSaveable { mutableStateOf(SheetSection.PICTURE) }
 
-    // 长按页图弹出的是**哪一页**的动作面板（存页下标，`null` = 没开）。
-    // 与 `floating` 同理存下标而不是 `ReaderPage`：`onReload` 会整份换掉 `pages`。
-    var pageMenu by remember { mutableStateOf<Int?>(null) }
+    // 触点取阅读器坐标，实际页码仍由各阅读模式判断。
+    val pressPoint = remember { PressPoint() }
+    var pageMenu by remember(albumIdFallback) { mutableStateOf<PageMenuAnchor?>(null) }
+    val openPageMenu: (Int) -> Unit = { index ->
+        pageMenu = PageMenuAnchor(index, pressPoint.offset)
+    }
+    val allowAutoScroll = state.autoScroll && pageMenu == null && !repairVisible
 
     // 本次实际用哪种排版 —— 宽屏下「单页」自动对开。**只在渲染层派生**，不回写 VM：
     // 它是「意图 + 窗口宽」的函数，存进 UiState 就有了第二份真相。
@@ -701,13 +751,8 @@ private fun ReaderContent(
         label = "reader-enter-alpha",
     )
 
-    Box(modifier.fillMaxSize().background(Color.Black)) {
-        // 液态玻璃的源层：两条栏要模糊的就是**底下的页图**。
-        //
-        // ⚠️ 只在「玻璃开着**且**控制栏可见」时才挂这个节点。录制是每帧的真实开销，
-        // 而阅读器最常见的状态恰恰是控制栏收起（沉浸读图）—— 那时一个采样方都没有，
-        // 挂上去纯属白录。切显隐时节点进出会作废并重录一次，那是可接受的。
-        //
+    Box(modifier.fillMaxSize().background(Color.Black).trackPressPoint(pressPoint)) {
+        // 控制栏和长按菜单共用页图背景，无可见玻璃控件时停止录制。
         // ⚠️ 挂在这一层（`graphicsLayer` **之外**）而不是内容层之内：内容层带着
         // 进场的缩放变换，`layerBackdrop` 的录制边界算的是节点的**布局尺寸**（不含缩放），
         // 套在变换里面会让采样位置对不上。
@@ -722,7 +767,7 @@ private fun ReaderContent(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (glassOn && controlsVisible) {
+                    if (glassOn && (controlsVisible || pageMenu != null)) {
                         Modifier.layerBackdrop(readerBackdrop)
                     } else {
                         Modifier
@@ -773,10 +818,10 @@ private fun ReaderContent(
                             colorFilter = colorFilter,
                             scrollEnabled = !zoomed,
                             zoomEnabled = state.zoomEnabled,
-                            autoScroll = state.autoScroll && !zoomed,
+                            autoScroll = allowAutoScroll && !zoomed,
                             autoSpeed = state.autoSpeed,
                             onAutoScrollStop = onAutoScrollStop,
-                            onLongPressPage = { pageMenu = it },
+                            onLongPressPage = openPageMenu,
                             onPageChanged = onPageChanged,
                             onToggleChrome = toggleChrome,
                             onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
@@ -795,10 +840,10 @@ private fun ReaderContent(
                             colorFilter = colorFilter,
                             scrollEnabled = !zoomed,
                             zoomEnabled = state.zoomEnabled,
-                            autoScroll = state.autoScroll && !zoomed,
+                            autoScroll = allowAutoScroll && !zoomed,
                             autoSpeed = state.autoSpeed,
                             onAutoScrollStop = onAutoScrollStop,
-                            onLongPressPage = { pageMenu = it },
+                            onLongPressPage = openPageMenu,
                             onPageChanged = onPageChanged,
                             onToggleChrome = toggleChrome,
                             onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -817,10 +862,10 @@ private fun ReaderContent(
                             colorFilter = colorFilter,
                             scrollEnabled = !zoomed,
                             zoomEnabled = state.zoomEnabled,
-                            autoScroll = state.autoScroll && !zoomed,
+                            autoScroll = allowAutoScroll && !zoomed,
                             autoSpeed = state.autoSpeed,
                             onAutoScrollStop = onAutoScrollStop,
-                            onLongPressPage = { pageMenu = it },
+                            onLongPressPage = openPageMenu,
                             onPageChanged = onPageChanged,
                             onToggleChrome = toggleChrome,
                             onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
@@ -845,7 +890,7 @@ private fun ReaderContent(
                         onClickCenter = toggleChrome,
                         onZoomChanged = { z -> onZoomChanged(index, z) },
                         zoomEnabled = true,
-                        onLongPress = { pageMenu = index },
+                        onLongPress = { openPageMenu(index) },
                         onReload = onReload,
                         aiState = aiState,
                         totalPages = pages.size,
@@ -947,6 +992,25 @@ private fun ReaderContent(
                 )
             }
         }
+        pageMenu?.let { anchor ->
+            val index = anchor.index
+            val workMode = LocalWorkMode.current
+            PageActionMenu(
+                anchor = anchor,
+                pageNumber = pages.getOrNull(index)?.displayNumber ?: (index + 1),
+                color = aiState.mcolor.takeIf { aiState.colorActive && workMode == WorkMode.OFF },
+                backdrop = readerBackdrop.takeIf { glassOn && floating == null },
+                onRepair = {
+                    pageMenu = null
+                    onRepairPage(index)
+                },
+                onSave = {
+                    pageMenu = null
+                    onSavePage(index)
+                },
+                onDismiss = { pageMenu = null },
+            )
+        }
     }
 
     if (showSettings) {
@@ -970,18 +1034,6 @@ private fun ReaderContent(
         )
     }
 
-    // ⚠️ **先关面板再落库**：`ModalBottomSheet` 是独立 window，会盖住提示条 ——
-    // 不关的话「已保存到相册」根本看不见（`action-notice-feedback.md` 记过这条）。
-    pageMenu?.let { index ->
-        PageActionSheet(
-            pageNumber = pages.getOrNull(index)?.displayNumber ?: (index + 1),
-            onSave = {
-                pageMenu = null
-                onSavePage(index)
-            },
-            onDismiss = { pageMenu = null },
-        )
-    }
 }
 
 /**

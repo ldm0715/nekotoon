@@ -2074,6 +2074,8 @@ OTA `f14ed850…` 把 AI 上色扩成**多风格**，同一作品可同时存在
 
 ### 2.20 单页上色修复（`mcolor_repair_*`）— 2026-12-23 OTA 新增
 
+> **NekoToon 状态为未上线。** 阅读器长按菜单保留灰色入口，不发起修复请求。以下记录官方 OTA 行为及预接入流程。
+>
 > **来源**：OTA `f14ed850-7804-40cd-872d-d474d3e33c48`（`createdAt=2026-12-23T03:33:41.834Z`）的
 > `rMcolorRepairList` / `rMcolorRepairCheck` / `rMcolorRepairCreate` / `rMcolorRepairDetail` /
 > `rMcolorRepairApply`、`AiRepairScreen`、阅读器 `startSingleRepair`。**未发实盘请求**。
@@ -2123,7 +2125,7 @@ Content-Type: application/x-www-form-urlencoded
 aid=<aid>&style=<style>&page=<page>[&hair=<hair>][&skin=<skin>]
 ```
 
-- **从阅读器发起**：传 `aid` / `style` / `page`（`page` 会转字符串）。
+- **从阅读器发起**：传 `aid` / `style` / `page`。`page` 是从 1 开始的真实页码，双页阅读取长按命中的那一页。
 - **从修复详情「再生成 3 张」**：传已有任务 `id`（可再带 `hair` / `skin`）。客户端只在字段为真值时才写入表单。
 - `hair` 可选：`black` / `brown` / `blonde` / `pink` / `red` / `silver` / `blue`；`skin` 可选：`fair` / `tanned`；
   都可不传（不指定）。文案说明消耗 `cost_pages` 页额度，以三种策略并发生成新候选。
@@ -2147,6 +2149,7 @@ GET {base}/?ctl=api&act=mcolor_repair_detail&id=<id>
   "remain_days": 6,
   "quota": 20,              // 剩余上色额度（页）
   "cost_pages": 3,          // 再生成一次的消耗
+  "can_regen": 1,           // 允许再生成，官方 AiRepairScreen 读取
   "batch_done": 2,
   "batch_total": 3,
   "page_num": 14,           // 第几页
@@ -2181,6 +2184,10 @@ id=<repair_id>&ver=<ver>
 
 - 成功：`code = 0`；`data.msg` 可选（缺省客户端显示「已更新為候選版本 v{ver}」），随后重新拉取 `detail`。
 - 失败：用 `msg`，缺省「替換失敗」。
+
+官方 OTA 的 `doApply` 确认文案说明替换后全站立即显示该版本。NekoToon 将生成候选和替换正式图分别确认，预览、切换、缩放均不会发起写入。
+
+启用 `PAGE_REPAIR_AVAILABLE` 后，可在阅读器开启 AI 上色，长按页图进入「AI 上色修复」。当前风格完成后才查询该页资格。面板内可查看修复记录，生成中的任务在面板可见时每 3 秒查询一次。接口和状态流转已通过本地模拟测试，尚未验证线上服务。
 
 #### 2.20.5 修复记录列表字段（`data.list[]`）
 
