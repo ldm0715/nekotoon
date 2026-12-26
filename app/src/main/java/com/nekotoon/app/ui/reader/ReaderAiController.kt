@@ -24,11 +24,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,6 +42,20 @@ private const val MCOLOR_POLL_RUNNING_MS = 3_500L
 private const val MCOLOR_POLL_QUEUED_MS = 5_000L
 private const val AI_RETRY_POLL_MS = 6_000L
 private val MTR_RESULT_BACKOFF_MS = longArrayOf(2_000L, 5_000L, 10_000L)
+
+/** 登录和切换账号时刷新，昵称、头像等资料变动不重启轮询。 */
+internal suspend fun observeReaderAiAccount(
+    accounts: Flow<AccountState>,
+    state: MutableStateFlow<ReaderAiState>,
+    onLogin: () -> Unit,
+) {
+    accounts.map { (it as? AccountState.LoggedIn)?.user?.uid }
+        .distinctUntilChanged()
+        .collect { uid ->
+            state.update { it.copy(loggedIn = uid != null) }
+            if (uid != null) onLogin()
+        }
+}
 
 /**
  * 阅读器内 AI 翻译与 AI 上色的生命周期控制器。
@@ -72,6 +89,8 @@ internal class ReaderAiController(
     private var loadedFromCache = false
     private var lastLoadedColorDone = -1
     private var lastLoadedFontKey = ""
+    private var supportMtr = false
+    private var supportMcolor = false
 
     /** 进阅读器立即调用：订阅持久化配置与登录态，并先加载本地译文缓存。 */
     fun start() {
@@ -87,9 +106,7 @@ internal class ReaderAiController(
             }
         }
         scope.launch {
-            accountRepo.state.collect { acc ->
-                _state.update { it.copy(loggedIn = acc is AccountState.LoggedIn) }
-            }
+            observeReaderAiAccount(accountRepo.state, _state, ::refreshAfterLogin)
         }
         scope.launch {
             val cached = aiRepo.readMtrCache(aid)
@@ -113,8 +130,8 @@ internal class ReaderAiController(
 
     /** 详情接口返回后调用：根据服务端 `mtr` / `mcolor` 标志开启对应的状态轮询。 */
     fun onDetailLoaded(detail: AlbumDetail) {
-        val supportMtr = detail.mtr || detail.has_mtr
-        val supportMcolor = detail.mcolor || detail.has_mcolor
+        supportMtr = detail.mtr || detail.has_mtr
+        supportMcolor = detail.mcolor || detail.has_mcolor
         _state.update { s ->
             s.copy(
                 hasMtr = supportMtr || s.mtr.isReady,
@@ -126,6 +143,20 @@ internal class ReaderAiController(
                 },
             )
         }
+        refreshStatus()
+    }
+
+    private fun refreshAfterLogin() {
+        // 登录可能早于详情返回。仅有本地译文时也不主动发起网络请求。
+        if (!supportMtr && !supportMcolor) return
+        mtrResultJob?.cancel()
+        mcolorResultJob?.cancel()
+        lastLoadedColorDone = -1
+        _state.update { it.refreshingAfterLogin(supportMtr, supportMcolor) }
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
         if (supportMtr) scheduleMtrPoll(delayMs = 0L, notifyOnDone = false)
         if (supportMcolor) scheduleMcolorPoll(delayMs = 0L, notifyOnDone = false)
     }

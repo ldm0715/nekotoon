@@ -130,3 +130,20 @@ data class ReaderAiState(
         return mcolor.pagesMap[key]?.takeIf { it.isNotBlank() }
     }
 }
+
+/** 丢弃登录前的任务和额度信息，保留阅读设置与已加载的译文。 */
+internal fun ReaderAiState.refreshingAfterLogin(supportMtr: Boolean, supportMcolor: Boolean) = copy(
+    mtr = if (supportMtr) {
+        MtrUiState(
+            state = if (mtr.isReady) "done" else "loading",
+            config = mtr.config,
+            result = mtr.result,
+            byPath = mtr.byPath,
+            fontState = mtr.fontState,
+            typeface = mtr.typeface,
+        )
+    } else mtr,
+    mcolor = if (supportMcolor) {
+        McolorUiState(config = mcolor.config, style = mcolor.style)
+    } else mcolor,
+)
