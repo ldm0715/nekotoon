@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -47,7 +48,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import com.kyant.backdrop.Backdrop
+import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -63,7 +68,7 @@ internal const val FOLLOW_SYSTEM = -1f
  *
  * 拖动时它**每帧都变**。`ReaderContent` 里 `when (state.mode)` 分派的那三个 reader
  * 收到的 inline lambda 参数不稳定、跳过不了，进 UiState 等于每帧重组整个页列表。
- * 这里只有 [BrightnessRail] 读它。
+ * 只有亮度控件读它。
  *
  * ## 写入是命令式的
  *
@@ -99,6 +104,53 @@ class BrightnessController(
     fun commit(value: Float) {
         pending = value
         onCommit(value)
+    }
+}
+
+/** 平板亮度条和进度条并排，拖动时只更新窗口背光。 */
+@Composable
+internal fun TabletBrightnessSlider(
+    controller: BrightnessController,
+    remembered: Float?,
+    modifier: Modifier = Modifier,
+) {
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val value = scrub ?: controller.current(remembered)
+    Row(
+        modifier = modifier.padding(horizontal = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = brightnessIcon(value),
+            contentDescription = null,
+            tint = readerChromeTint(),
+            modifier = Modifier.size(Sizes.IconRow),
+        )
+        AppSlider(
+            value = value,
+            onValueChange = {
+                scrub = it
+                controller.preview(it)
+            },
+            onValueChangeFinished = {
+                scrub?.let(controller::commit)
+                scrub = null
+            },
+            activeTrackColor = Color.White.copy(alpha = 0.92f),
+            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+            modifier = Modifier
+                .padding(start = Spacing.sm)
+                .progressSemantics(value)
+                .semantics {
+                    contentDescription = "屏幕亮度"
+                    setProgress {
+                        val target = it.coerceIn(0f, 1f)
+                        controller.preview(target)
+                        controller.commit(target)
+                        true
+                    }
+                },
+        )
     }
 }
 

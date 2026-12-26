@@ -1,27 +1,19 @@
 package com.nekotoon.app.ui.reader
 
-import com.nekotoon.app.ui.theme.tabletLayout
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nekotoon.app.data.prefs.AutoSpeed
 import com.nekotoon.app.data.prefs.ImageAdjust
@@ -30,13 +22,11 @@ import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.common.AppSwitch
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
-import com.nekotoon.app.ui.common.GroupScroll
-import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.disabledAware
-import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.tabletLayout
 import kotlin.math.roundToInt
 
 private val TABLET_MODE_LABELS = listOf(
@@ -114,24 +104,12 @@ enum class SheetSection(val label: String, val icon: ImageVector) {
  * 它们**全是落盘的设置**（改一次管很久），而底栏那一行留给每次翻页都要碰的东西 ——
  * 进度条。四行控件码在底栏上正是「阅读界面不透气」的来源。
  *
- * ## ⚠️ scrim 必须是透明的
- *
- * 调色是**看着画面调**的事。`ModalBottomSheet` 默认会盖一层黑色遮罩，用户按遮罩后的
- * 观感把亮度调高，松手一看实际画面是过曝的。所以这里显式 `scrimColor = Color.Transparent`
- * —— 点面板外面仍然能关掉，只是不再变暗。
+ * [ReaderPanel] 处理平板侧边弹窗、手机底部弹层及内容滚动。
  *
  * ## 实时预览与落盘分开
  *
  * 拖滑杆时每一帧都写 DataStore 是没必要的磁盘写入，所以 [onPreview] 只改内存状态，
  * [onCommit]（松手 / 关面板）才落盘。见 `ReaderViewModel.previewImageAdjust`。
- *
- * ## 面板高度必须收敛
- *
- * 不能铺满整屏 —— 铺满了就没画面可调了。分段控件的部分作用就是这个。
- *
- * 每段另外套一层 [GroupScroll] 兜住超屏（小屏 / 大字号）：限高 + 可滚动，而不是像
- * 改前那样内容直接溢出、底部的滑杆被裁掉。也**不用 `LazyColumn`**：本 App 的
- * `ModalBottomSheet` 给 `LazyColumn` 的是无限高约束，会崩。
  *
  * ## 为什么行件不用 `SettingsSwitchRow` / `SettingsCard`
  *
@@ -139,7 +117,6 @@ enum class SheetSection(val label: String, val icon: ImageVector) {
  * 这里是一个**面板**，和同文件里的 [AdjustSlider] 是同一个语境 —— 标签在左、控件在右，
  * 底只有弹层自己这一层。往弹层里再塞一层卡片就是「一层底套一层底」。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderSettingsSheet(
     mode: ReaderMode,
@@ -159,67 +136,45 @@ fun ReaderSettingsSheet(
     onSectionChange: (SheetSection) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = {
-            onCommit()
-            onDismiss()
-        },
-        sheetState = sheetState,
-        // 见上：透明遮罩，否则用户是「隔着黑纱」在调色
-        scrimColor = Color.Transparent,
-    ) {
-        // 阅读器里系统栏是藏着的，弹层有自己的 window，得再藏一次
-        ImmersiveDialogWindow()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .navigationBarsPadding()
-                // 两段高度差约 200dp（画面约 470 / 其他约 260）。不补这一层的话，切段时
-                // 弹层顶边是**瞬间跳**过去的 —— `ModalBottomSheet` 的高度就是内容高度。
-                // 用「展开收起」那一档 spec，把高度差做成滑上去 / 滑下来。
-                .animateContentSize(Motion.settleSize),
-        ) {
-            // 通栏两段 —— 它就是这一屏的头部。原来的「阅读设置」标题行删掉了：
-            // 「左标签 + 右分段」是这个弹层每一行的版式，标题照那个摆会被读成一个设置项。
-            CapsuleSegmentedButton(
-                options = SheetSection.entries.map {
-                    SegmentOption(it.label, it, icon = it.icon)
-                },
-                selectedValue = section,
-                onOptionSelected = onSectionChange,
-                modifier = Modifier.padding(vertical = Spacing.sm),
+    val dismiss = {
+        onCommit()
+        onDismiss()
+    }
+    val sections = SheetSection.entries.map { SegmentOption(it.label, it, icon = it.icon) }
+    val controls: @Composable () -> Unit = {
+        when (section) {
+            SheetSection.PICTURE -> PictureSection(
+                highSpeed = highSpeed,
+                adjust = adjust,
+                onHighSpeedChange = onHighSpeedChange,
+                onPreview = onPreview,
+                onCommit = onCommit,
             )
-            GroupScroll {
-                // 两段各自自带 `spacedBy` —— `GroupScroll` 里那个 `Column` 不带 arrangement。
-                when (section) {
-                    SheetSection.PICTURE -> PictureSection(
-                        highSpeed = highSpeed,
-                        adjust = adjust,
-                        onHighSpeedChange = onHighSpeedChange,
-                        onPreview = onPreview,
-                        onCommit = onCommit,
-                    )
-
-                    SheetSection.OTHER -> OtherSection(
-                        mode = mode,
-                        direction = direction,
-                        zoomEnabled = zoomEnabled,
-                        autoSpeed = autoSpeed,
-                        onModeChange = onModeChange,
-                        onDirectionChange = onDirectionChange,
-                        onToggleZoom = onToggleZoom,
-                        onAutoSpeedChange = onAutoSpeedChange,
-                    )
-                }
-            }
+            SheetSection.OTHER -> OtherSection(
+                mode = mode,
+                direction = direction,
+                zoomEnabled = zoomEnabled,
+                autoSpeed = autoSpeed,
+                onModeChange = onModeChange,
+                onDirectionChange = onDirectionChange,
+                onToggleZoom = onToggleZoom,
+                onAutoSpeedChange = onAutoSpeedChange,
+            )
         }
     }
+    ReaderPanel(
+        closeLabel = "关闭阅读设置",
+        onDismiss = dismiss,
+        header = {
+            CapsuleSegmentedButton(
+                options = sections,
+                selectedValue = section,
+                onOptionSelected = onSectionChange,
+                modifier = Modifier.weight(1f),
+            )
+        },
+        content = controls,
+    )
 }
 
 /**
@@ -371,13 +326,32 @@ private fun OtherSection(
  * 不传的话禁用态只是不响应点击、观感上毫无变化。
  */
 @Composable
-private fun <T> SegmentedRow(
+internal fun <T> SegmentedRow(
     label: String,
     options: List<SegmentOption<T>>,
     selected: T,
     onSelect: (T) -> Unit,
     enabled: Boolean = true,
 ) {
+    if (tabletLayout) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = disabledAware(MaterialTheme.colorScheme.onSurface, enabled),
+            )
+            CapsuleSegmentedButton(
+                options = options,
+                selectedValue = selected,
+                onOptionSelected = onSelect,
+                enabled = enabled,
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

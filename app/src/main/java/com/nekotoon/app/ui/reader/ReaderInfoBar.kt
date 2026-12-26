@@ -8,7 +8,9 @@ import android.os.BatteryManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -52,6 +54,62 @@ private const val LOW_BATTERY = 15
 /** 一分钟。睡到下一个整点刻度用。 */
 private const val ONE_MINUTE_MS = 60_000L
 
+@Composable
+private fun readerHeading(title: String, albumId: Long, chapterTag: String?): String {
+    val masked = maskedTitle(title, albumId, LocalWorkMode.current)
+    val fallbackTitle = if (albumId > 0L) "作品 #$albumId" else "作品详情"
+    return listOfNotNull(
+        chapterTag?.takeIf { it.isNotBlank() },
+        masked.takeIf { it.isNotBlank() },
+    ).joinToString(" · ").ifBlank { fallbackTitle }
+}
+
+/** 平板把作品和设备信息收在返回键旁，长标题只占一行。 */
+@Composable
+internal fun TabletReaderInfo(
+    title: String,
+    albumId: Long,
+    chapterTag: String?,
+    offline: Boolean,
+    onOpenDetail: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .heightIn(min = Sizes.TouchTarget)
+            .clip(AppShapes.Card)
+            .clickable(onClickLabel = "查看作品详情", onClick = onOpenDetail)
+            .padding(start = Spacing.xs, end = Spacing.lg, top = Spacing.xs, bottom = Spacing.xs),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = readerHeading(title, albumId, chapterTag),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = readerChromeTint(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = readerChromeTint(muted = true),
+                modifier = Modifier.size(Sizes.IconRow),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            ReaderStatus()
+            if (offline) {
+                Text("离线", style = MaterialTheme.typography.labelSmall, color = readerChromeTint(muted = true))
+            }
+        }
+    }
+}
+
 /**
  * 底部控制面板顶部的信息行：作品标题 · 24 小时制时间 · 电量。
  *
@@ -66,13 +124,7 @@ fun ReaderInfoBar(
     chapterTag: String? = null,
     onOpenDetail: (() -> Unit)? = null,
 ) {
-    val battery = rememberBattery()
-    val masked = maskedTitle(title, albumId, LocalWorkMode.current)
-    val fallbackTitle = if (albumId > 0L) "作品 #$albumId" else "作品详情"
-    val heading = listOfNotNull(
-        chapterTag?.takeIf { it.isNotBlank() },
-        masked.takeIf { it.isNotBlank() },
-    ).joinToString(" · ").ifBlank { fallbackTitle }
+    val heading = readerHeading(title, albumId, chapterTag)
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -128,32 +180,38 @@ fun ReaderInfoBar(
                 }
             }
         }
-        Text(
-            text = rememberClock(),
-            style = MaterialTheme.typography.labelSmall,
-            color = readerChromeTint(muted = true),
-            maxLines = 1,
-        )
-        if (battery.percent >= 0) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.hairline),
-            ) {
-                Icon(
-                    imageVector = battery.icon,
-                    contentDescription = null,
-                    tint = readerChromeTint(muted = true),
-                    modifier = Modifier
-                        .size(Sizes.IconInline)
-                        .rotate(BATTERY_ROTATION),
-                )
-                Text(
-                    text = "${battery.percent}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = readerChromeTint(muted = true),
-                    maxLines = 1,
-                )
-            }
+        ReaderStatus()
+    }
+}
+
+@Composable
+private fun RowScope.ReaderStatus() {
+    val battery = rememberBattery()
+    Text(
+        text = rememberClock(),
+        style = MaterialTheme.typography.labelSmall,
+        color = readerChromeTint(muted = true),
+        maxLines = 1,
+    )
+    if (battery.percent >= 0) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.hairline),
+        ) {
+            Icon(
+                imageVector = battery.icon,
+                contentDescription = null,
+                tint = readerChromeTint(muted = true),
+                modifier = Modifier
+                    .size(Sizes.IconInline)
+                    .rotate(BATTERY_ROTATION),
+            )
+            Text(
+                text = "${battery.percent}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = readerChromeTint(muted = true),
+                maxLines = 1,
+            )
         }
     }
 }

@@ -92,6 +92,10 @@ object Sizes {
      */
     val ReaderChromeOverlap = IconRow + Spacing.sm * 2 + Spacing.sm + ToolbarHeight + Spacing.md
 
+    /** 平板阅读器的单行工具栏和侧边设置面板。 */
+    val TabletReaderBarHeight = TouchTarget + Spacing.xs * 2
+    val TabletReaderSettingsWidth = 400.dp
+
     /** 48dp：分组选择行的最小高度（弹层里的分组列表）。 */
     val ListRowMin = 48.dp
 

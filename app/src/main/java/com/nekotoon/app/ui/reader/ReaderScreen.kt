@@ -4,6 +4,7 @@ import android.app.Activity
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.view.ViewTreeObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -98,6 +102,7 @@ import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import com.nekotoon.app.ui.theme.glassActive
+import com.nekotoon.app.ui.theme.tabletLayout
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -154,7 +159,7 @@ fun ReaderScreen(
     onOpenChapter: (aid: Long, page: Int?, cachedOnly: Boolean) -> Unit = { _, _, _ -> },
     /** 从阅读器 AI 弹层直达 AI 中心。 */
     onOpenAiCenter: (mod: String) -> Unit = {},
-    /** 点击底栏作品标题快速查看作品详情。 */
+    /** 点击作品标题快速查看作品详情。 */
     onOpenDetail: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -166,6 +171,7 @@ fun ReaderScreen(
     var groupPickerOpen by remember { mutableStateOf(false) }
     var tocOpen by remember { mutableStateOf(false) }
     var aiSheetOpen by remember { mutableStateOf(false) }
+    val aiSheetVisible = aiSheetOpen && aiState.visible
     var aiSheetTab by rememberSaveable { mutableStateOf(AiSheetTab.TRANSLATE) }
 
     // ---- 长按页图 → 保存这一张原图到相册 ----
@@ -335,6 +341,7 @@ fun ReaderScreen(
                 )
                 else -> ReaderContent(
                     state = state,
+                    aiSheetVisible = aiSheetVisible,
                     aiState = aiState,
                     pageIndex = pageIndex,
                     seek = seek,
@@ -375,7 +382,7 @@ fun ReaderScreen(
             }
         }
 
-        if (aiSheetOpen && aiState.visible) {
+        if (aiSheetVisible) {
             ReaderAiSheet(
                 aiState = aiState,
                 activeTab = aiSheetTab,
@@ -511,6 +518,7 @@ private const val TURN_OVERLAP = 0.9f
 @Composable
 private fun ReaderContent(
     state: ReaderUiState,
+    aiSheetVisible: Boolean,
     aiState: ReaderAiState,
     pageIndex: Int,
     seek: SeekRequest?,
@@ -557,6 +565,9 @@ private fun ReaderContent(
         }
     }
     var showSettings by remember { mutableStateOf(false) }
+    val tablet = tabletLayout
+    val controlsVisible = chromeVisible && !(tablet && (showSettings || aiSheetVisible))
+    val toggleChrome: () -> Unit = { chromeVisible = !chromeVisible }
 
     // 弹层上次停在哪一段。状态必须留在这里：弹层每次 `showSettings = true` 才进组合树，
     // 放在它内部的话每次打开都会弹回默认段。
@@ -570,7 +581,17 @@ private fun ReaderContent(
     // 它是「意图 + 窗口宽」的函数，存进 UiState 就有了第二份真相。
     // ⚠️ 窗口宽在**这一层**读一次：`ReaderContent` 是阅读器的根、不是 lazy item 里的节点，
     // 所以读 CompositionLocal 是安全的（`ZoomablePage` 里那两条禁令管不到这里）。
-    val mode = effectiveReaderMode(state.mode, LocalWindowWidth.current)
+    val mode = effectiveReaderMode(
+        state.mode,
+        LocalWindowWidth.current,
+        tabletPortrait = tablet && LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE,
+    )
+
+    // 平板切换排版时从当前页重建，不重放上一次拖动或音量键指令。
+    val initialSeekId = remember(mode) { seek?.id }
+    val initialTurnId = remember(mode) { turn?.id }
+    val activeSeek = seek?.takeUnless { tablet && it.id == initialSeekId }
+    val activeTurn = turn?.takeUnless { tablet && it.id == initialTurnId }
 
     // 某一页被放大时锁住外层滚动，否则缩放手势和翻页手势会打架
     var zoomed by remember { mutableStateOf(false) }
@@ -698,7 +719,7 @@ private fun ReaderContent(
             Modifier
                 .fillMaxSize()
                 .then(
-                    if (glassOn && chromeVisible) {
+                    if (glassOn && controlsVisible) {
                         Modifier.layerBackdrop(readerBackdrop)
                     } else {
                         Modifier
@@ -718,6 +739,13 @@ private fun ReaderContent(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         ) {
+            val tapLayout = readerTapLayout(tablet, mode == ReaderMode.VERTICAL, controlsVisible)
+            // 页图和章节按钮优先处理点击，外层只接收两侧留白和尾页空白。
+            val marginTap = if (tablet) {
+                Modifier.pointerInput(Unit) {
+                    detectTapGestures(onTap = { toggleChrome() })
+                }
+            } else Modifier
             // 合集两端的切话：列表到头后再拉，带阻尼，过线松手才切（见 `ChapterPullBox`）
             ChapterPullBox(
                 axis = when {
@@ -727,74 +755,76 @@ private fun ReaderContent(
                 },
                 nav = nav,
                 onCommit = onEdge,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(marginTap),
             ) {
-            when (mode) {
-                ReaderMode.VERTICAL -> VerticalReader(
-                    pages = pages,
-                    aiState = aiState,
-                    endPage = endPage,
-                    highSpeed = state.highSpeed,
-                    initialIndex = pageIndex,
-                    seek = seek,
-                    turn = turn,
-                    colorFilter = colorFilter,
-                    scrollEnabled = !zoomed,
-                    zoomEnabled = state.zoomEnabled,
-                    autoScroll = state.autoScroll && !zoomed,
-                    autoSpeed = state.autoSpeed,
-                    onAutoScrollStop = onAutoScrollStop,
-                    onLongPressPage = { pageMenu = it },
-                    onPageChanged = onPageChanged,
-                    onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
-                    onReload = onReload,
-                )
+                CompositionLocalProvider(LocalReaderTapLayout provides tapLayout) {
+                    when (mode) {
+                        ReaderMode.VERTICAL -> VerticalReader(
+                            pages = pages,
+                            aiState = aiState,
+                            endPage = endPage,
+                            highSpeed = state.highSpeed,
+                            initialIndex = pageIndex,
+                            seek = activeSeek,
+                            turn = activeTurn,
+                            colorFilter = colorFilter,
+                            scrollEnabled = !zoomed,
+                            zoomEnabled = state.zoomEnabled,
+                            autoScroll = state.autoScroll && !zoomed,
+                            autoSpeed = state.autoSpeed,
+                            onAutoScrollStop = onAutoScrollStop,
+                            onLongPressPage = { pageMenu = it },
+                            onPageChanged = onPageChanged,
+                            onToggleChrome = toggleChrome,
+                            onZoomChanged = { index, zoom -> onZoomChanged(index, zoom) },
+                            onReload = onReload,
+                        )
 
-                ReaderMode.SINGLE, ReaderMode.FIXED_SINGLE -> PagedReader(
-                    pages = pages,
-                    aiState = aiState,
-                    endPage = endPage,
-                    highSpeed = state.highSpeed,
-                    direction = state.direction,
-                    initialIndex = pageIndex,
-                    seek = seek,
-                    turn = turn,
-                    colorFilter = colorFilter,
-                    scrollEnabled = !zoomed,
-                    zoomEnabled = state.zoomEnabled,
-                    autoScroll = state.autoScroll && !zoomed,
-                    autoSpeed = state.autoSpeed,
-                    onAutoScrollStop = onAutoScrollStop,
-                    onLongPressPage = { pageMenu = it },
-                    onPageChanged = onPageChanged,
-                    onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
-                    onReload = onReload,
-                )
+                        ReaderMode.SINGLE, ReaderMode.FIXED_SINGLE -> PagedReader(
+                            pages = pages,
+                            aiState = aiState,
+                            endPage = endPage,
+                            highSpeed = state.highSpeed,
+                            direction = state.direction,
+                            initialIndex = pageIndex,
+                            seek = activeSeek,
+                            turn = activeTurn,
+                            colorFilter = colorFilter,
+                            scrollEnabled = !zoomed,
+                            zoomEnabled = state.zoomEnabled,
+                            autoScroll = state.autoScroll && !zoomed,
+                            autoSpeed = state.autoSpeed,
+                            onAutoScrollStop = onAutoScrollStop,
+                            onLongPressPage = { pageMenu = it },
+                            onPageChanged = onPageChanged,
+                            onToggleChrome = toggleChrome,
+                            onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
+                            onReload = onReload,
+                        )
 
-                ReaderMode.DOUBLE -> DoubleReader(
-                    pages = pages,
-                    aiState = aiState,
-                    endPage = endPage,
-                    highSpeed = state.highSpeed,
-                    direction = state.direction,
-                    initialIndex = pageIndex,
-                    seek = seek,
-                    turn = turn,
-                    colorFilter = colorFilter,
-                    scrollEnabled = !zoomed,
-                    zoomEnabled = state.zoomEnabled,
-                    autoScroll = state.autoScroll && !zoomed,
-                    autoSpeed = state.autoSpeed,
-                    onAutoScrollStop = onAutoScrollStop,
-                    onLongPressPage = { pageMenu = it },
-                    onPageChanged = onPageChanged,
-                    onToggleChrome = { chromeVisible = !chromeVisible },
-                    onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
-                    onReload = onReload,
-                )
-            }
+                        ReaderMode.DOUBLE -> DoubleReader(
+                            pages = pages,
+                            aiState = aiState,
+                            endPage = endPage,
+                            highSpeed = state.highSpeed,
+                            direction = state.direction,
+                            initialIndex = pageIndex,
+                            seek = activeSeek,
+                            turn = activeTurn,
+                            colorFilter = colorFilter,
+                            scrollEnabled = !zoomed,
+                            zoomEnabled = state.zoomEnabled,
+                            autoScroll = state.autoScroll && !zoomed,
+                            autoSpeed = state.autoSpeed,
+                            onAutoScrollStop = onAutoScrollStop,
+                            onLongPressPage = { pageMenu = it },
+                            onPageChanged = onPageChanged,
+                            onToggleChrome = toggleChrome,
+                            onZoomChanged = { zoom -> onZoomChanged(null, zoom) },
+                            onReload = onReload,
+                        )
+                    }
+                }
             }
         }
 
@@ -809,7 +839,7 @@ private fun ReaderContent(
                         colorFilter = colorFilter,
                         onClickLeft = {},
                         onClickRight = {},
-                        onClickCenter = { chromeVisible = !chromeVisible },
+                        onClickCenter = toggleChrome,
                         onZoomChanged = { z -> onZoomChanged(index, z) },
                         zoomEnabled = true,
                         onLongPress = { pageMenu = index },
@@ -821,19 +851,19 @@ private fun ReaderContent(
             }
         }
 
-        // 亮度滑轨：**与上下两条控制栏同进同出**（同一个 `chromeVisible`）。
-        // 位置、让位与玻璃源层都在 `BrightnessRail` 里；这里只负责贴左边、跟栏一起滑走。
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = slideInHorizontally(Motion.pageOffset) { -it } + fadeIn(Motion.fade()),
-            exit = slideOutHorizontally(Motion.pageOffset) { -it } + fadeOut(Motion.fade()),
-            modifier = Modifier.align(Alignment.CenterStart),
-        ) {
-            BrightnessRail(
-                controller = brightness,
-                remembered = state.brightness,
-                backdrop = readerBackdrop.takeIf { glassOn },
-            )
+        if (!tablet) {
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = slideInHorizontally(Motion.pageOffset) { -it } + fadeIn(Motion.fade()),
+                exit = slideOutHorizontally(Motion.pageOffset) { -it } + fadeOut(Motion.fade()),
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                BrightnessRail(
+                    controller = brightness,
+                    remembered = state.brightness,
+                    backdrop = readerBackdrop.takeIf { glassOn },
+                )
+            }
         }
 
         // 顶栏 / 底栏的进出。
@@ -848,7 +878,7 @@ private fun ReaderContent(
         // 规格。`Motion` 的类注释要求这两者节奏一致，一个弹簧一个曲线会让动画
         // "上半身和下半身不同步"。
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = controlsVisible,
             enter = slideInVertically(Motion.pageOffset) { -it } + fadeIn(Motion.fade()),
             exit = slideOutVertically(Motion.pageOffset) { -it } + fadeOut(Motion.fade()),
             modifier = Modifier.align(Alignment.TopCenter),
@@ -868,27 +898,53 @@ private fun ReaderContent(
                 onAddDownload = onAddDownload,
                 onRemoveDownload = onRemoveDownload,
                 backdrop = readerBackdrop.takeIf { glassOn },
+                tabletInfo = if (tablet) {
+                    {
+                        TabletReaderInfo(
+                            title = readerCleanTitle(nav, state.album?.title.orEmpty(), state.seriesTitle),
+                            albumId = state.album?.aid ?: albumIdFallback,
+                            chapterTag = readerChapterBadge(nav),
+                            offline = state.source == PageSource.LOCAL,
+                            onOpenDetail = onOpenDetail,
+                        )
+                    }
+                } else null,
             )
         }
 
         AnimatedVisibility(
-            visible = chromeVisible,
+            visible = controlsVisible,
             enter = slideInVertically(Motion.pageOffset) { it } + fadeIn(Motion.fade()),
             exit = slideOutVertically(Motion.pageOffset) { it } + fadeOut(Motion.fade()),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ReaderBottomPanel(
-                title = readerCleanTitle(nav, state.album?.title.orEmpty(), state.seriesTitle),
-                albumId = state.album?.aid ?: albumIdFallback,
-                pageIndex = pageIndex,
-                total = pages.size,
-                offline = state.source == PageSource.LOCAL,
-                onSeek = onSeek,
-                onOpenSettings = { showSettings = true },
-                backdrop = readerBackdrop.takeIf { glassOn },
-                chapterTag = readerChapterBadge(nav),
-                onOpenDetail = onOpenDetail,
-            )
+            if (tablet) {
+                TabletReaderBottomBar(
+                    brightness = brightness,
+                    rememberedBrightness = state.brightness,
+                    mode = mode,
+                    pageIndex = pageIndex,
+                    total = pages.size,
+                    autoScroll = state.autoScroll,
+                    onToggleAutoScroll = onToggleAutoScroll,
+                    onSeek = onSeek,
+                    onOpenSettings = { showSettings = true },
+                    backdrop = readerBackdrop.takeIf { glassOn },
+                )
+            } else {
+                ReaderBottomPanel(
+                    title = readerCleanTitle(nav, state.album?.title.orEmpty(), state.seriesTitle),
+                    albumId = state.album?.aid ?: albumIdFallback,
+                    pageIndex = pageIndex,
+                    total = pages.size,
+                    offline = state.source == PageSource.LOCAL,
+                    onSeek = onSeek,
+                    onOpenSettings = { showSettings = true },
+                    backdrop = readerBackdrop.takeIf { glassOn },
+                    chapterTag = readerChapterBadge(nav),
+                    onOpenDetail = onOpenDetail,
+                )
+            }
         }
     }
 
@@ -991,7 +1047,13 @@ private fun VerticalReader(
         if (viewport > 0) listState.scrollBy(viewport * TURN_OVERLAP * delta)
     }
 
-    val prefetch = rememberPrefetcher(pages, highSpeed, aiState = aiState)
+    // 列表保留全屏滚动区域，平板横屏的页图宽度限制在窗口短边以内。
+    val window = LocalConfiguration.current
+    val tablet = tabletLayout
+    val pageWidth = verticalPageWidthDp(tablet)
+    val pageModifier = if (tablet) Modifier.widthIn(max = pageWidth.dp) else Modifier
+    val pageWidthPx = rememberPageWidthPx(pageWidth)
+    val prefetch = rememberPrefetcher(pages, highSpeed, pageWidthPx = pageWidthPx, aiState = aiState)
     LaunchedEffect(prefetch, listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -1005,16 +1067,15 @@ private fun VerticalReader(
     // S = 尾页高）。宽扁的末页（H 很小）会让「S = H」不成立，进度条就还是差一页。
     // 取 max 之后 `S ≥ V > V − H` 恒成立。
     val density = LocalDensity.current
-    // 与预热走**同一个**宽度基准 —— 见 `rememberPageWidthPx` 的说明。
-    val screenWidthPx = rememberPageWidthPx()
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }.toInt()
+    val screenHeightPx = with(density) { window.screenHeightDp.dp.toPx() }.toInt()
     val endPageHeight = with(density) {
-        max(prefetchHeightPx(pages.last(), screenWidthPx), screenHeightPx).toDp()
+        max(prefetchHeightPx(pages.last(), pageWidthPx), screenHeightPx).toDp()
     }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = if (tablet) Alignment.CenterHorizontally else Alignment.Start,
         userScrollEnabled = scrollEnabled,
     ) {
         // `itemsIndexed` 而不是 `items`：浮起层要用**列表下标**去 `pages` 里现取那一页，
@@ -1027,10 +1088,10 @@ private fun VerticalReader(
             val zoom = remember { ZoomState() }
             ZoomablePage(
                 page = page,
+                modifier = pageModifier,
                 highSpeed = highSpeed,
                 zoom = zoom,
                 colorFilter = colorFilter,
-                // 上下滚动模式下翻页靠滚动，左右两侧点击不翻页
                 onClickLeft = {},
                 onClickRight = {},
                 onClickCenter = onToggleChrome,
@@ -1243,9 +1304,9 @@ private fun DoubleReader(
 
     // 预热以当前跨页的**左半页**为窗口中心，前后各 2 页 —— 对双页来说正好覆盖
     // 上一屏和下一屏，比自己算跨页边界简单且不会漏。
-    // ⚠️ `pagesPerScreen = 2`：一屏两页、每页只有半宽 —— 解码尺寸必须跟着减半，
-    // 否则预热出来的条目与显示时的尺寸对不上，等于一页都没预热到。
-    val prefetch = rememberPrefetcher(pages, highSpeed, pagesPerScreen = 2, aiState = aiState)
+    // 单独的封面和尾页也保持半宽，预热和显示共用相同尺寸。
+    val tablet = tabletLayout
+    val prefetch = rememberPrefetcher(pages, highSpeed, pageWidthPx = rememberPageWidthPx() / 2, aiState = aiState)
     LaunchedEffect(prefetch, pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
@@ -1277,8 +1338,8 @@ private fun DoubleReader(
                 // 尾页独占一屏：最后一屏本来常常只有半页，再并一个「到头了」会很挤
                 endPage(Modifier.fillMaxSize())
             } else {
-                val first = pages[firstPageOfSpread(spread)]
-                val second = secondPageOfSpread(spread, pages.size)?.let { pages[it] }
+                val firstIndex = firstPageOfSpread(spread)
+                val secondIndex = secondPageOfSpread(spread, pages.size)
                 // RTL 下同一屏里**页号大的在左边**。`PageSpread` 算的只是「哪两页配一对」，
                 // 与屏幕左右无关（那条不变量由 `PageSpreadTest` 钉着，别去动它）——
                 // 左右由 `ZoomableSpread` 的 `rtl` 决定。
@@ -1287,13 +1348,11 @@ private fun DoubleReader(
                 val zoom = remember { ZoomState() }
                 val stepForward = { pagerState.step(scope, +1, totalSpreads - 1) }
                 val stepBack = { pagerState.step(scope, -1, totalSpreads - 1) }
-                // 长按哪半张就存哪一页。左右与 `ZoomableSpread` 内部的取法同源：
-                // RTL 下**页号大的在左边**，所以屏幕左 = `second`。
-                val firstIndex = firstPageOfSpread(spread)
-                val secondIndex = secondPageOfSpread(spread, pages.size)
+                val centerSingle = tablet && secondIndex == null
                 ZoomableSpread(
-                    left = first,
-                    right = second,
+                    left = pages[firstIndex],
+                    right = secondIndex?.let { pages[it] },
+                    centerSingle = centerSingle,
                     rtl = rtl,
                     highSpeed = highSpeed,
                     zoom = zoom,
@@ -1304,12 +1363,7 @@ private fun DoubleReader(
                     onZoomChanged = onZoomChanged,
                     zoomEnabled = zoomEnabled,
                     onLongPress = { fraction ->
-                        val target = if (fraction < 0.5f) {
-                            if (rtl) secondIndex else firstIndex
-                        } else {
-                            if (rtl) firstIndex else secondIndex
-                        }
-                        target?.let(onLongPressPage)
+                        spreadPageAt(fraction, firstIndex, secondIndex, rtl, centerSingle)?.let(onLongPressPage)
                     },
                     onReload = onReload,
                     aiState = aiState,

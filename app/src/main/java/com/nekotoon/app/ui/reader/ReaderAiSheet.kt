@@ -1,6 +1,5 @@
 package com.nekotoon.app.ui.reader
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -19,15 +17,11 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import com.nekotoon.app.data.prefs.MtrBg
@@ -45,22 +38,19 @@ import com.nekotoon.app.data.prefs.MtrLang
 import com.nekotoon.app.data.repo.AiRepo
 import com.nekotoon.app.data.repo.FontLoadState
 import com.nekotoon.app.data.repo.parseAiProgress
-import com.nekotoon.app.ui.settings.AiQuotaProgressBar
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppSwitch
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
-import com.nekotoon.app.ui.common.GroupScroll
 import com.nekotoon.app.ui.common.ImmersiveDialogWindow
 import com.nekotoon.app.ui.common.PillButton
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.SegmentOption
 import com.nekotoon.app.ui.common.aiColorStyleLabel
-import com.nekotoon.app.ui.common.disabledAware
+import com.nekotoon.app.ui.settings.AiQuotaProgressBar
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
-import com.nekotoon.app.ui.theme.Motion
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
 import kotlin.math.max
@@ -79,11 +69,9 @@ private val MTR_BG_OPTIONS = MtrBg.entries.map { SegmentOption(it.label, it) }
 /**
  * 阅读器 AI 翻译 / AI 上色设置弹层。
  *
- * 与 [ReaderSettingsSheet] 共用同一套面板语言：透明遮罩（方便边看画面边调译文与上色）、
- * 顶部分段切段、`animateContentSize(Motion.settleSize)` 平滑过渡高度差、`GroupScroll` 兜底超屏。
+ * 和阅读设置共用 [ReaderPanel]，平板从右侧滑入，手机从底部展开。
  * 账号额度汇总展示在设置 → 账号页，这里只保留与当前阅读直接相关的状态与样式控制。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderAiSheet(
     aiState: ReaderAiState,
@@ -110,86 +98,66 @@ fun ReaderAiSheet(
         else -> AiSheetTab.COLOR
     }
     var pendingConfirm by remember { mutableStateOf<AiActionConfirm?>(null) }
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        scrimColor = Color.Transparent,
+    var requestedCenter by remember { mutableStateOf<String?>(null) }
+    ReaderPanel(
+        closeLabel = "关闭 AI 面板",
+        onDismiss = {
+            onDismiss()
+            requestedCenter?.let { onOpenAiCenter?.invoke(it) }
+        },
+        header = {
+            if (aiState.hasMtr && aiState.hasMcolor) {
+                CapsuleSegmentedButton(
+                    options = AiSheetTab.entries.map { SegmentOption(it.label, it, icon = it.icon) },
+                    selectedValue = effectiveTab,
+                    onOptionSelected = onTabChange,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Text(
+                    text = effectiveTab.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+        action = if (onOpenAiCenter == null) null else { close ->
+            PillButton(
+                text = "AI 中心",
+                icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                height = Sizes.ChipSmall,
+                onClick = {
+                    requestedCenter = if (effectiveTab == AiSheetTab.COLOR) "mcolor" else "mtr"
+                    close()
+                },
+            )
+        },
     ) {
-        ImmersiveDialogWindow()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg)
-                .navigationBarsPadding()
-                .animateContentSize(Motion.settleSize),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                if (aiState.hasMtr && aiState.hasMcolor) {
-                    CapsuleSegmentedButton(
-                        options = AiSheetTab.entries.map { SegmentOption(it.label, it, icon = it.icon) },
-                        selectedValue = effectiveTab,
-                        onOptionSelected = onTabChange,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Text(
-                        text = effectiveTab.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (onOpenAiCenter != null) {
-                    PillButton(
-                        text = "AI 中心",
-                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        height = Sizes.ChipSmall,
-                        onClick = {
-                            onDismiss()
-                            onOpenAiCenter(if (effectiveTab == AiSheetTab.COLOR) "mcolor" else "mtr")
-                        },
-                    )
-                }
-            }
-
-            GroupScroll {
-                when (effectiveTab) {
-                    AiSheetTab.TRANSLATE -> MtrSection(
-                        mtr = aiState.mtr,
-                        loggedIn = aiState.loggedIn,
-                        onToggleOn = onMtrOnChange,
-                        onLangChange = onMtrLangChange,
-                        onFontChange = onMtrFontChange,
-                        onBgChange = onMtrBgChange,
-                        onScaleDown = onMtrScaleDown,
-                        onScaleReset = onMtrScaleReset,
-                        onScaleUp = onMtrScaleUp,
-                        onRetryFont = onRetryFont,
-                        onRequest = {
-                            pendingConfirm = buildMtrConfirm(aiState.mtr, onRequestMtr)
-                        },
-                    )
-                    AiSheetTab.COLOR -> McolorSection(
-                        mcolor = aiState.mcolor,
-                        loggedIn = aiState.loggedIn,
-                        onToggleOn = onMcolorOnChange,
-                        onStyleChange = onMcolorStyleChange,
-                        onRequest = {
-                            pendingConfirm = buildMcolorConfirm(aiState.mcolor, onRequestMcolor)
-                        },
-                    )
-                }
-            }
+        when (effectiveTab) {
+            AiSheetTab.TRANSLATE -> MtrSection(
+                mtr = aiState.mtr,
+                loggedIn = aiState.loggedIn,
+                onToggleOn = onMtrOnChange,
+                onLangChange = onMtrLangChange,
+                onFontChange = onMtrFontChange,
+                onBgChange = onMtrBgChange,
+                onScaleDown = onMtrScaleDown,
+                onScaleReset = onMtrScaleReset,
+                onScaleUp = onMtrScaleUp,
+                onRetryFont = onRetryFont,
+                onRequest = {
+                    pendingConfirm = buildMtrConfirm(aiState.mtr, onRequestMtr)
+                },
+            )
+            AiSheetTab.COLOR -> McolorSection(
+                mcolor = aiState.mcolor,
+                loggedIn = aiState.loggedIn,
+                onToggleOn = onMcolorOnChange,
+                onStyleChange = onMcolorStyleChange,
+                onRequest = {
+                    pendingConfirm = buildMcolorConfirm(aiState.mcolor, onRequestMcolor)
+                },
+            )
         }
     }
 
@@ -374,13 +342,13 @@ private fun MtrSection(
             color = MaterialTheme.colorScheme.outlineVariant,
         )
 
-        AiSegmentedRow(
+        SegmentedRow(
             label = "语言",
             options = MTR_LANG_OPTIONS,
             selected = mtr.config.lang,
             onSelect = onLangChange,
         )
-        AiSegmentedRow(
+        SegmentedRow(
             label = "字体",
             options = MTR_FONT_OPTIONS,
             selected = mtr.config.font,
@@ -396,7 +364,7 @@ private fun MtrSection(
             )
         }
 
-        AiSegmentedRow(
+        SegmentedRow(
             label = "底色",
             options = MTR_BG_OPTIONS,
             selected = mtr.config.bg,
@@ -496,7 +464,7 @@ private fun McolorSection(
                     SegmentOption(aiColorStyleLabel(opt.key).ifBlank { opt.name }, opt.key)
                 }
             }
-            AiSegmentedRow(
+            SegmentedRow(
                 label = "上色风格",
                 options = styleOptions,
                 selected = mcolor.style.ifBlank { "default" },
@@ -631,35 +599,6 @@ private fun StatusCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun <T> AiSegmentedRow(
-    label: String,
-    options: List<SegmentOption<T>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-            color = disabledAware(MaterialTheme.colorScheme.onSurface, enabled),
-        )
-        CapsuleSegmentedButton(
-            options = options,
-            selectedValue = selected,
-            onOptionSelected = onSelect,
-            enabled = enabled,
-            fillWidth = false,
-            modifier = Modifier.padding(start = Spacing.sm),
-        )
     }
 }
 

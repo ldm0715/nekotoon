@@ -2,6 +2,7 @@ package com.nekotoon.app.ui.reader
 
 import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.ui.theme.WindowWidth
+import kotlin.math.roundToInt
 
 /**
  * 双页模式的「跨页」编号 ↔ 页下标换算。
@@ -48,8 +49,7 @@ fun firstPageOfSpread(spread: Int): Int = if (spread <= 0) 0 else 2 * spread - 1
 /**
  * 跨页号 → 右半页的页下标；**首屏没有右半页**，页数不够时也返回 null。
  *
- * 返回 null 时调用方应放一个等宽 `Spacer`，让单页保持半宽左对齐 ——
- * 和左右成对的版面一致，翻页时图像不会突然变大变小。
+ * 缺少配对页时仍保持半宽，平板居中，手机沿阅读方向贴边。
  */
 fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
     if (spread <= 0) return null
@@ -57,13 +57,55 @@ fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
     return right.takeIf { it < pageCount }
 }
 
+/** 长按居中单页的左右留白时不打开保存菜单。 */
+internal fun spreadPageAt(
+    fraction: Float,
+    first: Int,
+    second: Int?,
+    rtl: Boolean,
+    centerSingle: Boolean,
+): Int? = when {
+    centerSingle -> first.takeIf { fraction in 0.25f..0.75f }
+    fraction < 0.5f -> if (rtl) second else first
+    else -> if (rtl) first else second
+}
+
+/** 控件按屏定位，阅读进度仍然记录真实页下标。 */
+internal class ReaderPageSteps(private val total: Int, private val double: Boolean) {
+    private val last = ((if (double) spreadCount(total) else total) - 1).coerceAtLeast(0)
+
+    fun fractionOf(page: Int): Float {
+        val step = if (double) spreadOf(page) else page
+        return step.coerceIn(0, last).toFloat() / last.coerceAtLeast(1)
+    }
+
+    fun pageAt(fraction: Float): Int {
+        val step = (fraction.coerceIn(0f, 1f) * last).roundToInt()
+        return if (double) firstPageOfSpread(step) else step
+    }
+
+    fun label(page: Int): String {
+        if (!double) return "${page + 1} / $total"
+        val spread = spreadOf(page)
+        val first = firstPageOfSpread(spread)
+        val second = secondPageOfSpread(spread, total)
+        val range = if (second == null) "${first + 1}" else "${first + 1}–${second + 1}"
+        return "$range / $total"
+    }
+
+    /** 预留最后一组完整页码的宽度，防止拖动时滑轨跟着页码伸缩。 */
+    fun labelSample(): String = label(if (double && total > 2 && total % 2 == 0) total - 2 else total - 1)
+}
+
+internal fun verticalPageWidthDp(widthDp: Int, heightDp: Int, tablet: Boolean): Int =
+    if (tablet) minOf(widthDp, heightDp) else widthDp
+
 /**
  * 本次阅读**实际**用哪种排版。
  *
  * 用户的 [ReaderMode] 是**意图**（落盘、设置弹层里显示、不因窗口变化而变）；
  * 这里是渲染层的派生值：
- * - 宽屏（[WindowWidth.EXPANDED]）下「单页」自动变对开 —— 一屏一页在 840dp+ 上左右
- *   各留一大片黑，而对开后每页仍有 ≥420dp，正是纸书对开的比例；
+ * - 宽屏下自动对开，竖持或方形平板仍然显示一页；
  * - 其余档位原样返回 —— **窄屏逐像素不变**；
  * - [ReaderMode.VERTICAL] 永不参与，上下滚动没有左右之分。
  *
@@ -73,9 +115,9 @@ fun secondPageOfSpread(spread: Int, pageCount: Int): Int? {
  *
  * 抽成纯函数是为了在 JVM 上钉边界（`PageSpreadTest`）。
  */
-fun effectiveReaderMode(mode: ReaderMode, width: WindowWidth): ReaderMode =
+fun effectiveReaderMode(mode: ReaderMode, width: WindowWidth, tabletPortrait: Boolean = false): ReaderMode =
     when {
         mode == ReaderMode.FIXED_SINGLE -> ReaderMode.SINGLE
-        mode == ReaderMode.SINGLE && width == WindowWidth.EXPANDED -> ReaderMode.DOUBLE
+        mode == ReaderMode.SINGLE && width == WindowWidth.EXPANDED && !tabletPortrait -> ReaderMode.DOUBLE
         else -> mode
     }

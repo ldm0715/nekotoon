@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,26 @@ import kotlin.math.max
 
 private const val MAX_SCALE = 4f
 
+internal enum class ReaderTapLayout { THIRDS, MENU_ANYWHERE, MENU_AT_BOTTOM }
+internal enum class ReaderTapAction { LEFT, RIGHT, MENU }
+
+internal val LocalReaderTapLayout = compositionLocalOf { ReaderTapLayout.THIRDS }
+
+internal fun readerTapLayout(tablet: Boolean, vertical: Boolean, menuVisible: Boolean): ReaderTapLayout = when {
+    !tablet -> ReaderTapLayout.THIRDS
+    vertical || menuVisible -> ReaderTapLayout.MENU_ANYWHERE
+    else -> ReaderTapLayout.MENU_AT_BOTTOM
+}
+
+/** 平板翻页模式保留中间区域，并将底部五分之一留给双手握持时的拇指。 */
+internal fun ReaderTapLayout.actionAt(x: Float, y: Float): ReaderTapAction = when {
+    this == ReaderTapLayout.MENU_ANYWHERE -> ReaderTapAction.MENU
+    this == ReaderTapLayout.MENU_AT_BOTTOM && y >= 0.8f -> ReaderTapAction.MENU
+    x < 1f / 3f -> ReaderTapAction.LEFT
+    x > 2f / 3f -> ReaderTapAction.RIGHT
+    else -> ReaderTapAction.MENU
+}
+
 /** 缩放状态。放大后要把外层滚动 / 翻页锁住，否则手势会打架。 */
 class ZoomState {
     var scale by mutableFloatStateOf(1f)
@@ -58,7 +80,7 @@ class ZoomState {
 }
 
 /**
- * 一屏内容的**手势与缩放容器**：双指缩放、双击缩放、放大后拖动，以及左 / 中 / 右三个点击区。
+ * 一屏内容的手势与缩放容器，统一处理缩放、拖动和单击分区。
  *
  * 抽出来是因为一屏不一定是一页 —— 双页模式下是并排的两页。
  * 「一屏一个 [ZoomState]、一层 `graphicsLayer`、一次 [ZoomState.clampOffset]」
@@ -78,7 +100,7 @@ class ZoomState {
  * 每页都要付，表现就是「滑快了就卡」。
  *
  * 而那两个数根本不用它来取：`PointerInputScope` 自带 [PointerInputScope.size]，
- * 同文件的 `onTap` 早就在用 `size.width` 分左中右三个点击区了。
+ * 单击也使用当前容器尺寸计算相对位置。
  */
 @Composable
 fun ZoomableBox(
@@ -104,6 +126,14 @@ fun ZoomableBox(
     // 而列表项是按 `key = page.index` + `contentType` **复用**的 —— 节点不重启，闭包就会
     // 攥着第一次组合时那个 `page`。表现是「长按第 8 页，存下来的却是第 1 页」。
     val longPress = rememberUpdatedState(onLongPress)
+    val layout = LocalReaderTapLayout.current
+    val handleTap by rememberUpdatedState<(Float, Float) -> Unit> { x, y ->
+        when (layout.actionAt(x, y)) {
+            ReaderTapAction.LEFT -> onClickLeft()
+            ReaderTapAction.RIGHT -> onClickRight()
+            ReaderTapAction.MENU -> onClickCenter()
+        }
+    }
 
     Box(
         modifier = modifier.background(Color.Black),
@@ -154,13 +184,8 @@ fun ZoomableBox(
                             null
                         },
                         onTap = { position ->
-                            if (zoom.isZoomed) return@detectTapGestures
-                            val third = size.width / 3f
-                            when {
-                                position.x < third -> onClickLeft()
-                                position.x > third * 2 -> onClickRight()
-                                else -> onClickCenter()
-                            }
+                            if (zoom.isZoomed || size.width == 0 || size.height == 0) return@detectTapGestures
+                            handleTap(position.x / size.width, position.y / size.height)
                         },
                         // 长按：见 [onLongPress]。传比例而不是坐标，双页靠它分左右半张。
                         //
@@ -252,9 +277,7 @@ fun ZoomablePage(
 /**
  * 双页：一屏并排两页，**共用同一个 [ZoomState]**，缩放 / 拖动作用在整个跨页上。
  *
- * [right] 为 null 时（首屏独占、或页数为奇数的末屏）另一格放等宽 `Spacer`，
- * 让单独那一页保持**半宽贴边** —— 与成对时的版面一致，翻页时图像不会突然变大。
- * 居中的话单页会比相邻屏大一倍，翻页时很跳。
+ * [right] 为空时仍保持半宽，平板把这一页移到中央，手机按阅读方向贴边。
  *
  * ⚠️ `left` / `right` 指的是**页序**（`firstPageOfSpread` / `secondPageOfSpread`），
  * 不是屏幕左右 —— 屏幕左右由 [rtl] 决定。`PageSpread.kt` 那条「页号怎么配对」的
@@ -277,6 +300,7 @@ fun ZoomableSpread(
     zoomEnabled: Boolean = true,
     /** 从右往左：同一屏里**页号大的在左边**。见 `ReaderDirection`。 */
     rtl: Boolean = false,
+    centerSingle: Boolean = false,
     /**
      * 长按这一屏。参数是横向比例 —— 调用方靠它区分按的是**左边还是右边**那一页
      * （屏幕左右与 [rtl] 有关，见调用点）。
@@ -295,10 +319,12 @@ fun ZoomableSpread(
         onLongPress = onLongPress,
         modifier = modifier.fillMaxSize(),
     ) {
-        Row(Modifier.fillMaxSize()) {
-            // 先画的那一格在**左边**。RTL 下同屏页号大的在左，所以顺序反过来。
-            // 缺页时那一格留空，单页于是贴边站：从左往右贴左，从右往左贴右。
-            val halves = if (rtl) listOf(right, left) else listOf(left, right)
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+            val halves = when {
+                centerSingle -> listOf(left)
+                rtl -> listOf(right, left)
+                else -> listOf(left, right)
+            }
             halves.forEach { page ->
                 if (page == null) {
                     Spacer(Modifier.weight(1f).fillMaxSize())
@@ -310,7 +336,7 @@ fun ZoomableSpread(
                         colorFilter = colorFilter,
                         aiState = aiState,
                         totalPages = totalPages,
-                        modifier = Modifier.weight(1f).fillMaxSize(),
+                        modifier = if (centerSingle) Modifier.fillMaxWidth(0.5f) else Modifier.weight(1f).fillMaxSize(),
                     )
                 }
             }

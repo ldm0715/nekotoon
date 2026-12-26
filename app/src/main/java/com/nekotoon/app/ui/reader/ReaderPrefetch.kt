@@ -53,7 +53,7 @@ const val END_PAGE_KEY = "reader-end"
  *
  * Coil 的内存缓存按 `(data, size, extras)` 找条目。预热与显示必须走**同一条**
  * [buildWorkSafeRequest]，同样的磁盘 key、同样的 workMode extras、**同样的解码尺寸**。
- * 尺寸按「屏宽 × 页面宽高比」算，必须与 `ZoomablePage` 的 `fillMaxWidth + aspectRatio`
+ * 尺寸按页图容器宽和页面宽高比算，必须与 `ZoomablePage` 的 `fillMaxWidth + aspectRatio`
  * 占位在组件里解析出的约束尺寸一致（页面缺 `w`/`h` 时两边用同一个回落值 `0.72f`）。
  * **改任何一边的请求构造，另一边必须跟。**
  *
@@ -66,36 +66,20 @@ const val END_PAGE_KEY = "reader-end"
  *
  * 本地已下载的页不预热（解码是瞬时磁盘读，预热只会白占一份缓存）；
  * `WorkMode.NO_IMAGES` 下整条不做。
- */
-/**
- * 阅读器里**一页被渲染时的宽度**（px）。
  *
- * 三种模式的预热解码尺寸、以及纵向模式的尾页高度，**必须**都走它 —— 这两处以前各写一遍
- * `LocalConfiguration.screenWidthDp`，靠注释互相提醒「改一边另一边要跟」。现在是同一条
- * 式子，改不成单边。
- *
- * ⚠️ 量的是**窗口**宽。阅读器全屏铺满（宽屏下也不让开左侧导航栏、不限宽），所以它等于
- * 容器宽。哪天阅读器不再全屏，这里要换成实测容器宽（`BoxWithConstraints` 在阅读器根节点
- * 上是合法的 —— 那条禁令只管 lazy item 里面）。
+ * 单页默认全宽，连续滚动和双页由调用方传入各自的页宽。
  */
-@Composable
-internal fun rememberPageWidthPx(pagesPerScreen: Int = 1): Int =
-    with(LocalDensity.current) {
-        LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }.toInt() / pagesPerScreen
-
 @Composable
 fun rememberPrefetcher(
     pages: List<ReaderPage>,
     highSpeed: Boolean,
-    pagesPerScreen: Int = 1,
+    pageWidthPx: Int = rememberPageWidthPx(),
     aiState: ReaderAiState? = null,
 ): (Int) -> Unit {
     val workMode = LocalWorkMode.current
     val context = LocalPlatformContext.current
     val imageLoader = context.imageLoader
 
-    val pageWidthPx = rememberPageWidthPx(pagesPerScreen)
     val colorActive = aiState?.colorActive == true
     val colorPagesMap = if (colorActive) aiState.mcolor.pagesMap else null
 
@@ -124,6 +108,15 @@ fun rememberPrefetcher(
         }
         prefetch
     }
+}
+
+@Composable
+internal fun rememberPageWidthPx(widthDp: Int = LocalConfiguration.current.screenWidthDp): Int =
+    with(LocalDensity.current) { widthDp.dp.toPx().toInt() }
+
+@Composable
+internal fun verticalPageWidthDp(tablet: Boolean): Int = with(LocalConfiguration.current) {
+    verticalPageWidthDp(screenWidthDp, screenHeightDp, tablet)
 }
 
 /**

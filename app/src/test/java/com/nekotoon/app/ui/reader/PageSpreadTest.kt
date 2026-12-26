@@ -138,4 +138,77 @@ class PageSpreadTest {
         }
         assertEquals(ReaderMode.SINGLE, effectiveReaderMode(ReaderMode.SINGLE, WindowWidth.MEDIUM))
     }
+
+    @Test
+    fun widePortraitTabletKeepsAutoSingleAndRespectsExplicitModes() {
+        for (mode in ReaderMode.entries) {
+            val expected = if (mode == ReaderMode.FIXED_SINGLE) ReaderMode.SINGLE else mode
+            assertEquals(expected, effectiveReaderMode(mode, WindowWidth.EXPANDED, tabletPortrait = true))
+        }
+        assertEquals(ReaderMode.DOUBLE, effectiveReaderMode(ReaderMode.SINGLE, WindowWidth.EXPANDED))
+    }
+
+    @Test
+    fun onlyLandscapeTabletsNarrowTheScrollingColumn() {
+        assertEquals(712, verticalPageWidthDp(1138, 712, tablet = true))
+        assertEquals(712, verticalPageWidthDp(712, 1138, tablet = true))
+        assertEquals(914, verticalPageWidthDp(914, 411, tablet = false))
+        assertEquals(411, verticalPageWidthDp(411, 914, tablet = false))
+    }
+
+    @Test
+    fun centeredCoverRespondsOnlyInsideTheMiddleHalf() {
+        for (rtl in listOf(false, true)) {
+            fun hit(fraction: Float) = spreadPageAt(fraction, 0, null, rtl, centerSingle = true)
+            assertNull(hit(0.24f))
+            assertEquals(0, hit(0.25f))
+            assertEquals(0, hit(0.51f))
+            assertEquals(0, hit(0.75f))
+            assertNull(hit(0.76f))
+        }
+    }
+
+    @Test
+    fun pairedPagesAndPhoneCoversRetainTheirReadingDirection() {
+        for (rtl in listOf(false, true)) {
+            val firstHalf = if (rtl) 0.8f else 0.2f
+            val secondHalf = 1f - firstHalf
+            assertEquals(0, spreadPageAt(firstHalf, 0, null, rtl, centerSingle = false))
+            assertNull(spreadPageAt(secondHalf, 0, null, rtl, centerSingle = false))
+            assertEquals(1, spreadPageAt(firstHalf, 1, 2, rtl, centerSingle = false))
+            assertEquals(2, spreadPageAt(secondHalf, 1, 2, rtl, centerSingle = false))
+        }
+    }
+
+    @Test
+    fun seekPreviewAndDestinationUseTheSamePage() {
+        val single = ReaderPageSteps(48, double = false)
+        assertEquals("25 / 48", single.label(single.pageAt(0.5f)))
+        val paired = ReaderPageSteps(48, double = true)
+        assertEquals("1 / 48", paired.label(paired.pageAt(0f)))
+        assertEquals("24–25 / 48", paired.label(paired.pageAt(0.5f)))
+        assertEquals("48 / 48", paired.label(paired.pageAt(1f)))
+        assertEquals("46–47 / 48", paired.labelSample())
+        val odd = ReaderPageSteps(49, double = true)
+        assertEquals("48–49 / 49", odd.label(odd.pageAt(1f)))
+        assertEquals(1f, odd.fractionOf(47), 0f)
+    }
+
+    @Test
+    fun sliderRoundTripsThroughEveryVisiblePage() {
+        for (count in 1..50) {
+            for (double in listOf(false, true)) {
+                val steps = ReaderPageSteps(count, double)
+                assertEquals(0f, steps.fractionOf(0), 0f)
+                assertEquals(0, steps.pageAt(-1f))
+                assertEquals(steps.pageAt(1f), steps.pageAt(2f))
+                for (page in 0 until count) {
+                    val target = steps.pageAt(steps.fractionOf(page))
+                    val expected = if (double) firstPageOfSpread(spreadOf(page)) else page
+                    assertEquals(expected, target)
+                    assertEquals(steps.label(page), steps.label(target))
+                }
+            }
+        }
+    }
 }

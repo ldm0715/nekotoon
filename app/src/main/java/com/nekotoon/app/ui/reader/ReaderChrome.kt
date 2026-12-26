@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
@@ -25,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,15 +53,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.kyant.backdrop.Backdrop
 import com.nekotoon.app.data.db.DownloadEntity
+import com.nekotoon.app.data.prefs.ReaderMode
 import com.nekotoon.app.ui.common.AiColorIcon
 import com.nekotoon.app.ui.common.AiTranslateIcon
 import com.nekotoon.app.ui.common.AppSlider
 import com.nekotoon.app.ui.common.DownloadToggle
 import com.nekotoon.app.ui.common.FavoriteToggle
 import com.nekotoon.app.ui.common.SeriesIcon
+import com.nekotoon.app.ui.nav.blockTouches
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.LocalSpeedColors
 import com.nekotoon.app.ui.theme.Sizes
@@ -97,7 +110,7 @@ private const val SEEK_THROTTLE_MS = 100L
 private const val SEEK_SETTLE_MS = 120L
 
 /**
- * 顶栏：柔和黑渐变托底 + 左侧圆形玻璃返回键 + 右侧紧凑动作胶囊，释放顶部视野。
+ * 平板的左侧胶囊容纳作品信息，自动阅读移到底栏。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -117,36 +130,43 @@ fun ReaderTopBar(
     onRemoveDownload: () -> Unit,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
+    tabletInfo: (@Composable () -> Unit)? = null,
 ) {
+    val tablet = tabletInfo != null
+    val edge = if (tablet) Spacing.xl else Spacing.lg
+    val topInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    val insets = if (tablet) {
+        topInsets.union(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal))
+    } else topInsets
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to ReaderScrimColor,
-                    1f to Color.Transparent,
+            .then(
+                if (tablet) Modifier else Modifier.background(
+                    Brush.verticalGradient(0f to ReaderScrimColor, 1f to Color.Transparent),
                 ),
             )
-            .windowInsetsPadding(
-                WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout),
-            )
-            .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.lg),
+            .windowInsetsPadding(insets)
+            .padding(start = edge, end = edge, top = if (tablet) Spacing.md else Spacing.sm, bottom = Spacing.lg),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // 左侧独立圆形玻璃返回键（不用 Surface，避免吞掉底下阅读器拖拽手势）
-            Box(
-                modifier = Modifier
-                    .size(Sizes.ToolbarHeight)
-                    .readerDarkGlass(
-                        shape = CircleShape,
-                        backdrop = backdrop,
-                        minDimension = Sizes.ToolbarHeight,
-                    ),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = if (tablet) {
+                    Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = Spacing.md)
+                        .widthIn(max = Sizes.ContentMaxWidth)
+                        .tabletControlGroup(backdrop, AppShapes.Sheet)
+                        .padding(Spacing.xs)
+                } else {
+                    Modifier.size(Sizes.ToolbarHeight).readerDarkGlass(CircleShape, backdrop, Sizes.ToolbarHeight)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
@@ -156,18 +176,17 @@ fun ReaderTopBar(
                         modifier = Modifier.size(Sizes.IconBar),
                     )
                 }
+                tabletInfo?.invoke()
             }
 
             // 右侧紧凑动作胶囊
+            val actions = if (tablet) {
+                Modifier.tabletControlGroup(backdrop)
+            } else {
+                Modifier.height(Sizes.ToolbarHeight).readerDarkGlass(AppShapes.Button, backdrop, Sizes.ToolbarHeight)
+            }
             Row(
-                modifier = Modifier
-                    .height(Sizes.ToolbarHeight)
-                    .readerDarkGlass(
-                        shape = AppShapes.Button,
-                        backdrop = backdrop,
-                        minDimension = Sizes.ToolbarHeight,
-                    )
-                    .padding(horizontal = Spacing.xs),
+                modifier = actions.padding(horizontal = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onOpenToc != null) {
@@ -183,7 +202,7 @@ fun ReaderTopBar(
                 if (aiState.visible) {
                     AiTopBarButton(aiState = aiState, onClick = onOpenAi)
                 }
-                AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
+                if (!tablet) AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
                 FavoriteToggle(
                     favorite = favorite,
                     onToggle = onToggleFavorite,
@@ -272,18 +291,6 @@ fun ReaderBottomPanel(
     chapterTag: String? = null,
     onOpenDetail: (() -> Unit)? = null,
 ) {
-    var scrub by remember { mutableStateOf<Float?>(null) }
-    val lastSeekAt = remember { mutableLongStateOf(0L) }
-
-    fun pageOf(fraction: Float): Int =
-        (fraction * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
-
-    LaunchedEffect(scrub) {
-        val value = scrub ?: return@LaunchedEffect
-        delay(SEEK_SETTLE_MS)
-        onSeek(pageOf(value))
-    }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -330,53 +337,155 @@ fun ReaderBottomPanel(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (total > 1) {
-                    val sliderValue = scrub ?: (pageIndex.toFloat() / (total - 1))
-                    val onSliderChange: (Float) -> Unit = { fraction ->
-                        scrub = fraction
-                        val target = pageOf(fraction)
-                        if (target != pageIndex) {
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastSeekAt.longValue >= SEEK_THROTTLE_MS) {
-                                lastSeekAt.longValue = now
-                                onSeek(target)
-                            }
-                        }
-                    }
-                    val onSliderFinish: () -> Unit = {
-                        scrub?.let { onSeek(pageOf(it)) }
-                        scrub = null
-                    }
-                    AppSlider(
-                        value = sliderValue,
-                        onValueChange = onSliderChange,
-                        onValueChangeFinished = onSliderFinish,
-                        activeTrackColor = Color.White.copy(alpha = 0.92f),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-
-                Text(
-                    text = pageLabel(scrub, pageIndex, total, offline),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = readerChromeTint(muted = true),
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = Spacing.md, end = Spacing.xs),
-                )
-
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Outlined.Tune,
-                        contentDescription = "阅读设置",
-                        tint = readerChromeTint(),
-                        modifier = Modifier.size(Sizes.IconBar),
-                    )
-                }
+                ReaderSeekControls(pageIndex, total, offline, onSeek, onOpenSettings)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TabletReaderBottomBar(
+    brightness: BrightnessController,
+    rememberedBrightness: Float?,
+    mode: ReaderMode,
+    pageIndex: Int,
+    total: Int,
+    autoScroll: Boolean,
+    onToggleAutoScroll: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
+    backdrop: Backdrop?,
+) {
+    Row(
+        modifier = Modifier
+            .windowInsetsPadding(
+                WindowInsets.navigationBarsIgnoringVisibility
+                    .union(WindowInsets.mandatorySystemGestures)
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+            )
+            .padding(Spacing.xl)
+            .widthIn(max = Sizes.ContentMaxWidth),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TabletBrightnessSlider(
+            controller = brightness,
+            remembered = rememberedBrightness,
+            modifier = Modifier.fillMaxWidth(0.26f).tabletControlGroup(backdrop),
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = total > 1)
+                .tabletControlGroup(backdrop)
+                .padding(horizontal = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AutoScrollToggle(active = autoScroll, onToggle = onToggleAutoScroll)
+            ReaderSeekControls(
+                pageIndex = pageIndex,
+                total = total,
+                offline = false,
+                onSeek = onSeek,
+                onOpenSettings = onOpenSettings,
+                tabletMode = mode,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.tabletControlGroup(backdrop: Backdrop?, shape: Shape = AppShapes.Button): Modifier =
+    heightIn(min = Sizes.TabletReaderBarHeight)
+        .readerDarkGlass(shape, backdrop)
+        // 只压暗控件下方的页图，白底页面也能读清页码。
+        .background(ReaderGlassBody.copy(alpha = 0.42f), shape)
+        .blockTouches()
+
+@Composable
+private fun RowScope.ReaderSeekControls(
+    pageIndex: Int,
+    total: Int,
+    offline: Boolean,
+    onSeek: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
+    tabletMode: ReaderMode? = null,
+) {
+    val steps = remember(total, tabletMode) { ReaderPageSteps(total, tabletMode == ReaderMode.DOUBLE) }
+    var scrub by remember(steps) { mutableStateOf<Float?>(null) }
+    val lastSeekAt = remember { mutableLongStateOf(0L) }
+    val label = if (tabletMode != null) {
+        steps.label(scrub?.let(steps::pageAt) ?: pageIndex)
+    } else {
+        pageLabel(scrub, pageIndex, total, offline)
+    }
+
+    LaunchedEffect(scrub) {
+        val value = scrub ?: return@LaunchedEffect
+        delay(SEEK_SETTLE_MS)
+        onSeek(steps.pageAt(value))
+    }
+
+    if (total > 1) {
+        val fraction = scrub ?: steps.fractionOf(pageIndex)
+        val progress = if (tabletMode != null) {
+            Modifier.progressSemantics(fraction).semantics {
+                contentDescription = "阅读进度"
+                stateDescription = label
+                setProgress {
+                    onSeek(steps.pageAt(it))
+                    true
+                }
+            }
+        } else Modifier
+        AppSlider(
+            value = fraction,
+            onValueChange = { value ->
+                scrub = value
+                val target = steps.pageAt(value)
+                if (target != pageIndex) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastSeekAt.longValue >= SEEK_THROTTLE_MS) {
+                        lastSeekAt.longValue = now
+                        onSeek(target)
+                    }
+                }
+            },
+            onValueChangeFinished = {
+                scrub?.let { onSeek(steps.pageAt(it)) }
+                scrub = null
+            },
+            activeTrackColor = Color.White.copy(alpha = 0.92f),
+            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+            modifier = Modifier.weight(1f).then(progress),
+        )
+    } else if (tabletMode == null) {
+        Spacer(Modifier.weight(1f))
+    }
+    val labelStyle = if (tabletMode != null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium
+    val labelWidth = if (tabletMode != null) {
+        val measurer = rememberTextMeasurer()
+        val width = remember(measurer, steps, labelStyle) {
+            measurer.measure(steps.labelSample(), style = labelStyle, maxLines = 1).size.width
+        }
+        Modifier.widthIn(min = with(LocalDensity.current) { width.toDp() })
+    } else Modifier
+    Text(
+        text = label,
+        style = labelStyle,
+        textAlign = if (tabletMode != null) TextAlign.End else TextAlign.Unspecified,
+        color = readerChromeTint(muted = true),
+        maxLines = 1,
+        modifier = Modifier.padding(start = Spacing.md, end = Spacing.xs).then(labelWidth),
+    )
+    IconButton(onClick = onOpenSettings) {
+        Icon(
+            imageVector = Icons.Outlined.Tune,
+            contentDescription = "阅读设置",
+            tint = readerChromeTint(),
+            modifier = Modifier.size(Sizes.IconBar),
+        )
     }
 }
 

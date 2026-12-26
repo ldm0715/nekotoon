@@ -758,10 +758,11 @@ fun AppNavHost(
         // 用导航态则两件事同时成立：转场那一段照旧保住 76dp（那时 tab 层还露在 1/4 屏之外），
         // 而底栏被滚动藏起来时它**纹丝不动**（列表底部仍留 76dp，只有滚到底才看得见）。
         // `currentState || targetState` 读作「因导航在场，或者正在离场」。
-        // ⚠️ 宽屏走左侧导航栏、**没有底部浮层**，所以底部让位是 0（阅读器那 104dp 除外）。
+        // 宽屏走左侧导航栏，只有阅读器需要给底部控制栏留位。
         // 导航栏占的是**宽度**，走 `LocalContentStartInset`，**不经这个 CompositionLocal**
         // —— 这个只管「浮层压在内容上的高度」。
         LocalBottomBarOverlap provides when {
+            tablet && currentRoute == Routes.READER -> Sizes.TabletReaderBarHeight + Spacing.xl
             wide || (atTabLevel && shellPane.aid != null) -> if (currentRoute == Routes.READER) Sizes.ReaderChromeOverlap else 0.dp
             tabBarNavState.currentState || tabBarNavState.targetState -> Sizes.NavBarOverlap
             currentRoute == Routes.READER -> Sizes.ReaderChromeOverlap
