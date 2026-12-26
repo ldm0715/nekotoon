@@ -202,6 +202,10 @@ class ShelfCoordinator(
         }
     }
 
+    suspend fun restoreMissingFavoriteIfOfficial(album: AlbumEntity, uid: Long) {
+        if (currentMode() == ShelfMode.OFFICIAL) official.restoreMissingFavorite(album, uid)
+    }
+
     /** 详情页拉取成功（服务端已记入官方浏览记录）时同步更新官方浏览记录镜像。 */
     suspend fun recordViewedIfOfficial(album: AlbumEntity) {
         if (currentMode() == ShelfMode.OFFICIAL) {

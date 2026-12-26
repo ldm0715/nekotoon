@@ -52,9 +52,7 @@ import com.nekotoon.app.ui.theme.Sizes
  */
 
 /**
- * 收藏开关。状态由调用方从 `LibraryRepo.observeFavorite(aid)` 推过来。
- *
- * ⚠️ 调用方负责**乐观更新**（先翻本地状态再落库），见 `DetailViewModel.toggleFavorite`。
+ * 收藏开关。状态由调用方订阅 `ShelfCoordinator.observeFavorite(aid)` 更新。
  *
  * [onLongClick] = 打开分组选择弹层，**详情页 / 阅读器 / 书架三处都传**，
  * 因为它们共用同一个 `FavoriteGroupPickerSheet`：
@@ -138,8 +136,8 @@ fun FavoriteToggle(
 data class AlbumMenuActions(
     val onOpenDetail: ((AlbumBrief) -> Unit)? = null,
     val onManageGroups: ((AlbumBrief) -> Unit)? = null,
-    val onAddFavorite: ((AlbumBrief) -> Unit)? = null,
-    val onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+    val onAddFavorite: AlbumFavoriteAction? = null,
+    val onRemoveFavorite: AlbumFavoriteAction? = null,
     val onAddDownload: ((AlbumBrief, DownloadVersion) -> Unit)? = null,
 ) {
     /** 当前作品在这套动作下是否至少有一项可展示的菜单项。 */
@@ -241,8 +239,7 @@ internal fun AlbumContextMenu(
                     leadingIcon = Icons.Filled.FavoriteBorder,
                     onClick = {
                         onDismiss()
-                        addFavorite(album)
-                        notify("已收藏")
+                        addFavorite(album, notify)
                     },
                 )
             }
@@ -301,8 +298,7 @@ internal fun AlbumContextMenu(
             onDismiss = { confirmRemoveFavorite = false },
             onConfirm = {
                 confirmRemoveFavorite = false
-                actions.onRemoveFavorite?.invoke(album)
-                notify("已取消收藏")
+                actions.onRemoveFavorite?.invoke(album, notify)
             },
         )
     }

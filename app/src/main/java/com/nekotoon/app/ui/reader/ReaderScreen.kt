@@ -396,7 +396,7 @@ fun ReaderScreen(
                     onAutoScrollStop = { viewModel.setAutoScroll(false) },
                     onAutoSpeedChange = viewModel::setAutoSpeed,
                     onSavePage = savePage,
-                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleFavorite = { viewModel.toggleFavorite(notify) },
                     onLongClickFavorite = { groupPickerOpen = true },
                     onAddDownload = { chooseVersion = true },
                     onRemoveDownload = viewModel::removeFromQueue,
@@ -513,7 +513,7 @@ fun ReaderScreen(
                 lastPickedGroupId = state.lastPickedGroupId,
                 onDismiss = { groupPickerOpen = false },
                 onConfirm = { ids, newNames ->
-                    viewModel.setGroups(ids, newNames)
+                    viewModel.setGroups(ids, newNames, notify)
                     groupPickerOpen = false
                 },
             )

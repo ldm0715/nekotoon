@@ -119,9 +119,11 @@ class UploaderViewModel(
 
     fun addToQueue(album: AlbumBrief, version: DownloadVersion) = addAlbumToQueue(container, album, version)
 
-    fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)
+    fun addFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        addAlbumFavorite(container, viewModelScope, album, notify)
 
-    fun removeFavorite(album: AlbumBrief) = removeAlbumFavorite(container, viewModelScope, album)
+    fun removeFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        removeAlbumFavorite(container, viewModelScope, album, notify)
 
     companion object {
         fun factory(container: AppContainer, uid: Long): ViewModelProvider.Factory = viewModelFactory {

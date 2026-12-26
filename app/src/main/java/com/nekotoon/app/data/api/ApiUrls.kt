@@ -27,14 +27,19 @@ fun apiUrl(base: String, action: String, params: Map<String, String?> = emptyMap
 }
 
 /**
- * 信封解包：`code != 0` 一律抛 [ApiException]。
+ * 检查业务返回码。收藏等写操作允许不返回 data。
  *
  * ⚠️ 服务端恒返回 HTTP 200，所以**必须**看 body 的 `code`，不能看 HTTP 状态码。
  * 唯一的例外是 action 不存在（多为参数名写错）—— 那时返回的是 openresty 的 HTTP 404 HTML，
  * 由 Retrofit 抛出 `HttpException`，走不到这里。
  */
-fun <T> ApiEnvelope<T>.unwrap(): T {
+fun ApiEnvelope<*>.requireSuccess() {
     if (code != 0) throw ApiException(code, msg)
+}
+
+/** 读取数据的接口还必须提供非空的 data。 */
+fun <T> ApiEnvelope<T>.unwrap(): T {
+    requireSuccess()
     return data ?: throw ApiException(code, "响应缺少 data 字段")
 }
 

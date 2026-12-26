@@ -619,6 +619,26 @@ GET {base}/?ctl=api&act=app_ads
 | `follow_add` | `/?ctl=api&act=follow_add` |
 | `follow_del` | `/?ctl=api&act=follow_del` |
 
+#### 2.4.1 官方书架的收藏与同步
+
+2026-12-23 OTA（`f14ed850-7804-40cd-872d-d474d3e33c48`）与 2026-12-04 OTA 的收藏写入路径和字段一致。以下结论来自客户端静态分析，未使用线上账号写入。
+
+以下请求均需登录，路径为 `/?ctl=api&act=<action>`。POST 使用 `application/x-www-form-urlencoded`。
+
+| 操作 | 方法与 action | 参数 | 响应处理 |
+|---|---|---|---|
+| 查询作品归属 | GET `favclass` | `aid`，传 0 只查分类 | `data.list` 是分类列表，指定作品时还读取 `data.faved` 和 `data.favcid` |
+| 收藏或移动分类 | POST `fav_add` | `aid`、`favcid` | 官方弹窗 `doFav` 调用 `rFavTo`，以顶层 `code == 0` 判断成功，不读取 `data` |
+| 取消收藏 | POST `fav_del` | `aid` | 官方弹窗调用 `favDel` |
+| 分页查看 | GET `favorites` | `page`、`favcid` | 分类下的作品列表，另见 §2.12.3 |
+| 同步书架 | GET `fav_sync` | 全量传 `page`，增量加 `since`、`ids=1` | 读取 `list`、`total`、`now`、`has_more`，增量还会读取 `ids` |
+
+**快捷收藏的参数。** 包内还导出了只传 `aid` 的 `favAdd`，但在详情页和阅读器的收藏弹窗里，选中官方分类后走的是 `rFavTo(aid, favcid)`。本地书架使用独立分支，内部标记 `-1` 不发给服务端。NekoToon 将未分组映射为 `favcid=0`。静态代码无法确认服务端是否要求该字段，也不能证明省略它与传 0 等价。
+
+**收藏标记。** 12 月 23 日版新增 `markFavId`、`useIsFaved` 等客户端状态管理。官方弹窗收藏成功后更新作品标记，并使书架同步缓存失效。详情返回 `faved` 为真时也会补记。匿名详情里的 0 不能作为删除账号收藏的依据。
+
+**增量同步。** 两版 OTA 都使用 `shelf_sync_v3` 缓存。增量请求从上次服务端时间往前回退 60 秒，按 `has_more` 翻页。客户端按作品 ID 合并变更，用 `ids` 中的 `[aid, favcid]` 对账，移除已取消的作品并更新分类。
+
 ### 2.5 浏览历史
 
 | Action | 模板 |

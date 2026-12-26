@@ -102,11 +102,11 @@ class AlbumListMetaTest {
         assertTrue(downloadOnly.hasAnyFor(brief(isSeries = false), favorite = false))
         assertFalse(downloadOnly.hasAnyFor(brief(isSeries = true), favorite = false))
 
-        val addFavOnly = AlbumMenuActions(onAddFavorite = {})
+        val addFavOnly = AlbumMenuActions(onAddFavorite = { _, _ -> })
         assertTrue(addFavOnly.hasAnyFor(brief(), favorite = false))
         assertFalse(addFavOnly.hasAnyFor(brief(), favorite = true))
 
-        val removeFavOnly = AlbumMenuActions(onRemoveFavorite = {})
+        val removeFavOnly = AlbumMenuActions(onRemoveFavorite = { _, _ -> })
         assertFalse(removeFavOnly.hasAnyFor(brief(), favorite = false))
         assertTrue(removeFavOnly.hasAnyFor(brief(), favorite = true))
 

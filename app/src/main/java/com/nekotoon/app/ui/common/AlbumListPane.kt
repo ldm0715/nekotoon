@@ -130,8 +130,8 @@ fun AlbumListPane(
     metaOf: (AlbumBrief) -> AlbumRowMeta? = { null },
     /** 长按菜单的动作，列表视图与网格视图共用。全为 null 时不挂长按。 */
     onAddDownload: ((AlbumBrief, DownloadVersion) -> Unit)? = null,
-    onAddFavorite: ((AlbumBrief) -> Unit)? = null,
-    onRemoveFavorite: ((AlbumBrief) -> Unit)? = null,
+    onAddFavorite: AlbumFavoriteAction? = null,
+    onRemoveFavorite: AlbumFavoriteAction? = null,
 ) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()

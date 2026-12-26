@@ -32,6 +32,7 @@ import com.nekotoon.app.data.repo.toEntity
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.downloadSource
+import com.nekotoon.app.ui.common.launchFavoriteAction
 import com.nekotoon.app.ui.common.toUiError
 import com.nekotoon.app.ui.reader.offlineChaptersOf
 import kotlinx.coroutines.Job
@@ -56,7 +57,7 @@ data class DetailUiState(
     val accountId: Long? = null,
     val loading: Boolean = false,
     val error: UiError? = null,
-    /** 本地收藏状态。**不能用 `detail.faved`** —— 那是服务端字段，匿名访问恒为 0。 */
+    /** 当前书架的收藏状态，由书架订阅更新。 */
     val favorite: Boolean = false,
     val progress: ProgressEntity? = null,
     val download: DownloadEntity? = null,
@@ -215,8 +216,17 @@ class DetailViewModel(
                         val fresh = runCatching { repo.detail(aid) }.getOrNull() ?: return@collectLatest
                         ensureActive()
                         _state.update { it.copy(detail = fresh) }
+                        restoreMissingFavorite(fresh)
                     }
                 }
+        }
+    }
+
+    private fun restoreMissingFavorite(detail: AlbumDetail) {
+        if (!detail.faved) return
+        val uid = _state.value.accountId ?: return
+        viewModelScope.launch {
+            runCatching { shelf.restoreMissingFavoriteIfOfficial(detail.toEntity(System.currentTimeMillis()), uid) }
         }
     }
 
@@ -238,6 +248,7 @@ class DetailViewModel(
                     }
                     // 记一笔浏览：写本地元数据 + 官方模式下同步更新官方浏览记录镜像
                     val entity = detail.toEntity(System.currentTimeMillis())
+                    restoreMissingFavorite(detail)
                     runCatching { library.recordViewed(detail) }
                     runCatching { shelf.recordViewedIfOfficial(entity) }
                     // ⚠️ 必须在**这里**调，不能和 loadPreview() 并排写在 load() 里 ——
@@ -428,34 +439,29 @@ class DetailViewModel(
 
     fun retryTagRec() = loadTagRec()
 
-    fun toggleFavorite() {
+    private var favoriteJob: Job? = null
+
+    fun toggleFavorite(notify: (String) -> Unit) {
+        if (favoriteJob?.isActive == true) return
         val detail = _state.value.detail ?: return
-        val prev = _state.value.favorite
-        val next = !prev
-        _state.update { it.copy(favorite = next) }
-        viewModelScope.launch {
-            runCatching {
-                shelf.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
-            }.onFailure {
-                _state.update { it.copy(favorite = prev) }
-            }
+        val next = !_state.value.favorite
+        favoriteJob = viewModelScope.launchFavoriteAction(notify) {
+            shelf.setFavorite(aid = aid, album = detail.toEntity(System.currentTimeMillis()), favorite = next)
         }
     }
 
     /**
      * 保存分组归属。**长按弹层的确认是唯一入口。**
      */
-    fun setGroups(ids: Set<Long>, newNames: List<String>) {
+    fun setGroups(ids: Set<Long>, newNames: List<String>, notify: (String) -> Unit) {
         val detail = _state.value.detail ?: return
-        viewModelScope.launch {
-            runCatching {
-                shelf.setGroups(
-                    aid = aid,
-                    album = detail.toEntity(System.currentTimeMillis()),
-                    ids = ids,
-                    newNames = newNames,
-                )
-            }
+        viewModelScope.launchFavoriteAction(notify) {
+            shelf.setGroups(
+                aid = aid,
+                album = detail.toEntity(System.currentTimeMillis()),
+                ids = ids,
+                newNames = newNames,
+            )
         }
     }
 

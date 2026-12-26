@@ -47,9 +47,11 @@ import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.DownloadSource
 import com.nekotoon.app.ui.common.downloadSource
+import com.nekotoon.app.ui.common.launchFavoriteAction
 import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
@@ -865,42 +867,36 @@ class ReaderViewModel(
         progressSink.tryEmit(index)
     }
 
-    /**
-     * 收藏开关。乐观更新 —— `observeFavorite` 的 Flow 很快会推回权威值，
-     * 这里只是让按钮立刻响应（同 `DetailViewModel.toggleFavorite`）。
-     *
-     * ⚠️ 必须带上元数据。`LibraryDao.observeFavorites()` 是 `favorites JOIN albums`
-     * 的**内连接**，`album = null` 会造出一条**在书架里看不见的收藏** —— 用户点了收藏、
-     * 去书架却找不到，而且没有任何报错。
-     */
-    fun toggleFavorite() {
+    private var favoriteJob: Job? = null
+
+    fun toggleFavorite(notify: (String) -> Unit) {
+        if (favoriteJob?.isActive == true) return
         val next = !_state.value.favorite
-        _state.update { it.copy(favorite = next) }
-        viewModelScope.launch {
-            val meta = albumMeta()
+        favoriteJob = viewModelScope.launchFavoriteAction(notify) {
+            val meta = if (next) albumMeta() else null
             if (meta != null && _state.value.album == null) {
                 _state.update { it.copy(album = meta) }
             }
-            if (meta == null) {
-                // 元数据拿不到就**别写收藏**，否则就是那条看不见的记录。把状态退回去。
-                _state.update { it.copy(favorite = !next) }
-                return@launch
+            // 本地书架通过作品表关联收藏，缺少元数据时无法展示。
+            if (next && meta == null && shelf.currentMode() == ShelfMode.LOCAL) {
+                notify("无法获取作品信息，请稍后再收藏")
+                return@launchFavoriteAction
             }
-            runCatching { shelf.setFavorite(aid = favoriteAid, album = meta, favorite = next) }
-                .onFailure { _state.update { it.copy(favorite = !next) } }
+            shelf.setFavorite(aid = favoriteAid, album = meta, favorite = next)
         }
     }
 
     /**
      * 保存分组归属（长按 ♥ 弹层的确认）。
      */
-    fun setGroups(ids: Set<Long>, newNames: List<String>) {
-        viewModelScope.launch {
-            val meta = albumMeta() ?: _state.value.album
-            if (meta == null && (ids.isNotEmpty() || newNames.isNotEmpty())) return@launch
-            runCatching {
-                shelf.setGroups(aid = favoriteAid, album = meta, ids = ids, newNames = newNames)
+    fun setGroups(ids: Set<Long>, newNames: List<String>, notify: (String) -> Unit) {
+        viewModelScope.launchFavoriteAction(notify) {
+            val meta = albumMeta() ?: _state.value.album?.takeIf { it.aid == favoriteAid }
+            if (meta == null && (ids.isNotEmpty() || newNames.isNotEmpty()) && shelf.currentMode() == ShelfMode.LOCAL) {
+                notify("无法获取作品信息，请稍后再收藏")
+                return@launchFavoriteAction
             }
+            shelf.setGroups(aid = favoriteAid, album = meta, ids = ids, newNames = newNames)
         }
     }
 

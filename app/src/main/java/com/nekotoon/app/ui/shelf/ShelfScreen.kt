@@ -938,13 +938,11 @@ fun ShelfScreen(
                     }
 
                     DeleteKind.REMOVE_FROM_GROUP -> filteredGroupId?.let {
-                        viewModel.removeFromGroup(it, aids)
-                        notify("已从「$groupName」移出 ${aids.size} 本")
+                        viewModel.removeFromGroup(it, aids, groupName)
                     }
 
                     DeleteKind.UNFAVORITE -> {
                         viewModel.unfavorite(aids)
-                        notify("已取消 ${aids.size} 本的全部收藏")
                     }
                 }
             },
@@ -997,20 +995,20 @@ fun ShelfScreen(
                 // ⚠️ **先关窗再落库**：`ModalBottomSheet` 是独立 window，它还在的时候
                 // 发出去的提示条会被整块盖住，要等它退出动画走完才看得见。
                 pendingGroups = null
+                val groupCount = ids.size + newNames.size
                 viewModel.addFavorites(
                     aids = aids,
                     albums = placeholdersOf(aids),
                     ids = ids,
                     newNames = newNames,
+                    successMessage = when {
+                        pending.addFavorites -> favoriteNotice(aids, groupCount)
+                        groupCount == 0 -> "没有选择分组"
+                        else -> "已加入 $groupCount 个分组"
+                    },
                 )
                 // 操作完退出多选态：列表已经变了，留着一堆勾选没有意义
                 exitSelection()
-                val groupCount = ids.size + newNames.size
-                // 「加入分组」那一列本来就全是收藏过的，提示别再说一遍收藏的事
-                notify(
-                    if (pending.addFavorites) favoriteNotice(aids, groupCount)
-                    else if (groupCount == 0) "没有选择分组" else "已加入 $groupCount 个分组",
-                )
             },
         )
     }
@@ -1059,7 +1057,6 @@ fun ShelfScreen(
                 // 先关窗再落库 —— 同上面批量那条路径（提示条压在 sheet 下面看不见）
                 groupTarget = null
                 viewModel.setGroups(album.id, ids, newNames)
-                notify(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组")
             },
         )
     }

@@ -25,6 +25,7 @@ import com.nekotoon.app.data.repo.favoritesInFilter
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
+import com.nekotoon.app.ui.common.launchFavoriteAction
 import com.nekotoon.app.ui.common.removeAlbumFavorite
 import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.channels.BufferOverflow
@@ -208,26 +209,27 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private fun writeFavorites(successMessage: String, action: suspend () -> Unit) {
+        viewModelScope.launchFavoriteAction({ _notice.tryEmit(it) }, successMessage, action)
+    }
+
     fun setGroups(aid: Long, ids: Set<Long>, newNames: List<String> = emptyList()) {
-        viewModelScope.launch {
-            runCatching { shelf.setGroups(aid = aid, album = null, ids = ids, newNames = newNames) }
-                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        writeFavorites(if (newNames.isEmpty()) "已更新分组" else "已新建并加入分组") {
+            shelf.setGroups(aid = aid, album = null, ids = ids, newNames = newNames)
         }
     }
 
-    fun removeFromGroup(groupId: Long, aids: List<Long>) {
+    fun removeFromGroup(groupId: Long, aids: List<Long>, groupName: String) {
         if (aids.isEmpty()) return
-        viewModelScope.launch {
-            runCatching { shelf.removeFromGroup(groupId, aids) }
-                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        writeFavorites("已从「$groupName」移出 ${aids.size} 本") {
+            shelf.removeFromGroup(groupId, aids)
         }
     }
 
     fun unfavorite(aids: List<Long>) {
         if (aids.isEmpty()) return
-        viewModelScope.launch {
-            runCatching { shelf.unfavorite(aids) }
-                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        writeFavorites("已取消 ${aids.size} 本的全部收藏") {
+            shelf.unfavorite(aids)
         }
     }
 
@@ -236,11 +238,11 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
         albums: List<AlbumEntity> = emptyList(),
         ids: Set<Long> = emptySet(),
         newNames: List<String> = emptyList(),
+        successMessage: String,
     ) {
         if (aids.isEmpty()) return
-        viewModelScope.launch {
-            runCatching { shelf.addFavorites(aids, albums, ids, newNames) }
-                .onFailure { _notice.tryEmit(it.toUiError().message) }
+        writeFavorites(successMessage) {
+            shelf.addFavorites(aids, albums, ids, newNames)
         }
     }
 
@@ -288,10 +290,12 @@ class ShelfViewModel(private val container: AppContainer) : ViewModel() {
     fun addToQueue(album: AlbumBrief, version: DownloadVersion) = addAlbumToQueue(container, album, version)
 
     /** 加入收藏。 */
-    fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)
+    fun addFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        addAlbumFavorite(container, viewModelScope, album, notify)
 
     /** 取消收藏。同事务清掉分组归属，见 `removeAlbumFavorite` 的说明。 */
-    fun removeFavorite(album: AlbumBrief) = removeAlbumFavorite(container, viewModelScope, album)
+    fun removeFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        removeAlbumFavorite(container, viewModelScope, album, notify)
 
     /**
      * 「标签」列行尾的取消收藏。**不弹确认框** —— 它只删一行字符串，后果就在当前行，

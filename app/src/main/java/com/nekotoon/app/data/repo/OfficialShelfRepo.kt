@@ -7,6 +7,7 @@ import com.nekotoon.app.data.api.dto.OfficialFavClassDto
 import com.nekotoon.app.data.api.dto.OfficialFavItemDto
 import com.nekotoon.app.data.api.dto.OfficialHistoryItemDto
 import com.nekotoon.app.data.api.dto.parseEpochMillisString
+import com.nekotoon.app.data.api.requireSuccess
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.FavoriteGroupEntity
@@ -261,32 +262,26 @@ class OfficialShelfRepo(
      * 加入或取消官方收藏。
      * [favcid] 为 `null` 时按设置页「默认收藏分组」决定（0 = 未分组）；显式传值时以传入为准。
      */
-    suspend fun setFavorite(aid: Long, album: AlbumEntity?, favorite: Boolean, favcid: Long? = null) {
+    suspend fun setFavorite(
+        aid: Long,
+        album: AlbumEntity?,
+        favorite: Boolean,
+        favcid: Long? = null,
+    ) = syncMutex.withLock {
         requireLoggedIn()
         if (favorite) {
             val resolvedFavcid = (favcid ?: resolveDefaultFavcid()).coerceAtLeast(0L)
-            val fields = buildMap {
-                put("aid", aid.toString())
-                if (resolvedFavcid > 0L) put("favcid", resolvedFavcid.toString())
-            }
             withAuthRetry {
                 lines.withLine { base ->
-                    service.favAdd(apiUrl(base, "fav_add"), fields).unwrap()
+                    service.favAdd(apiUrl(base, "fav_add"), aid, resolvedFavcid).requireSuccess()
                 }
             }
             val existing = dao.favoriteOf(aid)
             val entity = when {
-                album != null -> OfficialFavoriteEntity(
+                album != null -> album.toOfficialFavorite(resolvedFavcid).copy(
                     aid = aid,
-                    title = album.title,
-                    cover = album.cover,
-                    category = album.category,
-                    pages = album.pages,
-                    isSeries = album.isSeries,
-                    seriesStatus = album.seriesStatus,
                     hasMtr = album.hasMtr || (existing?.hasMtr == true),
                     hasMcolor = album.hasMcolor || (existing?.hasMcolor == true),
-                    favcid = resolvedFavcid,
                     favTime = existing?.favTime?.takeIf { it > 0L } ?: now(),
                 )
                 existing != null -> existing.copy(favcid = resolvedFavcid)
@@ -312,11 +307,19 @@ class OfficialShelfRepo(
         } else {
             withAuthRetry {
                 lines.withLine { base ->
-                    service.favDel(apiUrl(base, "fav_del"), aid).unwrap()
+                    service.favDel(apiUrl(base, "fav_del"), aid).requireSuccess()
                 }
             }
             dao.deleteFavorite(aid)
         }
+    }
+
+    /** 详情提示已收藏但镜像缺失时，回查当前分类，避免用过期详情恢复刚取消的收藏。 */
+    suspend fun restoreMissingFavorite(album: AlbumEntity, uid: Long) = syncMutex.withLock {
+        fun sameUser() = (accountRepo.state.value as? AccountState.LoggedIn)?.user?.uid == uid
+        if (!sameUser() || dao.favoriteOf(album.aid) != null) return@withLock
+        val favorite = lines.withLine { base -> service.fetchOfficialFavorite(base, album) }
+        if (favorite != null && sameUser()) dao.upsertFavorite(favorite)
     }
 
     /**
@@ -335,32 +338,7 @@ class OfficialShelfRepo(
         } else {
             groupId ?: 0L
         }
-        val fields = mapOf("aid" to aid.toString(), "favcid" to targetFavcid.toString())
-        withAuthRetry {
-            lines.withLine { base ->
-                service.favAdd(apiUrl(base, "fav_add"), fields).unwrap()
-            }
-        }
-        val existing = dao.favoriteOf(aid)
-        if (existing != null) {
-            dao.updateFavcid(aid, targetFavcid)
-        } else if (album != null) {
-            dao.upsertFavorite(
-                OfficialFavoriteEntity(
-                    aid = aid,
-                    title = album.title,
-                    cover = album.cover,
-                    category = album.category,
-                    pages = album.pages,
-                    isSeries = album.isSeries,
-                    seriesStatus = album.seriesStatus,
-                    hasMtr = album.hasMtr,
-                    hasMcolor = album.hasMcolor,
-                    favcid = targetFavcid,
-                    favTime = now(),
-                ),
-            )
-        }
+        setFavorite(aid, album, favorite = true, favcid = targetFavcid)
         if (targetFavcid > 0L) settings.setOfficialLastFavcid(targetFavcid)
     }
 
@@ -390,13 +368,7 @@ class OfficialShelfRepo(
         if (aids.isEmpty()) return
         requireLoggedIn()
         aids.forEach { aid ->
-            val fields = mapOf("aid" to aid.toString(), "favcid" to "0")
-            withAuthRetry {
-                lines.withLine { base ->
-                    service.favAdd(apiUrl(base, "fav_add"), fields).unwrap()
-                }
-            }
-            dao.updateFavcid(aid, 0L)
+            setFavorite(aid, album = null, favorite = true, favcid = 0L)
         }
     }
 
@@ -610,7 +582,7 @@ class OfficialShelfRepo(
 
     private fun requireLoggedIn() {
         if (accountRepo.state.value !is AccountState.LoggedIn) {
-            throw IllegalStateException("请先登录官方账号")
+            throw ApiException(UNAUTHORIZED, "请先登录官方账号")
         }
     }
 
@@ -630,6 +602,24 @@ class OfficialShelfRepo(
         private const val FAVORITES_PAGE_SIZE = 20
     }
 }
+
+internal suspend fun WnacgService.fetchOfficialFavorite(base: String, album: AlbumEntity): OfficialFavoriteEntity? {
+    val data = favclass(apiUrl(base, "favclass", mapOf("aid" to album.aid.toString()))).unwrap()
+    return if (data.faved) album.toOfficialFavorite(data.favcid) else null
+}
+
+private fun AlbumEntity.toOfficialFavorite(favcid: Long) = OfficialFavoriteEntity(
+    aid = aid,
+    title = title,
+    cover = cover,
+    category = category,
+    pages = pages,
+    isSeries = isSeries,
+    seriesStatus = seriesStatus,
+    hasMtr = hasMtr,
+    hasMcolor = hasMcolor,
+    favcid = favcid,
+)
 
 /** 识别官方账号常见的默认分类名（简繁体兼容）。 */
 internal fun isOfficialDefaultClassName(name: String): Boolean {

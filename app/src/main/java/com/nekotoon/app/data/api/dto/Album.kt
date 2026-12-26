@@ -92,8 +92,9 @@ data class AlbumDetail(
     val author_avatar: String = "",
     val author_tougao: Int = 0,
     val uid: Long = 0,
-    /** 匿名恒为 0 */
-    val faved: Int = 0,
+    /** 登录账号在官方书架的收藏状态。 */
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    val faved: Boolean = false,
     /** 匿名恒为 0 */
     val following: Int = 0,
     /** 合集。为真时 [pages] 是**话数**，章节走 `act=chapters&sid=`。 */

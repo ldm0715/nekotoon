@@ -297,7 +297,7 @@ fun DetailScreen(
                 resumePage = state.resumePage,
                 favorite = state.favorite,
                 download = state.download,
-                onToggleFavorite = viewModel::toggleFavorite,
+                onToggleFavorite = { viewModel.toggleFavorite(notify) },
                 onOpenGroupPicker = { groupPickerOpen = true },
                 onAddDownload = { chooseVersion = true },
                 onRemoveDownload = viewModel::removeFromQueue,
@@ -487,7 +487,7 @@ fun DetailScreen(
             lastPickedGroupId = state.lastPickedGroupId,
             onDismiss = { groupPickerOpen = false },
             onConfirm = { ids, newNames ->
-                viewModel.setGroups(ids, newNames)
+                viewModel.setGroups(ids, newNames, notify)
                 groupPickerOpen = false
             },
         )

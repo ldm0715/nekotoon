@@ -124,10 +124,12 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     fun addToQueue(album: AlbumBrief, version: DownloadVersion) = addAlbumToQueue(container, album, version)
 
     /** 加入收藏。 */
-    fun addFavorite(album: AlbumBrief) = addAlbumFavorite(container, viewModelScope, album)
+    fun addFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        addAlbumFavorite(container, viewModelScope, album, notify)
 
     /** 取消收藏。同事务清掉分组归属，见 `removeAlbumFavorite` 的说明。 */
-    fun removeFavorite(album: AlbumBrief) = removeAlbumFavorite(container, viewModelScope, album)
+    fun removeFavorite(album: AlbumBrief, notify: (String) -> Unit) =
+        removeAlbumFavorite(container, viewModelScope, album, notify)
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

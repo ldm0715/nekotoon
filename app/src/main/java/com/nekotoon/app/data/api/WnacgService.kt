@@ -346,13 +346,14 @@ interface WnacgService {
         @Field("id") id: Long,
     ): ApiEnvelope<OfficialFavClassListData>
 
-    /** `POST act=fav_add` — 加入官方收藏或移动到指定分类（`favcid` 可选）。 */
+    /** 加入官方收藏或移动分类，表单与官方弹窗的 rFavTo 一致。 */
     @FormUrlEncoded
     @POST
     suspend fun favAdd(
         @Url url: String,
-        @FieldMap fields: Map<String, String>,
-    ): ApiEnvelope<EmptyData>
+        @Field("aid") aid: Long,
+        @Field("favcid") favcid: Long,
+    ): ApiEnvelope<JsonElement>
 
     /** `POST act=fav_del` — 取消官方收藏。 */
     @FormUrlEncoded
@@ -360,7 +361,7 @@ interface WnacgService {
     suspend fun favDel(
         @Url url: String,
         @Field("aid") aid: Long,
-    ): ApiEnvelope<EmptyData>
+    ): ApiEnvelope<JsonElement>
 
     /** `act=history&page=` — 官方服务端浏览记录。 */
     @GET
