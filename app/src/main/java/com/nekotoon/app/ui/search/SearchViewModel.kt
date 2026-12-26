@@ -15,6 +15,7 @@ import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
 import com.nekotoon.app.ui.common.AlbumsPageState
+import com.nekotoon.app.ui.common.ContentRefresh
 import com.nekotoon.app.ui.common.SearchAlbumsSource
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.addAlbumFavorite
@@ -101,6 +102,11 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private var treeLoading = false
+
+    internal val contentRefresh = ContentRefresh(viewModelScope, container.accountRepo.contentChanges) {
+        _facetsSnapshot.value = FacetsSnapshot()
+        if (_submitted.value.isNotBlank()) pager.refresh()
+    }
 
     init {
         ensureCategoryTree()

@@ -6,9 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nekotoon.app.data.api.dto.HomeSection
-import com.nekotoon.app.data.repo.BrowseRepo
 import com.nekotoon.app.data.repo.HOME_EXTRA_SECTION_LIMIT
 import com.nekotoon.app.data.repo.HomeCategoryPages
+import com.nekotoon.app.di.AppContainer
+import com.nekotoon.app.ui.common.ContentRefresh
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
 import kotlinx.coroutines.CancellationException
@@ -35,13 +36,24 @@ data class HomeUiState(
     val loadedOnce: Boolean = false,
 )
 
-class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
+class HomeViewModel(container: AppContainer) : ViewModel() {
+    private val repo = container.browseRepo
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
     private val tabletCapacity = MutableStateFlow(0)
     private var supplementJob: Job? = null
+    private var loadJob: Job? = null
+
+    internal val contentRefresh = ContentRefresh(viewModelScope, container.accountRepo.contentChanges) {
+        if (loadJob != null) {
+            loadJob?.cancel()
+            supplementJob?.cancel()
+            _state.value = HomeUiState()
+            load()
+        }
+    }
 
     /** 首次测量后发起请求，手机容量为零，沿用原始推荐。 */
     fun setTabletCapacity(capacity: Int) {
@@ -56,7 +68,7 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
     private fun request(refreshing: Boolean) {
         if (_state.value.loading || _state.value.refreshing) return
         _state.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val categories = repo.homeCategoryPages(maxOf(tabletCapacity.value, HOME_EXTRA_SECTION_LIMIT))
             val sections = try {
                 repo.homeSections(categories).sections
@@ -105,8 +117,8 @@ class HomeViewModel(private val repo: BrowseRepo) : ViewModel() {
     }
 
     companion object {
-        fun factory(repo: BrowseRepo): ViewModelProvider.Factory = viewModelFactory {
-            initializer { HomeViewModel(repo) }
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { HomeViewModel(container) }
         }
     }
 }

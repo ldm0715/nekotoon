@@ -56,6 +56,7 @@ import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.RowChevron
 import com.nekotoon.app.ui.common.ToolbarFilter
+import com.nekotoon.app.ui.common.ContentRefreshEffect
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.parseIdQuery
 import com.nekotoon.app.ui.shelf.TagGroupPickerSheet
@@ -106,10 +107,12 @@ fun SearchScreen(
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
     onOpenAlbumId: (Long) -> Unit,
+    contentBlocks: @Composable (dismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
     fillOnly: Boolean = false,
 ) {
+    ContentRefreshEffect(viewModel.contentRefresh)
     val keyword by viewModel.keyword.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
@@ -519,6 +522,7 @@ fun SearchScreen(
                 onDismiss = { openPicker = null },
                 emptyHint = if (treeReady) "当前搜索结果里没有可选的取值" else "分类目录加载中，请稍候。",
                 hint = if (hasServerFacets) "条数统计当前搜索的全部结果。" else null,
+                contentBlocks = { contentBlocks { openPicker = null } },
             )
         }
 

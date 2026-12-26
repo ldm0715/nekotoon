@@ -138,6 +138,7 @@ fun SettingsDetailScreen(
         when (section) {
             SettingsSection.THEME -> ThemeSection(viewModel, onBack)
             SettingsSection.ACCOUNT -> AccountSection(viewModel, onOpenSection, onBack)
+            SettingsSection.CONTENT_BLOCKS -> ContentBlockScreen(viewModel, onBack)
             SettingsSection.EDIT_PROFILE -> EditProfileScreen(viewModel, onBack)
             SettingsSection.READER -> ReaderSection(viewModel, onBack)
             SettingsSection.APP_LOCK -> AppLockSection(viewModel, onBack)

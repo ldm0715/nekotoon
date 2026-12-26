@@ -1962,6 +1962,28 @@ days=<天数>
 
 ---
 
+### 2.19 账号内容屏蔽
+
+官方 1.2.5 和 OTA 版使用同一套屏蔽接口。登录后通过 `?ctl=api&act=...` 调用，写操作使用 `application/x-www-form-urlencoded` 表单。
+
+| act | 方法 | 参数 | 行为 |
+|---|---|---|---|
+| `block_get` | GET | 无 | 读取账号名单 |
+| `block_add_user` | POST | `name` | 按完整昵称添加投稿者，最多 10 位 |
+| `block_del_user` | POST | `uid` | 按 UID 解除屏蔽 |
+| `block_add_tag` | POST | `tag` | 添加单个标签，最多 20 个 |
+| `block_del_tag` | POST | `tag` | 按原标签名解除屏蔽 |
+
+HTTP 200 仍需检查业务码。查询成功时，`data.uploaders` 为含 `uid` 和 `name` 的对象数组，`data.tags` 为字符串数组。写入返回 `code=0` 后，直接在当前名单中添加或移除目标。失败时保留旧名单并显示服务端的 `msg`。
+
+同一账号在设置页和搜索筛选中共享内存名单。首次打开或手动刷新时查询。新增投稿者缺少匹配的 UID 时，先展示昵称，再用 `block_get` 补查一次。补查只按昵称填充缺失的 UID，保留期间的其他修改。切换账号时清空缓存。列表在后台收到多次变更时，回到对应页面后只刷新一次。
+
+官方客户端将账号规则与网页同步。首页、分类和搜索沿用账号下的服务端结果。搜索过滤器将账号规则标记为锁定，本机搜索参数 `xu`、`xtag` 独立于账号规则。
+
+依据为 1.2.5 OTA 的 `rBlockGet`、`blockPost`、`rBlockAddUser`、`rBlockDelUser`、`rBlockAddTag`、`rBlockDelTag` 和搜索筛选面板。请求格式已用本地模拟服务验证，尚未对线上账号进行读写验证。
+
+---
+
 ## 3. 鉴权与加密
 
 ### 3.1 NaCl 已完整打包 ✅

@@ -139,6 +139,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * 「未登录」，账号页会先闪一下登录表单再变成已登录。
      */
     val account: StateFlow<AccountState> = container.accountRepo.state
+    internal val contentBlocks = ContentBlockController(
+        scope = viewModelScope,
+        account = account,
+        request = container.accountRepo::contentBlocks,
+        postNotice = ::postNotice,
+        onChanged = container.accountRepo::invalidateBlockedContent,
+    )
 
     /** 当前书架模式（本地 / 官方）。 */
     val shelfMode: StateFlow<ShelfMode> = container.settings.shelfMode

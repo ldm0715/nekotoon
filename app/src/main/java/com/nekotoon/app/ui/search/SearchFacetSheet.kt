@@ -47,6 +47,7 @@ fun SearchFacetSheet(
     onDismiss: () -> Unit,
     emptyHint: String = "已加载的结果里还没有可选的取值",
     hint: String? = loaded?.let { "条数只统计已加载的 $it 条结果。" },
+    contentBlocks: (@Composable () -> Unit)? = null,
 ) {
     FilterPicker(
         onDismissRequest = onDismiss,
@@ -57,6 +58,7 @@ fun SearchFacetSheet(
             GroupSheetDivider()
 
             GroupSheetBody {
+                contentBlocks?.invoke()
                 GroupScroll {
                     GroupCard {
                         GroupSelectRow(

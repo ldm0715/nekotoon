@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Dns
@@ -116,6 +117,7 @@ internal data class SettingsPaneRoute(val path: List<String>, val inboxOpen: Boo
 private val settingsDestinations = listOf(
     SettingsSection.THEME to Icons.Outlined.Palette,
     SettingsSection.READER to Icons.AutoMirrored.Outlined.ChromeReaderMode,
+    SettingsSection.CONTENT_BLOCKS to Icons.Outlined.Block,
     SettingsSection.PRIVACY to Icons.Outlined.Lock,
     SettingsSection.LINES to Icons.Outlined.Dns,
     SettingsSection.STORAGE to Icons.Outlined.Storage,
@@ -365,13 +367,21 @@ private fun SettingsScreen(
                             onClick = onOpenAiCenter,
                         )
                     }
-                    SettingsCard(SettingsCardPosition.LAST) {
+                    SettingsCard(SettingsCardPosition.MIDDLE) {
                         SettingsRow(
                             title = "系统收件箱",
                             icon = Icons.Outlined.Inbox,
                             valueText = if (unreadInboxCount > 0) "$unreadInboxCount 条未读" else null,
                             valueEmphasis = unreadInboxCount > 0,
                             onClick = onOpenInbox,
+                        )
+                    }
+                    SettingsCard(SettingsCardPosition.LAST) {
+                        SettingsRow(
+                            title = SettingsSection.CONTENT_BLOCKS.title,
+                            icon = Icons.Outlined.Block,
+                            valueText = "投稿者与标签",
+                            onClick = { onOpenSection(SettingsSection.CONTENT_BLOCKS) },
                         )
                     }
                 }

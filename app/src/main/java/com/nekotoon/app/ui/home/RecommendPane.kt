@@ -43,6 +43,7 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.HomeSection
 import com.nekotoon.app.ui.common.AlbumCard
 import com.nekotoon.app.ui.common.AppPullRefreshIndicator
+import com.nekotoon.app.ui.common.ContentRefreshEffect
 import com.nekotoon.app.ui.common.Emphasis
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
@@ -110,6 +111,7 @@ fun RecommendPane(
     active: Boolean = true,
     onHeroAtTopChanged: ((Boolean) -> Unit)? = null,
 ) {
+    ContentRefreshEffect(viewModel.contentRefresh, active)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val heroAlbums = remember(immersive, state.sections) {
         if (immersive) selectHomeHeroAlbums(state.sections) else emptyList()

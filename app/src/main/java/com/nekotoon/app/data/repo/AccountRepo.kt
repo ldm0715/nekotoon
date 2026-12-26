@@ -4,6 +4,7 @@ import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.WnacgService
 import com.nekotoon.app.data.api.apiUrl
 import com.nekotoon.app.data.api.dto.AccountData
+import com.nekotoon.app.data.api.dto.ContentBlocks
 import com.nekotoon.app.data.api.dto.UserSex
 import com.nekotoon.app.data.api.unwrap
 import com.nekotoon.app.data.net.LineManager
@@ -11,7 +12,12 @@ import com.nekotoon.app.data.prefs.AccountStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /** 登录态。`Unknown` = 还没读回本地凭据（冷启动最初一瞬）。 */
 sealed interface AccountState {
@@ -55,6 +61,25 @@ class AccountRepo(
 
     private val _state = MutableStateFlow<AccountState>(AccountState.Unknown)
     val state: StateFlow<AccountState> = _state.asStateFlow()
+
+    private val blockRevision = MutableStateFlow(0L)
+
+    /** 账号切换或屏蔽规则变化时，已打开的列表需要重新向服务端获取结果。 */
+    internal val contentChanges = state.map { (it as? AccountState.LoggedIn)?.user?.uid }
+        .distinctUntilChanged()
+        .combine(blockRevision) { uid, revision -> uid to revision }
+        .drop(1)
+
+    internal suspend fun contentBlocks(uid: Long, edit: BlockEdit?): ContentBlocks = withAuthRetry {
+        if ((_state.value as? AccountState.LoggedIn)?.user?.uid != uid) {
+            throw ApiException(UNAUTHORIZED, "账号已变更，请重新加载")
+        }
+        lines.withLine { base -> service.contentBlocks(base, edit) }
+    }
+
+    internal fun invalidateBlockedContent() {
+        blockRevision.update { it + 1 }
+    }
 
     /** 正在提交登录（界面用来禁用按钮、避免重复提交）。 */
     private val _busy = MutableStateFlow(false)

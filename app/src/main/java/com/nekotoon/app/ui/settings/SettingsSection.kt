@@ -15,6 +15,8 @@ enum class SettingsSection(val id: String, val title: String) {
     /** 官方站点账号详情与额度管理。 */
     ACCOUNT("account", "账号"),
 
+    CONTENT_BLOCKS("content-blocks", "内容屏蔽"),
+
     /** 编辑官方账号个人资料（头像、昵称、签名、性别）。 */
     EDIT_PROFILE("edit-profile", "编辑资料"),
 

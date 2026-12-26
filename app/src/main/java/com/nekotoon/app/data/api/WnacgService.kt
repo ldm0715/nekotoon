@@ -15,6 +15,7 @@ import com.nekotoon.app.data.api.dto.CategoryTreeData
 import com.nekotoon.app.data.api.dto.ChaptersData
 import com.nekotoon.app.data.api.dto.CnDirectStatusData
 import com.nekotoon.app.data.api.dto.CommentsData
+import com.nekotoon.app.data.api.dto.ContentBlocks
 import com.nekotoon.app.data.api.dto.HomeData
 import com.nekotoon.app.data.api.dto.McolorExchangeData
 import com.nekotoon.app.data.api.dto.McolorResultData
@@ -122,6 +123,13 @@ interface WnacgService {
     /** `act=me` — 当前账号资料。**未登录时 body 返回 `code=401`。** */
     @GET
     suspend fun me(@Url url: String): ApiEnvelope<AccountData>
+
+    @GET
+    suspend fun blockGet(@Url url: String): ApiEnvelope<ContentBlocks>
+
+    @FormUrlEncoded
+    @POST
+    suspend fun blockUpdate(@Url url: String, @FieldMap fields: Map<String, String>): ApiEnvelope<ContentBlocks>
 
     /** `act=logout` — 注销当前设备上的登录态。响应内容不读。 */
     @GET

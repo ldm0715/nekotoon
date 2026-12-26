@@ -10,6 +10,7 @@ import com.nekotoon.app.data.api.dto.CategoryNode
 import com.nekotoon.app.data.prefs.AlbumViewMode
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.AlbumsPager
+import com.nekotoon.app.ui.common.ContentRefresh
 import com.nekotoon.app.ui.common.addAlbumToQueue
 import com.nekotoon.app.ui.common.UiError
 import com.nekotoon.app.ui.common.toUiError
@@ -72,6 +73,10 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setViewMode(mode: AlbumViewMode) {
         viewModelScope.launch { container.settings.setBrowseViewMode(mode) }
+    }
+
+    internal val contentRefresh = ContentRefresh(viewModelScope, container.accountRepo.contentChanges) {
+        if (pager.state.value.loadedOnce || pager.state.value.loading) pager.refresh()
     }
 
     init {

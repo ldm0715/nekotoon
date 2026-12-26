@@ -20,6 +20,7 @@ import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.browse.BrowseScreen
 import com.nekotoon.app.ui.browse.BrowseViewModel
+import com.nekotoon.app.ui.common.ContentRefreshEffect
 import com.nekotoon.app.ui.common.FloatingTopBarScaffold
 import com.nekotoon.app.ui.common.LocalActiveTab
 import com.nekotoon.app.ui.common.LocalWorkMode
@@ -104,7 +105,7 @@ fun HomeScreen(
             }
             when (HomeTab.entries[page]) {
                 HomeTab.RECOMMEND -> RecommendPane(
-                    viewModel = viewModel(factory = HomeViewModel.factory(container.browseRepo)),
+                    viewModel = viewModel(factory = HomeViewModel.factory(container)),
                     imgDomains = imgDomains,
                     onAlbumClick = onAlbumClick,
                     onMore = { section ->
@@ -119,6 +120,7 @@ fun HomeScreen(
                 HomeTab.CATEGORY -> {
                     val browseViewModel: BrowseViewModel =
                         viewModel(factory = BrowseViewModel.factory(container))
+                    ContentRefreshEffect(browseViewModel.contentRefresh, homeActive && tabPager.index == page)
                     LaunchedEffect(pendingCateId) {
                         pendingCateId?.let {
                             browseViewModel.selectCate(it)
