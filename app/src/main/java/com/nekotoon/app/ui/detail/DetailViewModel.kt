@@ -46,9 +46,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 详情页预览九宫格要几张。8 张 + 1 个「查看全部」正好是 3×3。 */
-private const val PREVIEW_COUNT = 8
-
 /** 两个新推荐区块少于这个条数就整块不出现（官方客户端的行为）。 */
 private const val RELATED_MIN = 3
 
@@ -367,7 +364,7 @@ class DetailViewModel(
                 .onSuccess { pages ->
                     _state.update {
                         it.copy(
-                            previewPages = pages.take(PREVIEW_COUNT),
+                            previewPages = pages.take(MAX_PREVIEW_PAGES),
                             previewLoading = false,
                         )
                     }

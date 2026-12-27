@@ -52,7 +52,7 @@ val LocalPlayingPages = compositionLocalOf<Set<Int>?> { null }
  * 页图本体 + **同一条 URL 的失败重试** + **等待提示**。只管画图，失败到什么程度由调用方决定。
  *
  * 抽出来是因为页图现在有两个展示位：阅读器的整页图（大、要报错和重试入口）
- * 和详情页的内容预览九宫格（小、失败就画个页码）。
+ * 和详情页的内容预览网格（小、失败就画个页码）。
  *
  * ## 动图
  *
@@ -98,7 +98,7 @@ val LocalPlayingPages = compositionLocalOf<Set<Int>?> { null }
  *   原图约 572KB，八张预览能省下三兆多流量。
  * @param onExhausted 重试到顶之后画什么。两个参数：页号（从 1 起），
  *   以及**把重试计数清零**的动作 ——「重试」按钮就是这个。
- * @param waitHint 是否显示**页码占位 + 等待提示**。**阅读器开，九宫格缩略图关** ——
+ * @param waitHint 是否显示**页码占位 + 等待提示**。**阅读器开，预览缩略图关** ——
  *   一百多 dp 的小格子里塞不下，而且那里失败就画页码，本来就不需要进度。
  * @param colorFilter 阅读器的画面调节滤镜（灰度/饱和度/亮度/对比度）。默认 null = 不处理。
  *   ⚠️ 调用方要 `remember` 住这个值，见 `ImageAdjust.toColorFilter`。
