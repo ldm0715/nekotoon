@@ -500,7 +500,6 @@ private fun McolorSection(
                     val task = mcolor.styleStates[key]
                     val suffix = when {
                         key in mcolor.offlineStyles -> "已离线"
-                        key in mcolor.completedStyles -> "已完成"
                         task?.state == "running" -> task.progress.ifBlank { "上色中" }
                         task?.state == "queued" -> "排队中"
                         task?.state == "pool" -> "众筹中"
@@ -511,7 +510,10 @@ private fun McolorSection(
                         selected = key == mcolor.style,
                         enabled = !mcolor.busy,
                         onClick = { onStyleChange(key) },
-                        label = { Text(listOf(mcolor.styleLabel(key), suffix).filter { it.isNotBlank() }.joinToString(" · ")) },
+                        label = {
+                            val name = mcolor.styleLabel(key)
+                            Text(if (suffix.isBlank()) name else "$name · $suffix")
+                        },
                         shape = AppShapes.Button,
                     )
                 }
@@ -528,16 +530,11 @@ private fun McolorSection(
             mcolor.style in mcolor.offlineStyles -> AppTextButton(onClick = { onOffline(true) }) {
                 Text("移除「${mcolor.styleLabel()}」离线上色图")
             }
-            mcolor.state == "done" && mcolor.pagesMap.isNotEmpty() -> {
-                if (mcolor.originalsSaved) {
-                    AppTextButton(
-                        onClick = { onOffline(false) },
-                        enabled = mcolor.originalKeys.isNotEmpty() && mcolor.originalKeys.none { it.isBlank() },
-                    ) { Text("离线保存「${mcolor.styleLabel()}」") }
-                } else {
-                    Text("下载完整原图后可离线保存上色风格", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            mcolor.originalsSaved && mcolor.state == "done" && mcolor.pagesMap.isNotEmpty() -> {
+                AppTextButton(
+                    onClick = { onOffline(false) },
+                    enabled = mcolor.originalKeys.isNotEmpty() && mcolor.originalKeys.none { it.isBlank() },
+                ) { Text("离线保存「${mcolor.styleLabel()}」") }
             }
         }
     }

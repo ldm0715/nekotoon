@@ -4,24 +4,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,12 +31,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
 import com.nekotoon.app.data.api.dto.ChapterBrief
 import com.nekotoon.app.data.db.DownloadVersion
+import com.nekotoon.app.ui.theme.AppShapes
+import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
+import com.nekotoon.app.ui.theme.tabletLayout
 import kotlinx.coroutines.CancellationException
 
 /** 列表和本地书架可能没有风格明细，仅在用户打开选择面板时补查。 */
@@ -81,7 +85,28 @@ internal fun DownloadVersion.label(): String {
     return "$art / " + if (translated) "AI 翻译" else "原文"
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** 一话同时缺少上色和翻译时只计一次。 */
+internal fun List<DownloadSource>.fallbackMessage(version: DownloadVersion): String? {
+    if (!version.includesAi) return null
+    var affected = 0
+    var missingColor = false
+    var missingText = false
+    for (source in this) {
+        val actual = source.resolve(version)
+        if (actual == version) continue
+        affected++
+        if (actual.colorStyle != version.colorStyle) missingColor = true
+        if (actual.translated != version.translated) missingText = true
+    }
+    return when {
+        affected == 0 -> null
+        missingColor && missingText -> "${affected} 话缺少部分版本，用原画或原文补齐"
+        missingColor -> "${affected} 话没有${aiColorStyleLabel(version.colorStyle.orEmpty())}，使用原画"
+        else -> "${affected} 话没有译文，使用原文"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadVersionSheet(
     sources: List<DownloadSource>,
@@ -111,93 +136,119 @@ internal fun DownloadVersionSheet(
     var style by rememberSaveable(aid) { mutableStateOf(initial.colorStyle) }
     var translate by rememberSaveable(aid) { mutableStateOf(initial.translated) }
     val version = DownloadVersion(translate && hasTranslation, style?.takeIf { it in styles })
-    val versions = options.map { it.resolve(version) }
-    val partial = versions.count { it != version }
+    val fallback = remember(options, version) { options.fallbackMessage(version) }
     var acceptPartial by remember(version, options) { mutableStateOf(false) }
     val pages = options.sumOf { it.pages }
+    val summary = buildList {
+        if (options.size > 1) add("${options.size} 话")
+        if (pages > 0) {
+            add("$pages 页")
+            add("原画约 ${formatBytes(estimatedBytes(pages))}")
+        }
+    }.joinToString(" · ")
     val notify = LocalNotifier.current
-    val sheet = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    val padding = if (tabletLayout) PaddingValues() else PaddingValues(
+        start = Spacing.lg, end = Spacing.lg, bottom = Spacing.lg,
     )
-    ModalBottomSheet(
+    FilterPicker(
         onDismissRequest = onDismiss,
-        sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         ImmersiveDialogWindow()
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg).padding(bottom = Spacing.lg),
+            modifier = Modifier.fillMaxWidth().padding(padding),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("选择下载版本", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "关闭") }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    val originalOnly = !checking && !failed && styles.isEmpty() && !hasTranslation
+                    Text(if (originalOnly) "下载原版" else "下载版本", style = MaterialTheme.typography.titleLarge)
+                    if (summary.isNotEmpty()) GroupSheetHint(summary)
+                }
+                if (checking) {
+                    CircularProgressIndicator(Modifier.size(Sizes.IconRow), strokeWidth = Spacing.hairline)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, "关闭", Modifier.size(Sizes.IconBar))
+                }
             }
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                val count = if (options.size > 1) "已选 ${options.size} 话，" else ""
-                if (pages > 0) GroupSheetHint("${count}共 $pages 页，原画约 ${formatBytes(estimatedBytes(pages))}")
-                if (checking) GroupSheetHint("正在查询可下载的版本…")
-                if (failed) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GroupSheetHint("未能更新版本，当前显示已有信息", Modifier.weight(1f))
-                        SectionActionLink("重试", onClick = { failed = false }, emphasized = true)
+            if (failed || styles.isNotEmpty() || hasTranslation) {
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    if (failed) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GroupSheetHint("版本更新失败", Modifier.weight(1f))
+                            SectionActionLink("重试", onClick = { failed = false }, emphasized = true)
+                        }
+                    }
+                    if (styles.isNotEmpty()) {
+                        VersionRow("画面", AiColorIcon) {
+                            VersionChoice("原画", version.colorStyle == null) { style = null }
+                            styles.forEach { key ->
+                                VersionChoice(aiColorStyleLabel(key), version.colorStyle == key) { style = key }
+                            }
+                        }
+                    }
+                    if (hasTranslation) {
+                        VersionRow("文字", AiTranslateIcon) {
+                            VersionChoice("原文", !version.translated) { translate = false }
+                            VersionChoice("AI 翻译", version.translated) { translate = true }
+                        }
+                    }
+                    if (fallback != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)
+                                .clip(AppShapes.Chip)
+                                .toggleable(acceptPartial, role = Role.Checkbox) { acceptPartial = it }
+                                .padding(vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            AppCheckbox(checked = acceptPartial)
+                            Text(fallback, style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
-                Text("画面", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    FilterChip(
-                        selected = version.colorStyle == null, onClick = { style = null },
-                        label = { Text("原画") },
-                    )
-                    if (styles.isEmpty()) {
-                        FilterChip(false, {}, { Text("AI 上色") }, enabled = false)
-                    }
-                    styles.forEach { key ->
-                        FilterChip(
-                            selected = version.colorStyle == key, onClick = { style = key },
-                            label = { Text("AI 上色 · ${aiColorStyleLabel(key)}") },
-                        )
-                    }
-                }
-                Text("文字", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    FilterChip(!version.translated, { translate = false }, { Text("原文") })
-                    FilterChip(version.translated, { translate = true }, { Text("AI 翻译") }, enabled = hasTranslation)
-                }
-                if (!checking && !failed && styles.isEmpty() && !hasTranslation) {
-                    GroupSheetHint("暂无可下载的 AI 版本。")
-                }
-                if (version.colorStyle != null) GroupSheetHint("将额外保存上色图，未上色的页面仍显示原画。")
-                if (version.translated) GroupSheetHint("译文单独保存，离线阅读时可以切换回原文。")
-                if (partial > 0) {
-                    versions.groupingBy { it }.eachCount().forEach { (choice, n) ->
-                        GroupSheetHint("${choice.label()} · $n 话")
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(acceptPartial, role = Role.Checkbox) { acceptPartial = it },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        Checkbox(checked = acceptPartial, onCheckedChange = null)
-                        Text("有 $partial 话缺少所选版本，同意用原画或原文补足", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                GroupSheetHint("仅下载已有版本。加入队列后，请到下载页开始下载。")
             }
             PrimaryButton(
                 modifier = Modifier.fillMaxWidth(),
-                enabled = (!checking || !version.includesAi) && (partial == 0 || acceptPartial),
+                enabled = (!checking || !version.includesAi) && (fallback == null || acceptPartial),
                 onClick = {
                     onConfirm(version)
-                    notify("已加入下载队列")
+                    notify("已加入队列，可在下载页开始下载")
                 },
             ) {
-                Text(if (partial > 0) "加入队列 · ${options.size} 话" else "加入队列 · ${version.label()}")
+                Text("加入队列")
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VersionRow(title: String, icon: ImageVector, choices: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = Sizes.TouchTarget),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(Sizes.IconRow))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+        }
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) { choices() }
+    }
+}
+
+@Composable
+private fun VersionChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChipButton(label = label, selected = selected, onClick = onClick, arrow = null)
 }
