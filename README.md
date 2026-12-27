@@ -37,7 +37,7 @@ NekoToon 面向 Android 用户，使用 **Kotlin + Jetpack Compose** 开发。�
 - **双模式书架与离线**　本地书架可通过 WebDAV 一次备份收藏和标签。官方书架随账号同步收藏、分类、浏览记录与阅读进度，标签可用 WebDAV 备份。两种模式共用标签，支持整本或按话断点续传下载。
 - **账号与加速（可选）**：支持登录官方账号，查看服务配额与系统收件箱、在 AI 中心跟踪与参与众筹任务；已开通服务可开启图片与下载的国内直连加速。
 - **网络与隐私**：内置 DoH、线路测速与控制源救灾恢复；支持工作场合模式（封面遮挡 / 不出图 / 脱敏标题）、应用锁（PIN / 手势 / 生物识别）与代理检测门禁。
-- **外观与更新**：Editorial Glass 液态玻璃界面（Android 11 及以下自动回落实心）、可选沉浸式视图、动态取色与种子色主题、内置 MiSans 字体，支持应用内校验签名更新。
+- **外观与更新**：Editorial Glass 液态玻璃界面（Android 11 及以下自动回落实心）、可选沉浸式视图、动态取色与种子色主题、内置 NekoToon Serif 字体，支持应用内校验签名更新。
 
 ## 安装
 
@@ -60,8 +60,6 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew testDebugUnitTest    # 运行 JVM 单元测试
 ```
 
-首次构建会从[小米官网](https://hyperos.mi.com/font/zh/download)获取 MiSans VF 4.009 并校验 SHA-256。请先阅读[字体许可协议](app/src/main/res/raw/misans_license.txt)。离线构建可在 Gradle 命令后加 `-PmiSansFile=/path/to/MiSansVF.ttf`，指定官方压缩包中的原始可变字体。
-
 Release 签名配置（`RELEASE_STORE_FILE` 等四个键）写入 `local.properties` 即可生效，缺失时会退回生成未签名包；完整依赖与版本约束见 [gradle/libs.versions.toml](gradle/libs.versions.toml) 与 [app/build.gradle.kts](app/build.gradle.kts)。
 
 ## 免责声明
@@ -76,6 +74,4 @@ Release 签名配置（`RELEASE_STORE_FILE` 等四个键）写入 `local.propert
 
 ## 许可证
 
-应用代码基于 [GNU General Public License v3.0 or later](LICENSE) 开源。应用使用小米 MiSans 字体，单独适用 [MiSans 字体知识产权许可协议](app/src/main/res/raw/misans_license.txt)。字体和第三方组件的许可见「设置 → 关于 → 开源与字体许可」。
-
-仓库保留的旧版 NekoToon Serif 字体适用 [OFL 1.1](app/src/main/res/raw/ofl.txt)，不随当前 APK 分发。
+应用代码基于 [GNU General Public License v3.0 or later](LICENSE) 开源。内置字体 [NekoToon Serif](docs/changes/embedded-font.md) 由 Noto Serif SC 派生，适用 [OFL 1.1](app/src/main/res/raw/ofl.txt)。字体和第三方组件的许可见「设置 → 关于 → 开源与字体许可」。

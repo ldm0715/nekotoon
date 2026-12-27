@@ -183,15 +183,15 @@ wnacgReader/
 │   ├── build_icons.py            两张大图 → 应用内 logo + 启动器图标
 │   │                             + `drawable-xxxhdpi/ic_stat_download.png`（通知小图标，
 │   │                             24 画布/主体 22，见 changes/download-progress-notification.md）
-│   └── build_font.py             仅用于复现旧版 NekoToon Serif，不参与 MiSans 构建
+│   └── build_font.py             从 Noto Serif SC 制作 NekoToon Serif
 └── app/
-    ├── build.gradle.kts                   prepareMiSans 校验并打包原版 MiSans VF，TTF 不压缩
+    ├── build.gradle.kts                   打包仓库内的 NekoToon Serif，TTF 不压缩
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml        刻意没写 android:icon（用系统默认）
         │   ├── res/values{,-night}/       窗口底色与 Compose 主题对齐
-        │   ├── res/font/                  旧字体与 res/raw/ofl.txt 保留在仓库，构建时排除
-        │   ├── res/raw/                   misans_license.txt / apache2.txt / mit.txt 随 APK 分发
+        │   ├── res/font/                  nekotoon_serif.ttf
+        │   ├── res/raw/                   ofl.txt / apache2.txt / mit.txt 随 APK 分发
         │   └── java/com/nekotoon/app/
         │       ├── App.kt                 初始化 AppContainer，做 Coil 的 Factory
         │       │                          ⚠️ 只初始化 WorkManager，**不补下载队列** ——

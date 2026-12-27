@@ -38,7 +38,7 @@ fun NekoToonTheme(
     style: PaletteStyle = DefaultPaletteStyle,
     colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
     glass: GlassConfig = GlassConfig.Default,
-    /** 用打包进来的字体。关掉即跟随系统字体 —— 两套的差别只在字体族，见 [Type.kt]。 */
+    /** 开启时使用 NekoToon Serif，关闭时跟随系统字体。 */
     bundledFont: Boolean = true,
     /** 沉浸式视图（首页精选轮播 + 详情页全幅头图）。 */
     immersiveView: Boolean = false,

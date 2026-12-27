@@ -210,7 +210,7 @@ private enum class LicenseKind(
 ) {
     APACHE_2("Apache License 2.0", R.raw.apache2),
     MIT("MIT License", R.raw.mit),
-    MISANS("MiSans 字体知识产权许可协议", R.raw.misans_license),
+    OFL_1_1("SIL Open Font License 1.1", R.raw.ofl),
 }
 
 private data class LicenseItem(
@@ -427,12 +427,12 @@ private val LICENSE_ENTRIES: List<PackageLicenseEntry> = listOf(
         ),
     ),
     PackageLicenseEntry(
-        name = "MiSans VF",
+        name = "NekoToon Serif (Noto Serif SC)",
         licenses = listOf(
             LicenseItem(
-                kind = LicenseKind.MISANS,
-                notice = "本应用使用了 MiSans 字体。\n" +
-                    "Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.",
+                kind = LicenseKind.OFL_1_1,
+                notice = "由 Noto Serif SC 派生，经过子集化、改名及垂直度量和拉丁字宽调整。\n" +
+                    "(c) 2017-2024 Adobe (http://www.adobe.com/).",
             ),
         ),
     ),

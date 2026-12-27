@@ -66,7 +66,7 @@ enum class SettingsSection(val id: String, val title: String) {
      */
     WEBDAV_FOLDER("webdav-folder", "选择文件夹"),
 
-    /** 内置 MiSans 字体单独授权，协议和其他组件许可一起展示。 */
+    /** 内置字体和第三方组件的许可。 */
     LICENSE("license", "开源与字体许可"),
 
     /** 崩溃与严重错误的本地记录。写入点在 `data/log/ErrorLog`。 */

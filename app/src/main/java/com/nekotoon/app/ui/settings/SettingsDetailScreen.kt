@@ -808,7 +808,7 @@ private fun ThemeSection(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 SettingsCard(SettingsCardPosition.FIRST) {
                     SettingsSwitchRow(
                         title = "应用内置字体",
-                        subtitle = "使用 MiSans，关闭后跟随系统字体",
+                        subtitle = "使用 NekoToon Serif，关闭后跟随系统字体",
                         checked = bundledFont,
                         onCheckedChange = viewModel::setBundledFont,
                     )

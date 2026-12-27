@@ -1,7 +1,4 @@
-import java.net.URI
-import java.security.MessageDigest
 import java.util.Properties
-import java.util.zip.ZipInputStream
 
 plugins {
     alias(libs.plugins.android.application)
@@ -125,7 +122,7 @@ android {
     }
 }
 
-// 保留旧字体和对应许可的源文件，避免它们进入资源表和 APK。
+// 仅打包当前内置字体对应的许可。
 abstract class PrepareMainResources : Sync() {
     @get:OutputDirectory
     abstract val resDir: DirectoryProperty
@@ -133,62 +130,10 @@ abstract class PrepareMainResources : Sync() {
 
 val prepareMainResources = tasks.register<PrepareMainResources>("prepareMainResources") {
     from("src/main/res") {
-        exclude("font/nekotoon_serif.ttf", "raw/ofl.txt")
+        exclude("raw/misans_license.txt")
     }
     resDir.set(layout.buildDirectory.dir("generated/mainResources/res"))
     into(resDir)
-}
-
-// MiSans VF 4.009 仅随应用分发。可通过 -PmiSansFile 指定本地官方原件。
-abstract class PrepareMiSans : DefaultTask() {
-    @get:Optional
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val localFont: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val resDir: DirectoryProperty
-
-    @get:Internal
-    abstract val offline: Property<Boolean>
-
-    @TaskAction
-    fun prepare() {
-        val output = resDir.file("font/misans_vf.ttf").get().asFile
-        val expected = "0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79"
-        if (!localFont.isPresent && output.isFile && sha256(output.readBytes()) == expected) return
-        val bytes = localFont.orNull?.asFile?.readBytes() ?: downloadFont()
-        check(sha256(bytes) == expected) { "Unexpected checksum. Use the official MiSans VF 4.009 file." }
-        output.parentFile.mkdirs()
-        output.writeBytes(bytes)
-    }
-
-    private fun sha256(bytes: ByteArray) =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    private fun downloadFont(): ByteArray {
-        check(!offline.get()) { "Run once online or provide -PmiSansFile=/path/to/MiSansVF.ttf" }
-        val url = URI("https://hyperos.mi.com/font-download/MiSans.zip").toURL()
-        val connection = url.openConnection().apply {
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            // 从官方压缩包中可变字体条目的起点读取，避免下载其他格式和静态字重。
-            setRequestProperty("Range", "bytes=213458452-")
-        }
-        ZipInputStream(connection.getInputStream().buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (entry.name.endsWith("/MiSansVF.ttf")) return zip.readNBytes(20_093_424 + 1)
-            }
-        }
-        error("MiSans.zip has changed. Provide -PmiSansFile=/path/to/MiSansVF.ttf (4.009).")
-    }
-}
-
-val prepareMiSans = tasks.register<PrepareMiSans>("prepareMiSans") {
-    localFont.set(layout.file(providers.gradleProperty("miSansFile").map { rootProject.file(it) }))
-    offline.set(gradle.startParameter.isOffline)
-    resDir.set(layout.buildDirectory.dir("generated/misans/res"))
 }
 
 // 发布包命名成 `nekotoon-<versionName>.apk`，省得每次上传 Release 前手动改名。
@@ -197,7 +142,6 @@ val prepareMiSans = tasks.register<PrepareMiSans>("prepareMiSans") {
 androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(prepareMainResources, PrepareMainResources::resDir)
-        variant.sources.res?.addGeneratedSourceDirectory(prepareMiSans, PrepareMiSans::resDir)
         if (variant.buildType == "release") {
             variant.outputs.forEach { output ->
                 output.outputFileName.set(output.versionName.map { "nekotoon-$it.apk" })
