@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -46,7 +47,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.api.dto.AlbumBrief
-import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.ui.common.AlbumListPane
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.EmptyBox
@@ -55,10 +55,12 @@ import com.nekotoon.app.ui.common.LocalMorphFlight
 import com.nekotoon.app.ui.common.LocalNotifier
 import com.nekotoon.app.ui.common.tagMorphKey
 import com.nekotoon.app.ui.common.RowChevron
+import com.nekotoon.app.ui.common.ToolbarAction
 import com.nekotoon.app.ui.common.ToolbarFilter
 import com.nekotoon.app.ui.common.ContentRefreshEffect
 import com.nekotoon.app.ui.common.isIdQuery
 import com.nekotoon.app.ui.common.parseIdQuery
+import com.nekotoon.app.ui.settings.ContentBlockState
 import com.nekotoon.app.ui.shelf.TagGroupPickerSheet
 import com.nekotoon.app.ui.theme.AppShapes
 import com.nekotoon.app.ui.theme.Sizes
@@ -102,12 +104,13 @@ import com.nekotoon.app.ui.theme.cardContainer
  * @param onOpenAlbumId 编号直达：直接进这本作品的详情页。
  */
 @Composable
-fun SearchScreen(
+internal fun SearchScreen(
     viewModel: SearchViewModel,
     imgDomains: List<String>,
     onAlbumClick: (AlbumBrief) -> Unit,
     onOpenAlbumId: (Long) -> Unit,
-    contentBlocks: @Composable (dismiss: () -> Unit) -> Unit,
+    contentBlocks: @Composable () -> ContentBlockState?,
+    onManageBlocks: () -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
     fillOnly: Boolean = false,
@@ -117,12 +120,7 @@ fun SearchScreen(
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val submitted by viewModel.submitted.collectAsStateWithLifecycle()
     val page by viewModel.page.collectAsStateWithLifecycle()
-    val sort by viewModel.sort.collectAsStateWithLifecycle()
-    val ai by viewModel.ai.collectAsStateWithLifecycle()
-    val filter by viewModel.filter.collectAsStateWithLifecycle()
-    val facets by viewModel.facets.collectAsStateWithLifecycle()
-    val treeReady by viewModel.treeReady.collectAsStateWithLifecycle()
-    val hasServerFacets by viewModel.hasServerFacets.collectAsStateWithLifecycle()
+    val criteria by viewModel.criteria.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val favoriteTags by viewModel.favoriteTags.collectAsStateWithLifecycle()
@@ -171,7 +169,7 @@ fun SearchScreen(
     var selectedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // 当前打开的筛选弹层。
-    var openPicker by remember { mutableStateOf<SearchPicker?>(null) }
+    var filtersOpen by rememberSaveable(submitted) { mutableStateOf(false) }
 
     // 高级查询弹层。**不是常用功能**，所以整块收在弹层里 —— 不放常驻的键排，
     // 那会白占搜索页一条。入口是输入框尾部那枚调节键。
@@ -267,7 +265,7 @@ fun SearchScreen(
     }
 
     /**
-     * 打开某一维的筛选弹层。
+     * 打开搜索筛选面板。
      *
      * ⚠️ **先把键盘收掉，再开弹层。** 这一页刻意不吃 ime insets（见文件头），键盘在的时候
      * 它只是**盖在列表上面**；而弹层是独立窗口、它**要吃** ime insets。键盘还立着就开弹层，
@@ -276,10 +274,10 @@ fun SearchScreen(
      *
      * 顺带也是对的交互：都在挑取值了，输入框没必要还占着键盘。
      */
-    fun openPickerSheet(picker: SearchPicker) {
+    fun openFilters() {
         focusManager.clearFocus()
-        if (picker == SearchPicker.TYPE || picker == SearchPicker.VARIANT) viewModel.ensureCategoryTree()
-        openPicker = picker
+        viewModel.ensureCategoryTree()
+        filtersOpen = true
     }
 
     // ⚠️ 必须 fillMaxSize 而不是 wrap-content：结果分支的 `AlbumListPane` 靠
@@ -411,35 +409,22 @@ fun SearchScreen(
                 modifier = Modifier.weight(1f),
             )
         } else {
-            // 所有筛选由服务端处理，切换条件后从第一页重新加载。
+            val count = criteria.activeCount
             ListToolbar(
                 viewMode = viewMode,
                 onViewModeChange = viewModel::setViewMode,
                 filters = listOf(
                     ToolbarFilter(
-                        label = if (sort == SearchSort.NEW) "时间" else sort.label,
-                        active = sort != SearchSort.NEW,
-                        onClick = { openPickerSheet(SearchPicker.SORT) },
+                        label = "筛选",
+                        active = count > 0,
+                        summary = criteria.generalLabels,
+                        onClick = ::openFilters,
                     ),
-                    ToolbarFilter(
-                        label = filter.type ?: FacetKind.TYPE.title,
-                        active = filter.type != null,
-                        onClick = { openPickerSheet(SearchPicker.TYPE) },
-                    ),
-                    ToolbarFilter(
-                        label = filter.variant ?: FacetKind.VARIANT.title,
-                        active = filter.variant != null,
-                        onClick = { openPickerSheet(SearchPicker.VARIANT) },
-                    ),
-                    ToolbarFilter(
-                        label = when (ai.size) {
-                            0 -> "AI"
-                            1 -> ai.first().label
-                            else -> "AI (${ai.size})"
-                        },
-                        active = ai.isNotEmpty(),
-                        onClick = { openPickerSheet(SearchPicker.AI) },
-                    ),
+                ),
+                action = if (count == 0) null else ToolbarAction(
+                    icon = Icons.Outlined.FilterAltOff,
+                    contentDescription = "清除筛选",
+                    onClick = { viewModel.applyFilters(SearchCriteria()) },
                 ),
             )
             AlbumListPane(
@@ -451,7 +436,7 @@ fun SearchScreen(
                 onRefresh = viewModel.pager::pullRefresh,
                 viewMode = viewMode,
                 emptyContent = {
-                    if (filter.active || ai.isNotEmpty() || sort != SearchSort.NEW) {
+                    if (count > 0) {
                         EmptyBox(
                             icon = Icons.Outlined.FilterAltOff,
                             title = "没有符合筛选条件的结果",
@@ -468,7 +453,7 @@ fun SearchScreen(
                 onAddDownload = viewModel::addToQueue,
                 onAddFavorite = viewModel::addFavorite,
                 onRemoveFavorite = viewModel::removeFavorite,
-                resetKey = Triple(filter, sort, ai),
+                resetKey = criteria,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -497,52 +482,28 @@ fun SearchScreen(
         }
     }
 
-    when (openPicker) {
-        SearchPicker.AI -> SearchAiSheet(
-            selected = ai,
-            onApply = { value ->
-                viewModel.selectAi(value)
-                openPicker = null
+    if (filtersOpen) {
+        val tree by viewModel.tree.collectAsStateWithLifecycle()
+        val loading by viewModel.treeLoading.collectAsStateWithLifecycle()
+        val snapshot by viewModel.facetsSnapshot.collectAsStateWithLifecycle()
+        SearchFilterPanel(
+            applied = criteria,
+            tree = tree,
+            loading = loading,
+            counts = snapshot.map,
+            total = snapshot.total,
+            onRetry = viewModel::ensureCategoryTree,
+            onApply = {
+                viewModel.applyFilters(it)
+                filtersOpen = false
             },
-            onDismiss = { openPicker = null },
-        )
-
-        SearchPicker.SORT -> SearchSortSheet(
-            selected = sort,
-            onSelect = { value ->
-                viewModel.selectSort(value)
-                openPicker = null
+            onDismiss = { filtersOpen = false },
+            accountBlocks = contentBlocks(),
+            onManageBlocks = {
+                filtersOpen = false
+                onManageBlocks()
             },
-            onDismiss = { openPicker = null },
         )
-
-        SearchPicker.TYPE, SearchPicker.VARIANT -> {
-            val kind = if (openPicker == SearchPicker.TYPE) FacetKind.TYPE else FacetKind.VARIANT
-            SearchFacetSheet(
-                kind = kind,
-                group = when (kind) {
-                    FacetKind.TYPE -> facets.types
-                    FacetKind.VARIANT -> facets.variants
-                },
-                selected = when (kind) {
-                    FacetKind.TYPE -> filter.type
-                    FacetKind.VARIANT -> filter.variant
-                },
-                onSelect = { value ->
-                    when (kind) {
-                        FacetKind.TYPE -> viewModel.selectType(value)
-                        FacetKind.VARIANT -> viewModel.selectVariant(value)
-                    }
-                    openPicker = null
-                },
-                onDismiss = { openPicker = null },
-                emptyHint = if (treeReady) "当前搜索结果里没有可选的取值" else "分类目录加载中，请稍候。",
-                hint = if (hasServerFacets) "条数统计当前搜索的全部结果。" else null,
-                contentBlocks = { contentBlocks { openPicker = null } },
-            )
-        }
-
-        null -> Unit
     }
 
     // 高级查询。⚠️ 它只写 `keyword`（走 `onKeywordChange`），**不触发搜索** ——
@@ -636,11 +597,4 @@ private fun IdDirectCard(id: Long, onClick: () -> Unit) {
             RowChevron()
         }
     }
-}
-
-private enum class SearchPicker {
-    SORT,
-    TYPE,
-    VARIANT,
-    AI,
 }

@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +41,6 @@ import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.EmptyBox
 import com.nekotoon.app.ui.common.ErrorBox
-import com.nekotoon.app.ui.common.GroupCard
 import com.nekotoon.app.ui.common.LoadingBox
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.RowActionButton
@@ -51,7 +49,6 @@ import com.nekotoon.app.ui.common.SettingsCardPosition
 import com.nekotoon.app.ui.common.SettingsContentCard
 import com.nekotoon.app.ui.common.SettingsGroup
 import com.nekotoon.app.ui.common.SettingsHeaderCard
-import com.nekotoon.app.ui.common.SettingsRow
 import com.nekotoon.app.ui.common.SettingsTopBar
 import com.nekotoon.app.ui.common.settingsCardPosition
 import com.nekotoon.app.ui.theme.AppShapes
@@ -296,28 +293,15 @@ private fun BlockRow(
     }
 }
 
-/** 账号规则独立于本次搜索条件，修改需进入账号屏蔽页。 */
+/** 搜索面板只读取当前账号的屏蔽名单。 */
 @Composable
-internal fun SearchContentBlocks(viewModel: SettingsViewModel, onOpen: () -> Unit) {
+internal fun searchContentBlocks(viewModel: SettingsViewModel): ContentBlockState? {
     val account by viewModel.account.collectAsStateWithLifecycle()
-    val uid = (account as? AccountState.LoggedIn)?.user?.uid ?: return
+    val uid = (account as? AccountState.LoggedIn)?.user?.uid ?: return null
     val controller = viewModel.contentBlocks
     val state by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(uid, state.uid) {
         if (uid == state.uid) controller.loadIfNeeded()
     }
-    val rules = state.rules?.takeIf { uid == state.uid }
-    GroupCard {
-        SettingsRow(
-            title = "账号内容屏蔽",
-            icon = Icons.Outlined.Lock,
-            subtitle = when {
-                state.error != null -> "读取失败，点此重新加载"
-                rules == null -> "正在读取…"
-                rules.uploaders.isEmpty() && rules.tags.isEmpty() -> "管理屏蔽的投稿者与标签"
-                else -> "已屏蔽 ${rules.uploaders.size} 位投稿者、${rules.tags.size} 个标签"
-            },
-            onClick = onOpen,
-        )
-    }
+    return state.takeIf { it.uid == uid }
 }

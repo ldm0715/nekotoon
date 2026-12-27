@@ -1,7 +1,11 @@
 package com.nekotoon.app.ui.search
 
+import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.CategoryNode
+import com.nekotoon.app.data.api.dto.ContentBlocks
+import com.nekotoon.app.data.api.dto.SearchSort
+import com.nekotoon.app.data.repo.SearchTerms
 
 /**
  * 列表筛选纯函数（类型 / 语言两维相乘）。
@@ -24,6 +28,68 @@ private const val UNCATEGORIZED = "未分类"
  */
 data class SearchFilter(val type: String? = null, val variant: String? = null) {
     val active: Boolean get() = type != null || variant != null
+}
+
+internal val SearchSort.filterLabel: String
+    get() = if (this == SearchSort.NEW) "最新" else label + "热门"
+
+/** 面板一次提交全部条件，分类和语言共用同一份分类统计。 */
+internal data class SearchCriteria(
+    val sort: SearchSort = SearchSort.NEW,
+    val category: SearchFilter = SearchFilter(),
+    val ai: Set<AiMod> = emptySet(),
+    val terms: SearchTerms = SearchTerms(),
+) {
+    val generalLabels: List<String> = buildList {
+        if (sort != SearchSort.NEW) add(sort.filterLabel)
+        category.type?.let { add(it) }
+        category.variant?.let { add(it) }
+        if (ai.isNotEmpty()) add(ai.sorted().joinToString(" / ") { it.label })
+    }
+
+    val generalCount: Int get() = generalLabels.size
+
+    val termCount: Int get() = with(terms) {
+        listOf(uploaders, excludedUploaders, tags, excludedTags).count { it.isNotEmpty() }
+    }
+
+    val activeCount: Int get() = generalCount + termCount
+
+    fun sameFacetScope(other: SearchCriteria): Boolean =
+        sort == other.sort && ai == other.ai && terms == other.terms
+
+    /** 显式提交开启新搜索，翻页和刷新沿用原条件。 */
+    fun forNewSearch(sameKeyword: Boolean): SearchCriteria =
+        if (sameKeyword) copy(terms = terms.copy(excludedUploaders = emptyList(), excludedTags = emptyList()))
+        else SearchCriteria()
+}
+
+internal fun splitSearchTerms(input: String): List<String> =
+    input.split(',', '，', '、', '\n', '\r').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+private fun ContentBlocks.hasUploader(term: String): Boolean = uploaders.any {
+    it.name.trim() == term || (it.uid > 0L && it.uid.toString() == term)
+}
+
+internal fun SearchTerms.withoutAccountBlocks(rules: ContentBlocks): SearchTerms = copy(
+    excludedUploaders = excludedUploaders.filterNot { rules.hasUploader(it) },
+    excludedTags = excludedTags.filterNot { it in rules.tags },
+)
+
+internal fun SearchTerms.appendExclusions(uploaders: String, tags: String, rules: ContentBlocks): SearchTerms =
+    copy(
+        excludedUploaders = (excludedUploaders + splitSearchTerms(uploaders)).distinct(),
+        excludedTags = (excludedTags + splitSearchTerms(tags)).distinct(),
+    ).withoutAccountBlocks(rules)
+
+internal fun SearchTerms.conflictMessage(rules: ContentBlocks = ContentBlocks()): String? {
+    if (uploaders.any { rules.hasUploader(it) }) return "只看的投稿者已被账号屏蔽，请先在设置中解除"
+    if (tags.any { it in rules.tags }) return "只看的标签已被账号屏蔽，请先在设置中解除"
+    val uploader = uploaders.firstOrNull { it in excludedUploaders }
+    if (uploader != null) return "投稿者「$uploader」不能同时只看和屏蔽"
+    val tag = tags.firstOrNull { it in excludedTags }
+    if (tag != null) return "标签「$tag」不能同时只看和屏蔽"
+    return null
 }
 
 /** 一个取值 + 在当前统计口径下的条数（服务端未下发 facets 时可为 null）。 */

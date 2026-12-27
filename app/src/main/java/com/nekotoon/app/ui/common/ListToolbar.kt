@@ -1,15 +1,15 @@
 package com.nekotoon.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Checklist
@@ -29,9 +29,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.prefs.AlbumViewMode
@@ -65,6 +70,7 @@ data class ToolbarFilter(
     val label: String,
     /** 是否**偏离默认值**。默认值上不高亮。 */
     val active: Boolean = false,
+    val summary: List<String> = emptyList(),
     val onClick: () -> Unit,
 )
 
@@ -114,7 +120,7 @@ data class ToolbarAction(
  * 把权重给 `Box` 之后，`IconButton` 作为非权重子项**先**按整行宽测完，永远挤不掉；
  * 筛选按钮则在剩下的宽度里自己省略号。
  *
- * 三个以内的筛选按钮平分可用宽度，短标签按内容收缩。四个及以上允许横向滚动。
+ * 筛选按钮平分可用宽度，短标签按内容收缩。搜索页将多个条件收进同一个面板。
  *
  * ## 筛选按钮的触达热区
  *
@@ -160,7 +166,7 @@ fun ListToolbar(
     /**
      * 左边的取值 chip。**空 = 这一页没有可筛的维度**，只显示右边的视图切换。
      *
-     * 搜索页传时间、类型、语言和 AI，分类页和排行页各传一枚。
+     * 搜索页传筛选面板入口，分类页和排行页各传一枚。
      */
     filters: List<ToolbarFilter> = emptyList(),
     /**
@@ -192,17 +198,7 @@ fun ListToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (filters.size >= 4) {
-                // 四个筛选等分时窄屏会截断文字，保留完整标签并允许横向滚动。
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    filters.forEach { filter ->
-                        FilterChipButton(filter.label, filter.active, filter.onClick)
-                    }
-                }
-            } else if (filters.isNotEmpty()) {
+            if (filters.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -210,12 +206,18 @@ fun ListToolbar(
                     filters.forEach { filter ->
                         // `fill = false`：短的按内容收着，长的在分到的宽度里省略号。
                         // 写成 `fill = true` 就成了两根通栏柱子（见类注释）。
-                        Box(Modifier.weight(1f, fill = false)) {
+                        Row(
+                            modifier = Modifier.weight(1f, fill = false),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             FilterChipButton(
                                 label = filter.label,
                                 selected = filter.active,
                                 onClick = filter.onClick,
                             )
+                            if (filter.summary.isNotEmpty()) {
+                                FilterSummary(filter.summary, filter.onClick)
+                            }
                         }
                     }
                 }
@@ -259,6 +261,48 @@ fun ListToolbar(
                 },
             )
         }
+    }
+}
+
+/** 保留完整条件，剩余项用数量表示。首项过长时由文本控件截断。 */
+internal fun fitFilterSummary(labels: List<String>, fits: (String) -> Boolean): String {
+    for (shown in labels.size downTo 1) {
+        val remaining = labels.size - shown
+        val suffix = if (remaining == 0) "" else "  +$remaining"
+        val text = labels.take(shown).joinToString(" · ") + suffix
+        if (fits(text)) return text
+    }
+    return if (labels.size > 1) "+${labels.size}" else labels.firstOrNull().orEmpty()
+}
+
+@Composable
+private fun FilterSummary(labels: List<String>, open: () -> Unit) {
+    val style = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(
+        modifier = Modifier
+            .height(Sizes.ToolbarHeight)
+            .clip(AppShapes.Chip)
+            .clickable(onClick = open)
+            .clearAndSetSemantics {
+                contentDescription = labels.joinToString("，")
+            }
+            .padding(horizontal = Spacing.sm),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val width = constraints.maxWidth
+        val summary = remember(labels, width, style, measurer) {
+            fitFilterSummary(labels) {
+                measurer.measure(AnnotatedString(it), style = style, maxLines = 1).size.width <= width
+            }
+        }
+        Text(
+            text = summary,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -316,6 +360,7 @@ internal fun FilterChipButton(
      * 点开弹层的下拉箭头。**值直接生效、不弹层的**那颗（主题页的「配色风格」）传 `null`。
      */
     arrow: ImageVector? = Icons.Filled.KeyboardArrowDown,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     // 液态玻璃画在**外层这个 `Box`** 上，**不画在 `FilterChip` 的 `modifier` 上**。
     //
@@ -350,7 +395,7 @@ internal fun FilterChipButton(
             LocalMinimumInteractiveComponentSize provides 0.dp,
             LocalRippleConfiguration provides cleanRippleConfiguration(),
         ) {
-            val normalColor = MaterialTheme.colorScheme.onSurface
+            val normalColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             val selectedColor = MaterialTheme.colorScheme.primary
             FilterChip(
                 selected = selected,
@@ -366,16 +411,8 @@ internal fun FilterChipButton(
                     iconColor = normalColor.copy(alpha = 0.78f),
                     selectedTrailingIconColor = selectedColor,
                 ),
-                border = when {
-                    selected -> BorderStroke(
-                        Sizes.Stroke,
-                        selectedColor,
-                    )
-
-                    else -> glassSolidBorder(
-                        FilterChipDefaults.filterChipBorder(enabled = enabled, selected = selected),
-                    )
-                },
+                border = if (selected) BorderStroke(Sizes.Stroke, selectedColor)
+                else glassSolidBorder(FilterChipDefaults.filterChipBorder(enabled = enabled, selected = false)),
                 label = {
                     Text(
                         text = label,
@@ -388,7 +425,7 @@ internal fun FilterChipButton(
                 },
                 // 点开是个下拉弹层（分类选择 / 榜单选择），箭头是必要的提示。
                 // 值直接生效的那种（主题页的「配色风格」）不画箭头，见参数说明。
-                trailingIcon = {
+                trailingIcon = trailingIcon ?: {
                     if (arrow != null) {
                         Icon(imageVector = arrow, contentDescription = null)
                     }

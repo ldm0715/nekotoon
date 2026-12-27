@@ -5,12 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.db.DownloadVersion
 import com.nekotoon.app.data.api.dto.AlbumListData
 import com.nekotoon.app.data.api.dto.CategoryNode
-import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
 import com.nekotoon.app.data.prefs.AlbumViewMode
@@ -29,7 +27,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -47,51 +44,39 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _submitted = MutableStateFlow("")
     val submitted: StateFlow<String> = _submitted.asStateFlow()
 
-    /** 时间范围 / 排序（对应服务端 `sort` 参数），默认最新。 */
-    private val _sort = MutableStateFlow(SearchSort.NEW)
-    val sort: StateFlow<SearchSort> = _sort.asStateFlow()
-
-    private val _ai = MutableStateFlow<Set<AiMod>>(emptySet())
-    val ai: StateFlow<Set<AiMod>> = _ai.asStateFlow()
-
-    /** 分类筛选（类型 / 语言两维相乘，经 `category_tree` 转成服务端 `cate=` ID 列表）。 */
-    private val _filter = MutableStateFlow(SearchFilter())
-    val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
+    private val _criteria = MutableStateFlow(SearchCriteria())
+    internal val criteria = _criteria.asStateFlow()
 
     private val _tree = MutableStateFlow<List<CategoryNode>>(emptyList())
-    val treeReady: StateFlow<Boolean> = _tree
-        .combine(MutableStateFlow(Unit)) { list, _ -> list.isNotEmpty() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    internal val tree = _tree.asStateFlow()
 
-    private data class FacetsScope(val keyword: String, val sort: SearchSort, val ai: Set<AiMod>)
-
-    private fun currentScope() = FacetsScope(_submitted.value, _sort.value, _ai.value)
-
-    private data class FacetsSnapshot(
-        val scope: FacetsScope? = null,
+    internal data class FacetsSnapshot(
         val map: Map<String, Int>? = null,
         val total: Int? = null,
     )
 
-    /** 服务端首屏返回的全量分类统计，用于驱动类型 / 语言弹层的选项与全量篇数。 */
     private val _facetsSnapshot = MutableStateFlow(FacetsSnapshot())
+    internal val facetsSnapshot = _facetsSnapshot.asStateFlow()
 
     val pager = AlbumsPager(
         viewModelScope,
         SearchAlbumsSource { page, cursor ->
-            val scope = currentScope()
-            val filter = _filter.value
+            val keyword = _submitted.value
+            val criteria = _criteria.value
             val tree = _tree.value
-            val cateIds = resolveCateIds(tree, filter)
+            val cateIds = resolveCateIds(tree, criteria.category)
             repo.search(
-                keyword = scope.keyword,
+                keyword = keyword,
                 page = page,
-                sort = scope.sort,
+                sort = criteria.sort,
                 cateIds = cateIds,
                 cursor = cursor,
-                ai = scope.ai,
+                ai = criteria.ai,
+                terms = criteria.terms,
             ).also { data ->
-                if (page == 1) onFirstPageLoaded(scope, filter, tree, cateIds, data)
+                if (page == 1 && keyword == _submitted.value && criteria == _criteria.value) {
+                    onFirstPageLoaded(criteria.category, tree, cateIds, data)
+                }
             }
         },
     )
@@ -99,17 +84,8 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     /** 服务端已按条件过滤并排序后的分页态。 */
     val page: StateFlow<AlbumsPageState> = pager.state
 
-    /** 两维各自的选项与全量篇数。 */
-    val facets: StateFlow<SearchFacets> = combine(_tree, _facetsSnapshot, _filter) { tree, snap, filter ->
-        serverSearchFacets(tree, snap.map, filter, snap.total)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchFacets())
-
-    /** 当前是否持有有效的服务端全量分类统计（用于决定弹层底部是否展示口径说明）。 */
-    val hasServerFacets: StateFlow<Boolean> = _facetsSnapshot
-        .combine(MutableStateFlow(Unit)) { snap, _ -> snap.map != null }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private var treeLoading = false
+    private val _treeLoading = MutableStateFlow(false)
+    internal val treeLoading = _treeLoading.asStateFlow()
 
     internal val contentRefresh = ContentRefresh(viewModelScope, container.accountRepo.contentChanges) {
         _facetsSnapshot.value = FacetsSnapshot()
@@ -122,67 +98,41 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 加载分类树（命中进程内缓存时不发请求），供类型 / 语言映射到 `cate=` ID。 */
     fun ensureCategoryTree() {
-        if (_tree.value.isNotEmpty() || treeLoading) return
-        treeLoading = true
+        if (_tree.value.isNotEmpty() || _treeLoading.value) return
+        _treeLoading.value = true
         viewModelScope.launch {
             runCatching { repo.categoryTreeCached() }
                 .onSuccess { list -> if (list.isNotEmpty()) _tree.value = list }
-            treeLoading = false
+            _treeLoading.value = false
         }
     }
 
     private fun onFirstPageLoaded(
-        scope: FacetsScope,
         filter: SearchFilter,
         tree: List<CategoryNode>,
         cateIds: List<Int>,
         data: AlbumListData,
     ) {
-        if (scope != currentScope()) return
         if (cateIds.isEmpty()) {
-            _facetsSnapshot.value = FacetsSnapshot(scope, data.facets, data.count)
+            _facetsSnapshot.value = FacetsSnapshot(data.facets, data.count)
             return
         }
-        val prev = _facetsSnapshot.value
-        if (prev.scope == scope && prev.map != null) return
+        if (_facetsSnapshot.value.map != null) return
         val incoming = data.facets
         val crossCategory = incoming != null &&
             hasOtherCategoryFacets(incoming, coveredCateIds(tree, filter))
         _facetsSnapshot.value = if (crossCategory) {
-            FacetsSnapshot(scope, incoming, total = null)
+            FacetsSnapshot(map = incoming)
         } else {
-            FacetsSnapshot(scope, map = null, total = null)
+            FacetsSnapshot()
         }
     }
 
-    /** 切换时间范围 / 排序，走服务端重新搜索。 */
-    fun selectSort(value: SearchSort) {
-        if (_sort.value == value) return
-        _sort.value = value
-        _facetsSnapshot.value = FacetsSnapshot()
-        if (_submitted.value.isNotBlank()) pager.refresh()
-    }
-
-    fun selectAi(value: Set<AiMod>) {
-        if (_ai.value == value) return
-        _ai.value = value
-        _facetsSnapshot.value = FacetsSnapshot()
-        if (_submitted.value.isNotBlank()) pager.refresh()
-    }
-
-    /** 选一个类型（`null` = 全部），走服务端重新搜索。 */
-    fun selectType(value: String?) {
-        if (_filter.value.type == value) return
-        val next = coerceFilterForTree(_tree.value, _filter.value.copy(type = value), FacetKind.TYPE)
-        _filter.value = next
-        if (_submitted.value.isNotBlank()) pager.refresh()
-    }
-
-    /** 选一个语言（`null` = 全部），走服务端重新搜索。 */
-    fun selectVariant(value: String?) {
-        if (_filter.value.variant == value) return
-        val next = coerceFilterForTree(_tree.value, _filter.value.copy(variant = value), FacetKind.VARIANT)
-        _filter.value = next
+    internal fun applyFilters(next: SearchCriteria) {
+        val previous = _criteria.value
+        if (previous == next) return
+        if (!previous.sameFacetScope(next)) _facetsSnapshot.value = FacetsSnapshot()
+        _criteria.value = next
         if (_submitted.value.isNotBlank()) pager.refresh()
     }
 
@@ -268,13 +218,9 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         // 而用户要的是「回车之后这一屏就是结果」。
         suggestJob?.cancel()
         _keyword.value = trimmed
+        _criteria.value = _criteria.value.forNewSearch(sameKeyword = trimmed == _submitted.value)
         _submitted.value = trimmed
         _suggestions.value = emptyList()
-        // 换词就清掉筛选与时间范围：新结果集里旧取值可能压根不存在，留着会筛出一片空白。
-        // （下拉刷新不走这里 —— 同一个词，筛选与时间当然要留着。）
-        _filter.value = SearchFilter()
-        _ai.value = emptySet()
-        _sort.value = SearchSort.NEW
         _facetsSnapshot.value = FacetsSnapshot()
         // fire-and-forget：搜完立刻返回会让 viewModelScope 取消、这次记录丢掉，
         // 最坏结果就是那一次没被记住，无一致性损害，不值得改用 appScope。

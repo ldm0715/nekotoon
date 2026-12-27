@@ -135,7 +135,7 @@ import com.nekotoon.app.ui.reader.ReaderViewModel
 import com.nekotoon.app.ui.reader.SeriesSession
 import com.nekotoon.app.ui.search.SearchScreen
 import com.nekotoon.app.ui.search.SearchViewModel
-import com.nekotoon.app.ui.settings.SearchContentBlocks
+import com.nekotoon.app.ui.settings.searchContentBlocks
 import com.nekotoon.app.ui.settings.SettingsDetailScreen
 import com.nekotoon.app.ui.settings.SettingsPanes
 import com.nekotoon.app.ui.settings.SettingsSection
@@ -1204,11 +1204,9 @@ fun AppNavHost(
                             // 编号直达（搜索框里 `#385414`）：同样是**普通 push** ——
                             // 返回键回到搜索页，输入框里那个编号还在。
                             onOpenAlbumId = { aid -> openAlbum(aid) },
-                            contentBlocks = { dismiss ->
-                                SearchContentBlocks(settingsViewModel) {
-                                    dismiss()
-                                    navController.navigate(Routes.settingsSection(SettingsSection.CONTENT_BLOCKS))
-                                }
+                            contentBlocks = { searchContentBlocks(settingsViewModel) },
+                            onManageBlocks = {
+                                navController.navigate(Routes.settingsSection(SettingsSection.CONTENT_BLOCKS))
                             },
                             // 没有 onBack —— 这一页刻意不画返回箭头，出口是系统返回手势。
                         )

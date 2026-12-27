@@ -1264,11 +1264,13 @@ GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
 |---|---|
 | `sort` | `new`（最新）/ `hot`（最热）；筛选面板另有 `heat_day` / `heat_week` / `heat_month` / `heat_year` |
 | `cate` / `xcate` | 分类 id，包含 / 排除；数组用**逗号**连接 |
-| `u` / `xu` | 投稿者 uid，包含 / 排除 |
-| `tag` / `xtag` | 标签，包含 / 排除 |
+| `u` / `xu` | 只看 / 屏蔽投稿者，支持完整昵称或用户 ID，多项用英文逗号分隔 |
+| `tag` / `xtag` | 只看 / 屏蔽标签，多项用英文逗号分隔。`tag` 要求同时包含各个完整标签，`xtag` 排除标题、标签及同义词匹配 |
 | `ai` | AI 翻译用 `mtr`，AI 上色用 `mcolor`。双选传 `mtr,mcolor`，未选时省略 |
 
-2026-12-23 OTA 的 `ActiveFilters` 和 `rSearchPaged` 确认了 `ai` 的取值和多选格式。翻页时保留该参数。双选的匹配规则由服务端决定，尚未在线验证。
+2026-12-23 OTA 的 `FilterPanel`、`ActiveFilters` 和 `rSearchPaged` 确认了这些字段的输入提示和拼接方式。空列表省略，游标翻页保留全部条件。投稿者和标签的匹配说明来自官方界面，尚未在线验证。AI 双选的匹配规则由服务端决定。
+
+NekoToon 只将本次新增的屏蔽项通过 `xu` 和 `xtag` 提交，翻页和刷新保留，重新搜索时清空。切换关键词时重置全部搜索条件。面板中带锁的条目来自账号屏蔽名单，见 §2.19。
 
 响应新增字段：
 
@@ -1280,13 +1282,13 @@ GET {base}/?ctl=api&act=search&kw=<kw>&page=<n>&sort=<new|hot>
     "next": "<游标>",        // 下一页游标
     "ended": false,          // 是否到底
     "count": 1234,           // 命中总数
-    "facets": { "tags": [ … ], "uploaders": [ … ] }
+    "facets": { "1": 80, "12": 40 }
   }
 }
 ```
 
 - 每页 **24** 条（`ended` 缺省时按 `list.length < 24` 推断）。
-- `facets` 给筛选面板用；本项目目前是客户端本地切分，未使用服务端 facet。
+- `facets` 按分类 ID 返回计数。搜索面板结合分类树计算类型和语言的篇数。缺少统计或草稿改变了统计范围时，只展示分类选项。
 
 #### 2.12.5 `act=detail` 新增字段
 

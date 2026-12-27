@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.tabletLayout
@@ -21,12 +22,13 @@ import com.nekotoon.app.ui.theme.tabletLayout
 internal fun FilterPicker(
     onDismissRequest: () -> Unit,
     containerColor: Color = BottomSheetDefaults.ContainerColor,
+    dialogWidth: Dp = Sizes.FilterDialogWidth,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (tabletLayout) {
         AppDialogShell(
             onDismissRequest = onDismissRequest,
-            maxWidth = Sizes.FilterDialogWidth,
+            maxWidth = dialogWidth,
             modifier = Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.86f),
             content = content,
         )

@@ -315,8 +315,8 @@ GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
 | `page` | 否 | 页码 |
 | `sort` | 否 | **新客户端**：`new`（最新）/ `hot`（最热）；筛选面板另有 `heat_day` / `heat_week` / `heat_month` / `heat_year` |
 | `cate` / `xcate` | 否 | 分类 id，包含 / 排除；数组用**逗号**连接 |
-| `u` / `xu` | 否 | 投稿者 uid，包含 / 排除 |
-| `tag` / `xtag` | 否 | 标签，包含 / 排除 |
+| `u` / `xu` | 否 | 只看 / 屏蔽投稿者，填完整昵称或用户 ID，多项用英文逗号分隔 |
+| `tag` / `xtag` | 否 | 只看 / 屏蔽标签。多个完整标签用英文逗号分隔，`tag` 要求同时匹配，`xtag` 也排除标题及同义词匹配 |
 | `ai` | 否 | 2026-12-23 OTA 支持 AI 翻译 `mtr`、AI 上色 `mcolor`。双选传 `mtr,mcolor`，不筛选时省略 |
 
 > ⚠️⚠️ **参数名是 `kw`，不是 `q`。**
@@ -335,7 +335,7 @@ GET {base}/?ctl=api&act=search&kw={关键词}&page={n}
   "next": "<游标>",
   "ended": false,
   "count": 1234,
-  "facets": { "tags": [ … ], "uploaders": [ … ] }
+  "facets": { "1": 80, "12": 40 }
 }}
 ```
 

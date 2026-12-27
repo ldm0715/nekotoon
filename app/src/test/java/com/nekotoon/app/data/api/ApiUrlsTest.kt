@@ -4,6 +4,7 @@ import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.RankingType
 import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.repo.HOME_EXTRA_SECTION_LIMIT
+import com.nekotoon.app.data.repo.SearchTerms
 import com.nekotoon.app.data.repo.albumsQuery
 import com.nekotoon.app.data.repo.categoryFeedQuery
 import com.nekotoon.app.data.repo.rankingQuery
@@ -11,6 +12,7 @@ import com.nekotoon.app.data.repo.recommendQuery
 import com.nekotoon.app.data.repo.relatedRecommendQuery
 import com.nekotoon.app.data.repo.searchQuery
 import com.nekotoon.app.data.repo.userAlbumsQuery
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -164,6 +166,41 @@ class ApiUrlsTest {
         assertFalse(url.contains("cate="))
         assertFalse(url.contains("ai="))
         assertFalse(url.contains("&c="))
+        assertEquals(setOf("ctl", "act", "kw", "page", "sort"), url.toHttpUrl().queryParameterNames)
+    }
+
+    @Test
+    fun searchTermsAreEncodedOnceAndRetainedOnNextPage() {
+        val terms = SearchTerms(
+            uploaders = listOf("A + B", "12345"),
+            excludedUploaders = listOf("甲&乙"),
+            tags = listOf("CG", "黑 白"),
+            excludedTags = listOf("3D", "A#B"),
+        )
+        for ((page, cursor) in listOf(1 to null, 2 to "a+b=")) {
+            val query = searchQuery(
+                keyword = "test", page = page, sort = SearchSort.HEAT_DAY, cateIds = listOf(9, 10),
+                cursor = cursor, ai = setOf(AiMod.MTR), terms = terms,
+            )
+            val url = apiUrl(base, "search", query).toHttpUrl()
+            assertEquals("test", url.queryParameter("kw"))
+            assertEquals("heat_day", url.queryParameter("sort"))
+            assertEquals("9,10", url.queryParameter("cate"))
+            assertEquals("mtr", url.queryParameter("ai"))
+            assertEquals("A + B,12345", url.queryParameter("u"))
+            assertEquals("甲&乙", url.queryParameter("xu"))
+            assertEquals("CG,黑 白", url.queryParameter("tag"))
+            assertEquals("3D,A#B", url.queryParameter("xtag"))
+            assertEquals(cursor, url.queryParameter("c"))
+            assertEquals(page.toString(), url.queryParameter("page"))
+        }
+    }
+
+    @Test
+    fun onlySelectedTermFieldsAreSent() {
+        val baseline = searchQuery("key", 1)
+        val terms = SearchTerms(tags = listOf("tag one", "tag two"))
+        assertEquals(baseline + ("tag" to "tag one,tag two"), searchQuery("key", 1, terms = terms))
     }
 
     @Test

@@ -142,7 +142,7 @@ class BrowseRepo(
     }
 
     /**
-     * 搜索。支持服务端排序、分类、AI 多选筛选和游标翻页。
+     * 搜索。排序、分类、AI、投稿者与标签条件在所有分页请求中保持一致。
      *
      * ⚠️ 参数名是 **`kw`**，不是 `q` —— 用 `q=` 会返回 openresty 的 HTTP 404。
      * 响应体里那个 `"q":""` 是**误导字段**，不是查询词。
@@ -154,9 +154,10 @@ class BrowseRepo(
         cateIds: List<Int> = emptyList(),
         cursor: String? = null,
         ai: Set<AiMod> = emptySet(),
+        terms: SearchTerms = SearchTerms(),
     ): AlbumListData = lines.withLine { base ->
         service.search(
-            apiUrl(base, "search", searchQuery(keyword, page, sort, cateIds, cursor, ai)),
+            apiUrl(base, "search", searchQuery(keyword, page, sort, cateIds, cursor, ai, terms)),
         ).unwrap()
     }
 
@@ -370,6 +371,14 @@ internal fun relatedRecommendQuery(aid: Long): Map<String, String> = mapOf(
     "limit" to RECOMMEND_LIMIT.toString(),
 )
 
+/** 仅对当前搜索生效，不修改账号屏蔽规则。 */
+data class SearchTerms(
+    val uploaders: List<String> = emptyList(),
+    val excludedUploaders: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val excludedTags: List<String> = emptyList(),
+)
+
 /**
  * [BrowseRepo.search] 的查询参数，独立成函数便于 `ApiUrlsTest` 钉死参数名。
  * `cate` 非空时以逗号拼接；`c` 为上一页返回的 `next` 游标，空串或 null 时不传。
@@ -381,11 +390,16 @@ internal fun searchQuery(
     cateIds: List<Int> = emptyList(),
     cursor: String? = null,
     ai: Set<AiMod> = emptySet(),
+    terms: SearchTerms = SearchTerms(),
 ): Map<String, String> = buildMap {
     put("kw", keyword)
     put("page", page.toString())
     put("sort", sort.value)
     if (cateIds.isNotEmpty()) put("cate", cateIds.joinToString(","))
+    if (terms.uploaders.isNotEmpty()) put("u", terms.uploaders.joinToString(","))
+    if (terms.excludedUploaders.isNotEmpty()) put("xu", terms.excludedUploaders.joinToString(","))
+    if (terms.tags.isNotEmpty()) put("tag", terms.tags.joinToString(","))
+    if (terms.excludedTags.isNotEmpty()) put("xtag", terms.excludedTags.joinToString(","))
     if (ai.isNotEmpty()) put("ai", ai.sorted().joinToString(",") { it.api })
     if (!cursor.isNullOrBlank()) put("c", cursor)
 }
