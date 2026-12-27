@@ -18,11 +18,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -171,9 +171,7 @@ internal fun SearchScreen(
     // 当前打开的筛选弹层。
     var filtersOpen by rememberSaveable(submitted) { mutableStateOf(false) }
 
-    // 高级查询弹层。**不是常用功能**，所以整块收在弹层里 —— 不放常驻的键排，
-    // 那会白占搜索页一条。入口是输入框尾部那枚调节键。
-    var syntaxOpen by remember { mutableStateOf(false) }
+    var syntaxOpen by rememberSaveable { mutableStateOf(false) }
 
     // 提示条全 App 只有 `AppNavHost` 上那一处，这里只取发送入口。
     val notify = LocalNotifier.current
@@ -239,7 +237,7 @@ internal fun SearchScreen(
             if (text != viewModel.keyword.value) viewModel.onKeywordChange(text)
         }
     }
-    // VM → 输入框：只接外部改动（搜索时去空格、联想词、历史、预填、高级查询）。
+    // 只接收搜索时去空格、联想词、历史和预填等外部改动。
     // ⚠️ 比的是 `echo` 不是输入框当前内容：快速连打时 VM 落后一拍，拿当前内容比会把刚打的字盖掉。
     LaunchedEffect(keyword) {
         if (keyword != echo.value) {
@@ -256,7 +254,8 @@ internal fun SearchScreen(
      * 两个提交入口（放大镜与输入法的「搜索」）。`#` 模式下**不发搜索请求**：
      * 格式对就进详情页，格式不对什么都不做 —— 页面上已经写着格式是怎么回事。
      */
-    fun submit(query: String = fieldState.text.toString()) {
+    fun submit() {
+        val query = fieldState.text.toString()
         if (!isIdQuery(query)) {
             viewModel.search(query)
         } else {
@@ -314,13 +313,10 @@ internal fun SearchScreen(
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {
-                        // ⚠️ 先收键盘再开弹层，同 `openFacetSheet` —— 这一页刻意不吃
-                        // ime insets，而弹层是独立窗口、它要吃；键盘立着就开，两个窗口
-                        // 抢 insets，表现是点下去卡一下。弹层自己会重新聚焦。
                         focusManager.clearFocus()
                         syntaxOpen = true
                     }) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "高级搜索")
+                        Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = "高级搜索示例")
                     }
                     IconButton(onClick = { submit() }) {
                         Icon(Icons.Filled.Search, contentDescription = "搜索")
@@ -506,16 +502,8 @@ internal fun SearchScreen(
         )
     }
 
-    // 高级查询。⚠️ 它只写 `keyword`（走 `onKeywordChange`），**不触发搜索** ——
-    // 拼完由用户自己按放大镜 / 回车。弹层里每改一下都实时回写，所以关掉时输入框已是最新。
     if (syntaxOpen) {
-        SearchSyntaxSheet(
-            initial = keyword,
-            onChange = viewModel::onKeywordChange,
-            // 走页面自己那条提交路径 —— `#编号` 那一支也一并处理了
-            onSubmit = { submit(it) },
-            onDismiss = { syntaxOpen = false },
-        )
+        SearchSyntaxDialog(onDismiss = { syntaxOpen = false })
     }
 
     // 历史选择态的「确认」：与详情页收藏标签同一个归属弹层。
