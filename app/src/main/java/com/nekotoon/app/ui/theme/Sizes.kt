@@ -382,6 +382,7 @@ object Sizes {
     val AlbumPaneMin = 360.dp
     val DetailMaxWidth = 960.dp
     val FilterDialogWidth = 480.dp
+    val BlockGroupMinWidth = 300.dp
     val DirectoryMin = 240.dp
     val DirectoryMax = 360.dp
     val TabletHeroMin = 360.dp

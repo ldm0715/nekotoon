@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.settings
 
+import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.BlockedUploader
 import com.nekotoon.app.data.api.dto.ContentBlocks
@@ -28,6 +29,189 @@ class ContentBlockControllerTest {
 
     @After
     fun stop() = scope.cancel()
+
+    @Test
+    fun additionsTrimDeduplicateAndSkipOnlyTheMatchingGroup() {
+        val rules = initial.copy(uploaders = listOf(BlockedUploader(7, "Alice")))
+        val input = " Alice, old， A B、A B\r\n新标签，，"
+        assertEquals(
+            listOf("old", "A B", "新标签").map { BlockEdit.AddUploader(it) },
+            rules.additions(BlockKind.UPLOADER, input),
+        )
+        assertEquals(
+            listOf("Alice", "A B", "新标签").map { BlockEdit.AddTag(it) },
+            rules.additions(BlockKind.TAG, input),
+        )
+        assertTrue(rules.additions(BlockKind.TAG, "old，， \n").isEmpty())
+    }
+
+    @Test
+    fun twoColumnsRequireSpaceForBothCardsAndRespectFontScale() {
+        assertFalse(blockGroupsFit(360.dp, 1f))
+        assertFalse(blockGroupsFit(615.dp, 1f))
+        assertTrue(blockGroupsFit(616.dp, 1f))
+        assertTrue(blockGroupsFit(688.dp, 1f))
+        assertFalse(blockGroupsFit(688.dp, 1.3f))
+    }
+
+    @Test
+    fun removalWaitsForEachResponseAndRetainsOnlyRejectedItemsForRetry() {
+        val rules = ContentBlocks(tags = listOf("A", "B", "C", "D"))
+        val gate = CompletableDeferred<ContentBlocks>()
+        val writes = mutableListOf<String>()
+        var reject = true
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit is BlockEdit.RemoveTag) {
+                writes += edit.tag
+                if (edit.tag == "A") gate.await()
+                if (edit.tag == "B" && reject) throw ApiException(1, "拒绝操作")
+            }
+            rules
+        }, notices::add) { changes++ }
+        controller.refresh()
+        val batch = listOf("A", "B", "C", "A").map { BlockEdit.RemoveTag(it) }
+        controller.submitBatch(batch)
+        controller.submitBatch(batch)
+        controller.refresh()
+        assertEquals(listOf("A"), writes)
+        assertEquals(rules, controller.state.value.rules)
+        assertTrue(controller.state.value.busy)
+        gate.complete(rules)
+        val result = controller.state.value
+        assertEquals(listOf("A", "B", "C"), writes)
+        assertEquals(listOf("B", "D"), result.rules?.tags)
+        assertEquals(listOf(BlockEdit.RemoveTag("B")), result.failedEdits)
+        assertEquals(1, changes)
+        assertEquals(1, notices.size)
+        assertFalse(result.busy)
+        reject = false
+        controller.submitBatch(result.failedEdits)
+        assertEquals(listOf("A", "B", "C", "B"), writes)
+        assertEquals(listOf("D"), controller.state.value.rules?.tags)
+        assertTrue(controller.state.value.failedEdits.isEmpty())
+        assertNull(controller.state.value.editError)
+        assertEquals(2, changes)
+    }
+
+    @Test
+    fun networkFailureStopsWritesAndKeepsUnprocessedEntries() {
+        val writes = mutableListOf<String>()
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit is BlockEdit.AddTag) {
+                writes += edit.tag
+                if (edit.tag == "B") throw java.io.IOException("offline")
+            }
+            initial
+        }, notices::add) { changes++ }
+        controller.refresh()
+        val batch = initial.additions(BlockKind.TAG, "A,B,C")
+        controller.submitBatch(batch)
+        assertEquals(listOf("A", "B"), writes)
+        assertEquals(batch.drop(1), controller.state.value.failedEdits)
+        assertEquals(listOf("A", "old"), controller.state.value.rules?.tags)
+        assertEquals(1, changes)
+        assertEquals(1, notices.size)
+    }
+
+    @Test
+    fun batchAddsResolveMissingUploaderIdsInOneReadAndRemoveByUid() {
+        val users = listOf(BlockedUploader(8, "A"), BlockedUploader(9, "B"))
+        var reads = 0
+        val removed = mutableListOf<Long>()
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit is BlockEdit.RemoveUploader) removed += edit.uid
+            if (edit == null && ++reads > 1) initial.copy(uploaders = users) else initial
+        }, notices::add) { changes++ }
+        controller.refresh()
+        controller.submitBatch(initial.additions(BlockKind.UPLOADER, "A,B"))
+        assertEquals(2, reads)
+        assertEquals(users.reversed(), controller.state.value.rules?.uploaders)
+        controller.submitBatch(users.map { BlockEdit.RemoveUploader(it.uid) })
+        assertEquals(listOf(8L, 9L), removed)
+        assertEquals(initial, controller.state.value.rules)
+        assertEquals(2, changes)
+    }
+
+    @Test
+    fun rejectedUploadersStayInTheRetryListWithoutResendingSuccessfulOnes() {
+        val writes = mutableListOf<String>()
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit is BlockEdit.AddUploader) {
+                writes += edit.name
+                if (edit.name == "missing") throw ApiException(1, "无此用户")
+                ContentBlocks(uploaders = listOf(BlockedUploader(writes.size.toLong(), edit.name)))
+            } else initial
+        }, notices::add) { changes++ }
+        controller.refresh()
+        controller.submitBatch(initial.additions(BlockKind.UPLOADER, "A,missing,B"))
+        assertEquals(listOf("A", "missing", "B"), writes)
+        val result = controller.state.value
+        assertEquals(listOf("B", "A"), result.rules?.uploaders?.map { it.name })
+        assertEquals(listOf(BlockEdit.AddUploader("missing")), result.failedEdits)
+        assertEquals(1, changes)
+        assertEquals(1, notices.size)
+    }
+
+    @Test
+    fun limitsApplyToTheUpdatedListAndUnresolvedIdsAreNeverSent() {
+        val almostFull = ContentBlocks(
+            uploaders = listOf(BlockedUploader(name = "pending")),
+            tags = List(ContentBlocks.MAX_TAGS - 1) { "tag$it" },
+        )
+        val writes = mutableListOf<BlockEdit>()
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit != null) writes += edit
+            almostFull
+        }, notices::add) { changes++ }
+        controller.refresh()
+        controller.submitBatch(almostFull.additions(BlockKind.TAG, "A,B"))
+        assertEquals(ContentBlocks.MAX_TAGS, controller.state.value.rules?.tags?.size)
+        assertEquals(listOf(BlockEdit.AddTag("B")), controller.state.value.failedEdits)
+        controller.submitBatch(listOf(BlockEdit.RemoveUploader(0)))
+        assertEquals(listOf(BlockEdit.AddTag("A")), writes)
+        assertEquals(1, changes)
+    }
+
+    @Test
+    fun rateLimitStopsTheBatchWithoutDiscardingTheRemainingTags() {
+        var writes = 0
+        val controller = ContentBlockController(scope, account, { _, edit ->
+            if (edit != null) {
+                writes++
+                throw ApiException(429, "请稍后重试")
+            }
+            initial
+        }, notices::add) { changes++ }
+        val edits = initial.additions(BlockKind.TAG, "A,B,C")
+        controller.refresh()
+        controller.submitBatch(edits)
+        assertEquals(1, writes)
+        assertEquals(edits, controller.state.value.failedEdits)
+        assertEquals(0, changes)
+        assertFalse(controller.state.value.busy)
+    }
+
+    @Test
+    fun switchingAccountStopsRemainingBatchRequests() {
+        val gate = CompletableDeferred<ContentBlocks>()
+        val writes = mutableListOf<Long>()
+        val controller = ContentBlockController(scope, account, { uid, edit ->
+            if (edit != null) {
+                writes += uid
+                gate.await()
+            }
+            if (uid == user.uid) initial else ContentBlocks()
+        }, notices::add) { changes++ }
+        controller.refresh()
+        controller.submitBatch(initial.additions(BlockKind.TAG, "A,B"))
+        account.value = AccountState.LoggedIn(user.copy(uid = 2))
+        controller.refresh()
+        gate.complete(initial)
+        assertEquals(listOf(1L), writes)
+        assertEquals(ContentBlocks(), controller.state.value.rules)
+        assertTrue(notices.isEmpty())
+        assertEquals(0, changes)
+    }
 
     @Test
     fun onlyServerConfirmedEditsReplaceRulesAndRefreshLists() {

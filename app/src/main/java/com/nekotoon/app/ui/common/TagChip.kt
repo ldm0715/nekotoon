@@ -7,7 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +26,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,16 +64,19 @@ fun TagChip(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    enabled: Boolean = true,
+    showCheck: Boolean = false,
     onBoundsChanged: ((Rect?) -> Unit)? = null,
 ) {
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
+            enabled = enabled,
             onLongClickLabel = onLongClickLabel,
             onLongClick = onLongClick,
             onClick = onClick,
         )
     } else {
-        Modifier.clickable(onClick = onClick)
+        Modifier.clickable(enabled = enabled, onClick = onClick)
     }
 
     val glassBody = glassNeutralBody()
@@ -93,6 +103,7 @@ fun TagChip(
                 minDimension = Sizes.ChipHeight,
             )
             .clip(AppShapes.Button)
+            .then(if (showCheck) Modifier.semantics { this.selected = selected } else Modifier)
             .then(clickModifier),
         shape = AppShapes.Button,
         color = glassSolidColor(glassBody),
@@ -113,6 +124,13 @@ fun TagChip(
             modifier = Modifier.fillMaxHeight().padding(horizontal = Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (showCheck) {
+                Icon(
+                    if (selected) Icons.Filled.Check else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = Spacing.xs).size(Sizes.IconInline),
+                )
+            }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelMedium,
