@@ -244,7 +244,7 @@ fun resolveThemeStyle(stored: String?, legacyPaletteId: String?): String =
         ?: LEGACY_PALETTE_SEEDS[legacyPaletteId]?.second
         ?: DEFAULT_THEME_STYLE
 
-/** 书架数据源模式：本地独立管理（含 WebDAV 备份）或官方账号同步。 */
+/** 书架数据源模式：本地独立管理或官方账号同步。标签始终在本地管理。 */
 enum class ShelfMode(val label: String) {
     LOCAL("本地书架"),
     OFFICIAL("官方书架"),

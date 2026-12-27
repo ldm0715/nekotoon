@@ -1,8 +1,11 @@
 package com.nekotoon.app.ui.settings
 
+import com.nekotoon.app.data.backup.BackupPart
 import com.nekotoon.app.data.prefs.BackupStamp
+import com.nekotoon.app.data.prefs.ShelfMode
 import com.nekotoon.app.data.prefs.WebdavSettings
 import com.nekotoon.app.data.repo.BackupDiff
+import com.nekotoon.app.data.repo.backupParts
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -24,6 +27,35 @@ class WebdavFormatTest {
     private val noon = 1_789_876_800_000L
 
     private fun daysAgo(days: Long) = noon - days * 86_400_000L
+
+    @Test
+    fun unifiedBackupUsesCurrentShelfMode() {
+        val stamps = mapOf(
+            BackupPart.FAVORITES to BackupStamp(okAt = noon, favorites = 12, groups = 2),
+            BackupPart.TAGS to BackupStamp(okAt = noon, tags = 8, tagGroups = 3),
+        )
+        val local = ShelfMode.LOCAL.backupParts()
+        val official = ShelfMode.OFFICIAL.backupParts()
+        assertEquals(stamps.keys, local)
+        assertEquals(setOf(BackupPart.TAGS), official)
+        assertEquals("${webdavStamp(noon)} · 12 本收藏 · 8 个标签", lastBackupSummary(local, stamps))
+        assertEquals("${webdavStamp(noon)} · 8 个标签", lastBackupSummary(official, stamps))
+        assertEquals("已备份 12 本收藏、8 个标签", backupResultMessage(stamps))
+        assertEquals("已备份 8 个标签", backupResultMessage(stamps.filterKeys { it in official }))
+    }
+
+    @Test
+    fun partialFailurePreservesIndependentResults() {
+        val stamps = mapOf(
+            BackupPart.FAVORITES to BackupStamp(okAt = noon, favorites = 12),
+            BackupPart.TAGS to BackupStamp(error = "写入失败"),
+        )
+        assertEquals("已备份 12 本收藏\n标签备份失败，写入失败", backupResultMessage(stamps))
+        assertEquals(
+            "收藏 · ${webdavStamp(noon)}\n标签 · 还没有备份过",
+            lastBackupSummary(ShelfMode.LOCAL.backupParts(), stamps),
+        )
+    }
 
     /** 完整可用的一份配置：三个字段都在，也选好了文件夹。 */
     private val configured = WebdavSettings(
@@ -69,15 +101,15 @@ class WebdavFormatTest {
     fun `同步键按缺的那一步给引导`() {
         // 顺序：开关 → 凭证 → 文件夹。开关没开时不能先说文件夹，那条路本来就走不通。
         assertEquals(
-            "先在「设置 → WebDAV 备份」里打开开关。",
+            "先在「设置 → 书架与同步」里打开开关。",
             webdavSyncHint(configured.copy(enabled = false)),
         )
         assertEquals(
-            "先在「设置 → WebDAV 备份」里填好地址、账号和密码。",
+            "先在「设置 → 书架与同步」里填好地址、账号和密码。",
             webdavSyncHint(configured.copy(user = "")),
         )
         assertEquals(
-            "还差一个「备份文件夹」，去「设置 → WebDAV 备份」里选一个。",
+            "还差一个「备份文件夹」，去「设置 → 书架与同步」里选一个。",
             webdavSyncHint(configured.copy(folder = "")),
         )
     }
@@ -267,11 +299,11 @@ class WebdavFormatTest {
     fun `少什么才说什么`() {
         // 只列真的少了的那几项：少的是收藏就别提分组，否则用户会去数一个根本没丢的东西
         assertEquals("32 本收藏", cloudOnlyLabel(BackupDiff(cloudOnlyFavorites = 32)))
-        assertEquals("1 个分组", cloudOnlyLabel(BackupDiff(cloudOnlyGroups = 1)))
+        assertEquals("1 个收藏分组", cloudOnlyLabel(BackupDiff(cloudOnlyGroups = 1)))
         assertEquals("3 个标签", cloudOnlyLabel(BackupDiff(cloudOnlyTags = 3)))
-        assertEquals("32 本收藏、1 个分组", cloudOnlyLabel(BackupDiff(32, 1)))
+        assertEquals("32 本收藏、1 个收藏分组", cloudOnlyLabel(BackupDiff(32, 1)))
         assertEquals(
-            "32 本收藏、1 个分组、3 个标签",
+            "32 本收藏、1 个收藏分组、3 个标签",
             cloudOnlyLabel(BackupDiff(32, 1, 3)),
         )
     }

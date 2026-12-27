@@ -7,22 +7,23 @@ import kotlinx.serialization.json.Json
 /** 备份文件的 `format` 标记。对不上就是「这不是本应用的备份」。 */
 const val BACKUP_FORMAT = "wnacgreader.favorites"
 
-/**
- * 当前写出的备份版本。
- *
- * ## ⚠️ 加字段时的规矩
- *
- * 备份文件是**只读输入**，我们不会去改写用户服务器上已有的那份。所以将来加 v2 时，
- * **唯一的兼容手段是「新字段带默认值」**，不做任何文件级迁移。这意味着：
- *
- * - [BackupFile.format] / [BackupFile.version] 这两个**判据字段永远不给默认值**
- *   （不给默认值 → 编码时一定写得出去；解码时缺了它就抛异常，正是我们要的「拒绝」）；
- * - **其余每一个字段都必须有默认值**，否则新版本加一个字段，老备份就再也解不出来了。
- *
- * 只要 [SUPPORTED_VERSION] 还没涨，上面这条只约束「给已有字段加东西」的情况；
- * 一旦涨到 2，老版本（v1）的备份必须仍然能读进来。
- */
-const val SUPPORTED_VERSION = 1
+const val LEGACY_VERSION = 1
+const val SUPPORTED_VERSION = 2
+const val TAG_FORMAT = "wnacgreader.tags"
+
+enum class BackupPart(val filename: String, val label: String, val format: String, val version: Int) {
+    FAVORITES("favorites.json", "收藏", BACKUP_FORMAT, SUPPORTED_VERSION),
+    TAGS("tags.json", "标签", TAG_FORMAT, 1),
+}
+
+data class BackupDay(val date: LocalDate, val hasFolder: Boolean, val hasLegacy: Boolean)
+
+/** 旧版文件和同日目录归到同一行，目录只接受完整的有效日期。 */
+fun backupDays(files: List<String>, folders: List<String>): List<BackupDay> {
+    val legacy = files.mapNotNull(::parseBackupDate).toSet()
+    val days = folders.mapNotNull { parseBackupDate("$it.json") }.toSet()
+    return (days + legacy).sortedDescending().map { BackupDay(it, it in days, it in legacy) }
+}
 
 /** 备份文件的后缀。文件名本身是本地日期，见 [backupFileName]。 */
 const val BACKUP_FILE_SUFFIX = ".json"
@@ -52,6 +53,33 @@ data class BackupFile(
     val tags: List<BackupTag> = emptyList(),
     val favorites: List<BackupFavorite> = emptyList(),
 )
+
+/** 在序列化和合并前隔离两类数据，保留原始导出时间。 */
+fun BackupFile.only(part: BackupPart): BackupFile = BackupFile(
+    format = part.format,
+    version = part.version,
+    exportedAt = exportedAt,
+    appVersion = appVersion,
+    favorites = if (part == BackupPart.FAVORITES) favorites else emptyList(),
+    groups = if (part == BackupPart.FAVORITES) groups else emptyList(),
+    tags = if (part == BackupPart.TAGS) tags else emptyList(),
+    tagGroups = if (part == BackupPart.TAGS) tagGroups else emptyList(),
+)
+
+/** 仅在内存中组合已选数据，供原有合并事务使用。 */
+fun combineBackup(parts: Map<BackupPart, BackupFile>): BackupFile {
+    val favorites = parts[BackupPart.FAVORITES]
+    val tags = parts[BackupPart.TAGS]
+    return BackupFile(
+        format = BACKUP_FORMAT,
+        version = LEGACY_VERSION,
+        exportedAt = parts.values.maxOf { it.exportedAt },
+        favorites = favorites?.favorites.orEmpty(),
+        groups = favorites?.groups.orEmpty(),
+        tags = tags?.tags.orEmpty(),
+        tagGroups = tags?.tagGroups.orEmpty(),
+    )
+}
 
 /**
  * 一个分组。
@@ -167,23 +195,25 @@ fun parseBackupDate(name: String): LocalDate? {
 
 fun encodeBackup(file: BackupFile, json: Json): String = json.encodeToString(file)
 
-/**
- * 解码并校验。
- *
- * 三道门，**每一道失败都要给出用户看得懂的理由**：
- * 1. 能解成 [BackupFile]（`format` / `version` 没有默认值，缺了就在这里抛）；
- * 2. `format` 是 [BACKUP_FORMAT]；
- * 3. `version` 是我们认识的（`> SUPPORTED_VERSION` 明确说「来自更新版本的应用」，
- *    而不是含混地归到「不是本应用的备份」）。
- */
+/** 同时兼容旧版混合文件和两种单独备份。 */
 fun decodeBackup(text: String, json: Json): BackupParse {
     val file = runCatching { json.decodeFromString<BackupFile>(text) }.getOrElse {
         return BackupParse.Bad("这不是本应用的备份文件")
     }
-    if (file.format != BACKUP_FORMAT) return BackupParse.Bad("这不是本应用的备份文件")
-    if (file.version > SUPPORTED_VERSION) {
-        return BackupParse.Bad("这个备份来自更新版本的应用（v${file.version}），当前只认到 v$SUPPORTED_VERSION")
+    val limit = when (file.format) {
+        BACKUP_FORMAT -> SUPPORTED_VERSION
+        TAG_FORMAT -> BackupPart.TAGS.version
+        else -> return BackupParse.Bad("这不是本应用的备份文件")
+    }
+    if (file.version > limit) {
+        return BackupParse.Bad("这个备份来自更新版本的应用（v${file.version}），当前只认到 v$limit")
     }
     if (file.version < 1) return BackupParse.Bad("这个备份的版本号读不出来（v${file.version}）")
+    if (file.format == TAG_FORMAT && (file.favorites.isNotEmpty() || file.groups.isNotEmpty()) ||
+        file.format == BACKUP_FORMAT && file.version > LEGACY_VERSION &&
+        (file.tags.isNotEmpty() || file.tagGroups.isNotEmpty())
+    ) {
+        return BackupParse.Bad("备份内容与文件类型不符")
+    }
     return BackupParse.Ok(file)
 }

@@ -1,7 +1,10 @@
 package com.nekotoon.app.data.repo
 
+import androidx.room.withTransaction
 import com.nekotoon.app.data.api.dto.AlbumBrief
 import com.nekotoon.app.data.api.dto.AlbumDetail
+import com.nekotoon.app.data.backup.BackupPart
+import com.nekotoon.app.data.backup.combineBackup
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.DownloadEntity
@@ -9,7 +12,7 @@ import com.nekotoon.app.data.db.FavoriteGroupEntity
 import com.nekotoon.app.data.db.FavoriteGroupMemberEntity
 import com.nekotoon.app.data.db.FavoriteTagEntity
 import com.nekotoon.app.data.db.FavoriteTagGroupEntity
-import com.nekotoon.app.data.db.LibraryDao
+import com.nekotoon.app.data.db.LibraryDatabase
 import com.nekotoon.app.data.db.ProgressEntity
 import com.nekotoon.app.data.db.SeriesProgressEntity
 import com.nekotoon.app.data.db.ShelfRow
@@ -171,9 +174,10 @@ fun groupLabelOf(
  * 这样这些逻辑能在 JVM 单测里跑，不需要设备。
  */
 class LibraryRepo(
-    private val dao: LibraryDao,
+    private val database: LibraryDatabase,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val dao = database.libraryDao()
 
     fun observeHistory(): Flow<List<ShelfRow>> = dao.observeHistory()
 
@@ -440,15 +444,44 @@ class LibraryRepo(
     /**
      * 导出用的一致快照。**一个读事务**，理由见 `LibraryDao.backupSnapshot`。
      */
-    suspend fun backupSnapshot(): BackupSnapshot = dao.backupSnapshot()
+    suspend fun backupSnapshot(parts: Set<BackupPart>): BackupSnapshot = dao.backupSnapshot(
+        includeFavorites = BackupPart.FAVORITES in parts,
+        includeTags = BackupPart.TAGS in parts,
+    )
 
-    /**
-     * 把一份合并计划落库，返回这次到底改了什么。
-     *
-     * ⚠️ **不要自己写删除** —— 合并不删任何东西，这是它在界面上的承诺
-     * （「不会删除任何现有的收藏或分组」）。
-     */
-    suspend fun mergeBackup(plan: MergePlan): ImportCounts {
+    /** 复查、替换和结果校验必须在同一事务内完成，任何一步失败都回滚。 */
+    internal suspend fun restoreBackup(
+        preview: RestorePreview,
+        parts: Set<BackupPart>,
+        mode: RestoreMode,
+    ): ImportCounts = database.withTransaction {
+        val current = backupSnapshot(parts)
+        val files = preview.remote.files.filterKeys { it in parts }
+        require(files.isNotEmpty() && files.keys == parts)
+        if (mode == RestoreMode.MERGE) {
+            return@withTransaction mergeBackup(planMerge(current, combineBackup(files), now()))
+        }
+
+        check(current.matchesPreview(preview.local, parts)) { "本机数据已变化，请重新查看备份再恢复" }
+        val plan = planReplacement(current, files, now())
+        if (BackupPart.FAVORITES in parts) {
+            dao.clearFavoriteMemberships()
+            dao.clearFavorites()
+            dao.clearFavoriteGroups()
+        }
+        if (BackupPart.TAGS in parts) {
+            dao.clearFavoriteTags()
+            dao.clearFavoriteTagGroups()
+        }
+        mergeBackup(plan)
+        val restored = buildBackupFile(backupSnapshot(parts), now(), "")
+        check(files.all { (part, file) -> restoreImpact(part, restored, file).unchanged }) {
+            "恢复内容与备份不一致，已保留原有数据"
+        }
+        plan.counts
+    }
+
+    private suspend fun mergeBackup(plan: MergePlan): ImportCounts {
         dao.mergeBackup(
             newGroups = plan.newGroups,
             newFavorites = plan.newFavorites,

@@ -236,6 +236,12 @@ fun ShelfScreen(
     var showLoginDialog by remember { mutableStateOf(false) }
 
     val notify = LocalNotifier.current
+    // 完整恢复可能移除当前筛选的收藏分组。
+    LaunchedEffect(groups, filter) {
+        if (filter is GroupFilter.In && groups.isNotEmpty() && groups.none { it.filter == filter }) {
+            viewModel.selectGroup(GroupFilter.All)
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.notice.collect { notify(it) }
     }
@@ -593,7 +599,7 @@ fun ShelfScreen(
                     action = when {
                         tabPager.index == SHELF_FAVORITES_TAB -> ToolbarAction(
                             icon = Icons.Filled.CloudSync,
-                            contentDescription = if (isOfficial) "同步官方收藏" else "同步收藏到 WebDAV",
+                            contentDescription = if (isOfficial) "同步官方收藏" else "立即备份到 WebDAV",
                             busy = syncBusy,
                             onClick = startSync,
                         )
@@ -1084,7 +1090,7 @@ fun ShelfScreen(
             ) {
                 Text(
                     text = webdavSyncHint(webdavSettings)
-                        ?: "先在「设置 → WebDAV 备份」里完成配置。",
+                        ?: "先在「设置 → 书架与同步」里完成配置。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

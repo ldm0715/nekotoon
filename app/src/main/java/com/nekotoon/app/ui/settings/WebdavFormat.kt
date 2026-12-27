@@ -1,5 +1,6 @@
 package com.nekotoon.app.ui.settings
 
+import com.nekotoon.app.data.backup.BackupPart
 import com.nekotoon.app.data.backup.parseBackupDate
 import com.nekotoon.app.data.net.BaseUrl
 import com.nekotoon.app.data.net.joinBase
@@ -59,10 +60,10 @@ fun webdavConfigured(settings: WebdavSettings): Boolean =
  * 会把用户引到一条本来就走不通的路上。
  */
 fun webdavSyncHint(settings: WebdavSettings): String? = when {
-    !settings.enabled -> "先在「设置 → WebDAV 备份」里打开开关。"
-    !webdavCredentialsFilled(settings) -> "先在「设置 → WebDAV 备份」里填好地址、账号和密码。"
-    settings.folder.isBlank() -> "还差一个「备份文件夹」，去「设置 → WebDAV 备份」里选一个。"
-    webdavBase(settings) == null -> "WebDAV 地址不可用，去「设置 → WebDAV 备份」里检查一下。"
+    !settings.enabled -> "先在「设置 → 书架与同步」里打开开关。"
+    !webdavCredentialsFilled(settings) -> "先在「设置 → 书架与同步」里填好地址、账号和密码。"
+    settings.folder.isBlank() -> "还差一个「备份文件夹」，去「设置 → 书架与同步」里选一个。"
+    webdavBase(settings) == null -> "WebDAV 地址不可用，去「设置 → 书架与同步」里检查一下。"
     else -> null
 }
 
@@ -115,6 +116,37 @@ fun daysBetween(from: Long, to: Long, zone: ZoneId = ZoneId.systemDefault()): Lo
     return ChronoUnit.DAYS.between(a, b)
 }
 
+private fun BackupPart.countLabel(stamp: BackupStamp): String = when (this) {
+    BackupPart.FAVORITES -> "${stamp.favorites} 本收藏"
+    BackupPart.TAGS -> "${stamp.tags} 个标签"
+}
+
+internal fun backupResultMessage(stamps: Map<BackupPart, BackupStamp>): String {
+    val saved = stamps.filterValues { !it.failed }
+    val errors = stamps.filterValues { it.failed }
+    return buildList {
+        if (saved.isNotEmpty()) {
+            add(saved.entries.joinToString("、", prefix = "已备份 ") { (part, stamp) -> part.countLabel(stamp) })
+        }
+        errors.entries.groupBy { it.value.error }.forEach { (error, entries) ->
+            add("${entries.joinToString("和") { it.key.label }}备份失败，$error")
+        }
+    }.joinToString("\n")
+}
+
+/** 切换模式或部分失败后，分别显示各项上次成功的时间。 */
+internal fun lastBackupSummary(parts: Set<BackupPart>, stamps: Map<BackupPart, BackupStamp>): String {
+    val times = parts.associateWith { part ->
+        stamps[part]?.takeIf { it.hasSuccess }?.let { webdavStamp(it.okAt) }
+    }
+    if (times.values.all { it == null }) return "还没有备份过"
+    val shared = times.values.distinct().singleOrNull()
+    if (shared != null) {
+        return parts.joinToString(" · ", prefix = "$shared · ") { it.countLabel(stamps.getValue(it)) }
+    }
+    return times.entries.joinToString("\n") { (part, time) -> "${part.label} · ${time ?: "还没有备份过"}" }
+}
+
 /** 失败 / 成功时间戳 → `2026-09-20 14:32`。 */
 fun webdavStamp(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     val zoned = Instant.ofEpochMilli(at).atZone(zone)
@@ -129,7 +161,7 @@ fun webdavStamp(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
  */
 fun cloudOnlyLabel(diff: BackupDiff): String = buildList {
     if (diff.cloudOnlyFavorites > 0) add("${diff.cloudOnlyFavorites} 本收藏")
-    if (diff.cloudOnlyGroups > 0) add("${diff.cloudOnlyGroups} 个分组")
+    if (diff.cloudOnlyGroups > 0) add("${diff.cloudOnlyGroups} 个收藏分组")
     if (diff.cloudOnlyTags > 0) add("${diff.cloudOnlyTags} 个标签")
     if (diff.cloudOnlyTagGroups > 0) add("${diff.cloudOnlyTagGroups} 个标签分组")
 }.joinToString("、")

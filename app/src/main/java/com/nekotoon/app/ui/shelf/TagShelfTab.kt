@@ -124,7 +124,7 @@ fun TagShelfTab(
     onCreateGroup: (String) -> Unit,
     onRenameGroup: (Long, String) -> Unit,
     onDeleteGroup: (Long) -> Unit,
-    /** 与「收藏」列同步键同一个入口（探云端 / 覆盖确认 / 上传）。 */
+    /** 备份范围由当前书架模式决定。 */
     onBackup: () -> Unit,
     backupBusy: Boolean,
     modifier: Modifier = Modifier,
@@ -190,7 +190,7 @@ fun TagShelfTab(
             )
             IconButtonSurface(
                 icon = Icons.Filled.CloudSync,
-                contentDescription = "备份到 WebDAV",
+                contentDescription = "立即备份到 WebDAV",
                 onClick = onBackup,
                 busy = backupBusy,
             )

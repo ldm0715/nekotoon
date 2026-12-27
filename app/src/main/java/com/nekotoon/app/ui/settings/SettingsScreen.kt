@@ -445,7 +445,8 @@ private fun SettingsScreen(
                             title = SettingsSection.WEBDAV.title,
                             icon = Icons.Outlined.CloudSync,
                             valueText = when (shelfMode) {
-                                com.nekotoon.app.data.prefs.ShelfMode.OFFICIAL -> "官方书架"
+                                com.nekotoon.app.data.prefs.ShelfMode.OFFICIAL ->
+                                    if (webdavSettings.enabled) "官方 · WebDAV" else "官方书架"
                                 com.nekotoon.app.data.prefs.ShelfMode.LOCAL ->
                                     if (webdavSettings.enabled) "本地 · WebDAV" else "本地书架"
                             },

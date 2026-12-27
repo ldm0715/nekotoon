@@ -1,13 +1,13 @@
 package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.backup.BACKUP_FORMAT
-import com.nekotoon.app.data.backup.SUPPORTED_VERSION
 import com.nekotoon.app.data.backup.BackupAlbum
 import com.nekotoon.app.data.backup.BackupFavorite
 import com.nekotoon.app.data.backup.BackupFile
 import com.nekotoon.app.data.backup.BackupGroup
 import com.nekotoon.app.data.backup.BackupTag
 import com.nekotoon.app.data.backup.BackupTagGroup
+import com.nekotoon.app.data.backup.LEGACY_VERSION
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.FavoriteEntity
@@ -77,7 +77,7 @@ fun buildBackupFile(
 
     return BackupFile(
         format = BACKUP_FORMAT,
-        version = SUPPORTED_VERSION,
+        version = LEGACY_VERSION,
         exportedAt = exportedAt,
         appVersion = appVersion,
         groups = snapshot.groups

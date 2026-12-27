@@ -24,7 +24,7 @@ class BackupFileTest {
 
     private fun sample() = BackupFile(
         format = BACKUP_FORMAT,
-        version = SUPPORTED_VERSION,
+        version = LEGACY_VERSION,
         exportedAt = 1_758_350_000_000,
         appVersion = "1.0",
         groups = listOf(BackupGroup(name = "待读", createdAt = 1_758_000_000_000, pinned = true)),
@@ -77,7 +77,7 @@ class BackupFileTest {
         // 「这到底是不是本应用的备份」的判据。省掉之后我们自己写的备份自己都读不回来。
         val text = encodeBackup(sample(), json)
         assertTrue("没有写出 format：$text", text.contains("\"format\":\"$BACKUP_FORMAT\""))
-        assertTrue("没有写出 version：$text", text.contains("\"version\":$SUPPORTED_VERSION"))
+        assertTrue("没有写出 version：$text", text.contains("\"version\":$LEGACY_VERSION"))
     }
 
     @Test
@@ -95,6 +95,24 @@ class BackupFileTest {
     }
 
     // ---------------- 解码的三道门 ----------------
+
+    @Test
+    fun splitFilesContainOnlyTheirOwnData() {
+        val original = sample()
+        val favorites = original.only(BackupPart.FAVORITES)
+        val tags = original.only(BackupPart.TAGS)
+        assertEquals(2, favorites.version)
+        assertEquals(1, tags.version)
+        assertEquals(TAG_FORMAT, tags.format)
+        assertTrue(favorites.tags.isEmpty() && favorites.tagGroups.isEmpty())
+        assertTrue(tags.favorites.isEmpty() && tags.groups.isEmpty())
+        for (file in listOf(favorites, tags)) {
+            assertEquals(BackupParse.Ok(file), decodeBackup(encodeBackup(file, json), json))
+        }
+        assertTrue(decodeBackup(encodeBackup(tags.copy(version = 2), json), json) is BackupParse.Bad)
+        assertTrue(decodeBackup(encodeBackup(original.copy(version = 2), json), json) is BackupParse.Bad)
+        assertTrue(decodeBackup(encodeBackup(original.copy(format = TAG_FORMAT), json), json) is BackupParse.Bad)
+    }
 
     @Test
     fun `缺 format 就当不是本应用的备份`() {

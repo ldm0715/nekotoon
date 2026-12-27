@@ -3,37 +3,27 @@ package com.nekotoon.app.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import com.nekotoon.app.data.backup.BackupPart
+import com.nekotoon.app.data.backup.combineBackup
 import com.nekotoon.app.data.repo.BackupPreview
 import com.nekotoon.app.ui.common.AppDialog
 import com.nekotoon.app.ui.common.formatClock
 import com.nekotoon.app.ui.theme.Spacing
 
-/**
- * 覆盖确认框：**今天那份已经存在时**，写上去之前先让用户看清两边各有什么、会变多少。
- *
- * 备份是「今天一份」，覆盖的就是今天那一份 —— 而云端那份可能来自**另一台设备**
- * （今天早些时候传的），它的收藏这台机器上根本没有。不拦一道的话，按一下按钮
- * 那些收藏在今天的文件里就没了。
- *
- * ⚠️ 设置页与书架「收藏」列的同步键共用这一个框 —— 别在页面里另画一份。
- *
- * ## 版式：上面那份 → 下面那份 → 差异表
- *
- * 两张卡各看一边的存量；中间箭头指向写入方向；下面那张表把**这一次会加多少、减多少**
- * 直接写出来（绿加红减）。用户不用自己去比两边的数。
- *
- * ⚠️ 数字全部来自真实内容（[BackupPreview]）：云端那份是刚从服务器读回来解出来的，
- * 本地那份是按**点下去那一刻**的本地状态算出来的。不靠文件名或时间戳推断。
- *
- * ⚠️ **今天还没有那份时不弹这个框**（新增一份不丢东西），所以 [BackupPreview.cloud]
- * 在这里必然非空 —— `?: return` 只是把这条前提写在代码里。
- */
+internal fun backupTimeLabel(date: String, times: Map<BackupPart, String>): String {
+    val sharedTime = times.values.distinct().singleOrNull()
+    val title = "云端备份 · $date"
+    if (sharedTime != null) return "$title $sharedTime"
+    return times.entries.joinToString(" · ", prefix = "$title\n") { (part, time) -> "${part.label} $time" }
+}
+
+/** 对比即将覆盖的文件，单独说明本次新增或跳过的文件。 */
 @Composable
 internal fun BackupOverwriteDialog(
     preview: BackupPreview,
@@ -41,13 +31,18 @@ internal fun BackupOverwriteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val cloud = preview.cloud ?: return
+    val parts = preview.cloud.keys
+    if (parts.isEmpty()) return
+    val cloud = combineBackup(preview.cloud)
+    val local = combineBackup(preview.local.filterKeys { it in parts })
+    val added = preview.local.keys - parts - preview.errors.keys
     val diff = preview.diff
+    val times = preview.cloud.mapValues { (_, file) -> formatClock(file.exportedAt) }
 
     AppDialog(
         onDismissRequest = onDismiss,
-        title = "覆盖今天那份备份？",
-        confirmText = "覆盖",
+        title = "覆盖${parts.joinToString("和") { it.label }}备份？",
+        confirmText = "确认覆盖",
         confirmEnabled = !busy,
         destructive = diff.losesAnything,
         onConfirm = onConfirm,
@@ -55,39 +50,37 @@ internal fun BackupOverwriteDialog(
         onDismiss = onDismiss,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            BackupSnapshotCard(
-                title = "本机现在",
-                note = null,
-                counts = preview.local.counts(),
-            )
-
-            BackupDirectionArrow(label = "覆盖", upward = false)
-
-            BackupSnapshotCard(
-                title = "云端今天那份",
-                note = "${formatClock(cloud.exportedAt)} 写入",
-                counts = cloud.counts(),
-                deltas = overwriteDeltas(diff),
-            )
-
             Text(
-                text = if (diff.losesAnything) {
-                    "云端有 ${cloudOnlyLabel(diff)}不在本机，覆盖后今天这份就没有它们了。其他日期的备份不受影响。"
-                } else {
-                    "云端那份的收藏、分组、标签与标签分组，本机都有。"
-                },
+                text = backupTimeLabel(preview.date.toString(), times),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (diff.losesAnything) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            BackupComparison(overwriteRows(parts, cloud.counts(), local.counts(), diff))
+
+            if (added.isNotEmpty()) {
+                Text("同时新增${added.joinToString("和") { it.label }}备份。", style = MaterialTheme.typography.bodySmall)
+            }
+            preview.errors.forEach { (part, error) ->
+                Text("${part.label}备份已跳过，$error", color = MaterialTheme.colorScheme.error)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                if (diff.losesAnything) {
+                    Text(
+                        text = "覆盖后将从云端移除 ${cloudOnlyLabel(diff)}。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    text = if (diff.losesAnything) "本机数据和其他日期的备份不受影响。" else
+                        "将用本机数据更新这份备份，其他日期不受影响。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

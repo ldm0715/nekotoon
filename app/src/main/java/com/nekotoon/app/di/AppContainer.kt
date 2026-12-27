@@ -383,7 +383,7 @@ class AppContainer(
         )
         .build()
 
-    val libraryRepo = LibraryRepo(database.libraryDao())
+    val libraryRepo = LibraryRepo(database)
 
     val officialShelfRepo = OfficialShelfRepo(
         service = service,
@@ -416,12 +416,13 @@ class AppContainer(
     /**
      * 收藏 / 分组 / 元数据的备份与恢复。
      *
-     * 没有任何后台任务、没有自动触发 —— 只有设置页里那两个按钮。
+     * 没有任何后台任务、没有自动触发 —— 由设置页或书架页手动触发。
      * 见 `data/repo/BackupRepo` 的类注释。
      */
     val backupRepo = BackupRepo(
         library = libraryRepo,
         store = webdavStore,
+        shelfMode = settings.shelfMode,
         json = json,
         appVersion = appVersionName,
         okhttp = webdavClient,

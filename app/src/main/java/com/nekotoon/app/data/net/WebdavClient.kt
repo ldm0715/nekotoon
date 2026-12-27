@@ -1,8 +1,12 @@
 package com.nekotoon.app.data.net
 
+import com.nekotoon.app.data.backup.BackupDay
+import com.nekotoon.app.data.backup.BackupPart
+import com.nekotoon.app.data.backup.backupDays
 import java.io.IOException
 import java.io.StringReader
 import java.net.URLDecoder
+import java.time.LocalDate
 import java.util.Base64
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +109,47 @@ class WebdavClient(
 
     /** 列出目录下的全部条目。调用方负责过滤（见 [parsePropfind]）。 */
     suspend fun list(): List<RemoteBackup> = parsePropfind(propfind(baseUrl(), depth = 1))
+
+    suspend fun listDays(): List<BackupDay> {
+        val root = baseUrl()
+        val xml = propfind(root, depth = 1)
+        return backupDays(
+            parsePropfind(xml).map { it.name },
+            parsePropfindFolders(xml, root.toString()).map { it.name },
+        )
+    }
+
+    /** 子目录始终从用户配置的根地址构造。 */
+    fun forDate(date: LocalDate): WebdavClient {
+        val url = childUrl(config.base, date.toString()) ?: throw WebdavException("服务器地址无效")
+        return WebdavClient(client, config.copy(base = url))
+    }
+
+    suspend fun dateExists(date: LocalDate): Boolean {
+        try {
+            forDate(date).probe()
+            return true
+        } catch (e: WebdavException) {
+            if (e.status == 404) return false
+            throw e
+        }
+    }
+
+    /** 另一台设备可能在预览后创建同一天的目录。 */
+    suspend fun ensureDate(date: LocalDate) {
+        try {
+            mkcol(config.base, date.toString())
+        } catch (e: WebdavException) {
+            if (e.status != 405) throw e
+            forDate(date).probe()
+        }
+    }
+
+    suspend fun listParts(): Set<BackupPart> {
+        val xml = propfind(baseUrl(), depth = 1)
+        val names = parsePropfind(xml) { name -> BackupPart.entries.any { it.filename == name } }
+        return BackupPart.entries.filterTo(linkedSetOf()) { part -> names.any { it.name == part.filename } }
+    }
 
     /**
      * 列出 [url] 下的**子文件夹** —— 「选择文件夹」那个浏览页用它。
@@ -333,7 +378,10 @@ fun writeNotVerifiedMessage(contentEncoding: String?): String =
  * 返回的条目里，目录本身（`resourcetype` 含 `collection`）和名字不匹配
  * `yyyy-MM-dd.json` 的一律丢掉 —— **用户文件夹里别的东西不是我们的备份，不去碰**。
  */
-fun parsePropfind(xml: String): List<RemoteBackup> {
+fun parsePropfind(
+    xml: String,
+    accept: (String) -> Boolean = { parseBackupNameOrNull(it) != null },
+): List<RemoteBackup> {
     val document = parseDocument(xml)
 
     return document.documentElement
@@ -347,7 +395,7 @@ fun parsePropfind(xml: String): List<RemoteBackup> {
                 ?.let(::percentDecode)
                 ?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            if (parseBackupNameOrNull(name) == null) return@mapNotNull null
+            if (!accept(name)) return@mapNotNull null
 
             RemoteBackup(name = name, sizeBytes = response.firstText("getcontentlength")?.toLongOrNull())
         }

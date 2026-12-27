@@ -2,11 +2,13 @@ package com.nekotoon.app.data.prefs
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nekotoon.app.data.backup.BackupPart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -97,12 +99,23 @@ data class BackupStamp(
     val favorites: Int = 0,
     val groups: Int = 0,
     val tags: Int = 0,
+    val tagGroups: Int = 0,
     /** 上一次**失败**的原因（可直接显示）。`null` = 最近一次是成功的。 */
     val error: String? = null,
     val errorAt: Long = 0,
 ) {
     val hasSuccess: Boolean get() = okAt > 0
     val failed: Boolean get() = error != null
+}
+
+/** 旧版只有一条记录，标签数大于零时可确认该次备份也包含标签。 */
+internal fun backupStamps(
+    legacy: BackupStamp?,
+    favorites: BackupStamp?,
+    tags: BackupStamp?,
+): Map<BackupPart, BackupStamp> = buildMap {
+    (favorites ?: legacy)?.let { put(BackupPart.FAVORITES, it) }
+    (tags ?: legacy?.takeIf { it.tags > 0 })?.let { put(BackupPart.TAGS, it) }
 }
 
 class WebdavStore(
@@ -117,21 +130,23 @@ class WebdavStore(
         val USER = stringPreferencesKey("user")
         val PASSWORD = stringPreferencesKey("password")
         val LAST = stringPreferencesKey("last")
+        val FAVORITES_LAST = stringPreferencesKey("favorites_last")
+        val TAG_LAST = stringPreferencesKey("tag_last")
     }
 
     /**
      * 配置。五个值**必须从同一次 `map` 出** —— 分成五条流的话，界面会先显示新地址
      * 再显示旧账号，中间那一帧是在撒谎（同 `SettingsStore.downloadLocation` 的理由）。
      */
-    val settings: Flow<WebdavSettings> = context.webdavDataStore.data.map { prefs ->
-        WebdavSettings(
-            enabled = prefs[Keys.ENABLED] ?: false,
-            url = prefs[Keys.URL].orEmpty(),
-            folder = webdavFolderOrDefault(prefs[Keys.FOLDER], prefs[Keys.URL]),
-            user = prefs[Keys.USER].orEmpty(),
-            password = prefs[Keys.PASSWORD].orEmpty(),
-        )
-    }
+    val settings: Flow<WebdavSettings> = context.webdavDataStore.data.map(::readSettings)
+
+    private fun readSettings(prefs: Preferences): WebdavSettings = WebdavSettings(
+        enabled = prefs[Keys.ENABLED] ?: false,
+        url = prefs[Keys.URL].orEmpty(),
+        folder = webdavFolderOrDefault(prefs[Keys.FOLDER], prefs[Keys.URL]),
+        user = prefs[Keys.USER].orEmpty(),
+        password = prefs[Keys.PASSWORD].orEmpty(),
+    )
 
     /**
      * 上一次备份的结果。
@@ -139,27 +154,52 @@ class WebdavStore(
      * 解析失败时返回 `null`（= 当作「还没备份过」），**不是**抛异常也不是显示成失败：
      * 那个字段只是个提示，解不出来的时候最不该做的是拦住整个页面。
      */
-    val last: Flow<BackupStamp?> = context.webdavDataStore.data.map { prefs ->
-        val raw = prefs[Keys.LAST] ?: return@map null
-        runCatching { json.decodeFromString<BackupStamp>(raw) }.getOrNull()
+    private fun stamp(raw: String?): BackupStamp? =
+        raw?.let { runCatching { json.decodeFromString<BackupStamp>(it) }.getOrNull() }
+
+    private fun readStamps(prefs: Preferences) = backupStamps(
+        legacy = stamp(prefs[Keys.LAST]),
+        favorites = stamp(prefs[Keys.FAVORITES_LAST]),
+        tags = stamp(prefs[Keys.TAG_LAST]),
+    )
+
+    val last: Flow<Map<BackupPart, BackupStamp>> = context.webdavDataStore.data.map(::readStamps)
+
+    private fun updateLocation(key: Preferences.Key<String>, value: String, prefs: MutablePreferences) {
+        if (prefs[key] != value) {
+            prefs.remove(Keys.LAST)
+            prefs.remove(Keys.FAVORITES_LAST)
+            prefs.remove(Keys.TAG_LAST)
+            prefs[key] = value
+        }
     }
 
     suspend fun setEnabled(enabled: Boolean) = edit { it[Keys.ENABLED] = enabled }
 
-    suspend fun setUrl(url: String) = edit { it[Keys.URL] = url.trim() }
+    suspend fun setUrl(url: String) = edit { updateLocation(Keys.URL, url.trim(), it) }
 
     /** 浏览页选中的相对路径。空串 = 直接用入口地址。 */
-    suspend fun setFolder(folder: String) = edit { it[Keys.FOLDER] = folder.trim().trim('/') }
+    suspend fun setFolder(folder: String) = edit { updateLocation(Keys.FOLDER, folder.trim().trim('/'), it) }
 
-    suspend fun setUser(user: String) = edit { it[Keys.USER] = user.trim() }
+    suspend fun setUser(user: String) = edit { updateLocation(Keys.USER, user.trim(), it) }
 
     /** 密码**不 `trim`** —— 首尾空格可能是密码的一部分。 */
     suspend fun setPassword(password: String) = edit { it[Keys.PASSWORD] = password }
 
-    suspend fun setLast(stamp: BackupStamp) = edit { it[Keys.LAST] = json.encodeToString(stamp) }
+    suspend fun setLast(target: WebdavSettings, part: BackupPart, result: BackupStamp) = edit { prefs ->
+        if (readSettings(prefs) != target) return@edit
+        val key = if (part == BackupPart.TAGS) Keys.TAG_LAST else Keys.FAVORITES_LAST
+        val previous = readStamps(prefs)[part] ?: BackupStamp()
+        val updated = if (result.failed) {
+            previous.copy(error = result.error, errorAt = result.errorAt)
+        } else {
+            result
+        }
+        prefs[key] = json.encodeToString(updated)
+    }
 
     private suspend fun edit(
-        block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit,
+        block: (MutablePreferences) -> Unit,
     ) {
         context.webdavDataStore.edit(block)
     }

@@ -1,5 +1,6 @@
 package com.nekotoon.app.data.prefs
 
+import com.nekotoon.app.data.backup.BackupPart
 import com.nekotoon.app.data.net.joinBase
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,6 +14,16 @@ import org.junit.Test
  * 不存在」，而他们什么也没改。
  */
 class WebdavStorePureTest {
+
+    @Test
+    fun legacyStampIsReplacedPerPart() {
+        val old = BackupStamp(okAt = 123, favorites = 20, tags = 5)
+        val newer = BackupStamp(okAt = 456, favorites = 22)
+        val stamps = backupStamps(old, newer, null)
+        assertEquals(newer, stamps[BackupPart.FAVORITES])
+        assertEquals(old, stamps[BackupPart.TAGS])
+        assertEquals(setOf(BackupPart.FAVORITES), backupStamps(old.copy(tags = 0), null, null).keys)
+    }
 
     // ---------- 从没配过：给默认目录 ----------
 

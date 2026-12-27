@@ -388,8 +388,22 @@ abstract class LibraryDao {
 
     // ---- 备份 / 恢复 ----
     //
-    // 链路是「读一份一致快照 → 在内存里算合并计划 → 一次事务写回」。
-    // 合并规则的取舍（为什么按名字认领分组、为什么只增不删）见 `data/repo/BackupPlan.kt`。
+    // 完整恢复仅替换所选数据。作品元数据还用于历史记录和阅读进度，保留已有记录。
+
+    @Query("DELETE FROM favorite_group_members")
+    abstract suspend fun clearFavoriteMemberships()
+
+    @Query("DELETE FROM favorite_groups")
+    abstract suspend fun clearFavoriteGroups()
+
+    @Query("DELETE FROM favorites")
+    abstract suspend fun clearFavorites()
+
+    @Query("DELETE FROM favorite_tags")
+    abstract suspend fun clearFavoriteTags()
+
+    @Query("DELETE FROM favorite_tag_groups")
+    abstract suspend fun clearFavoriteTagGroups()
 
     @Query("SELECT * FROM favorites")
     abstract suspend fun allFavoritesOnce(): List<FavoriteEntity>
@@ -417,13 +431,13 @@ abstract class LibraryDao {
      * 「成员表里有、收藏表里没有」的半个状态 —— 那个坏状态会被原样搬到服务器上。
      */
     @Transaction
-    open suspend fun backupSnapshot(): BackupSnapshot = BackupSnapshot(
-        favorites = allFavoritesOnce(),
-        groups = allGroupsOnce(),
-        memberships = allMembershipsOnce(),
-        albums = albumsOfFavorites(),
-        tags = allTagsOnce(),
-        tagGroups = allTagGroupsOnce(),
+    open suspend fun backupSnapshot(includeFavorites: Boolean, includeTags: Boolean): BackupSnapshot = BackupSnapshot(
+        favorites = if (includeFavorites) allFavoritesOnce() else emptyList(),
+        groups = if (includeFavorites) allGroupsOnce() else emptyList(),
+        memberships = if (includeFavorites) allMembershipsOnce() else emptyList(),
+        albums = if (includeFavorites) albumsOfFavorites() else emptyList(),
+        tags = if (includeTags) allTagsOnce() else emptyList(),
+        tagGroups = if (includeTags) allTagGroupsOnce() else emptyList(),
     )
 
     /**

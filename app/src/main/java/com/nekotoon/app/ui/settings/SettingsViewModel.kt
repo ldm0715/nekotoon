@@ -15,12 +15,13 @@ import com.nekotoon.app.data.api.ApiException
 import com.nekotoon.app.data.api.dto.UserSex
 import com.nekotoon.app.data.api.dto.McolorQuotaData
 import com.nekotoon.app.data.api.dto.MtrQuotaData
+import com.nekotoon.app.data.backup.BackupDay
+import com.nekotoon.app.data.backup.BackupPart
 import com.nekotoon.app.data.log.ErrorLog
 import com.nekotoon.app.data.log.ErrorLogEntry
 import com.nekotoon.app.data.net.CnDirectPrefs
 import com.nekotoon.app.data.net.CnDirectState
 import com.nekotoon.app.data.net.DohProvider
-import com.nekotoon.app.data.net.RemoteBackup
 import com.nekotoon.app.data.net.RemoteFolder
 import com.nekotoon.app.data.net.LinesUiState
 import com.nekotoon.app.data.prefs.AppLockState
@@ -46,11 +47,13 @@ import com.nekotoon.app.data.repo.AccountState
 import com.nekotoon.app.data.repo.BackupPreview
 import com.nekotoon.app.data.repo.BackupRepo
 import com.nekotoon.app.data.repo.OfficialSyncState
+import com.nekotoon.app.data.repo.RestoreMode
 import com.nekotoon.app.data.repo.RestorePreview
 import com.nekotoon.app.di.AppContainer
 import com.nekotoon.app.ui.common.Notice
 import com.nekotoon.app.ui.common.brief
 import com.nekotoon.app.ui.common.toUiError
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -867,8 +870,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, WebdavSettings())
 
     /** 上一次备份的结果。**成功与失败各自持有时间戳**，见 `BackupStamp`。 */
-    val lastBackup: StateFlow<BackupStamp?> = container.webdavStore.last
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val lastBackup: StateFlow<Map<BackupPart, BackupStamp>> = container.webdavStore.last
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /**
      * 是否有备份 / 恢复正在执行。
@@ -926,9 +929,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setWebdavUrl(url: String) {
         viewModelScope.launch {
             container.webdavStore.setUrl(url)
-            // 更换服务器后，「上次备份」时间戳指向的是**另一个位置**的备份，应清除。
-            // 同 [setWebdavFolder]。
-            container.webdavStore.setLast(BackupStamp())
         }
     }
 
@@ -944,7 +944,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setWebdavFolder(folder: String) {
         viewModelScope.launch {
             container.webdavStore.setFolder(folder)
-            container.webdavStore.setLast(BackupStamp())
         }
     }
 
@@ -995,7 +994,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun startBackup() {
         container.backupRepo.backupPreview().fold(
             onSuccess = { preview ->
-                if (preview.cloud == null) writeBackup() else _backupPreview.value = preview
+                if (preview.cloud.isEmpty()) writeBackup(preview) else _backupPreview.value = preview
             },
             onFailure = { _webdavNotice.value = "备份失败：${it.brief()}" },
         )
@@ -1003,8 +1002,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** 用户在覆盖确认框里点了「覆盖」。 */
     fun confirmBackup() {
+        val preview = _backupPreview.value ?: return
         _backupPreview.value = null
-        writeBackup()
+        writeBackup(preview)
     }
 
     fun dismissBackupPreview() {
@@ -1015,21 +1015,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * 真正把备份推上去。**运行于 appScope 而非 viewModelScope**：用户可能中途离开设置页，
      * 取消会留下「结果未知」的状态。结果本身落在 DataStore 上，页面仅订阅该状态。
      */
-    private fun writeBackup() {
+    private fun writeBackup(preview: BackupPreview) {
         container.appScope.launch {
-            val result = container.backupRepo.backup()
+            val result = container.backupRepo.backup(preview)
             _webdavNotice.value = result.fold(
-                onSuccess = {
-                    val stamp = container.webdavStore.last.first()
-                    "备份完成：收藏 ${stamp?.favorites ?: 0} 本 · 分组 ${stamp?.groups ?: 0} 个 · 标签 ${stamp?.tags ?: 0} 个"
-                },
+                onSuccess = ::backupResultMessage,
                 onFailure = { "备份失败：${it.brief()}" },
             )
         }
     }
 
-    /** 服务器上已有的备份。**只读的一次列举**，随页面生命周期执行即可。 */
-    suspend fun listBackups(): Result<List<RemoteBackup>> = container.backupRepo.list()
+    suspend fun listBackups(): Result<List<BackupDay>> = container.backupRepo.list()
+
+    suspend fun listBackupParts(date: LocalDate): Result<Set<BackupPart>> =
+        container.backupRepo.listParts(date)
 
     /**
      * 「选择文件夹」浏览页使用：列举指定地址下的子文件夹。该操作只读且耗时短，
@@ -1042,40 +1041,28 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun createFolder(parentUrl: String, name: String): Result<String> =
         container.backupRepo.createFolder(parentUrl, name.trim())
 
-    /**
-     * 下载一份备份并解析其内容。
-     *
-     * ⚠️ 界面必须**先执行本步骤**并确认文件可解析，**之后**方可弹出确认框：文件损坏应在
-     * 此步终止，此时本地数据未发生任何变更。
-     */
-    suspend fun previewBackup(name: String) {
-        container.backupRepo.preview(name).fold(
+    suspend fun previewBackup(day: BackupDay, legacyOnly: Boolean = false) {
+        container.backupRepo.preview(day, legacyOnly).fold(
             onSuccess = { _restorePreview.value = it },
-            // ⚠️ 带上文件名：恢复页上用户刚点的就是那一行，不带名字定位不到是哪一份。
-            // 判据走 `brief()`，不许只取 `message` —— 它可能是 null，界面上就只剩一个
-            // 「读不出来：」后面什么都没有的弹窗（犯过一次）。
-            onFailure = { _webdavNotice.value = "「$name」读不出来：${it.brief()}" },
+            onFailure = { _webdavNotice.value = "「${day.date}」读不出来：${it.brief()}" },
         )
     }
 
-    /** 用户在确认框中选择「恢复」。使用 `appScope`，理由同 [startBackup]。 */
-    fun confirmRestore() {
-        val preview = _restorePreview.value ?: return
-        _restorePreview.value = null
+    fun confirmRestore(preview: RestorePreview, parts: Set<BackupPart>, mode: RestoreMode, removalsConfirmed: Boolean) {
+        if (!_restorePreview.compareAndSet(preview, null)) return
         container.appScope.launch {
-            val result = container.backupRepo.restore(preview)
+            val result = container.backupRepo.restore(preview, parts, mode, removalsConfirmed)
             _webdavNotice.value = result.fold(
                 onSuccess = { counts ->
-                    buildString {
-                        append("恢复完成：新增收藏 ${counts.newFavorites} 本")
-                        if (counts.existingFavorites > 0) {
-                            append("，本地已有的 ${counts.existingFavorites} 本没动")
+                    val action = if (mode == RestoreMode.FULL) "已还原" else "新增"
+                    buildList {
+                        if (BackupPart.FAVORITES in parts) {
+                            add("$action ${counts.newFavorites} 本收藏、${counts.newGroups} 个收藏分组")
                         }
-                        if (counts.newGroups > 0) append("；新建分组 ${counts.newGroups} 个")
-                        if (counts.reusedGroups > 0) append("；合并进 ${counts.reusedGroups} 个同名分组")
-                        if (counts.newTags > 0) append("；新增标签 ${counts.newTags} 个")
-                        if (counts.newTagGroups > 0) append("；新建标签分组 ${counts.newTagGroups} 个")
-                    }
+                        if (BackupPart.TAGS in parts) {
+                            add("$action ${counts.newTags} 个标签、${counts.newTagGroups} 个标签分组")
+                        }
+                    }.joinToString("\n", prefix = "恢复完成\n")
                 },
                 onFailure = { "恢复失败：${it.brief()}" },
             )

@@ -7,7 +7,7 @@ import com.nekotoon.app.data.backup.BackupFile
 import com.nekotoon.app.data.backup.BackupGroup
 import com.nekotoon.app.data.backup.BackupTag
 import com.nekotoon.app.data.backup.BackupTagGroup
-import com.nekotoon.app.data.backup.SUPPORTED_VERSION
+import com.nekotoon.app.data.backup.LEGACY_VERSION
 import com.nekotoon.app.data.db.AlbumEntity
 import com.nekotoon.app.data.db.BackupSnapshot
 import com.nekotoon.app.data.db.FavoriteEntity
@@ -66,7 +66,7 @@ class BackupMergeTest {
         tagGroups: List<BackupTagGroup> = emptyList(),
     ) = BackupFile(
         format = BACKUP_FORMAT,
-        version = SUPPORTED_VERSION,
+        version = LEGACY_VERSION,
         exportedAt = 1,
         groups = groups,
         tagGroups = tagGroups,
