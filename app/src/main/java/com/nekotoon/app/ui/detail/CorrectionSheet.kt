@@ -19,12 +19,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
@@ -39,12 +37,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekotoon.app.data.repo.ReportReason
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.CompactOutlinedField
+import com.nekotoon.app.ui.common.FilterChipButton
 import com.nekotoon.app.ui.common.GroupSheetHint
 import com.nekotoon.app.ui.common.LocalWorkMode
 import com.nekotoon.app.ui.common.PrimaryButton
+import com.nekotoon.app.ui.common.RowActionButton
 import com.nekotoon.app.ui.common.SectionActionLink
 import com.nekotoon.app.ui.common.SegmentOption
-import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.maskedTitle
 import com.nekotoon.app.ui.theme.Sizes
 import com.nekotoon.app.ui.theme.Spacing
@@ -102,7 +102,7 @@ internal fun CorrectionSheet(controller: CorrectionController, allowRename: Bool
             key(draft.mode) {
                 Column(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     CorrectionQuota(state, controller::refreshStatus)
                     when (draft.mode) {
@@ -186,21 +186,22 @@ private fun AddTagsForm(state: CorrectionState, controller: CorrectionController
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedTextField(
+        CompactOutlinedField(
             value = draft.input,
             onValueChange = { controller.edit(draft.copy(input = it)) },
-            label = { Text("输入标签") },
-            placeholder = { Text("用逗号或空格分隔") },
+            label = "输入标签",
+            hint = "用逗号或空格分隔",
             modifier = Modifier.weight(1f),
-            singleLine = true,
             enabled = !state.submitting,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { controller.addTags() }),
         )
-        TonalButton(
+        RowActionButton(
+            text = "加入",
+            modifier = Modifier.padding(top = Spacing.sm),
             onClick = { controller.addTags() },
             enabled = draft.input.isNotBlank() && !state.submitting,
-        ) { Text("加入") }
+        )
     }
     if (draft.selected.isNotEmpty()) {
         TagChoices(
@@ -242,9 +243,15 @@ private fun ReportTagForm(state: CorrectionState, edit: (CorrectionDraft) -> Uni
         selected = { draft.reportReason == reasons[it] },
         onClick = { edit(draft.copy(reportReason = reasons.getValue(it))) },
     )
-    CorrectionField("补充说明（选填）", draft.note, REPORT_NOTE_LENGTH, !state.submitting) {
-        edit(draft.copy(note = it))
-    }
+    CompactOutlinedField(
+        value = draft.note,
+        onValueChange = { edit(draft.copy(note = it)) },
+        label = "补充说明（选填）",
+        labelAbove = true,
+        limit = REPORT_NOTE_LENGTH,
+        enabled = !state.submitting,
+        maxLines = 5,
+    )
 }
 
 @Composable
@@ -253,41 +260,27 @@ private fun RenameForm(state: CorrectionState, edit: (CorrectionDraft) -> Unit) 
     GroupSheetHint("当前标题")
     Text(
         maskedTitle(state.detail.title, state.detail.id, LocalWorkMode.current),
-        style = MaterialTheme.typography.bodyLarge,
+        style = MaterialTheme.typography.bodyMedium,
     )
-    CorrectionField("建议新标题", draft.title, TITLE_LENGTH, !state.submitting, minLines = 2) {
-        edit(draft.copy(title = it))
-    }
-    CorrectionField(
-        "申请理由（选填）", draft.reason, TITLE_REASON_LENGTH, !state.submitting,
-        placeholder = "例如修正作者名、补充汉化组或移除乱码",
-    ) {
-        edit(draft.copy(reason = it))
-    }
-    GroupSheetHint("请填写修改后的完整标题。重命名申请将由管理员人工审核。")
-}
-
-@Composable
-private fun CorrectionField(
-    label: String,
-    value: String,
-    limit: Int,
-    enabled: Boolean,
-    minLines: Int = 1,
-    placeholder: String? = null,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { if (it.length <= limit || it.length < value.length) onChange(it) },
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        supportingText = { Text("${value.length}/$limit") },
-        enabled = enabled,
-        minLines = minLines,
+    CompactOutlinedField(
+        value = draft.title,
+        onValueChange = { edit(draft.copy(title = it)) },
+        label = "建议新标题",
+        limit = TITLE_LENGTH,
+        enabled = !state.submitting,
+        minLines = 2,
         maxLines = 5,
-        modifier = Modifier.fillMaxWidth(),
     )
+    CompactOutlinedField(
+        value = draft.reason,
+        onValueChange = { edit(draft.copy(reason = it)) },
+        label = "申请理由（选填）",
+        hint = "例如修正作者名、补充汉化组或移除乱码",
+        limit = TITLE_REASON_LENGTH,
+        enabled = !state.submitting,
+        maxLines = 5,
+    )
+    GroupSheetHint("请填写修改后的完整标题。重命名申请将由管理员人工审核。")
 }
 
 private enum class TagAction { ADD, REMOVE, SELECT }
@@ -303,17 +296,19 @@ private fun TagChoices(
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         labels.forEach { label ->
-            FilterChip(
+            FilterChipButton(
+                label = label,
                 selected = selected(label),
                 onClick = { onClick(label) },
                 enabled = enabled,
-                label = { Text(label) },
-                leadingIcon = if (action == TagAction.ADD) {
-                    { Icon(Icons.Filled.Add, "加入", Modifier.size(Sizes.IconInline)) }
-                } else null,
-                trailingIcon = if (action == TagAction.REMOVE) {
-                    { Icon(Icons.Filled.Close, "移除", Modifier.size(Sizes.IconInline)) }
-                } else null,
+                arrow = null,
+                trailingIcon = {
+                    when (action) {
+                        TagAction.ADD -> Icon(Icons.Filled.Add, "加入", Modifier.size(Sizes.IconInline))
+                        TagAction.REMOVE -> Icon(Icons.Filled.Close, "移除", Modifier.size(Sizes.IconInline))
+                        TagAction.SELECT -> Unit
+                    }
+                },
             )
         }
     }

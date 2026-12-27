@@ -1,18 +1,15 @@
 package com.nekotoon.app.ui.search
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,24 +20,19 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.api.dto.AiMod
 import com.nekotoon.app.data.api.dto.CategoryNode
@@ -49,6 +41,7 @@ import com.nekotoon.app.data.api.dto.SearchSort
 import com.nekotoon.app.data.repo.SearchTerms
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.CapsuleSegmentedButton
+import com.nekotoon.app.ui.common.CompactOutlinedField
 import com.nekotoon.app.ui.common.FilterChipButton
 import com.nekotoon.app.ui.common.FilterPicker
 import com.nekotoon.app.ui.common.GroupSheetActions
@@ -324,8 +317,6 @@ private fun TermGroup(
     }
 }
 
-/** 使用标准描边与浮动标签，缩小内边距并允许系统大字体撑高输入框。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TermInput(
     title: String,
@@ -335,9 +326,6 @@ private fun TermInput(
     onAdd: (() -> Unit)? = null,
 ) {
     val label = if (onAdd == null) "只看$title" else "临时屏蔽$title"
-    val interaction = remember { MutableInteractionSource() }
-    val typography = MaterialTheme.typography
-    val colors = MaterialTheme.colorScheme
     val addButton: (@Composable () -> Unit)? = onAdd?.let { add ->
         {
             IconButton(onClick = add, enabled = value.isNotBlank()) {
@@ -345,30 +333,14 @@ private fun TermInput(
             }
         }
     }
-    BasicTextField(
+    CompactOutlinedField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm).heightIn(min = Sizes.TouchTarget),
-        interactionSource = interaction,
-        textStyle = typography.bodyMedium.copy(color = colors.onSurface),
-        cursorBrush = SolidColor(colors.primary),
-        singleLine = true,
+        label = label,
+        hint = hint,
+        trailingIcon = addButton,
         keyboardOptions = KeyboardOptions(imeAction = if (onAdd == null) ImeAction.Next else ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onAdd?.invoke() }),
-        decorationBox = { editor ->
-            OutlinedTextFieldDefaults.DecorationBox(
-                value = value,
-                innerTextField = editor,
-                enabled = true,
-                singleLine = true,
-                visualTransformation = VisualTransformation.None,
-                interactionSource = interaction,
-                label = { Text(label, style = typography.bodySmall) },
-                placeholder = { Text(hint, style = typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = addButton,
-                contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
-            )
-        },
     )
 }
 
