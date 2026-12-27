@@ -4,6 +4,16 @@ import com.nekotoon.app.ui.common.MdBlock
 import com.nekotoon.app.ui.common.markdownBlocks
 import com.nekotoon.app.ui.common.plainText
 
+data class ReleaseSection(
+    val version: String,
+    val publishedAt: Long,
+    val blocks: List<MdBlock>,
+) {
+    val summary = blocks.firstOrNull {
+        it is MdBlock.Para || it is MdBlock.Bullet || it is MdBlock.Ordered || it is MdBlock.Quote
+    }?.plainText()?.substringBefore('\n')?.trim().orEmpty()
+}
+
 /**
  * 弹层要渲染的更新说明：去掉正文开头那行**和弹层自己重复**的版本标题。
  *

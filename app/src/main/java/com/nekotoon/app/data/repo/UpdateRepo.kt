@@ -1,6 +1,8 @@
 package com.nekotoon.app.data.repo
 
 import com.nekotoon.app.data.api.dto.GithubRelease
+import com.nekotoon.app.data.update.compareVersions
+import com.nekotoon.app.data.update.isNewerVersion
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -12,6 +14,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,14 +28,11 @@ const val REPO_SLUG = "ldm0715/nekotoon"
 /** 给人看的仓库页，设置页那行「GitHub 仓库」跳它。 */
 const val REPO_URL = "https://github.com/$REPO_SLUG"
 
-/**
- * ⚠️ 走 `/releases/latest` 而不是 `/releases`：它**本身就排除 draft 与 prerelease**，
- * 省掉一整套「哪个才算是新版」的本地判断。
- *
- * 未认证访问，限额 60 次/时/IP —— 够用，所以**不引 token**（引了就得存凭据，
- * 那是另一类问题）。
- */
-private const val RELEASE_API = "https://api.github.com/repos/$REPO_SLUG/releases/latest"
+private const val RELEASES_API = "https://api.github.com/repos/$REPO_SLUG/releases"
+private val stableTag = Regex("""[vV]?\d+(?:\.\d+)*""")
+
+/** 历史版本只提供说明，安装包始终取自最新正式版。 */
+data class ReleaseNote(val version: String, val notes: String, val publishedAt: Long)
 
 /** 一次检查更新的失败。[message] 是可以直接显示的整句。 */
 class UpdateException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -70,12 +70,13 @@ class UpdateRepo(
     private val json: Json,
 ) {
 
-    suspend fun latest(): ReleaseInfo = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(RELEASE_API)
-            .header("Accept", "application/vnd.github+json")
-            .build()
+    private fun releaseRequest(url: String) = Request.Builder()
+        .url(url)
+        .header("Accept", "application/vnd.github+json")
+        .build()
 
+    suspend fun latest(): ReleaseInfo = withContext(Dispatchers.IO) {
+        val request = releaseRequest("$RELEASES_API/latest")
         val response = try {
             client.newCall(request).execute()
         } catch (e: IOException) {
@@ -90,6 +91,34 @@ class UpdateRepo(
                 .toReleaseInfo()
         }
     }
+
+    /** 仅加载已安装版与目标版之间的正式版。任一页失败时只展示最新说明。 */
+    suspend fun history(localVersion: String, latestVersion: String): List<ReleaseNote> =
+        withContext(Dispatchers.IO) {
+            val notes = sortedMapOf<String, ReleaseNote>(Comparator { a, b -> compareVersions(b, a) })
+            var page = 1
+            try {
+                do {
+                    currentCoroutineContext().ensureActive()
+                    val request = releaseRequest("$RELEASES_API?per_page=100&page=$page")
+                    val hasNext = client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@withContext emptyList()
+                        val releases = json.decodeFromString<List<GithubRelease>>(response.body.string())
+                        for (release in releases) {
+                            val note = release.intermediateNote(localVersion, latestVersion) ?: continue
+                            notes.putIfAbsent(note.version, note)
+                        }
+                        response.headers("Link").any { it.contains("rel=\"next\"") }
+                    }
+                    page++
+                } while (hasNext)
+                notes.values.toList()
+            } catch (_: IOException) {
+                emptyList()
+            } catch (_: SerializationException) {
+                emptyList()
+            }
+        }
 
     /**
      * 把 APK 下到 [target]，边下边报进度。
@@ -156,6 +185,14 @@ class UpdateRepo(
             }
         }
     }
+}
+
+private fun GithubRelease.intermediateNote(localVersion: String, latestVersion: String): ReleaseNote? {
+    val tag = tag_name.trim()
+    if (draft || prerelease || !stableTag.matches(tag)) return null
+    val version = tag.removePrefix("v").removePrefix("V")
+    if (!isNewerVersion(localVersion, version) || !isNewerVersion(version, latestVersion)) return null
+    return ReleaseNote(version, body.trim(), parsePublishedAt(published_at))
 }
 
 /**

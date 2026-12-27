@@ -14,17 +14,23 @@ import com.nekotoon.app.di.AppContainer
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 更新弹层的形态。没有弹层时一律是 [Idle]。 */
 sealed interface UpdateUiState {
+    val info: ReleaseInfo? get() = null
+
     data object Idle : UpdateUiState
 
     /**
@@ -42,7 +48,7 @@ sealed interface UpdateUiState {
     data class Checking(val manual: Boolean) : UpdateUiState
 
     /** 查到新版。`skipped` 是「这个版本被跳过过」—— 手动查出来的仍要显示，只是标注一下。 */
-    data class Prompt(val info: ReleaseInfo, val skipped: Boolean = false) : UpdateUiState
+    data class Prompt(override val info: ReleaseInfo, val skipped: Boolean = false) : UpdateUiState
 
     /**
      * 下载这条链（进行中，或已下好等安装）。
@@ -53,7 +59,7 @@ sealed interface UpdateUiState {
      * 进度留在这里的话就有了第二个写者（进度回调），而 `dismiss()` 只是把弹层关掉 ——
      * 下一次回调会把 [Busy] 写回来，表现就是「弹层关不掉」。
      */
-    data class Busy(val info: ReleaseInfo, val hidden: Boolean = false) : UpdateUiState
+    data class Busy(override val info: ReleaseInfo, val hidden: Boolean = false) : UpdateUiState
 }
 
 /**
@@ -92,6 +98,9 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
+    private val _history = MutableStateFlow<List<ReleaseSection>>(emptyList())
+    val history = _history.asStateFlow()
+
     /**
      * 下载链本身。弹层据此画进度条 / 进度百分比 / 「安装」。
      *
@@ -124,6 +133,20 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
     private var seenSheetRequest = 0L
 
     init {
+        // 提示出现后再补充历史说明，切换到下载状态时复用同一份内容。
+        viewModelScope.launch {
+            state.map { it.info?.version }.distinctUntilChanged().collectLatest { version ->
+                _history.value = emptyList()
+                if (version == null) return@collectLatest
+                val notes = container.updateRepo.history(localVersion, version)
+                _history.value = withContext(Dispatchers.Default) {
+                    notes.map { note ->
+                        ReleaseSection(note.version, note.publishedAt, releaseNotesBlocks(note.notes, note.version))
+                    }
+                }
+            }
+        }
+
         // 下载链 → 弹层状态。⚠️ **按相位去重**：进度每写一次都会通知，不去重的话
         // 每 64KB 都要重算一遍，而结果只有进度那个字段变了（那个字段这里根本不读）。
         viewModelScope.launch {
@@ -267,11 +290,7 @@ class UpdateViewModel(private val container: AppContainer) : ViewModel() {
             installReady(auto = false)
             return
         }
-        val info = when (val current = _state.value) {
-            is UpdateUiState.Prompt -> current.info
-            is UpdateUiState.Busy -> current.info
-            else -> return
-        }
+        val info = _state.value.info ?: return
         // 状态本来由下载链推出来，这里只是补上「点下按钮 → 下载真的开始」之间那一小段空档，
         // 不补的话弹层会闪一下动作区。⚠️ 只有真的起下载了才摆 —— `start` 可能因为没有
         // APK 地址直接返回，那时摆成 Busy 就是一条永远停在「正在下载…」的假象。

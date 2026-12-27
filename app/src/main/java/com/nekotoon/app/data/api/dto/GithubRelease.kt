@@ -3,7 +3,7 @@ package com.nekotoon.app.data.api.dto
 import kotlinx.serialization.Serializable
 
 /**
- * GitHub 的 release 响应（`/repos/{owner}/{repo}/releases/latest`）。
+ * GitHub 最新发布与发布列表共用的响应字段。
  *
  * 只取用得到的字段，其余靠 `Json { ignoreUnknownKeys = true }` 忽略 ——
  * GitHub 的响应字段很多，跟着它增减是本末倒置。
@@ -20,6 +20,8 @@ data class GithubRelease(
     /** 发布时间，ISO-8601（`2026-09-21T12:34:56Z`）。弹层标题后面那个日期用它。 */
     val published_at: String = "",
     val assets: List<GithubAsset> = emptyList(),
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
 )
 
 /** release 里附的一个文件。本项目只会传一个 APK。 */

@@ -43,6 +43,19 @@ class ReleaseNotesTest {
         releaseNotesBlocks(notes, version).map { it.plainText() }
 
     @Test
+    fun summaryUsesIntroWithoutVersionHeadingOrFormatting() {
+        val section = ReleaseSection("0.1.0", 0L, releaseNotesBlocks(changelog, "0.1.0"))
+        assertEquals("首个公开版本。最低支持 Android 8.0（API 26）。", section.summary)
+    }
+
+    @Test
+    fun summaryFallsBackToFirstListItemAndHandlesEmptyNotes() {
+        val blocks = releaseNotesBlocks("### 新增\n\n- **双栏**视图\n- 下载管理", "1.0.0")
+        assertEquals("双栏视图", ReleaseSection("1.0.0", 0L, blocks).summary)
+        assertEquals("", ReleaseSection("1.0.0", 0L, emptyList()).summary)
+    }
+
+    @Test
     fun `去掉开头的版本标题行`() {
         val out = render(changelog, "0.1.0")
         assertTrue("版本标题行不该出现", out.none { it.startsWith("0.1.0 — ") })

@@ -1464,16 +1464,13 @@ private fun UpdateLayer(viewModel: UpdateViewModel) {
 
     // ⚠️ 下载中也要继续拿到 info —— 否则一点「更新」整个弹层就塌了
     val current = state
-    val info = when (current) {
-        is UpdateUiState.Prompt -> current.info
-        is UpdateUiState.Busy -> current.info
-        else -> null
-    } ?: return
+    val info = current.info ?: return
 
     // 用户主动关掉过（下载仍在后台跑）→ 整层不画。**这就是「弹层收不起来」的解**：
     // 让这里不再被进度回调推回来，而不是加一个「关过了」的标记去兜。
     if (current is UpdateUiState.Busy && current.hidden) return
 
+    val history by viewModel.history.collectAsStateWithLifecycle()
     val ready = download as? UpdateDownload.Ready
 
     // 下完 + 弹层正开着 + Activity 在前台 → 直接拉安装器。
@@ -1486,6 +1483,7 @@ private fun UpdateLayer(viewModel: UpdateViewModel) {
 
     UpdateSheet(
         info = info,
+        history = history,
         localVersion = viewModel.localVersion,
         // `Busy` 但下载还没真正开始的那一帧走不确定态，别闪一下动作区
         progress = when {

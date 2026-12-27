@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,27 +21,38 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekotoon.app.data.repo.ReleaseInfo
 import com.nekotoon.app.ui.common.AppDialogShell
 import com.nekotoon.app.ui.common.AppTextButton
 import com.nekotoon.app.ui.common.MarkdownBody
-import com.nekotoon.app.ui.common.MdBlock
 import com.nekotoon.app.ui.common.PrimaryButton
 import com.nekotoon.app.ui.common.TonalButton
 import com.nekotoon.app.ui.common.formatDate
@@ -57,6 +69,7 @@ private const val NOTES_MAX_HEIGHT_RATIO = 0.44f
 @Composable
 fun UpdateSheet(
     info: ReleaseInfo,
+    history: List<ReleaseSection>,
     localVersion: String,
     /** 非空 = 正在下载，负值表示未知总长度。 */
     progress: Float?,
@@ -70,17 +83,19 @@ fun UpdateSheet(
     onSkipVersion: () -> Unit,
     onSnoozeToday: () -> Unit,
 ) {
-    val blocks = remember(info.notes, info.version) { releaseNotesBlocks(info.notes, info.version) }
+    val latest = remember(info) {
+        ReleaseSection(info.version, info.publishedAt, releaseNotesBlocks(info.notes, info.version))
+    }
 
     AppDialogShell(
         onDismissRequest = onDismiss,
         maxWidth = Sizes.UpdateDialogWidth,
     ) {
-        UpdateHeader(localVersion = localVersion, info = info)
+        UpdateHeader(localVersion = localVersion, info = info, count = history.size + 1)
 
-        if (blocks.isNotEmpty()) {
+        if (latest.blocks.isNotEmpty() || history.isNotEmpty()) {
             Spacer(Modifier.height(Spacing.md))
-            ReleaseNotesBox(blocks = blocks)
+            ReleaseNotesBox(latest, history, Modifier.weight(1f, fill = false))
         }
 
         Spacer(Modifier.height(Spacing.lg))
@@ -101,7 +116,7 @@ fun UpdateSheet(
 }
 
 @Composable
-private fun UpdateHeader(localVersion: String, info: ReleaseInfo) {
+private fun UpdateHeader(localVersion: String, info: ReleaseInfo, count: Int) {
     val date = info.publishedAt.takeIf { it > 0L }?.let { formatDate(it) }
 
     Column(
@@ -120,9 +135,10 @@ private fun UpdateHeader(localVersion: String, info: ReleaseInfo) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             VersionChip(from = localVersion, to = info.version)
-            if (date != null) {
+            val label = if (count > 1) "本次更新包含 $count 个版本" else date
+            if (label != null) {
                 Text(
-                    text = date,
+                    text = label,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -171,14 +187,18 @@ private fun VersionChip(from: String, to: String, modifier: Modifier = Modifier)
  * 限高可滚动的更新说明容器，上下边缘在可滚时叠加柔和羽化遮罩。
  */
 @Composable
-private fun ReleaseNotesBox(blocks: List<MdBlock>) {
+private fun ReleaseNotesBox(
+    latest: ReleaseSection,
+    history: List<ReleaseSection>,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     val maxHeight = (LocalConfiguration.current.screenHeightDp * NOTES_MAX_HEIGHT_RATIO).dp
     val surfaceColor = scheme.background
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = AppShapes.Card,
         color = surfaceColor,
         border = BorderStroke(Spacing.divider, scheme.outlineVariant),
@@ -194,7 +214,17 @@ private fun ReleaseNotesBox(blocks: List<MdBlock>) {
                     .verticalScroll(scrollState)
                     .padding(horizontal = Spacing.lg, vertical = Spacing.md),
             ) {
-                MarkdownBody(blocks = blocks)
+                if (history.isEmpty()) {
+                    MarkdownBody(blocks = latest.blocks)
+                } else {
+                    VersionNotes(latest, initiallyExpanded = true)
+                    history.forEach { section ->
+                        key(section.version) {
+                            HorizontalDivider(thickness = Spacing.divider, color = scheme.outlineVariant)
+                            VersionNotes(section, initiallyExpanded = false)
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -225,6 +255,69 @@ private fun ReleaseNotesBox(blocks: List<MdBlock>) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun VersionNotes(section: ReleaseSection, initiallyExpanded: Boolean) {
+    var expanded by rememberSaveable(section.version) { mutableStateOf(initiallyExpanded) }
+    val scheme = MaterialTheme.colorScheme
+    val hasNotes = section.blocks.isNotEmpty()
+    val toggle = if (hasNotes) {
+        Modifier
+            .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "收起更新说明" else "展开更新说明",
+            ) { expanded = !expanded }
+    } else Modifier
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = Sizes.TouchTarget)
+            .then(toggle)
+            .padding(vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterVertically),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            Text(
+                text = section.version,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (initiallyExpanded) scheme.primary else scheme.onSurface,
+            )
+            if (section.publishedAt > 0) {
+                Text(
+                    text = formatDate(section.publishedAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            if (hasNotes) {
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(Sizes.IconRow),
+                )
+            }
+        }
+        if (!hasNotes || (!expanded && section.summary.isNotEmpty())) {
+            Text(
+                text = if (hasNotes) section.summary else "暂无更新说明",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (expanded && hasNotes) {
+        MarkdownBody(section.blocks, Modifier.padding(bottom = Spacing.md))
     }
 }
 
